@@ -72,12 +72,57 @@ jobs:
 
   e2e:
     # GitHub-hosted: public runs are free minutes, and the warm pool is kept for
-    # ci.yml's per-PR builds. Cold wasm build here; e2e runs only on web changes.
+    # ci.yml's per-PR builds. The wasm is restored from a cache when the Rust
+    # tree is unchanged and built cold otherwise; e2e runs only on web changes.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The three wasm modules are a pure function of the Rust tree and the npm
+      # scripts that hold their feature lists, and most runs of this job change
+      # neither: a web-only change rebuilt all three from scratch, which was most
+      # of the job's time before a test ran. So they are cached on a hash of
+      # exactly those inputs, and the Rust toolchain, wasm-pack and the build
+      # are skipped on a hit.
+      #
+      # The key hashes ALL of rust-packages/, not a list of the crates the wasm
+      # depends on: a list is a second copy of the dependency graph, and one
+      # that falls behind serves a stale engine with a green tick. Hashing too
+      # much only costs a rebuild. The compiler is covered too, since
+      # rust-toolchain.toml lives in that tree. wasm-pack and its downloaded
+      # tools are not in the key; bump the `v1` salt to force a rebuild.
+      #
+      # Restore and save are separate steps so a build is saved even when a
+      # later step fails. A pull request's cache is private to that pull
+      # request, so nothing built on a branch can reach a run on main.
+      - name: Restore built wasm
+        id: wasm
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            web/src/wasm
+            web/src/wasm-full
+            web/src/wasm-tokenizer
+          key: web-wasm-v1-${{ runner.os }}-${{ hashFiles('rust-packages/**', '!rust-packages/**/target/**', 'web/package.json') }}
+
+      # Said on every run, hit or miss: a skipped build nobody can see is how a
+      # stale artifact goes unnoticed.
+      - name: Report where the wasm came from
+        env:
+          HIT: ${{ steps.wasm.outputs.cache-hit }}
+          KEY: ${{ steps.wasm.outputs.cache-primary-key }}
+        run: |
+          if [ "$HIT" = "true" ]; then
+            msg="wasm RESTORED from cache; the Rust toolchain, wasm-pack and the wasm build were skipped."
+          else
+            msg="wasm BUILT from source in this run (no cache entry for these inputs)."
+          fi
+          echo "$msg"
+          echo "key: $KEY"
+          { echo "### Web wasm"; echo "$msg"; echo; echo "Key: \`$KEY\`"; } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Install Rust (wasm32 target)
+        if: steps.wasm.outputs.cache-hit != 'true'
         uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
         with:
           toolchain: stable # explicit channel — required when hash-pinned
@@ -85,8 +130,10 @@ jobs:
 
       # sccache + mold (if present) for the wasm-pack install + wasm build.
       - uses: ./.github/actions/build-accel
+        if: steps.wasm.outputs.cache-hit != 'true'
 
       - name: Install wasm-pack
+        if: steps.wasm.outputs.cache-hit != 'true'
         # Install wasm-pack when the runner doesn't already have it (GitHub-hosted
         # doesn't); it then fetches a matching wasm-bindgen + binaryen on first build.
         run: command -v wasm-pack >/dev/null 2>&1 || cargo install wasm-pack --locked
@@ -97,8 +144,10 @@ jobs:
       # the last set when Cargo.lock moves, so a download happens only on a
       # cold cache or a new wasm-bindgen.
       - name: Point wasm-pack at a cacheable tool dir
+        if: steps.wasm.outputs.cache-hit != 'true'
         run: echo "WASM_PACK_CACHE=$HOME/.wasm-pack-cache" >> "$GITHUB_ENV"
       - name: Cache wasm-pack's downloaded tools
+        if: steps.wasm.outputs.cache-hit != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.wasm-pack-cache
@@ -124,8 +173,19 @@ jobs:
       # tokenizer (laterite-dev#533) the main thread instantiates, needed before typecheck,
       # which reads its generated .d.ts (App.tsx → tokenizer.ts).
       - name: Build wasm (release) — tier 1, tier 2, tokenizer
+        if: steps.wasm.outputs.cache-hit != 'true'
         working-directory: web
         run: npm run build:wasm:all
+
+      - name: Save built wasm
+        if: steps.wasm.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            web/src/wasm
+            web/src/wasm-full
+            web/src/wasm-tokenizer
+          key: ${{ steps.wasm.outputs.cache-primary-key }}
 
       - name: sccache stats
         if: always()
