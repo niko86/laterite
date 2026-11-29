@@ -122,7 +122,7 @@ graph TD
 - **Tools** — `tools/` (CLIs/crates/packages/scripts)
 - **Editions** — `editions/` (4.0.3 → 4.2) · **Sources** — `sources/` · **Comparisons** — `comparisons/`
 - **Campaign registers** — [[insights/_README|Insights & Gaps]] · [[strategies/_README|Test Strategies]] · [[design/_README|AGS5 Design]] (see `.bootstrap/INGEST-PLAN.md`, dev-satellite material)
-- Full catalog: [[index]] · Activity: [[log]]
+- Full catalog: [[index]]
 
 > [!note] **Page counts live in [[index]]'s Coverage table**, which `reindex.py`
 > generates and `--check` gates. They were hand-typed in the list above and had
@@ -145,4 +145,4 @@ TABLE rule_family, status FROM "rules" WHERE varies_between_editions SORT rule_n
 ```
 
 ## Related
-[[AGS-WIKI]] · [[index]] · [[log]] · [[parent-child-graph]]
+[[AGS-WIKI]] · [[index]] · [[parent-child-graph]]

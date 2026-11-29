@@ -124,7 +124,7 @@ months while those five sat unread.
 ```
 rules/ groups/ types/ observations/ tools/ concepts/ editions/
 comparisons/ sources/{repo-authorities/,external/} templates/
-+ AGS-WIKI.md start-here.md index.md log.md  + 5 *.pdf (raw spec layer)
++ AGS-WIKI.md start-here.md index.md  + 5 *.pdf (raw spec layer)
 ```
 
 | Class | Filename | Example |
@@ -255,19 +255,12 @@ dedicated **Retired / Superseded** section (and excluded from the class
 count), each row linking to its `superseded_by` successor — a read-time
 tombstone rather than a live reference (D4).
 
-## 9. `log.md` protocol
+## 9. Retired — the wiki log
 
-Append-only; never edit/delete prior lines. One entry per op:
-
-```
-## [YYYY-MM-DD] <ingest|query|lint> | <title>
-- op: ingest|query|lint
-- source: repo:...        (ingest)   |  question: "..."  (query)  |  scope: ...  (lint)
-- pages: +created  ~modified  -removed
-- notes: ...
-```
-
-Greppable: `^## \[(\d{4}-\d{2}-\d{2})\] (ingest|query|lint) \| (.+)$`.
+There was an append-only log of wiki operations here, one entry per ingest,
+query or lint. It stopped being written and was removed; git history is the
+record of what changed and when. The section keeps its number so that the
+references to §10 onward still land.
 
 ## 10. Workflow — INGEST
 
@@ -275,7 +268,7 @@ Greppable: `^## \[(\d{4}-\d{2}-\d{2})\] (ingest|query|lint) \| (.+)$`.
 > 4.0.3→4.2 spec diff → Rust code → OBSERVATIONS → synthesis) is
 > specified in **`.bootstrap/INGEST-PLAN.md`** (dev-satellite material,
 > not in this repo) — read it before
-> running an Ingest session; resume from `index.md` status + `log.md`.
+> running an Ingest session; resume from `index.md` status.
 
 1. **Classify the source**: spec erratum/new edition · new
    `OBSERVATIONS` O-N · dogfood/parity finding (`laterite-ags4-corpus-qa`) ·
@@ -288,7 +281,7 @@ Greppable: `^## \[(\d{4}-\d{2}-\d{2})\] (ingest|query|lint) \| (.+)$`.
 5. Update **bidirectional** `related`/`## Related` on every touched
    page *and its neighbours*; refresh the relevant mermaid &
    `## Variations`.
-6. Regenerate `index.md` in full; append one `log.md` entry.
+6. Regenerate `index.md` in full.
 
 ## 11. Workflow — QUERY
 
@@ -296,8 +289,7 @@ Answer from the wiki first (follow `[[links]]`, cite `repo_refs`). If
 the wiki is insufficient, either answer with an explicit gap caveat or
 run an Ingest of the underlying authority. **Durable syntheses are
 filed back** to `comparisons/` (set `origin_query`) so explorations
-compound. Always append a `query` `log.md` line (pages: none if
-nothing created).
+compound.
 
 
 ## 12. Gap capture & propose-O-N (campaign sub-protocol)

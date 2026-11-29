@@ -140,7 +140,7 @@ def render(today: str | None = None) -> str:
         "- Insights with `proposes_observation: true` await user "
         "ratification before any `OBSERVATIONS.md` change (AGS-WIKI §12.5).",
         "- See `.bootstrap/INGEST-PLAN.md` (dev-satellite material, not in "
-        "this repo) for phase status; `log.md` for activity.",
+        "this repo) for phase status.",
     ]
 
     fm = (
@@ -157,7 +157,7 @@ def render(today: str | None = None) -> str:
         + "\n".join(sections)
         + "\n"
         + "\n".join(gaps)
-        + "\n\n## Related\n[[start-here]] · [[log]] · [[AGS-WIKI]]\n"
+        + "\n\n## Related\n[[start-here]] · [[AGS-WIKI]]\n"
     )
     return fm + body
 

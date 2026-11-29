@@ -73,12 +73,12 @@ CLASS_ORDER = [
 ]
 _UNKNOWN_RANK = CLASS_ORDER.index("comparison")
 
-#: Files that are not pages: the schema, the log, the generated index.
+#: Files that are not pages: the schema and the generated index.
 #: Templates need no entry — AGS-WIKI.md §2 gives every meta page a leading `_`,
 #: which `_pages` already skips. A second `templates/` check was written here
 #: first and mutation testing found it could not fail: nothing in that directory
 #: lacks the prefix, so the rule was doing the work twice.
-SKIP_STEMS = {"index", "log", "AGS-WIKI"}
+SKIP_STEMS = {"index", "AGS-WIKI"}
 
 
 class Hit(NamedTuple):
