@@ -54,7 +54,13 @@ against the real `picomatch` (via `web/node_modules`) over every tracked file
 in the repo — exact agreement, including the negation semantics that produced
 #230. Re-run whenever a PATTERN is added — not whenever a filter is, which is
 what let this go stale — and say what it covered, because the number is the
-only thing that shows the claim is not stale:
+only thing that shows the claim is not stale. One command runs the comparison,
+then the planted-fault run that proves the comparison can fail, and prints the
+entry to paste below (it needs `web/node_modules`, and refuses to report
+agreement without it):
+
+    uv run --no-sync python tools/check_paths_filter_matcher.py --entry '#N (label)'
+
 
   #230 (four filters)   1385 paths x every pattern, exact agreement
   #313 (five filters)   1453 paths x 40 patterns = 58120 pairs, exact agreement
@@ -139,6 +145,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from _tools import load_tool
 
 REPO = Path(__file__).resolve().parents[1]
 CI = REPO / ".github" / "workflows" / "ci.yml"
@@ -222,9 +229,10 @@ def test_matcher_semantics(pattern: str, path: str, *, expected: bool) -> None:
 # invalidates it is a new PATTERN, so two patterns landed unre-run and the
 # newest entry was being read as a statement about the present (#313).
 #
-# The cross-check stays manual — it needs `web/node_modules` for the real
-# picomatch, which no Python job has. What is gated is the CLAIM: if the block
-# has moved since the last run, this fails and names the number to re-run at.
+# The cross-check is one command (`tools/check_paths_filter_matcher.py`) but
+# no job runs it — it needs `web/node_modules` for the real picomatch, which no
+# Python job has. What is gated is the CLAIM: if the block has moved since the
+# last run, this fails and names the command to re-run.
 
 SERIES_ENTRY = re.compile(r"#\d+\s*\([^)]*\)\s+(\d+) paths x (\d+) patterns")
 
@@ -240,9 +248,26 @@ def test_cross_check_series_is_current(filters: dict[str, list[str]]) -> None:
     live = sum(len(patterns) for patterns in filters.values())
     assert claimed == live, (
         f"the cross-check's newest entry covers {claimed} patterns; the filters "
-        f"block now has {live}. Re-run it against the real picomatch and add a "
-        "series entry — the old number is not a statement about the present."
+        f"block now has {live}. Re-run it against the real picomatch and add the "
+        "series entry it prints — the old number is not a statement about the "
+        "present:\n  uv run --no-sync python tools/check_paths_filter_matcher.py "
+        "--entry '#N (label)'"
     )
+
+
+def test_the_cross_check_never_reports_agreement_without_the_matcher(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    """No `web/node_modules` is the state of every Python job. A tool that
+    printed a series line there would be minting evidence from nothing."""
+    tool = load_tool("check_paths_filter_matcher")
+    monkeypatch.setattr(tool, "PICOMATCH", tmp_path / "absent")
+    assert tool.main([]) == tool.EXIT_NO_MATCHER
+    out = capsys.readouterr()
+    assert "exact agreement" not in out.out + out.err
+    assert "NOTHING was compared" in out.err
 
 
 # --- #230: the pattern class that made `code` true for the whole repo ---------

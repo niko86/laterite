@@ -107,7 +107,8 @@ export interface MergeOptions {
    *  `"error"` (default) refuses. `"promote"` keeps the greatest `nDP`
    *  precision, zero-padding the coarser values. `"coerce"` does the same and
    *  lets a column one file declared `X` join the typed one; a value that
-   *  is not a number is kept as written and warned. `"widen"` always
+   *  cannot be padded (it is not a number, or has more decimal places than
+   *  the column) is kept as written and warned. `"widen"` always
    *  finishes and rewrites no value: `U` when every type is a number type,
    *  `X` otherwise. `"round"` takes the coarsest `nDP` precision and rounds
    *  half away from zero. `"promote"`, `"coerce"` and `"round"` fail, naming

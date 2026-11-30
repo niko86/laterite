@@ -1092,8 +1092,10 @@ export interface MergeOptions {
    *                 satisfies Rule 8. Never rounds, never demotes.
    * - `"coerce"`  — `"promote"`, and a column one file declared `X` joins the typed
    *                 column (`2DP` + `X` → `2DP`). Values are zero-padded, never
-   *                 rounded; one that is not a number is kept as written and
-   *                 counted in a warning, and Rule 8 reports it on the merged file.
+   *                 rounded. A value that cannot be padded (it is not a number,
+   *                 or has more decimal places than the column) is kept as
+   *                 written and counted in one warning for the column; Rule 8
+   *                 then reports it on the merged file.
    * - `"widen"`   — always finishes: `U` when every clashing code is a number type,
    *                 `X` otherwise. No value is rewritten.
    * - `"round"`   — when every clashing code is `nDP`, take the coarsest precision

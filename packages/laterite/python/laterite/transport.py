@@ -89,14 +89,15 @@ def pack(
     """Compress any file to ``<src>.zst`` for transport (zstd only).
 
     Works on **any file** — ``.ags``, anything. ``level`` is the zstd
-    level (1=fastest, 22=highest ratio); default 9 is the sweet spot on AGS data.
+    level (any level zstd has; higher compresses more and runs slower);
+    default 9 is the sweet spot on AGS data.
     ``dest`` overrides the default ``<src>.zst`` output path.
 
     Args:
         src: Path to the file to compress (``str`` or ``os.PathLike``). An
             ``Ags4File`` is rejected early — call ``.save(path)`` first.
-        level: zstd compression level, 1 (fastest) to 22 (highest ratio).
-            Defaults to 9. ``0`` is zstd's own default; a negative level is
+        level: zstd compression level: any level zstd has, higher for a
+            better ratio. Defaults to 9. ``0`` is zstd's own default; a negative level is
             faster and compresses less.
         dest: Output path. Defaults to ``<src>.zst`` (original suffix preserved,
             ``.zst`` appended).
@@ -161,13 +162,14 @@ def lock(
     Args:
         src: Path to the file to compress and encrypt.
         password: The age passphrase. Required — there is no agent-key path.
-        level: zstd compression level, 1 (fastest) to 22 (highest ratio).
-            Defaults to 9. ``0`` is zstd's own default; a negative level is
+        level: zstd compression level: any level zstd has, higher for a
+            better ratio. Defaults to 9. ``0`` is zstd's own default; a negative level is
             faster and compresses less.
         log_n: scrypt work factor (``log2(N)``) for the age passphrase KDF.
             ``None`` uses the pinned default (18 — age's standard tier, openable
-            everywhere). A lower value is faster but weaker; must be ``1..=20``
-            (``>20`` produces a file the browser age decoder refuses).
+            everywhere). A lower value is faster but weaker. A factor outside
+            the accepted range is refused, and the error states the range (a
+            higher one produces a file the browser age decoder refuses).
         dest: Output path. Defaults to ``<src>.zst.age`` (flagging both the
             compression and encryption layers).
 
@@ -177,7 +179,8 @@ def lock(
     Raises:
         TypeError: If ``src`` is not a path-like.
         RuntimeError: If the underlying zstd or age operation fails, ``level``
-            is one zstd does not have, or ``log_n`` is outside ``1..=20``.
+            is one zstd does not have, or ``log_n`` is outside the accepted
+            range.
     """
     src_path = _src_path(src, fn="lock")
     out = Path(dest) if dest is not None else _default_lock_out(src_path)
@@ -233,7 +236,7 @@ def pack_bytes(data: bytes, *, level: int = 9) -> bytes:
 
     Args:
         data: The bytes to compress.
-        level: zstd level, 1 (fastest) to 22 (highest ratio). Defaults to 9.
+        level: any level zstd has, higher for a better ratio. Defaults to 9.
             ``0`` is zstd's own default; a negative level is faster and
             compresses less.
 
@@ -277,18 +280,20 @@ def lock_bytes(
     Args:
         data: The bytes to compress and encrypt.
         password: The age passphrase. Required — there is no agent-key path.
-        level: zstd level, 1 (fastest) to 22 (highest ratio). Defaults to 9.
+        level: any level zstd has, higher for a better ratio. Defaults to 9.
             ``0`` is zstd's own default; a negative level is faster and
             compresses less.
         log_n: scrypt work factor (``log2(N)``). ``None`` uses the pinned default
-            (18); a lower value is faster but weaker; must be ``1..=20``.
+            (18); a lower value is faster but weaker. A factor outside the
+            accepted range is refused, and the error states the range.
 
     Returns:
         The sealed bytes.
 
     Raises:
         RuntimeError: If the underlying zstd or age operation fails, ``level``
-            is one zstd does not have, or ``log_n`` is outside ``1..=20``.
+            is one zstd does not have, or ``log_n`` is outside the accepted
+            range.
     """
     return _native.transport_lock_bytes(data, password, level, log_n)
 

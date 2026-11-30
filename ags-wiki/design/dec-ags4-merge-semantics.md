@@ -426,14 +426,14 @@ bytes are written (`lat merge --on-code-case standard`, `--recode <json>`).
   still-open follow-up** ([[dec-duckdb-extension]] Consequences) — dedup
   *inside a persisted store* via the same keychain, a different problem from
   this leaf's file-to-file reconciliation with no store at all.
-- **Test coverage**: 46 crate tests (`poc.rs` 15 + `hardening.rs` 10 +
-  `unit_conflict.rs` 7 + `promote.rs` 12 (laterite-dev#500's lattice, `EmitMode::Strict`
-  as the Rule 8/17 validity oracle) + `ladder.rs` (#1276: one test per cell of
+- **Test coverage**: the merge crate's own tests (`poc.rs`, `hardening.rs`,
+  `unit_conflict.rs`, `promote.rs` (laterite-dev#500's lattice, `EmitMode::Strict`
+  as the Rule 8/17 validity oracle), `ladder.rs` (#1276: one test per cell of
   the table above, plus the collected error, the `U` row and `round`'s
-  counting and refusals) + `properties.rs` 2 proptest invariants —
+  counting and refusals) and `properties.rs`'s proptest invariants —
   order-independence of the merged KEY set, and a reformatted re-send
-  collapsing with zero revisions), 16 Python
-  (`packages/laterite/tests/test_merge.py`), 14 Node
+  collapsing with zero revisions), Python
+  (`packages/laterite/tests/test_merge.py`), Node
   (`rust-packages/laterite-node/test/p3-merge.test.ts`), CLI integration
   tests (`rust-packages/laterite-cli/tests/cli_merge.rs`), and a
   browser e2e (`web/e2e/merge.spec.ts`). `on_missing_tran` adds two seams and no
@@ -446,9 +446,10 @@ bytes are written (`lat merge --on-code-case standard`, `--recode <json>`).
   plan's own unit tests, and once per surface
   (`repo:packages/laterite/tests/test_merge_code_case.py`,
   `repo:rust-packages/laterite-node/test/code-case.test.ts`, the wasm
-  `merge.rs` tests, `lat`'s `cli_verbs.rs`). The
-  counts above are prose, so nothing fails when they drift; treat them as an
-  inventory of WHERE, not of how many.
+  `merge.rs` tests, `lat`'s `cli_verbs.rs`). This is an
+  inventory of WHERE, not of how many: the counts are what
+  `cargo test -p laterite-ags4-merge`, `pytest --collect-only -q` and
+  `vitest list` print for those files.
 
 ## Related
 

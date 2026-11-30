@@ -28,20 +28,54 @@ version matches the registry, so a content change WITHOUT a bump silently keeps
 the registry stale — that trap is recorded on #781, and running this is how the
 next publish stops skipping the crate.
 
+A bump is rarely the last one. Moving a floor can strand the crates pinning
+it, and a patch can turn out to owe a minor, so the two release gates CI runs
+(`release_status.py --check-coherence --base origin/main`, then
+`--check-stamps`) have to be asked again after EVERY bump. Remembering to was
+the weak link: a patch that owed a minor was pushed with the stamp gate not
+re-run, and CI took three rounds to say so. So this tool finishes by asking
+both itself and printing the next `bump_crate.py` command they name, exiting
+`EXIT_OWED` while one is owed. `--no-check` skips that, for a caller that
+applies a whole set of bumps and settles the debt itself (the nightly cut and
+`cut-release.sh`, whose coherence cascade IS that loop).
+
 Usage:
     uv run --no-project python tools/release/bump_crate.py <crate> <major|minor|patch>
     uv run --no-project python tools/release/bump_crate.py <crate> --new-version X.Y.Z
+    … --no-check    apply the bump only; do not re-run the release gates
 """
 
 from __future__ import annotations
 
+import functools
 import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import ModuleType
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKSPACE = ROOT / "rust-packages" / "Cargo.toml"
+
+#: The bump is applied and a release gate still names something owed. Its own
+#: code, so a caller can tell "bump again" from `die`'s "nothing was bumped".
+EXIT_OWED = 2
+
+#: What the coherence gate measures "introduced" against — the same base CI's
+#: repo-gates pass, so this reads the debt the PR will be failed for.
+GATE_BASE = "origin/main"
+
+_RUN = "uv run --no-project python"
+_BY_HAND = (
+    f"{_RUN} tools/release/release_status.py --check-coherence --base {GATE_BASE}",
+    f"{_RUN} tools/release/release_status.py --check-stamps",
+)
+#: Never run here: it BUILDS every packaged tarball, which is minutes.
+_BUILDABLE = f"{_RUN} tools/check_package_contents.py --verify-buildable"
 
 _VERSION_LINE = re.compile(r'^version = "([0-9]+)\.([0-9]+)\.([0-9]+)"', re.MULTILINE)
 
@@ -168,16 +202,121 @@ def bump(crate: str, part_or_version: str) -> None:
     )
 
 
-def main() -> None:
-    if len(sys.argv) == 4 and sys.argv[2] == "--new-version":
-        bump(sys.argv[1], sys.argv[3])
-    elif len(sys.argv) == 3:
-        bump(sys.argv[1], sys.argv[2])
+def _base_manifest(base: str) -> str | None:
+    proc = subprocess.run(
+        ["git", "show", f"{base}:rust-packages/Cargo.toml"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def check_gates(
+    rs: ModuleType,
+    part: Callable[[str, tuple[str, ...]], str],
+    fetch: Callable[[str], list[dict] | None],
+    base_text: str | None,
+) -> int:
+    """Ask the two release gates about the tree as it now stands.
+
+    Their own readings (`coherence_reading`, `stamp_reading`), never a second
+    derivation, so what this prints is what CI will hold the PR to. `part`
+    picks a stranded crate's bump the way the nightly cascade does.
+
+    A crate the registry did not answer for concludes nothing, so it is
+    neither owed nor cleared: it is counted and the by-hand commands are
+    printed, and it never fails the run. A bump has to work on a train.
+    """
+    print("bump_crate: re-running the release gates (coherence, then stamps)…")
+    owed: list[str] = []
+    unanswered = 0
+    if base_text is None:
+        # The gate's own rule: with no base every standing debt would read as
+        # introduced here, so it concludes nothing rather than blame this bump.
+        print(f"coherence: cannot read {GATE_BASE} — concluding nothing.")
+    else:
+        rs.check_coherence(fetch, base_text)
+        coherence = rs.coherence_reading(fetch, base_text)
+        unanswered = coherence.unreachable
+        reasons: dict[str, list[str]] = {}
+        for crate, reason in coherence.introduced:
+            reasons.setdefault(crate, []).append(reason)
+        owed += [
+            f"{_RUN} tools/release/bump_crate.py {crate} {part(crate, tuple(because))}"
+            for crate, because in sorted(reasons.items())
+        ]
+    stamps = rs.stamp_reading(rs.collect(fetch=fetch, render=rs._no_render))
+    print(rs.render_stamps(stamps))
+    unanswered = max(unanswered, len(stamps.unreachable))
+    owed += [
+        f"{_RUN} tools/release/bump_crate.py {s.crate} {s.required}"
+        if s.tier == "engine"
+        # The facade carries the product number; only a product cut moves it.
+        else f"tools/release/cut-release.sh   ({s.crate} owes a {s.required})"
+        for s in stamps.under
+    ]
+
+    print()
+    if owed:
+        print("bump_crate: STILL OWED — the release gates fail until these run:")
+        for line in owed:
+            print(f"  {line}")
+        print("  (each bump re-runs the gates, so take them one at a time)")
+    blind = []
+    if unanswered:
+        blind.append(f"{unanswered} crate(s) got no answer from the registry")
+    if base_text is None:
+        blind.append(f"{GATE_BASE} could not be read")
+    if not owed:
+        print(
+            "bump_crate: the release gates name nothing further owed"
+            + (" in what they could read." if blind else ".")
+        )
+    if blind:
+        print(
+            "bump_crate: "
+            + " and ".join(blind)
+            + " — NOTHING is concluded there. Run the gates by hand once they can be:"
+        )
+        for line in _BY_HAND:
+            print(f"  {line}")
+    print("bump_crate: next, before pushing (slow — it builds every tarball):")
+    print(f"  {_BUILDABLE}")
+    return EXIT_OWED if owed else 0
+
+
+def _check() -> int:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))  # not a package
+    import engine_cut as ec
+    import release_status as rs
+
+    return check_gates(
+        rs,
+        lambda crate, because: ec.cascade_part(rs.snapshot_text(crate), because),
+        # The registry does not move mid-run, and both gates ask every crate.
+        functools.cache(rs.fetch_index),
+        _base_manifest(GATE_BASE),
+    )
+
+
+def main() -> int:
+    argv = [a for a in sys.argv[1:] if a != "--no-check"]
+    if len(argv) == 3 and argv[1] == "--new-version":
+        bump(argv[0], argv[2])
+    elif len(argv) == 2:
+        bump(argv[0], argv[1])
     else:
         die(
-            "usage: bump_crate.py <crate> <major|minor|patch>  or  <crate> --new-version X.Y.Z"
+            "usage: bump_crate.py <crate> <major|minor|patch>  or  "
+            "<crate> --new-version X.Y.Z   [--no-check]"
         )
+    if "--no-check" in sys.argv[1:]:
+        print("bump_crate: --no-check — the release gates were NOT re-run.")
+        return 0
+    return _check()
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

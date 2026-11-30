@@ -58,7 +58,7 @@ export const Post: Component = () => (
         <p class="mt-5 text-lead text-fg-soft">
           After many months of work I'm finally comfortable posting about
           laterite, my open-source toolkit for the AGS4 data format. It's
-          available now as a public beta, version 0.17.1.
+          available now as a public beta.
         </p>
 
         <P>

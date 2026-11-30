@@ -595,14 +595,16 @@ export declare function transportLevelRange(): TransportRange
 /**
  * zstd-compress, then age-encrypt with `password` → `dest`. Compress-then-
  * encrypt is load-bearing: zstd needs low-entropy input; ciphertext is random.
- * `level` as for `transport_pack`; `log_n` must be 1–20.
+ * `level` as for `transport_pack`; `log_n` must be in the range
+ * `transport_log_n_range()` returns.
  */
 export declare function transportLock(src: string, dest: string, password: string, level?: number | undefined | null, logN?: number | undefined | null): PackStats
 
 /**
  * zstd-compress, then age-encrypt `data` with `password` in memory → bytes —
- * no plaintext on disk. `level` is 1–22 (default 9); `0`, negative and
- * out-of-range levels as for `transport_pack`. `log_n` must be 1–20.
+ * no plaintext on disk. `level` is any level zstd has (default 9); `0`,
+ * negative and out-of-range levels as for `transport_pack`. `log_n` must be in
+ * the range `transport_log_n_range()` returns.
  */
 export declare function transportLockBytes(data: Uint8Array, password: string, level?: number | undefined | null, logN?: number | undefined | null): Buffer
 
@@ -613,15 +615,16 @@ export declare function transportLockBytes(data: Uint8Array, password: string, l
 export declare function transportLogNRange(): TransportRange
 
 /**
- * zstd-compress `src` → `dest`. `level` is 1–22 (default 9, the AGS sweet spot);
+ * zstd-compress `src` → `dest`. `level` is any level zstd has (default 9, the
+ * AGS sweet spot);
  * `0` is zstd's own default, a negative level is faster and compresses less. A
  * level zstd does not have is an error.
  */
 export declare function transportPack(src: string, dest: string, level?: number | undefined | null): PackStats
 
 /**
- * zstd-compress `data` in memory → bytes. `level` is 1–22 (default 9); `0`,
- * negative and out-of-range levels as for `transport_pack`.
+ * zstd-compress `data` in memory → bytes. `level` is any level zstd has
+ * (default 9); `0`, negative and out-of-range levels as for `transport_pack`.
  */
 export declare function transportPackBytes(data: Uint8Array, level?: number | undefined | null): Buffer
 

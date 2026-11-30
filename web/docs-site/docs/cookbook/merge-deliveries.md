@@ -167,8 +167,10 @@ neither file declared, so merge adds a `U` row to the `TYPE` group when the file
 has none, and the merged file has no Rule 17 finding.
 
 **`round` loses digits, and says how many.** It rounds half away from zero, on the
-digits as written: `12.55` becomes `12.6` and `-12.55` becomes `-12.6`. Values in
-a file already at the coarsest precision are left alone. Its warning counts the
+digits as written: `12.55` becomes `12.6` and `-12.55` becomes `-12.6`. A file
+already at the coarsest precision is not rounded by this choice, and a value in it
+that is not a number is kept as written and reported by Rule 8 on the merged file.
+Its warning counts the
 values that lost a non-zero digit (`12.50` to `12.5` drops only a zero and is not
 counted). `round` refuses a KEY heading, because a rounded KEY identifies a
 different row, and it refuses any clash that is not all `nDP`. No other choice

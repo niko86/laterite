@@ -4,9 +4,10 @@
 page `--8<--`-INCLUDES from `web/docs-site/examples/python/`. Both key off that
 include, so a hand-written fence is invisible to them — `--check-pages` inspects
 only the `text` OUTPUT blocks, and a literal code fence with no output block is not
-even counted. Twenty-two such fences sit across ~20 pages, plus the code on
-`README.md`, the PyPI landing page and `COMPAT.md`, and none of it was executed by
-anything.
+even counted. Such fences sit on pages across the site (`_fences` below is what
+finds them, and the execution-coverage test's message says how many statements
+ran), plus the code on `README.md`, the PyPI landing page and `COMPAT.md`, and
+none of it was executed by anything.
 
 What that cost, found the day this file was written: `COMPAT.md` documented
 `check_file(..., dictionary=...)` twice. No such parameter has ever existed in

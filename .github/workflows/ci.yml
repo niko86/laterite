@@ -1786,6 +1786,22 @@ jobs:
             --cov=laterite \
             --cov-report=term-missing --cov-report=xml --cov-fail-under=95
 
+      # `sql()` hands a repeated-heading group its refusal by matching the
+      # SENTENCE DuckDB words a missing table in (`_MISSING_TABLE`): the
+      # exception carries the name nowhere else. The suite above runs on the
+      # locked DuckDB, at the new end of what `duckdb>=` admits, and nothing
+      # ran the old end, so a sentence worded differently there would hand the
+      # caller the engine's error instead with every job green. The floor is
+      # read from the wheel's manifest rather than restated here, and the step
+      # fails unless the DuckDB it imported IS that floor: an overlay that did
+      # not take would otherwise re-run the locked version and call it two.
+      - name: sql() missing-table translation on the DuckDB floor
+        run: |
+          floor=$(uv run --no-sync python -c "import re, tomllib; deps = tomllib.load(open('packages/laterite/pyproject.toml', 'rb'))['project']['dependencies']; print(next(m[1] for m in (re.fullmatch(r'duckdb>=([0-9.]+)', d) for d in deps) if m))")
+          uv run --no-sync --with "duckdb==$floor" python -c "import sys, duckdb; print('duckdb', duckdb.__version__, '(floor $floor)'); sys.exit(duckdb.__version__ != '$floor')"
+          uv run --no-sync --with "duckdb==$floor" pytest \
+            packages/laterite/tests/test_repeated_heading_refused.py -q --tb=short
+
       # Codecov `python` flag — public repo only (niko86/laterite), where the
       # badge lives + CODECOV_TOKEN is set. coverage.xml is written by the
       # --cov-report=xml above (repo root).
@@ -1930,9 +1946,10 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # No Rust toolchain / build-accel here any more: the cdylib is built once
-      # in build-ext and downloaded below, so this job no longer compiles
-      # anything — it is a pure Python (uv + mkdocs) job.
+      # No Rust toolchain step / build-accel here: the cdylib this job USES is
+      # built once in build-ext and downloaded below. The `uv sync` below still
+      # compiles one through the maturin backend, with whatever toolchain the
+      # runner carries, and that build is discarded (see the download step).
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
       - name: Install Python 3.14 via uv
         # Pin the interpreter to the one build-ext built the cdylib against (the

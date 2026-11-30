@@ -401,8 +401,11 @@ jobs:
         if: vars.ENGINE_CUT_MODE == 'pr'
         run: |
           uv run --no-project python tools/release/engine_cut.py --bumps /tmp/status.json > /tmp/bumps.txt
+          # `--no-check`: bump_crate.py otherwise re-runs the release gates and
+          # exits non-zero while a bump is still owed, which mid-set is every
+          # time. The cascade below is what settles that debt.
           while read -r crate part; do
-            uv run --no-project python tools/release/bump_crate.py "$crate" "$part"
+            uv run --no-project python tools/release/bump_crate.py "$crate" "$part" --no-check
           done < /tmp/bumps.txt
           # The coherence cascade (#1043): a moved floor strands the published
           # crates pinning it, and each patch that fixes one can strand the

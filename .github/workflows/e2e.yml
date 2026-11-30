@@ -208,7 +208,10 @@ jobs:
         # Prove the tokenizer wasm stayed tiny (a heavy dep creeping in would
         # balloon it), then run the tokenizer-dependent vitest lane (agsline
         # display helpers + fix-preview geometry) against the real wasm — these
-        # are excluded from the fast pure-node `unit` job above.
+        # are excluded from the fast pure-node `unit` job above. The lane also
+        # runs the two built-engine suites (content-hash, repeated-heading),
+        # which self-skip in `unit` for want of a build; here the lane's config
+        # makes an absent engine a failure, so they cannot skip in both.
         working-directory: web
         run: |
           npm run check:wasm-tokenizer-size

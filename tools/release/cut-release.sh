@@ -153,7 +153,9 @@ fi
 #     dirty tree) stamps the product on top of it.
 while read -r crate part; do
   echo "--- bump_crate.py $crate $part"
-  uv run --no-sync python tools/release/bump_crate.py "$crate" "$part"
+  # --no-check: the cascade below settles what each bump leaves owed; the
+  # tool's own gate re-run would stop this loop at the first one.
+  uv run --no-sync python tools/release/bump_crate.py "$crate" "$part" --no-check
 done < "$bumps_txt"
 echo "--- engine_cut.py --cascade"
 uv run --no-sync python tools/release/engine_cut.py --cascade
