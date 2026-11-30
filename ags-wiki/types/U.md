@@ -56,9 +56,9 @@ Rule 8 errors in a `U` column, as they already were under `nDP`, `nSF` and `nSCI
 (`1e5`, `1E-3`), a leading sign, a bare leading or trailing point (`.5`, `5.`),
 and surrounding spaces.
 
-The `u="numeric"` read above is a cast, not this check, and the two disagree on
-these cells: the cast reads `nan` and `inf` as a float NaN and infinity rather
-than as null. Validation is what reports them.
+The `u="numeric"` read above agrees with this check on these cells: it gives
+null for `nan`, `inf`, `infinity` and an overflowed literal, as for any cell that
+is not a number. The read still reports nothing; validation is what does.
 
 See [[rule-08-typed-values]] · [[parity-model]].
 

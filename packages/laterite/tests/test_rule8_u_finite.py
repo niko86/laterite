@@ -16,6 +16,7 @@ from __future__ import annotations
 import math
 
 import laterite
+import polars as pl
 import pytest
 
 RULE_8 = "AGS Format Rule 8"
@@ -104,12 +105,27 @@ def test_finite_u_value_still_passes(value):
     assert report.is_valid
 
 
-def test_numeric_read_is_a_cast_and_still_reads_these_cells():
-    # Validation is what reports them. The read does not turn them into nulls.
-    def read(value: str) -> float:
-        frame = laterite.read(_file(value), u="numeric")["LOCA"]
-        return frame["LOCA_GL"].to_list()[0]
+def _numeric(value: str):
+    frame = laterite.read(_file(value), u="numeric")["LOCA"]
+    assert frame.schema["LOCA_GL"] == pl.Float64
+    return frame["LOCA_GL"].to_list()[0]
 
-    assert math.isnan(read("nan"))
-    assert read("inf") == math.inf
-    assert read("-inf") == -math.inf
+
+@pytest.mark.parametrize("value", NON_FINITE)
+def test_numeric_read_gives_null_for_a_non_finite_u_value(value):
+    # The read agrees with Rule 8: what is not a U value is not a number here.
+    assert _numeric(value) is None
+
+
+@pytest.mark.parametrize("value", FINITE)
+def test_numeric_read_still_reads_a_finite_u_value(value):
+    got = _numeric(value)
+    assert got is not None
+    assert math.isfinite(got)
+    assert got == float(value)
+
+
+def test_numeric_read_leaves_the_bytes_alone():
+    # The null is in the frame only. The file is written back as it was.
+    handle = laterite.read(_file("inf"), u="numeric")
+    assert b'"BH1","inf"' in handle.bytes

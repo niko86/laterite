@@ -70,6 +70,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **The web app's column option sits beside the findings it changes.** "Aligned columns" was in the settings above the editor and looked as if it should reformat the editor. It is now above the findings list, labelled "Line up columns in the excerpts (display only)".
 - **The web app only loads files named `.ags`.** Choosing or dropping any other file shows a message naming the file and loads nothing. The Merge and Revision diff tools apply the same rule. Pasting text is unchanged.
 - **`merge`'s `promote_value_kept_verbatim` message names the column**, as `LOCA.LOCA_GL`, like the other merge warnings `lat merge` prints by kind and message alone. The `group` and `heading` fields are unchanged (#1276).
+- **Python `read(u="numeric")` gives null for a `U` cell that is not a finite number.** `nan`, `inf`, `infinity` and a literal too large to hold (`1e999`) read as null, as any other cell that is not a number already did. They used to read as a float NaN or infinity. This matches Rule 8, which reports each of those cells. `save()` still writes the cell as the file had it.
 
 ### Fixed
 
