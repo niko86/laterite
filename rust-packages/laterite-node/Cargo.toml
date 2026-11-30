@@ -81,7 +81,7 @@ laterite-ags4-excel = { path = "../laterite-ags4-excel", version = "0.15.4" }
 # light dep now — sha2 + uuid + the dictionary. `default-features = false` drops
 # core's `transport` feature (we bind the leaf directly below), so core pulls
 # neither age nor zstd for us.
-laterite-ags4-core = { path = "../laterite-ags4-core", version = "0.17.5", default-features = false }
+laterite-ags4-core = { path = "../laterite-ags4-core", version = "0.17.6", default-features = false }
 # The certificate trust model — ONE decision about whether a cert may stand in for
 # the engine, shared by every surface. This crate used to make that call itself.
 laterite-ags4-trust = { path = "../laterite-ags4-trust", version = "0.20.0" }
@@ -92,7 +92,7 @@ encoding_rs = "0.8"
 # napi in transport_fns.rs; laterite-ags4-core binds the same leaf (behind its
 # `transport` feature), so a transport dep bump is one migration, not two. The
 # age envelope stays interoperable with the Python side (pyrage).
-laterite-transport = { path = "../laterite-transport", version = "0.12.0" }
+laterite-transport = { path = "../laterite-transport", version = "0.12.1" }
 # `preserve_order` MUST mirror laterite-ags4-validator / laterite-py: the validator's
 # `--json`/`--ndjson` insertion order is load-bearing (byte-faithful to the
 # `lat` binary), and `Report.toJson()` re-exposes it verbatim.
