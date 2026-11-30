@@ -304,3 +304,36 @@ def test_a_created_tracker_carries_the_tracking_label(
     (args,) = calls
     assert args[:2] == ("issue", "create")
     assert args[args.index("--label") + 1] == "tracking"
+
+
+def test_a_failed_gh_call_says_what_gh_said(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The error text reaches the log, not just the command that failed.
+
+    stderr is captured so the caller can parse stdout, and CalledProcessError
+    prints the command and the status only. A nightly that died on a failed
+    search left a traceback and no cause.
+    """
+    import subprocess
+
+    def failing(cmd: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="HTTP 502\n")
+
+    monkeypatch.setattr(nt.subprocess, "run", failing)
+    with pytest.raises(subprocess.CalledProcessError):
+        nt._gh("issue", "list", "--repo", "o/r")
+    assert "gh issue list exited 1: HTTP 502" in capsys.readouterr().err
+
+
+def test_an_unchecked_gh_call_still_returns_quietly(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import subprocess
+
+    def failing(cmd: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(cmd, 1, stdout="partial\n", stderr="x")
+
+    monkeypatch.setattr(nt.subprocess, "run", failing)
+    assert nt._gh("issue", "list", check=False) == "partial"
+    assert capsys.readouterr().err == ""

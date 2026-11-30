@@ -348,9 +348,24 @@ def plan(
 
 
 def _gh(*args: str, check: bool = True) -> str:
-    return subprocess.run(
-        ["gh", *args], capture_output=True, text=True, check=check
-    ).stdout.strip()
+    """Run `gh`, and say what it said when it fails.
+
+    The output is captured because the caller parses it, and a captured stderr
+    goes nowhere on its own: `CalledProcessError` prints the command and the
+    exit status, never the text. So a failed call used to leave a traceback
+    naming the command and nothing else, and whether it was a rate limit, an
+    expired token or an outage could not be read from the log. The text is
+    written to stderr before the error is raised.
+    """
+    done = subprocess.run(["gh", *args], capture_output=True, text=True)
+    if check and done.returncode != 0:
+        print(
+            f"gh {' '.join(args[:2])} exited {done.returncode}: "
+            f"{done.stderr.strip() or '(no error text)'}",
+            file=sys.stderr,
+        )
+        done.check_returncode()
+    return done.stdout.strip()
 
 
 def _find_issue(repo: str, title: str) -> dict[str, Any] | None:
