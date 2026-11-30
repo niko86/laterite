@@ -141,8 +141,17 @@ const EXPECTED_CLASSES = {
 // tripping it, and #1132's few-KiB sort was enough. The new step leaves a
 // margin for ordinary growth that is still a fraction of what `arrow` or `excel`
 // adds, and the raw ceiling stays well below the precache cap.
-const MAX_GZIP_BYTES = 1000 * 1024; // tier 1 839.2 (2026-08-16)
-const MAX_RAW_BYTES = 2500 * 1024; // tier 1 2093.9 (2026-08-16)
+//
+// Raised a third time, both axes, in 2026-11 (an owner decision, not a leak): a
+// release's worth of validator, fix and merge work, all on the ungated path by
+// design, had used the 2026-10 margin. This step is larger on purpose, so the
+// gate stops being met by ordinary work. Two things it still has to do set its
+// limits: the gzip ceiling stays under what the table above shows a leaked
+// `arrow` weighed at its lightest, and the raw ceiling stays under the precache
+// cap in `web/vite.config.ts`, by a margin now small enough that the next raise
+// has to move that cap too.
+const MAX_GZIP_BYTES = 1200 * 1024; // tier 1 839.2 (2026-08-16)
+const MAX_RAW_BYTES = 3000 * 1024; // tier 1 2093.9 (2026-08-16)
 
 checkWasmArtifact({
   label: "wasm-tier1",
