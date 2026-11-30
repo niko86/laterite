@@ -159,6 +159,19 @@ exposed: a command line with two mistakes reports whichever its parser meets
 first, so the three can name different ones. Not examined: a flag given twice,
 which clap refuses and the other two resolve to the last.
 
+**A group that repeats a heading is refused by name, in one sentence (#1296).**
+`lat read` and `lat excel` on a file holding such a group failed whole, with the
+codec's sentence on the binary and Node and each library's own on the wheel's
+and Node's `lat excel`, and the wheel's `lat read` exited 4 where the other two
+exited 6. All three now read the file group by group through one reader
+(`read_ags4_partial` in `laterite-ags4-core`): the listing and the sound groups
+print, and the group asked for is refused, exit 6, in the binary's sentence.
+That sentence names what a shell has (`lat fix --risky`,
+`--recover-duplicate-headings`), where the libraries' names their own
+`fix(risky=True)`, so it is written out in each launcher and the content gate
+holds the three equal. `lat excel` takes the recovery flag its refusal names;
+the gate compares the workbook the three write with it, part by part.
+
 ## Related
 
 [[agent-first-cli-contract]] · [[surface-census]] · [[laterite-ags4-xcheck]] ·

@@ -1271,10 +1271,10 @@ function excelStatsOf(r: ExcelBytesResult): ExcelStats {
  * form — an uploaded/in-memory AGS4 needn't hit disk). Bytes both ways drive the
  * same core the browser Excel tools use.
  *
- * A file holding a group whose HEADING row names one heading twice is not
- * written: this throws the `Ags4Error` {@link Ags4File.table} throws for that
- * group, whichever groups are asked for. `fix({ risky: true })` renames the
- * repeat.
+ * A group whose HEADING row names one heading twice is not written: asked
+ * for, by name or by leaving `groups` out, it throws the `Ags4Error`
+ * {@link Ags4File.table} throws for that group. Left out of `groups`, it does
+ * not stop the groups asked for. `fix({ risky: true })` renames the repeat.
  *
  * @throws {FileNotFoundError} `source` is a path that could not be opened: the
  *   error {@link read} throws for it. Nothing is written.
@@ -1305,7 +1305,7 @@ export function toExcel(
     writeFileSync(xlsxPath, r.bytes); // bytes-in → file
     return excelStatsOf(r);
   } catch (e) {
-    throw exportError(source, e);
+    throw exportError(source, e, opts.groups);
   }
 }
 
@@ -1313,9 +1313,13 @@ export function toExcel(
  * repeated heading in words of its own, as a plain `Error`, and points at a
  * recovery mode `toExcel` does not offer. The caller is owed the refusal
  * every other accessor gives for that group, so a file that failed to convert
- * is read once more to see whether it holds one. Any other failure is thrown
- * as it came. */
-function exportError(source: string | Uint8Array, e: unknown): unknown {
+ * is read once more to see whether one of the groups asked for is such a
+ * group. Any other failure is thrown as it came. */
+function exportError(
+  source: string | Uint8Array,
+  e: unknown,
+  groups: string[] | undefined,
+): unknown {
   let file: Ags4File;
   try {
     file = read(source);
@@ -1327,7 +1331,7 @@ function exportError(source: string | Uint8Array, e: unknown): unknown {
     return unread instanceof FileNotFoundError ? unread : e;
   }
   try {
-    return file._refusal() ?? e;
+    return file._refusal(groups) ?? e;
   } finally {
     file.close();
   }

@@ -447,6 +447,10 @@ export declare function parseValue(raw: string | undefined | null, agsType: stri
  * `{"order":[...],"groups":{code:{"headings":[...],"rows":[[cell,...]]}}}`,
  * straight from core's read codec (no typing), so `lat read --json` / `--csv`
  * match the Rust binary and Python byte-for-byte (#430).
+ *
+ * A group whose HEADING row repeats a name is listed in `order`, left out of
+ * `groups` and named in `refused` (`{code: heading}`), as the binary's own
+ * `read` sets it aside: the caller refuses that group, not the file.
  */
 export declare function readGroupsRaw(path: string, recoverDuplicateHeadings?: boolean | undefined | null, truncateExcessFields?: boolean | undefined | null): string
 

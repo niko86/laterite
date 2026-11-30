@@ -4,6 +4,9 @@
 
 use std::process::exit;
 
+use laterite_ags4_core::ags4_codec::ReadOptions;
+use laterite_ags4_core::error::CliError;
+
 use crate::cli::ExcelArgs;
 
 /// `Some(true)` = export (AGS4 → Excel), `Some(false)` = import, `None` =
@@ -30,6 +33,12 @@ fn direction(args: &ExcelArgs) -> Option<bool> {
 }
 
 pub fn run(args: &ExcelArgs) -> ! {
+    // The converter reports a file it cannot open as a schema error (exit 6);
+    // a missing file is exit 3 on every verb, so pre-check as `read` does.
+    if !args.input.exists() {
+        eprintln!("error: {}: not found", args.input.display());
+        exit(3);
+    }
     let Some(export) = direction(args) else {
         eprintln!(
             "error: can't infer direction from output {} — pass --export (→ .xlsx) or --import (→ .ags)",
@@ -39,7 +48,12 @@ pub fn run(args: &ExcelArgs) -> ! {
     };
 
     let result = if export {
-        laterite_ags4_excel::ags4_to_excel(&args.input, &args.output, None)
+        laterite_ags4_excel::ags4_to_excel_with(
+            &args.input,
+            &args.output,
+            None,
+            ReadOptions::from_flags(args.recover_duplicate_headings, false),
+        )
     } else {
         laterite_ags4_excel::excel_to_ags4(&args.input, &args.output, !args.no_format_numeric)
     };
@@ -59,11 +73,29 @@ pub fn run(args: &ExcelArgs) -> ! {
             }
             exit(0);
         }
+        // The codec's words for this point at "recovery mode"; the flag has a
+        // name here, and so does the repair.
+        Err(CliError::DuplicateHeading { group, heading }) => {
+            eprintln!("error: {}", repeated_heading_refusal(&group, &heading));
+            exit(6);
+        }
         Err(e) => {
             eprintln!("error: {e}");
             exit(e.exit_code());
         }
     }
+}
+
+/// Why a file holding a group that repeats a heading is not exported. The
+/// wheel's and the Node launcher's `lat excel` print the same sentence, held
+/// equal by `tools/xcheck/check_cli_content.py`.
+fn repeated_heading_refusal(group: &str, heading: &str) -> String {
+    format!(
+        "group '{group}' repeats the heading '{heading}' (AGS4 Rule 7), so it \
+         cannot be written as a worksheet: two columns would share one name. `lat \
+         fix --risky` renames the repeat, and --recover-duplicate-headings writes \
+         the workbook with the repeat suffixed __2."
+    )
 }
 
 #[cfg(test)]
@@ -78,6 +110,7 @@ mod tests {
             export,
             import,
             no_format_numeric: false,
+            recover_duplicate_headings: false,
         }
     }
 

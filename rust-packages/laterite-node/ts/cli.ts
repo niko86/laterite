@@ -23,6 +23,7 @@ import { loadCert } from "./cert";
 import { StaleCertError } from "./errors";
 import { FixResult } from "./fix-result";
 import {
+  ags4BytesToXlsx,
   editions as nativeEditions,
   engineFingerprint,
   fallbackEdition,
@@ -264,7 +265,12 @@ const SPECS: Record<string, Spec> = {
   },
   excel: {
     run: (p) => runExcel(p),
-    flags: ["export", "import", "no-format-numeric"],
+    flags: [
+      "export",
+      "import",
+      "no-format-numeric",
+      "recover-duplicate-headings",
+    ],
     positionals: ["<input>", "<output>"],
   },
 };
@@ -674,6 +680,7 @@ function runRead(p: Parsed, json: boolean): number {
   let raw: {
     order: string[];
     groups: Record<string, { headings: string[]; rows: string[][] }>;
+    refused: Record<string, string>;
   };
   try {
     raw = JSON.parse(
@@ -701,6 +708,16 @@ function runRead(p: Parsed, json: boolean): number {
     );
     return 0;
   }
+  const repeated = raw.refused[group];
+  if (repeated !== undefined)
+    fail(
+      `group '${group}' repeats the heading '${repeated}' (AGS4 Rule 7), so ` +
+        "it cannot be read as a table: two columns would share one name. " +
+        "`lat fix --risky` renames the repeat, and " +
+        "--recover-duplicate-headings reads the group with the repeat " +
+        "suffixed __2; the other groups in this file read as usual.",
+      6,
+    );
   const g = raw.groups[group];
   if (!g) {
     const present = raw.order.length ? raw.order.join(", ") : "none";
@@ -1338,6 +1355,20 @@ function runTransport(verb: string, p: Parsed): number {
 }
 
 // ---- excel -----------------------------------------------------------
+/** The first group of the file that repeats a heading, with the heading, or
+ *  `undefined` where no group does or the file does not read. Asked only once
+ *  an export has failed, so a file that exports is read once. */
+function firstRepeatedHeading(file: string): [string, string] | undefined {
+  try {
+    const raw = JSON.parse(readGroupsRaw(file)) as {
+      refused: Record<string, string>;
+    };
+    return Object.entries(raw.refused)[0];
+  } catch {
+    return undefined;
+  }
+}
+
 function runExcel(p: Parsed): number {
   const [input, output] = p.positionals;
   if (!input || !output) fail("excel needs <in> <out>", 5);
@@ -1353,12 +1384,31 @@ function runExcel(p: Parsed): number {
       5,
     );
   try {
-    if (exp) toExcel(input, output);
+    if (exp && p.flags["recover-duplicate-headings"])
+      // The library's `toExcel` has no recovery option; the engine's bytes
+      // door does, and is what the binary's flag reaches.
+      writeFileSync(
+        output,
+        ags4BytesToXlsx(readFileSync(input), undefined, true).bytes,
+      );
+    else if (exp) toExcel(input, output);
     else
       fromExcel(input, output, {
         formatNumericColumns: !p.flags["no-format-numeric"],
       });
   } catch (e) {
+    const refused = exp ? firstRepeatedHeading(input) : undefined;
+    if (refused !== undefined)
+      // The library says this in its own words and points at its own
+      // `fix({ risky: true })`; a shell is owed the flags, as the binary gives.
+      fail(
+        `group '${refused[0]}' repeats the heading '${refused[1]}' (AGS4 ` +
+          "Rule 7), so it cannot be written as a worksheet: two columns " +
+          "would share one name. `lat fix --risky` renames the repeat, and " +
+          "--recover-duplicate-headings writes the workbook with the repeat " +
+          "suffixed __2.",
+        6,
+      );
     fail((e as Error).message, 6);
   }
   note(`${exp ? "exported" : "imported"} ${input} → ${output}`);

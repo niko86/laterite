@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { census, main } from "../ts/cli";
-import { validate } from "../ts/index";
+import { fromExcel, read, validate } from "../ts/index";
 import { BuildResult } from "../ts/build-result";
 import { parseValue } from "../ts/ags-types";
 import { ancestorChain, inheritedKeyNames } from "../ts/registry";
@@ -44,6 +44,25 @@ const DIRTY = join(FIX, "rule2_no_data_rows.ags"); // a fixture with real findin
 const MFIX = resolve(pkgDir, "..", "laterite-ags4-merge", "tests", "fixtures");
 const MERGE_A = join(MFIX, "delivery_a.ags");
 const MERGE_B = join(MFIX, "delivery_b.ags");
+
+/** A group that reads, and one whose HEADING row names `LOCA_ID` twice. */
+const PROJ =
+  '"GROUP","PROJ"\r\n"HEADING","PROJ_ID"\r\n"UNIT",""\r\n"TYPE","ID"\r\n"DATA","P1"\r\n';
+const DUP =
+  '"GROUP","LOCA"\r\n"HEADING","LOCA_ID","LOCA_GL","LOCA_ID"\r\n' +
+  '"UNIT","","m",""\r\n"TYPE","ID","2DP","ID"\r\n"DATA","FIRST","1.00","SECOND"\r\n';
+/** The Rust binary's words for each, which all three launchers print. */
+const READ_REFUSAL =
+  "error: group 'LOCA' repeats the heading 'LOCA_ID' (AGS4 Rule 7), so it " +
+  "cannot be read as a table: two columns would share one name. `lat fix " +
+  "--risky` renames the repeat, and --recover-duplicate-headings reads the " +
+  "group with the repeat suffixed __2; the other groups in this file read as " +
+  "usual.\n";
+const EXCEL_REFUSAL =
+  "error: group 'LOCA' repeats the heading 'LOCA_ID' (AGS4 Rule 7), so it " +
+  "cannot be written as a worksheet: two columns would share one name. `lat " +
+  "fix --risky` renames the repeat, and --recover-duplicate-headings writes " +
+  "the workbook with the repeat suffixed __2.\n";
 
 /** A fresh temp dir for outputs — each verb that writes (`--out`, `fix`, `certify`,
  *  `merge`, `transport`, `excel`) needs somewhere off the fixtures tree. */
@@ -173,8 +192,8 @@ describe("cli (in-process): read", () => {
     );
 
     const refused = runCli(["read", dup, "LOCA", "--json"]);
-    expect(refused.code).not.toBe(0);
-    expect(refused.stderr).toContain("duplicate heading");
+    expect(refused.code).toBe(6);
+    expect(refused.stderr).toBe(READ_REFUSAL);
 
     const { code, stdout } = runCli([
       "read",
@@ -189,6 +208,40 @@ describe("cli (in-process): read", () => {
     // Both cells survive, in their own columns.
     expect(body).toContain("FIRST");
     expect(body).toContain("SECOND");
+  });
+
+  it("read lists every group of a file that repeats a heading, and prints the ones that read", () => {
+    // One bad HEADING row failed the listing and every other group (#1296).
+    const dir = tmp();
+    const beside = join(dir, "beside.ags");
+    const alone = join(dir, "proj.ags");
+    writeFileSync(beside, `${PROJ}\r\n${DUP}`);
+    writeFileSync(alone, PROJ);
+
+    expect(runCli(["read", beside])).toMatchObject({
+      code: 0,
+      stdout: "PROJ\nLOCA\n",
+    });
+    expect(JSON.parse(runCli(["read", beside, "--json"]).stdout)).toEqual([
+      "PROJ",
+      "LOCA",
+    ]);
+    for (const mode of [[], ["--json"], ["--csv"]]) {
+      // What the group reads as in a file of its own.
+      const got = runCli(["read", beside, "PROJ", ...mode]);
+      expect(got.code).toBe(0);
+      expect(got.stdout).not.toBe("");
+      expect(got.stdout).toBe(runCli(["read", alone, "PROJ", ...mode]).stdout);
+
+      expect(runCli(["read", beside, "LOCA", ...mode])).toEqual({
+        code: 6,
+        stdout: "",
+        stderr: READ_REFUSAL,
+      });
+    }
+    const absent = runCli(["read", beside, "ZZZZ"]);
+    expect(absent.code).toBe(4);
+    expect(absent.stderr).toContain("(present: PROJ, LOCA)");
   });
 
   it("read refuses a row with more fields than headings, and --truncate-excess-fields discards them", () => {
@@ -1650,6 +1703,27 @@ describe("cli (in-process): excel", () => {
     expect(
       runCli(["excel", "/no/such/file.ags", join(tmp(), "o.xlsx")]).code,
     ).toBe(3);
+  });
+
+  it("excel refuses a repeated heading, and the flag it names writes the workbook", () => {
+    const dir = tmp();
+    const beside = join(dir, "beside.ags");
+    const xlsx = join(dir, "out.xlsx");
+    writeFileSync(beside, `${PROJ}\r\n${DUP}`);
+
+    const refused = runCli(["excel", beside, xlsx]);
+    expect(refused.code).toBe(6);
+    expect(refused.stderr).toBe(EXCEL_REFUSAL);
+    expect(existsSync(xlsx)).toBe(false);
+
+    expect(
+      runCli(["excel", beside, xlsx, "--recover-duplicate-headings"]).code,
+    ).toBe(0);
+    // Both groups. The suffixed column is no AGS4 heading, so the import
+    // names it as it drops it.
+    using back = read(fromExcel(xlsx));
+    expect(back.groups).toEqual(["PROJ", "LOCA"]);
+    expect(back.headings("LOCA")).toEqual(["LOCA_ID", "LOCA_GL"]);
   });
 
   it("import of a file that is not a real workbook → exit 6", () => {

@@ -650,6 +650,129 @@ fn read_out_writes_the_body_and_keeps_stdout_clean() {
     assert_eq!(written.lines().next(), Some("PROJ_ID,PROJ_NAME"));
 }
 
+/// A sound group either side of one whose HEADING row names `LOCA_ID` twice.
+const REPEATED_HEADING: &str = "\"GROUP\",\"PROJ\"\r\n\
+     \"HEADING\",\"PROJ_ID\",\"PROJ_NAME\"\r\n\
+     \"UNIT\",\"\",\"\"\r\n\
+     \"TYPE\",\"ID\",\"X\"\r\n\
+     \"DATA\",\"P1\",\"Demo\"\r\n\
+     \r\n\
+     \"GROUP\",\"LOCA\"\r\n\
+     \"HEADING\",\"LOCA_ID\",\"LOCA_ID\",\"LOCA_FDEP\"\r\n\
+     \"UNIT\",\"\",\"\",\"m\"\r\n\
+     \"TYPE\",\"ID\",\"ID\",\"2DP\"\r\n\
+     \"DATA\",\"BH01\",\"BH02\",\"1.00\"\r\n\
+     \r\n\
+     \"GROUP\",\"SAMP\"\r\n\
+     \"HEADING\",\"LOCA_ID\",\"SAMP_TOP\"\r\n\
+     \"UNIT\",\"\",\"m\"\r\n\
+     \"TYPE\",\"ID\",\"2DP\"\r\n\
+     \"DATA\",\"BH01\",\"0.50\"\r\n";
+
+fn repeated_heading_file() -> PathBuf {
+    let path = scratch().join("twice.ags");
+    std::fs::write(&path, REPEATED_HEADING).unwrap();
+    path
+}
+
+#[test]
+fn read_lists_every_group_of_a_file_that_repeats_a_heading() {
+    // The file holds LOCA whether or not it can be a table. One bad HEADING
+    // row used to fail the listing, exit 6.
+    let file = repeated_heading_file();
+    let o = lat(["read", file.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+    assert_eq!(stdout(&o), "PROJ\nLOCA\nSAMP\n");
+    let o = lat(["read", file.to_str().unwrap(), "--json"]);
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+    let v: Value = serde_json::from_str(&stdout(&o)).unwrap();
+    assert_eq!(v, serde_json::json!(["PROJ", "LOCA", "SAMP"]));
+}
+
+#[test]
+fn read_prints_the_sound_groups_of_a_file_that_repeats_a_heading() {
+    // In every output mode, and byte for byte what the group reads as in a
+    // file without the bad group beside it.
+    let file = repeated_heading_file();
+    let sound = scratch().join("sound.ags");
+    let (before, rest) = REPEATED_HEADING.split_once("\"GROUP\",\"LOCA\"").unwrap();
+    let (_, after) = rest.split_once("\"GROUP\",\"SAMP\"").unwrap();
+    std::fs::write(&sound, format!("{before}\"GROUP\",\"SAMP\"{after}")).unwrap();
+    for group in ["PROJ", "SAMP"] {
+        for mode in [&[][..], &["--json"][..], &["--csv"][..]] {
+            let run = |path: &Path| {
+                let mut args = vec!["read", path.to_str().unwrap(), group];
+                args.extend(mode);
+                lat(args)
+            };
+            let (got, want) = (run(&file), run(&sound));
+            assert_eq!(
+                got.status.code(),
+                Some(0),
+                "{group} {mode:?}: {}",
+                stderr(&got)
+            );
+            assert_eq!(stdout(&got), stdout(&want), "{group} {mode:?}");
+            assert!(!stdout(&got).is_empty());
+        }
+    }
+    // --out writes the same body.
+    let out = scratch().join("proj.csv");
+    let o = lat([
+        "read",
+        file.to_str().unwrap(),
+        "PROJ",
+        "--csv",
+        "--out",
+        out.to_str().unwrap(),
+    ]);
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        "PROJ_ID,PROJ_NAME\nP1,Demo\n"
+    );
+}
+
+#[test]
+fn read_refuses_the_group_that_repeats_a_heading_and_says_what_reads_it() {
+    let file = repeated_heading_file();
+    for mode in [&[][..], &["--json"][..], &["--csv"][..]] {
+        let mut args = vec!["read", file.to_str().unwrap(), "LOCA"];
+        args.extend(mode);
+        let o = lat(args);
+        assert_eq!(o.status.code(), Some(6), "{mode:?}: {}", stderr(&o));
+        assert!(stdout(&o).is_empty(), "{mode:?}: {}", stdout(&o));
+        assert_eq!(
+            stderr(&o),
+            "error: group 'LOCA' repeats the heading 'LOCA_ID' (AGS4 Rule 7), so it \
+             cannot be read as a table: two columns would share one name. `lat fix \
+             --risky` renames the repeat, and --recover-duplicate-headings reads the \
+             group with the repeat suffixed __2; the other groups in this file read \
+             as usual.\n",
+            "{mode:?}"
+        );
+    }
+    // A group the file does not hold is still that, and the list it is shown
+    // names every group the file does hold.
+    let o = lat(["read", file.to_str().unwrap(), "ZZZZ"]);
+    assert_eq!(o.status.code(), Some(4), "stderr: {}", stderr(&o));
+    assert!(
+        stderr(&o).contains("(present: PROJ, LOCA, SAMP)"),
+        "{}",
+        stderr(&o)
+    );
+    // What the refusal offers does read it.
+    let o = lat([
+        "read",
+        file.to_str().unwrap(),
+        "LOCA",
+        "--csv",
+        "--recover-duplicate-headings",
+    ]);
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+    assert_eq!(stdout(&o), "LOCA_ID,LOCA_ID__2,LOCA_FDEP\nBH01,BH02,1.00\n");
+}
+
 // --- merge ------------------------------------------------------------------
 
 /// A base file and a revision of it: the revision changes PROJ P1's `PROJ_NAME`
@@ -1827,4 +1950,63 @@ fn excel_round_trip_reformats_numerics_by_default_and_no_format_numeric_opts_out
         raw_body.contains("523145.1\"") && !raw_body.contains("523145.100"),
         "--no-format-numeric should keep the raw value, unpadded: {raw_body}"
     );
+}
+
+#[test]
+fn excel_refuses_a_repeated_heading_and_the_flag_it_names_writes_the_workbook() {
+    let file = repeated_heading_file();
+    let xlsx = scratch().join("out.xlsx");
+    let o = lat(["excel", file.to_str().unwrap(), xlsx.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(6), "stderr: {}", stderr(&o));
+    assert_eq!(
+        stderr(&o),
+        "error: group 'LOCA' repeats the heading 'LOCA_ID' (AGS4 Rule 7), so it \
+         cannot be written as a worksheet: two columns would share one name. `lat \
+         fix --risky` renames the repeat, and --recover-duplicate-headings writes \
+         the workbook with the repeat suffixed __2.\n"
+    );
+    assert!(!xlsx.exists(), "a refused export wrote a workbook");
+
+    // The message named a flag `lat excel` did not take.
+    let o = lat([
+        "excel",
+        file.to_str().unwrap(),
+        xlsx.to_str().unwrap(),
+        "--recover-duplicate-headings",
+    ]);
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+    assert!(
+        stderr(&o).contains("(3 sheet(s), 3 row(s))"),
+        "{}",
+        stderr(&o)
+    );
+    // Read back: both columns are there, the second under its suffixed name,
+    // which is no AGS4 heading and so is named as the import drops it.
+    let back = scratch().join("back.ags");
+    let o = lat(["excel", xlsx.to_str().unwrap(), back.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+    assert!(stderr(&o).contains("LOCA_ID__2"), "{}", stderr(&o));
+    let body = std::fs::read_to_string(&back).unwrap();
+    assert!(
+        body.contains("\"HEADING\",\"LOCA_ID\",\"LOCA_FDEP\""),
+        "{body}"
+    );
+    assert!(body.contains("\"DATA\",\"BH01\",\"1.00\""), "{body}");
+}
+
+#[test]
+fn excel_missing_input_exits_3_in_both_directions() {
+    // A missing file is exit 3 on every verb. This one let the converter open
+    // it and reported the failure as a schema error, exit 6.
+    let dir = scratch();
+    for (input, output) in [("missing.ags", "out.xlsx"), ("missing.xlsx", "out.ags")] {
+        let (input, output) = (dir.join(input), dir.join(output));
+        let o = lat(["excel", input.to_str().unwrap(), output.to_str().unwrap()]);
+        assert_eq!(o.status.code(), Some(3), "stderr: {}", stderr(&o));
+        assert_eq!(
+            stderr(&o),
+            format!("error: {}: not found\n", input.display())
+        );
+        assert!(!output.exists());
+    }
 }

@@ -76,8 +76,16 @@ report (certify / pack / unpack / lock / unlock / excel) reject them.
     omit the group to list the file's group codes. Raw file cells (faithful to the
     bytes); `--csv` / `--json` are byte-identical to the Python `lat read`.
 
+    A group whose HEADING row names one heading twice (AGS4 Rule 7) cannot be
+    a table. It is listed, and refused (exit 6) when it is the group asked for;
+    the file's other groups read as usual.
+
     --csv                CSV output (RFC-4180 quoting) instead of the table
     --out <path>         write to <path> instead of stdout
+    --recover-duplicate-headings
+                         read a group that repeats a heading, each repeat
+                         suffixed `__2`, `__3`, …. This recovers the data; it
+                         does not repair the file (`lat fix --risky` does)
 
 ## fix <file>
 
@@ -248,6 +256,12 @@ report (certify / pack / unpack / lock / unlock / excel) reject them.
     --export             force AGS4 → Excel (else inferred from the output)
     --import             force Excel → AGS4
     --no-format-numeric  (import) leave numeric-looking columns as text
+    --recover-duplicate-headings
+                         (export) write a file holding a group that repeats a
+                         heading (AGS4 Rule 7), each repeat suffixed `__2`,
+                         `__3`, …, as `lat read` reads it. Without it such a
+                         file is refused (exit 6). This recovers the data; it
+                         does not repair the file (`lat fix --risky` does)
 
 ## Dictionary auto-selection
 

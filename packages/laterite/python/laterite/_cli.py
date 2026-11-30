@@ -1080,6 +1080,17 @@ def _run_read(args: argparse.Namespace) -> int:
         return 4
 
     order = raw["order"]
+    if args.group in raw["refused"]:
+        print(
+            f"error: group '{args.group}' repeats the heading "
+            f"'{raw['refused'][args.group]}' (AGS4 Rule 7), so it cannot be read "
+            "as a table: two columns would share one name. `lat fix --risky` "
+            "renames the repeat, and --recover-duplicate-headings reads the group "
+            "with the repeat suffixed __2; the other groups in this file read as "
+            "usual.",
+            file=sys.stderr,
+        )
+        return 6
     if args.group is None:
         if not order:
             print("note: no groups in the file", file=sys.stderr)
@@ -1233,7 +1244,14 @@ def _run_excel(args: argparse.Namespace) -> int:
             )
             return 5
     try:
-        if export:
+        if export and args.recover_duplicate_headings:
+            # The library's `to_excel` has no recovery option; the engine's
+            # bytes door does, and is what the binary's flag reaches.
+            xlsx, _ = _native.ags4_bytes_to_xlsx(
+                Path(args.input).read_bytes(), None, True
+            )
+            Path(args.output).write_bytes(xlsx)
+        elif export:
             laterite.to_excel(args.input, args.output)
         else:
             laterite.from_excel(
@@ -1242,6 +1260,20 @@ def _run_excel(args: argparse.Namespace) -> int:
                 format_numeric_columns=not args.no_format_numeric,
             )
     except Exception as e:
+        refused = _first_repeated_heading(args.input) if export else None
+        if refused is not None:
+            # The library says this in its own words and points at its own
+            # `fix(risky=True)`; a shell is owed the flags, as the binary gives.
+            group, heading = refused
+            print(
+                f"error: group '{group}' repeats the heading '{heading}' (AGS4 "
+                "Rule 7), so it cannot be written as a worksheet: two columns "
+                "would share one name. `lat fix --risky` renames the repeat, and "
+                "--recover-duplicate-headings writes the workbook with the repeat "
+                "suffixed __2.",
+                file=sys.stderr,
+            )
+            return 6
         print(f"error: {e}", file=sys.stderr)
         return 6
     print(
@@ -1249,6 +1281,17 @@ def _run_excel(args: argparse.Namespace) -> int:
         file=sys.stderr,
     )
     return 0
+
+
+def _first_repeated_heading(path: str) -> tuple[str, str] | None:
+    """The first group of the file that repeats a heading, with the heading, or
+    None where no group does or the file does not read. Asked only once an
+    export has failed, so a file that exports is read once."""
+    try:
+        refused = _native.read_groups_raw(path)["refused"]
+    except Exception:
+        return None
+    return next(iter(refused.items()), None)
 
 
 def _global_parent() -> _Parser:
@@ -1477,6 +1520,8 @@ def _build_parser() -> argparse.ArgumentParser:
     pe.add_argument(
         "--no-format-numeric", dest="no_format_numeric", action="store_true"
     )
+    # The binary's flag, by the name `lat read` gives it.
+    pe.add_argument("--recover-duplicate-headings", action="store_true")
 
     return p
 

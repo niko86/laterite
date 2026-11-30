@@ -901,11 +901,12 @@ class Ags4File:
             seen.add(heading)
         return None
 
-    def _file_refusal(self) -> Ags4Error | None:
-        """The refusal of the first group that cannot be a table, for a caller
-        that reads the whole file at once (``to_excel``)."""
-        for code in self.groups:
-            refusal = self._refusal(code)
+    def _file_refusal(self, groups: list[str] | None = None) -> Ags4Error | None:
+        """The refusal of the first of ``groups`` that cannot be a table (every
+        group of the file by default), for a caller that writes several groups
+        at once (``to_excel``). A name the file does not hold is not one."""
+        for code in self.groups if groups is None else groups:
+            refusal = self._refusal(code) if code in self else None
             if refusal is not None:
                 return refusal
         return None
@@ -1581,13 +1582,15 @@ class Ags4File:
         written from this handle's spec-correct [`bytes`][laterite.Ags4File.bytes], so it round-trips
         through [`from_excel`][laterite.from_excel] regardless of how the handle was read.
 
-        A file holding a group that cannot be a table (a HEADING row naming one
-        heading twice) is not written: this raises the [`Ags4Error`][laterite.Ags4Error]
-        [`table`][laterite.Ags4File.table] raises for that group, whichever
-        ``groups`` are asked for. ``fix(risky=True)`` renames the repeat."""
-        # The converter reads the whole file and refuses a repeated heading in
-        # words of its own, naming a recovery mode this method does not offer.
-        refusal = self._file_refusal()
+        A group that cannot be a table (a HEADING row naming one heading twice)
+        is not written: asked for, by name or by leaving ``groups`` out, it
+        raises the [`Ags4Error`][laterite.Ags4Error]
+        [`table`][laterite.Ags4File.table] raises for that group. Left out of
+        ``groups``, it does not stop the groups asked for.
+        ``fix(risky=True)`` renames the repeat."""
+        # The converter refuses a repeated heading in words of its own, naming
+        # a recovery mode this method does not offer.
+        refusal = self._file_refusal(groups)
         if refusal is not None:
             raise refusal
         # One FS-free pass over the spec-correct bytes — no temp file either way.
@@ -2673,9 +2676,11 @@ def to_excel(
     ``groups`` optionally fixes the sheet order (a subset or re-ordering of the
     file's groups); default is source order.
 
-    A file holding a group whose HEADING row names one heading twice is not
-    written: this raises the [`Ags4Error`][laterite.Ags4Error] that
-    [`Ags4File.table`][laterite.Ags4File.table] raises for that group. A path
+    A group whose HEADING row names one heading twice is not written: asked
+    for, by name or by leaving ``groups`` out, it raises the
+    [`Ags4Error`][laterite.Ags4Error] that
+    [`Ags4File.table`][laterite.Ags4File.table] raises for that group. Left out
+    of ``groups``, it does not stop the groups asked for. A path
     that cannot be opened raises the ``FileNotFoundError``
     [`read`][laterite.read] raises for it, and nothing is written."""
     if isinstance(source, Ags4File):
@@ -2693,7 +2698,7 @@ def to_excel(
             # more to see whether it holds one, so the group is named as
             # every other accessor names it.
             try:
-                refusal = read(path=p)._file_refusal()
+                refusal = read(path=p)._file_refusal(groups)
             except OSError as unreadable:
                 # A path that cannot be opened is what `read` says it is, not
                 # the converter's "schema error … No such file".

@@ -22,6 +22,11 @@ non-AGS tools, then back to a compliant `.ags`.
     summary prints to stderr; here the round-trip is proved by reading a group back
     out). On import, `--no-format-numeric` leaves numeric-looking columns as text.
 
+    A file holding a group whose `HEADING` row names one heading twice is not
+    exported (exit `6`): two columns would share a name. Repair it with
+    `lat fix --risky`, or pass `--recover-duplicate-headings` to write the
+    workbook as the file stands, with the repeat suffixed `__2`.
+
 === "Python"
 
     ```python
@@ -33,6 +38,9 @@ non-AGS tools, then back to a compliant `.ags`.
 
     `to_excel` / `from_excel` are the library face. Pass `groups=[...]` to export
     a subset, or `format_numeric_columns=False` on import to keep cells as text.
+    A group whose `HEADING` row names one heading twice raises `Ags4Error` when
+    it is among the groups written. Leave it out of `groups` and the others are
+    written; `fix(risky=True)` renames the repeat.
     See the [Python API](../reference/api.md).
 
 See also: [Read a group](./read-a-group.md) · [Build from frames](./build-from-frames.md)

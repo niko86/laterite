@@ -9,6 +9,9 @@ first, and consumers that walk `headings` positionally then read the survivor at
 looked fully populated and was wrong.
 
 Fatal by default now; the recovery mode suffixes the repeats so nothing is lost.
+
+Fatal for the group, not the file: `lat read` lists every group and prints the
+ones that read, and refuses only the group that repeats a heading (#1296).
 """
 
 import json
@@ -38,22 +41,26 @@ def dup_file(tmp_path):
     return p
 
 
-def test_read_groups_raw_refuses_a_duplicate_heading(dup_file):
-    with pytest.raises(ValueError, match="duplicate heading"):
-        _native.read_groups_raw(str(dup_file))
+def test_read_groups_raw_sets_a_duplicate_heading_group_aside(dup_file):
+    raw = _native.read_groups_raw(str(dup_file))
+    # Listed, because the file holds it; never handed back as rows.
+    assert raw["order"] == ["LOCA"]
+    assert raw["groups"] == {}
+    assert raw["refused"] == {"LOCA": "LOCA_ID"}
 
 
 def test_recovery_keeps_every_cell_in_its_own_column(dup_file):
     raw = _native.read_groups_raw(str(dup_file), True)
     g = raw["groups"]["LOCA"]
+    assert raw["refused"] == {}
     assert g["headings"] == ["LOCA_ID", "LOCA_GL", "LOCA_ID__2"]
     # The regression guard: positionally, both values survive.
     assert g["rows"] == [["FIRST", "1.00", "SECOND"]]
 
 
 def test_cli_read_refuses_then_recovers(dup_file, capsys):
-    assert _cli.main(["read", str(dup_file), "LOCA", "--json"]) != 0
-    assert "duplicate heading" in capsys.readouterr().err
+    assert _cli.main(["read", str(dup_file), "LOCA", "--json"]) == 6
+    assert capsys.readouterr().err == READ_REFUSAL
 
     assert (
         _cli.main(
@@ -70,6 +77,77 @@ def test_cli_read_refuses_then_recovers(dup_file, capsys):
     body = json.dumps(json.loads(capsys.readouterr().out))
     assert "LOCA_ID__2" in body
     assert "FIRST" in body and "SECOND" in body
+
+
+READ_REFUSAL = (
+    "error: group 'LOCA' repeats the heading 'LOCA_ID' (AGS4 Rule 7), so it "
+    "cannot be read as a table: two columns would share one name. `lat fix "
+    "--risky` renames the repeat, and --recover-duplicate-headings reads the "
+    "group with the repeat suffixed __2; the other groups in this file read as "
+    "usual.\n"
+)
+EXCEL_REFUSAL = (
+    "error: group 'LOCA' repeats the heading 'LOCA_ID' (AGS4 Rule 7), so it "
+    "cannot be written as a worksheet: two columns would share one name. `lat "
+    "fix --risky` renames the repeat, and --recover-duplicate-headings writes "
+    "the workbook with the repeat suffixed __2.\n"
+)
+PROJ = '"GROUP","PROJ"\r\n"HEADING","PROJ_ID"\r\n"UNIT",""\r\n"TYPE","ID"\r\n"DATA","P1"\r\n'
+
+
+@pytest.fixture
+def beside_file(tmp_path):
+    """A group that reads, then the one that repeats a heading."""
+    p = tmp_path / "beside.ags"
+    p.write_text(PROJ + "\r\n" + DUP, encoding="utf-8")
+    return p
+
+
+def test_cli_read_lists_every_group_and_prints_the_ones_that_read(
+    beside_file, tmp_path, capsys
+):
+    assert _cli.main(["read", str(beside_file)]) == 0
+    assert capsys.readouterr().out == "PROJ\nLOCA\n"
+    assert _cli.main(["read", str(beside_file), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == ["PROJ", "LOCA"]
+
+    # What the group reads as in a file of its own.
+    alone = tmp_path / "proj.ags"
+    alone.write_text(PROJ, encoding="utf-8")
+    for mode in ([], ["--json"], ["--csv"]):
+        assert _cli.main(["read", str(beside_file), "PROJ", *mode]) == 0
+        beside = capsys.readouterr().out
+        assert _cli.main(["read", str(alone), "PROJ", *mode]) == 0
+        assert beside == capsys.readouterr().out
+        assert beside
+
+    for mode in ([], ["--json"], ["--csv"]):
+        assert _cli.main(["read", str(beside_file), "LOCA", *mode]) == 6
+        refused = capsys.readouterr()
+        assert (refused.out, refused.err) == ("", READ_REFUSAL)
+
+    assert _cli.main(["read", str(beside_file), "ZZZZ"]) == 4
+    assert "(present: PROJ, LOCA)" in capsys.readouterr().err
+
+
+def test_cli_excel_refuses_then_the_flag_it_names_writes_the_workbook(
+    beside_file, tmp_path, capsys
+):
+    import laterite
+
+    out = tmp_path / "out.xlsx"
+    assert _cli.main(["excel", str(beside_file), str(out)]) == 6
+    assert capsys.readouterr().err == EXCEL_REFUSAL
+    assert not out.exists()
+
+    assert (
+        _cli.main(["excel", str(beside_file), str(out), "--recover-duplicate-headings"])
+        == 0
+    )
+    # Both groups, and the workbook the library writes from the same recovery.
+    assert laterite.from_excel(out).groups == ["PROJ", "LOCA"]
+    want, _ = _native.ags4_bytes_to_xlsx(beside_file.read_bytes(), None, True)
+    assert laterite.from_excel(out.read_bytes()).text == laterite.from_excel(want).text
 
 
 def test_a_clean_file_is_unaffected_by_the_flag(tmp_path):

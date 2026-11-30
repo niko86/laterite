@@ -242,14 +242,14 @@ EXCEL = {
     "Ags4File.to_excel(path)": lambda _, tmp: lat.read(text=TWICE).to_excel(
         tmp / "out.xlsx"
     ),
-    "Ags4File.to_excel(), a sound group asked for": lambda _, __: lat.read(
+    "Ags4File.to_excel(), the group asked for": lambda _, __: lat.read(
         text=TWICE
-    ).to_excel(groups=["PROJ"]),
+    ).to_excel(groups=["PROJ", "LOCA"]),
     "a handle read from a path": lambda path, _: lat.read(path).to_excel(),
     "to_excel(path)": lambda path, _: lat.to_excel(path),
     "to_excel(path, output)": lambda path, tmp: lat.to_excel(path, tmp / "out.xlsx"),
-    "to_excel(path, output, groups)": lambda path, tmp: lat.to_excel(
-        path, tmp / "out.xlsx", groups=["PROJ"]
+    "to_excel(path, output), the group asked for": lambda path, tmp: lat.to_excel(
+        path, tmp / "out.xlsx", groups=["LOCA"]
     ),
     "to_excel(text=)": lambda _, __: lat.to_excel(text=TWICE),
     "to_excel(data=, output)": lambda _, tmp: lat.to_excel(
@@ -269,6 +269,76 @@ def test_to_excel_refuses_the_file_in_the_same_words(door, tmp_path):
     assert refused.value.__cause__ is None
     assert refused.value.exit_code == 6
     # Refused before anything is written.
+    assert not (tmp_path / "out.xlsx").exists()
+
+
+# TWICE without the group that repeats a heading.
+SOUND = TWICE.replace(
+    TWICE[TWICE.index('"GROUP","LOCA"') : TWICE.index('"GROUP","TRAN"')], ""
+)
+
+# Every door that takes `groups`. Each takes the AGS4 text, the file holding it,
+# a directory to write in and the groups, and returns the workbook's bytes.
+GROUPS = {
+    "Ags4File.to_excel(groups=)": lambda text, _, __, groups: lat.read(
+        text=text
+    ).to_excel(groups=groups),
+    "Ags4File.to_excel(path, groups=)": lambda text, _, tmp, groups: (
+        lat.read(text=text).to_excel(tmp / "out.xlsx", groups=groups),
+        (tmp / "out.xlsx").read_bytes(),
+    )[1],
+    "a handle read from a path": lambda _, path, __, groups: lat.read(path).to_excel(
+        groups=groups
+    ),
+    "to_excel(path, groups=)": lambda _, path, __, groups: lat.to_excel(
+        path, groups=groups
+    ),
+    "to_excel(path, output, groups=)": lambda _, path, tmp, groups: (
+        lat.to_excel(path, tmp / "out.xlsx", groups=groups),
+        (tmp / "out.xlsx").read_bytes(),
+    )[1],
+    "to_excel(text=, groups=)": lambda text, _, __, groups: lat.to_excel(
+        text=text, groups=groups
+    ),
+    "to_excel(data=, output, groups=)": lambda text, _, tmp, groups: (
+        lat.to_excel(data=text.encode(), output=tmp / "out.xlsx", groups=groups),
+        (tmp / "out.xlsx").read_bytes(),
+    )[1],
+    "to_excel(handle, groups=)": lambda text, _, __, groups: lat.to_excel(
+        lat.read(text=text), groups=groups
+    ),
+}
+
+
+@pytest.mark.parametrize("door", GROUPS)
+def test_to_excel_writes_the_sound_groups_asked_for(door, tmp_path):
+    """The group that repeats a heading refused the export whichever groups
+    were asked for (#1296). Left out, it is nothing the export has to read."""
+
+    def workbook(text, name):
+        (tmp_path / name).mkdir()
+        path = tmp_path / name / "in.ags"
+        path.write_bytes(text.encode())
+        return lat.from_excel(
+            GROUPS[door](text, path, tmp_path / name, ["TRAN", "PROJ"])
+        )
+
+    written = workbook(TWICE, "twice")
+    # Exactly the groups asked for, in the order asked for.
+    assert written.groups == ["TRAN", "PROJ"]
+    # Cell for cell what they are in a file without the bad group beside them.
+    assert written.text == workbook(SOUND, "sound").text
+    assert written["PROJ"].to_dicts() == [{"PROJ_ID": "P1", "PROJ_NAME": "Demo"}]
+
+
+@pytest.mark.parametrize("door", GROUPS)
+def test_to_excel_refuses_the_group_when_it_is_asked_for(door, tmp_path):
+    path = tmp_path / "twice.ags"
+    path.write_bytes(TWICE.encode())
+    with pytest.raises(lat.Ags4Error, match=REFUSAL) as refused:
+        GROUPS[door](TWICE, path, tmp_path, ["PROJ", "LOCA"])
+    assert type(refused.value) is lat.Ags4Error
+    assert refused.value.exit_code == 6
     assert not (tmp_path / "out.xlsx").exists()
 
 

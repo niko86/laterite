@@ -9,11 +9,24 @@
 // The file still opens, its other groups read, and nothing that works on the
 // file's text (validate, fix, save) is touched.
 
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type Ags4File, Ags4Error, read, toExcel } from "../ts/index";
+import {
+  type Ags4File,
+  Ags4Error,
+  fromExcel,
+  read,
+  toExcel,
+} from "../ts/index";
 
 const q = (...cells: string[]) => cells.map((c) => `"${c}"`).join(",");
 
@@ -179,8 +192,12 @@ describe("a group that repeats a heading", () => {
     "Ags4File.toExcel()": () => read(undefined, { text: TWICE }).toExcel(),
     "Ags4File.toExcel(path)": (_, dir) =>
       read(undefined, { text: TWICE }).toExcel(join(dir, "out.xlsx")),
-    "Ags4File.toExcel(), a sound group asked for": () =>
-      read(undefined, { text: TWICE }).toExcel(undefined, { groups: ["PROJ"] }),
+    "Ags4File.toExcel(), the group asked for": () =>
+      read(undefined, { text: TWICE }).toExcel(undefined, {
+        groups: ["PROJ", "LOCA"],
+      }),
+    "toExcel(path, xlsxPath), the group asked for": (path, dir) =>
+      toExcel(path, join(dir, "out.xlsx"), { groups: ["LOCA"] }),
     "a handle read from a path": (path) => read(path).toExcel(),
     "toExcel(path)": (path) => toExcel(path),
     "toExcel(path, xlsxPath)": (path, dir) =>
@@ -204,6 +221,91 @@ describe("a group that repeats a heading", () => {
         expect((error as Ags4Error).message).toBe(REFUSAL);
         expect((error as Ags4Error).exitCode).toBe(6);
         // Refused before anything is written.
+        expect(existsSync(join(dir, "out.xlsx"))).toBe(false);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  // TWICE without the group that repeats a heading.
+  const SOUND = TWICE.replace(
+    TWICE.slice(
+      TWICE.indexOf(q("GROUP", "LOCA")),
+      TWICE.indexOf(q("GROUP", "TRAN")),
+    ),
+    "",
+  );
+
+  // Every door that takes `groups`. Each returns the workbook's bytes.
+  const GROUPS: Record<
+    string,
+    (text: string, path: string, dir: string, groups: string[]) => Uint8Array
+  > = {
+    "Ags4File.toExcel({ groups })": (text, _, __, groups) =>
+      read(undefined, { text }).toExcel(undefined, { groups }),
+    "Ags4File.toExcel(path, { groups })": (text, _, dir, groups) => {
+      read(undefined, { text }).toExcel(join(dir, "out.xlsx"), { groups });
+      return readFileSync(join(dir, "out.xlsx"));
+    },
+    "a handle read from a path": (_, path, __, groups) =>
+      read(path).toExcel(undefined, { groups }),
+    "toExcel(path, { groups })": (_, path, __, groups) =>
+      toExcel(path, undefined, { groups }),
+    "toExcel(path, xlsxPath, { groups })": (_, path, dir, groups) => {
+      toExcel(path, join(dir, "out.xlsx"), { groups });
+      return readFileSync(join(dir, "out.xlsx"));
+    },
+    "toExcel(bytes, { groups })": (text, _, __, groups) =>
+      toExcel(Buffer.from(text, "utf8"), undefined, { groups }),
+    "toExcel(bytes, xlsxPath, { groups })": (text, _, dir, groups) => {
+      toExcel(Buffer.from(text, "utf8"), join(dir, "out.xlsx"), { groups });
+      return readFileSync(join(dir, "out.xlsx"));
+    },
+  };
+
+  it.each(Object.keys(GROUPS))(
+    "%s writes the sound groups asked for",
+    (door) => {
+      // The group that repeats a heading refused the export whichever groups
+      // were asked for (#1296). Left out, it is nothing the export reads.
+      const top = mkdtempSync(join(tmpdir(), "lat-twice-"));
+      try {
+        const workbook = (text: string, name: string): string => {
+          const dir = join(top, name);
+          mkdirSync(dir);
+          const path = join(dir, "in.ags");
+          writeFileSync(path, text);
+          using back = read(
+            fromExcel(GROUPS[door]!(text, path, dir, ["TRAN", "PROJ"])),
+          );
+          // Exactly the groups asked for, in the order asked for.
+          expect(back.groups).toEqual(["TRAN", "PROJ"]);
+          return back.text;
+        };
+        // Cell for cell what they are without the bad group beside them.
+        const written = workbook(TWICE, "twice");
+        expect(written).toBe(workbook(SOUND, "sound"));
+        expect(written).toContain(q("DATA", "P1", "Demo"));
+      } finally {
+        rmSync(top, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.each(Object.keys(GROUPS))(
+    "%s refuses the group when it is asked for",
+    async (door) => {
+      const dir = mkdtempSync(join(tmpdir(), "lat-twice-"));
+      try {
+        const path = join(dir, "twice.ags");
+        writeFileSync(path, TWICE);
+        const error = await refusal(() =>
+          GROUPS[door]!(TWICE, path, dir, ["PROJ", "LOCA"]),
+        );
+        expect(error).toBeInstanceOf(Ags4Error);
+        expect((error as Ags4Error).message).toBe(REFUSAL);
+        expect((error as Ags4Error).exitCode).toBe(6);
         expect(existsSync(join(dir, "out.xlsx"))).toBe(false);
       } finally {
         rmSync(dir, { recursive: true, force: true });

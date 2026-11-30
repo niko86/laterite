@@ -208,6 +208,13 @@ pub struct ExcelArgs {
     /// (import only) leave numeric-looking columns as text, don't reformat them.
     #[arg(long)]
     pub no_format_numeric: bool,
+    /// (export only) write a file with duplicate headings (AGS4 Rule 7) instead
+    /// of refusing it, suffixing the repeats `__2`, `__3`, … so no column is
+    /// lost, as `lat read`'s flag of the same name reads it. The workbook is
+    /// deliberately NOT one that imports back to valid AGS4 — this recovers
+    /// data, it does not repair the file. To repair it, use `lat fix --risky`.
+    #[arg(long)]
+    pub recover_duplicate_headings: bool,
 }
 
 /// Dictionary + encoding flags shared by every file-consuming verb.

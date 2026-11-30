@@ -1104,6 +1104,10 @@ pub fn merge(
 /// `{"order":[...],"groups":{code:{"headings":[...],"rows":[[cell,...]]}}}`,
 /// straight from core's read codec (no typing), so `lat read --json` / `--csv`
 /// match the Rust binary and Python byte-for-byte (#430).
+///
+/// A group whose HEADING row repeats a name is listed in `order`, left out of
+/// `groups` and named in `refused` (`{code: heading}`), as the binary's own
+/// `read` sets it aside: the caller refuses that group, not the file.
 #[napi]
 #[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
 pub fn read_groups_raw(
@@ -1111,11 +1115,16 @@ pub fn read_groups_raw(
     recover_duplicate_headings: Option<bool>,
     truncate_excess_fields: Option<bool>,
 ) -> Result<String> {
-    let parsed = laterite_ags4_core::ags4_codec::read_ags4_with(
+    let read = laterite_ags4_core::ags4_codec::read_ags4_partial(
         Path::new(&path),
         read_opts_from(recover_duplicate_headings, truncate_excess_fields),
     )
     .map_err(|e| Error::from_reason(e.to_string()))?;
+    let parsed = read.sound();
+    let refused: Map<String, Value> = read
+        .refused()
+        .map(|(group, heading)| (group.to_string(), Value::from(heading)))
+        .collect();
     let mut groups = Map::new();
     for code in parsed.order() {
         if let Some(g) = parsed.get(code) {
@@ -1130,7 +1139,11 @@ pub fn read_groups_raw(
             groups.insert(code.clone(), Value::Object(gd));
         }
     }
-    let out = serde_json::json!({ "order": parsed.order(), "groups": Value::Object(groups) });
+    let out = serde_json::json!({
+        "order": read.order(),
+        "groups": Value::Object(groups),
+        "refused": Value::Object(refused),
+    });
     serde_json::to_string(&out).map_err(|e| Error::from_reason(e.to_string()))
 }
 

@@ -12,7 +12,7 @@
 //! snapshot to be named in this file — a new opaque return cannot be added
 //! without landing here first.
 
-use laterite_ags4_core::ags4_codec::AgsGroup;
+use laterite_ags4_core::ags4_codec::{AgsGroup, ReadOptions, read_ags4_bytes_partial};
 
 /// Takes the value by reference so the assertion binds to the type the API
 /// actually hands back, not to one written out here — an opaque type cannot be
@@ -32,4 +32,12 @@ fn row_cells_is_send_and_sync() {
         vec![vec!["P1".into()]],
     );
     assert_send_sync(&g.row_cells(0));
+}
+
+/// `PartialAgs4::refused`. A file with no groups is a read with none refused,
+/// and the iterator is the same type however many there are.
+#[test]
+fn refused_is_send_and_sync() {
+    let read = read_ags4_bytes_partial(b"", ReadOptions::default()).expect("an empty read");
+    assert_send_sync(&read.refused());
 }
