@@ -94,6 +94,9 @@
       {
         "text": "**Breaking:** `lat pack` and `lat lock` refuse a `--level` zstd does not have. A level above 22 went to zstd, which packed at 22 and exited 0, so `--level 999` succeeded at a level you did not ask for. Both verbs now exit 5 with an invalid-value message and write nothing, on the Rust binary, the wheel's `lat` and the Node `lat`. Every level zstd has still works: 1 to 22, `0` for zstd's own default, and a negative level, which is faster and compresses less. The guide now says so, and the Rust binary takes `--level -1` written with a space as the other two do. A script that passes a level above 22 needs one inside the range (#1275, #1283).",
         "breaking": true
+      },
+      {
+        "text": "**Python `read(xn=\"numeric\")` gives null for an `XN` cell that is not a finite number.** `nan`, `inf`, `infinity` and a literal too large to hold read as null, like `NP` or any other text in the cell, and as `u=\"numeric\"` now reads them. They used to read as a float NaN or infinity. `save()` still writes the cell as the file had it."
       }
     ],
     "deprecated": [],

@@ -149,3 +149,15 @@ def test_source_alias_accepts_xn():
     # the `source` alias is the same callable, so it takes xn= too.
     frac = lat.source(text=AGS, xn="numeric")["FRAC"]
     assert frac["FRAC_FI"].dtype == pl.Float64
+
+
+@pytest.mark.parametrize(
+    "value", ["nan", "NaN", "-nan", "inf", "-inf", "Infinity", "1e999", "-1e999"]
+)
+def test_numeric_gives_null_for_a_value_that_is_not_a_finite_number(value):
+    # A float cast reads these as numbers. In an XN cell they are text, like
+    # NP, and `u="numeric"` gives null for the same cells.
+    ags = lat.read(text=AGS.replace('"<0.1"', f'"{value}"'), xn="numeric")
+    assert ags["FRAC"]["FRAC_FI"].to_list() == [12.5, None, None]
+    # The cell is written back as the file had it.
+    assert f'"{value}"' in ags.text
