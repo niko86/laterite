@@ -36,6 +36,7 @@ import {
   dictRowsModes,
   rowOrderModes,
   codeCaseModes,
+  dateMismatchModes,
 } from "./native";
 import type { SkippedRewrite } from "./native";
 
@@ -96,6 +97,7 @@ function flagValueSets(): Record<string, readonly string[]> {
     "dict-rows": dictRowsModes(),
     "row-order": rowOrderModes(),
     "on-code-case": codeCaseModes(),
+    "on-date-mismatch": dateMismatchModes(),
   };
 }
 
@@ -160,6 +162,7 @@ const SPECS: Record<string, Spec> = {
       "in-place",
       "json",
       "on-code-case",
+      "on-date-mismatch",
       "recode",
       "risky",
     ],
@@ -169,6 +172,7 @@ const SPECS: Record<string, Spec> = {
       "encoding",
       "fix-out",
       "on-code-case",
+      "on-date-mismatch",
       "recode",
     ],
     positionals: ["<file>"],
@@ -776,6 +780,16 @@ function runFix(p: Parsed, json: boolean): number {
   if (!existsSync(file)) fail(`${file}: not found`, 3);
   const onCodeCase = codeCaseFlag(p);
   const recode = readRecode(p);
+  // `--on-date-mismatch`, checked against the engine's own modes (#1241), as
+  // `--on-code-case` is.
+  const dateSide = str(p.flags["on-date-mismatch"]) ?? "values";
+  const dateSides = dateMismatchModes();
+  if (!dateSides.includes(dateSide)) {
+    fail(
+      `--on-date-mismatch: unknown mode '${dateSide}' (${dateSides.join(", ")})`,
+      5,
+    );
+  }
   // Native `fixFile` directly (not the library `fix()`): the `--dict` custom overlay
   // (laterite-dev#568) is a CLI flag, not a public `FixOptions` knob — mirrors the uvx launcher,
   // which likewise reaches `_native.fix_file(dict_path=…)` past the library `fix()`.
@@ -793,6 +807,7 @@ function runFix(p: Parsed, json: boolean): number {
     !!p.flags["dict-replace"],
     onCodeCase,
     recode,
+    dateSide,
   );
   if (!r.ok) fail(r.error ?? "unknown error", r.exitCode);
   // Reuse `FixResult` so the one-line note is byte-identical to the library path.

@@ -82,7 +82,7 @@ report (certify / pack / unpack / lock / unlock / excel) reject them.
 ## fix <file>
 
     --risky              also apply the intent-guessing fixes (duplicate-heading
-                         rename, ambiguous dd/mm date canonicalisation, smart-
+                         rename, date rewrites that need a guess, smart-
                          quote→ASCII). Default: the SAFE fixes only.
     --in-place           overwrite the source file in place
     --fix-out <path>     write the repaired file to <path>
@@ -106,6 +106,21 @@ report (certify / pack / unpack / lock / unlock / excel) reject them.
                           refused (exit 5). A rewrite giving two rows one KEY is
                           not made: that set is left as written and named in a
                           "left ... as written" line, not counted as residual
+    --on-date-mismatch <SIDE> a DT column whose values do not follow the UNIT
+                          it declares, judged as a whole column:
+                          values    rewrite the values into the declared format
+                                    (default). Every value in one other form:
+                                    one fix for the column, safe when each
+                                    reads one way only, --risky when day and
+                                    month cannot be told apart. Only some
+                                    values off: --risky converts each readable
+                                    one on its own
+                          unit      rewrite the UNIT to declare the values as
+                                    they stand, and list the new unit in the
+                                    UNIT group when it is missing. Needs
+                                    --risky (exit 5 without it) and a column
+                                    whose every value shares one form
+                          A value that is no real date is never changed
 
 ## diff <a> <b>
 

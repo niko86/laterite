@@ -183,7 +183,7 @@ flowchart LR
 
 ## Where it shows up
 
-- The fix engine (`repo:OBSERVATIONS.md#o-46` non-UTF-8; the risky/safe tier now per-value — unambiguous datetimes canonicalise by default).
+- The fix engine (`repo:OBSERVATIONS.md#o-46` non-UTF-8; the risky/safe tier for a date is decided by its whole column — a column whose every value shares one other form and reads with certainty is rewritten by default, see [[O-62]]).
 - Cross-surface parity: value-domain gates complement the finding-verdict [[parity-model]] and the I/O-form [[modality-register]].
 - CI: Rust properties run in the `coverage`/`rust` jobs; Python properties + `pyrage` interop in the `python`/`coverage` jobs (a real `age` oracle, hard dev-dep, not `importorskip`).
 

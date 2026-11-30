@@ -93,7 +93,7 @@
       "setCell": 198,
       "sequence": 4
     },
-    "difference_shapes": 5,
+    "difference_shapes": 6,
     "count_differences": 0
   },
   "not_covered": {
@@ -171,7 +171,7 @@
         "FYI (Related to Rule 16)"
       ],
       "python_only": [],
-      "states": 216,
+      "states": 214,
       "triage": "O-61",
       "why": "the seed's undefined SAMP_TYPE value is one letter-case away from a code its ABBR declares, so laterite adds a did-you-mean FYI beside the Rule 16 error both engines raise. python-ags4 has no such suggestion. It sits on the value, not on the state, so it rides along with every other difference the state has",
       "example": "add-row-LLPL"
@@ -186,6 +186,17 @@
       "triage": "O-61 + O-52",
       "why": "the seed's undefined SAMP_TYPE value is one letter-case away from a code its ABBR declares, so laterite adds a did-you-mean FYI beside the Rule 16 error both engines raise. python-ags4 has no such suggestion. It sits on the value, not on the state, so it rides along with every other difference the state has; a child row whose parent KEY cells are all empty claims no parent, so laterite DECLINES the parentage check and says so at the warning tier. python-ags4 reports nothing, for the reason O-52 documents: the all-empty key matches the parent's UNIT pseudo-row through its merge",
       "example": "seq-add-row-then-blank-its-key"
+    },
+    {
+      "rust_only": [
+        "FYI (Related to Rule 16)",
+        "FYI (Related to Rule 8)"
+      ],
+      "python_only": [],
+      "states": 2,
+      "triage": "O-61 + O-62",
+      "why": "the seed's undefined SAMP_TYPE value is one letter-case away from a code its ABBR declares, so laterite adds a did-you-mean FYI beside the Rule 16 error both engines raise. python-ags4 has no such suggestion. It sits on the value, not on the state, so it rides along with every other difference the state has; the state leaves TRAN_DATE holding a value that does not follow the UNIT its column declares, so beside the Rule 8 error both engines raise, laterite adds its one-per-column note saying what the column looks like as a whole. python-ags4 has no check whose subject is the column. It sits on the column, not on the state, so it rides along with every other difference the state has",
+      "example": "set-TRAN-0-TRAN_DATE-arbitrary-text"
     },
     {
       "rust_only": [],
@@ -9202,7 +9213,8 @@
         "AGS Format Rule 10c",
         "AGS Format Rule 16",
         "AGS Format Rule 8",
-        "FYI (Related to Rule 16)"
+        "FYI (Related to Rule 16)",
+        "FYI (Related to Rule 8)"
       ],
       "python_rules": [
         "AGS Format Rule 10c",
@@ -9213,7 +9225,8 @@
         "AGS Format Rule 10c": 1,
         "AGS Format Rule 16": 2,
         "AGS Format Rule 8": 2,
-        "FYI (Related to Rule 16)": 2
+        "FYI (Related to Rule 16)": 2,
+        "FYI (Related to Rule 8)": 1
       },
       "python_rule_counts": {
         "AGS Format Rule 10c": 1,
@@ -9222,10 +9235,11 @@
       },
       "difference": {
         "rust_only": [
-          "FYI (Related to Rule 16)"
+          "FYI (Related to Rule 16)",
+          "FYI (Related to Rule 8)"
         ],
         "python_only": [],
-        "triage": "O-61"
+        "triage": "O-61 + O-62"
       }
     },
     {
@@ -9290,7 +9304,8 @@
         "AGS Format Rule 10c",
         "AGS Format Rule 16",
         "AGS Format Rule 8",
-        "FYI (Related to Rule 16)"
+        "FYI (Related to Rule 16)",
+        "FYI (Related to Rule 8)"
       ],
       "python_rules": [
         "AGS Format Rule 10c",
@@ -9301,7 +9316,8 @@
         "AGS Format Rule 10c": 1,
         "AGS Format Rule 16": 2,
         "AGS Format Rule 8": 2,
-        "FYI (Related to Rule 16)": 2
+        "FYI (Related to Rule 16)": 2,
+        "FYI (Related to Rule 8)": 1
       },
       "python_rule_counts": {
         "AGS Format Rule 10c": 1,
@@ -9310,10 +9326,11 @@
       },
       "difference": {
         "rust_only": [
-          "FYI (Related to Rule 16)"
+          "FYI (Related to Rule 16)",
+          "FYI (Related to Rule 8)"
         ],
         "python_only": [],
-        "triage": "O-61"
+        "triage": "O-61 + O-62"
       }
     },
     {

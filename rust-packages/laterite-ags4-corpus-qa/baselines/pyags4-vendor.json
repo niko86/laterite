@@ -2,7 +2,7 @@
   "schema": 1,
   "dict_version": "auto",
   "file_count": 83,
-  "finding_count": 953,
+  "finding_count": 957,
   "summary": {
     "clean": 1,
     "findings": 79,
@@ -4233,9 +4233,37 @@
         },
         {
           "rule": "FYI (Related to Rule 8)",
+          "line": 15,
+          "group": "LOCA",
+          "field_index": 9,
+          "severity": "fyi"
+        },
+        {
+          "rule": "FYI (Related to Rule 8)",
+          "line": 24,
+          "group": "SAMP",
+          "field_index": 6,
+          "severity": "fyi"
+        },
+        {
+          "rule": "FYI (Related to Rule 8)",
           "line": 25,
           "group": "SAMP",
           "field_index": 9,
+          "severity": "fyi"
+        },
+        {
+          "rule": "FYI (Related to Rule 8)",
+          "line": 32,
+          "group": "HDPH",
+          "field_index": 4,
+          "severity": "fyi"
+        },
+        {
+          "rule": "FYI (Related to Rule 8)",
+          "line": 32,
+          "group": "HDPH",
+          "field_index": 5,
           "severity": "fyi"
         }
       ]

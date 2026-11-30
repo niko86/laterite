@@ -7,7 +7,7 @@
 use crate::boundary::{WasmOptions, decode_opts};
 use crate::resolve::{resolve_dict_override, resolve_encoding};
 use laterite_ags4_parse::parse_bytes;
-use laterite_ags4_validator::fixes::{Recode, compute_recode_fix};
+use laterite_ags4_validator::fixes::{DateMismatchMode, Recode, compute_recode_fix};
 use laterite_ags4_validator::{CheckOptions, CodeRewrite, WorldScope, check_parsed_with_dict};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -28,10 +28,19 @@ pub(crate) struct FixOptions {
     on_code_case: Option<String>,
     /// `{heading: {fromCode: toCode}}` — caller-named code rewrites.
     recode: Option<Recode>,
+    /// `"values"` (default) | `"unit"`, parsed by the engine's `FromStr` like
+    /// `on_code_case`.
+    on_date_mismatch: Option<String>,
 }
 
 impl WasmOptions for FixOptions {
-    const KEYS: &'static [&'static str] = &["dictVersion", "encoding", "onCodeCase", "recode"];
+    const KEYS: &'static [&'static str] = &[
+        "dictVersion",
+        "encoding",
+        "onCodeCase",
+        "recode",
+        "onDateMismatch",
+    ];
     const WHAT: &'static str = "fix options";
 }
 
@@ -41,6 +50,10 @@ impl FixOptions {
             on_code_case: self.on_code_case.as_deref().unwrap_or("keep").parse()?,
             recode: self.recode.take().unwrap_or_default(),
         })
+    }
+
+    fn date_mismatch(&self) -> Result<DateMismatchMode, String> {
+        self.on_date_mismatch.as_deref().unwrap_or("values").parse()
     }
 }
 
@@ -62,6 +75,12 @@ export interface FixOptions {
    *  `onCodeCase`. A heading the file does not type `PA`, or a code it does
    *  not use, throws. */
   recode?: Record<string, Record<string, string>>;
+  /** Which way a `DT` column that disagrees with its declared UNIT is settled.
+   *  `"values"` (default) offers rewrites of the values into the declared
+   *  format. `"unit"` offers no value rewrite and, for a column whose every
+   *  value shares one form, one risky `rewrite_datetime_unit` fix that changes
+   *  the UNIT to declare the values as they stand. */
+  onDateMismatch?: "values" | "unit";
 }
 "#;
 
@@ -88,16 +107,21 @@ extern "C" {
 /// would give two rows one KEY is left out of it. Throws only on the caller's
 /// own mistake — an unknown option or mode, or a `recode` the file cannot
 /// honour — since those are arguments to correct, not a file to give up on.
+///
+/// `onDateMismatch: "unit"` (#1241) swaps the date rewrites for the fixes that
+/// change a column's UNIT instead; each is risky, under Rule 8.
 #[wasm_bindgen]
 pub fn compute_fixes(data: &[u8], opts: Option<FixOptionsJs>) -> Result<FixesJs, JsError> {
     console_error_panic_hook::set_once();
     let mut o: FixOptions = decode_opts(opts.map(JsValue::from)).map_err(|m| JsError::new(&m))?;
     let rewrite = o.rewrite().map_err(|m| JsError::new(&m))?;
+    let dates = o.date_mismatch().map_err(|m| JsError::new(&m))?;
     let fixes = compute_fixes_core(
         data,
         o.dict_version.as_deref(),
         o.encoding.as_deref(),
         &rewrite,
+        dates,
     )
     .map_err(|m| JsError::new(&m))?;
     let serializer = serde_wasm_bindgen::Serializer::json_compatible();
@@ -124,6 +148,7 @@ fn compute_fixes_core(
     dict_version: Option<&str>,
     encoding_label: Option<&str>,
     rewrite: &CodeRewrite,
+    dates: DateMismatchMode,
 ) -> Result<Vec<laterite_ags4_validator::fixes::Fix>, String> {
     let Ok(dict_over) = resolve_dict_override(dict_version) else {
         return Ok(Vec::new());
@@ -154,7 +179,8 @@ fn compute_fixes_core(
         return Ok(Vec::new());
     };
     let dict = laterite_ags4_validator::dict::Dictionary::bundled(dv);
-    let mut fixes = laterite_ags4_validator::fixes::compute_fixes(&parsed, &found, dict);
+    let mut fixes =
+        laterite_ags4_validator::fixes::compute_fixes_directed(&parsed, &found, dict, dates);
     if rewrite.is_requested() {
         let planned = compute_recode_fix(&parsed, dict, rewrite).map_err(|e| e.to_string())?;
         fixes.extend(planned.fix);
@@ -237,7 +263,7 @@ export interface Fix {
       | "rename_duplicate_heading" | "insert_tran_dlim" | "insert_tran_rcon"
       | "reformat_numeric" | "canonicalize_datetime" | "normalize_typography"
       | "pad_short_row" | "quote_unquoted_row" | "trim_abbreviation"
-      | "recode_abbreviation" | "remove_duplicate_row";
+      | "recode_abbreviation" | "remove_duplicate_row" | "rewrite_datetime_unit";
   label: string;
   /** The exact rule label (`"AGS Format Rule 8"`, …), for cross-linking back to
    *  the finding it resolves. */
@@ -249,7 +275,9 @@ export interface Fix {
   /** EMPTY for the byte-level kinds (`normalize_crlf`, `strip_bom`), which
    *  operate on the whole document rather than a span. On a
    *  `recode_abbreviation` or `remove_duplicate_row` fix, an edit spanning a
-   *  whole line with an empty `replacement` removes that line. */
+   *  whole line with an empty `replacement` removes that line. On a
+   *  `rewrite_datetime_unit` fix, an edit at the end of a line whose
+   *  `replacement` starts with a line break adds the row that follows it. */
   edits: SpanEdit[];
 }
 "#
@@ -283,8 +311,14 @@ mod tests {
         dict_version: Option<&str>,
         encoding_label: Option<&str>,
     ) -> Vec<laterite_ags4_validator::fixes::Fix> {
-        compute_fixes_core(data, dict_version, encoding_label, &CodeRewrite::default())
-            .expect("no rewrite, nothing to refuse")
+        compute_fixes_core(
+            data,
+            dict_version,
+            encoding_label,
+            &CodeRewrite::default(),
+            DateMismatchMode::Values,
+        )
+        .expect("no rewrite, nothing to refuse")
     }
 
     /// One delivery: ABBR declares `Undisturbed` and `UNDISTURBED` under
@@ -300,7 +334,83 @@ mod tests {
         \"DATA\",\"1\",\"Undisturbed\"\r\n\"DATA\",\"2\",\"UNDISTURBED\"\r\n";
 
     fn rewrite(mut opts: FixOptions) -> Result<Vec<laterite_ags4_validator::fixes::Fix>, String> {
-        compute_fixes_core(CASE_PAIR, Some("4.1.1"), None, &opts.rewrite()?)
+        compute_fixes_core(
+            CASE_PAIR,
+            Some("4.1.1"),
+            None,
+            &opts.rewrite()?,
+            DateMismatchMode::Values,
+        )
+    }
+
+    /// LOCA with two day-first dates under an ISO UNIT, and a UNIT group that
+    /// lists only the ISO one. Invented IDs and dates.
+    const DAY_FIRST: &[u8] = b"\"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\"LOCA_STAR\"\r\n\
+        \"UNIT\",\"\",\"yyyy-mm-dd\"\r\n\"TYPE\",\"ID\",\"DT\"\r\n\
+        \"DATA\",\"ZH001\",\"18/02/2009\"\r\n\"DATA\",\"ZH002\",\"25/12/2010\"\r\n\r\n\
+        \"GROUP\",\"UNIT\"\r\n\"HEADING\",\"UNIT_UNIT\",\"UNIT_DESC\"\r\n\
+        \"UNIT\",\"\",\"\"\r\n\"TYPE\",\"X\",\"X\"\r\n\"DATA\",\"yyyy-mm-dd\",\"d\"\r\n";
+
+    fn dated(opts: &FixOptions) -> Result<Vec<laterite_ags4_validator::fixes::Fix>, String> {
+        compute_fixes_core(
+            DAY_FIRST,
+            None,
+            None,
+            &CodeRewrite::default(),
+            opts.date_mismatch()?,
+        )
+    }
+
+    #[test]
+    fn on_date_mismatch_picks_which_side_of_a_date_column_moves() {
+        use laterite_ags4_validator::FixKind;
+        use laterite_ags4_validator::fixes::FixRisk;
+        // #1241. Default: one safe fix rewrites the whole column.
+        let values = dated(&FixOptions::default()).expect("computes");
+        let v: Vec<_> = values
+            .iter()
+            .filter(|f| f.kind == FixKind::CanonicalizeDatetime)
+            .collect();
+        assert_eq!(v.len(), 1, "{values:?}");
+        assert_eq!((v[0].risk, v[0].edits.len()), (FixRisk::Safe, 2));
+        let text = String::from_utf8(apply_fixes_core(DAY_FIRST, None, &values).expect("applies"))
+            .expect("utf-8");
+        assert!(
+            text.contains("\"2009-02-18\"") && text.contains("\"2010-12-25\""),
+            "{text}"
+        );
+
+        // "unit": no value moves; one risky fix changes the UNIT and lists it.
+        let unit = dated(&FixOptions {
+            on_date_mismatch: Some("unit".into()),
+            ..Default::default()
+        })
+        .expect("computes");
+        assert!(!unit.iter().any(|f| f.kind == FixKind::CanonicalizeDatetime));
+        let u: Vec<_> = unit
+            .iter()
+            .filter(|f| f.kind == FixKind::RewriteDatetimeUnit)
+            .collect();
+        assert_eq!(u.len(), 1, "{unit:?}");
+        assert_eq!(u[0].risk, FixRisk::Risky);
+        let text = String::from_utf8(apply_fixes_core(DAY_FIRST, None, &unit).expect("applies"))
+            .expect("utf-8");
+        assert!(text.contains("\"UNIT\",\"\",\"dd/mm/yyyy\""), "{text}");
+        assert!(text.contains("\"18/02/2009\""), "{text}");
+        assert!(
+            text.ends_with("\"DATA\",\"dd/mm/yyyy\",\"Day month year\"\r\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_bad_date_mismatch_mode_is_refused_by_name() {
+        let e = dated(&FixOptions {
+            on_date_mismatch: Some("flip".into()),
+            ..Default::default()
+        })
+        .expect_err("refused");
+        assert!(e.contains("values, unit"), "{e}");
     }
 
     #[test]

@@ -20,9 +20,22 @@
       },
       {
         "text": "**Python `read(..., u=\"numeric\")` reads `TYPE U` columns as numbers.** A `U` column is always numeric, but it was only ever read as text, so depths and coordinates declared `U` sorted as text and a comparison such as `WHERE LOCA_FDEP > 10` failed in `.sql()`. The new option casts every column the file declares `U` to `Float64` across the handle, and a value that does not parse becomes null. It is separate from `xn=\"numeric\"` and the two are independent. The default is unchanged: `U` stays text, because `12.50` and `12.5` state different accuracy and a float cannot tell them apart. `save()` still writes each cell as the file had it. Python only for now."
+      },
+      {
+        "text": "**`fix` repairs dates in any declared format, a whole column at a time.** A date column was only repaired when its UNIT was ISO, so ISO dates under a UNIT of `dd/mm/yyyy` got no fix at all. The UNIT the column declares is now the reference, whatever format it names. When every value in the column is written in one other form and each reads one way only, one safe fix rewrites them all, reported as a single `canonicalize_datetime` that names the column, the count and the format. When day and month cannot be told apart (`05/06/2009`), the column is rewritten only with `risky`, reading each day-first. A value that is no real date, such as `2009-18-02`, is never changed."
+      },
+      {
+        "text": "**`fix` can change a date column's UNIT instead of its values.** `on_date_mismatch=\"unit\"` (`onDateMismatch: \"unit\"` in Node and the browser, `lat fix --on-date-mismatch unit`) keeps the values and rewrites the UNIT to declare them, adding the new unit to the `UNIT` group when it is not listed so that no Rule 15 finding is left. It is a risky fix reported as `rewrite_datetime_unit`: it needs `risky`, it applies only when every value in the column shares one form, and it removes nothing. The default, `\"values\"`, is the behaviour described above."
+      },
+      {
+        "text": "**Validation says what is wrong with a date column as a whole.** With FYIs on, each date column that does not follow its UNIT gets one note under `FYI (Related to Rule 8)`: every value shares another form, or day and month cannot be told apart, or only some values are off and how many. The note says what a fix would do. The Rule 8 errors are unchanged, one per value, so error counts stay as they were."
       }
     ],
     "changed": [
+      {
+        "text": "**Breaking:** plain `fix` no longer rewrites a lone odd date. A single day-first value such as `18/02/2009` among ISO dates in an ISO column used to be rewritten by `fix()` with no options. A column where only some values are off is now left for you to look at, and each readable odd value is converted only with `risky=True` (`{ risky: true }`, `lat fix --risky`). Pass that to get the old result. A column whose every value is off in the same way is still repaired by plain `fix`. In the browser, `compute_fixes` now offers such a value as a risky fix instead of a safe one.",
+        "breaking": true
+      },
       {
         "text": "**`merge`'s `type_promoted` and `type_widened` messages name the column.** `lat merge` prints a warning as its kind and message, so these two said a type had changed without saying where. The message now includes the group and heading, as `LOCA.LOCA_FDEP`. The `group` and `heading` fields are unchanged; code that compares the whole message text will see the difference."
       },

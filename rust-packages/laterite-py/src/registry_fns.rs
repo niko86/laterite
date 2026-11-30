@@ -205,6 +205,16 @@ fn registry_code_case_modes() -> Vec<String> {
         .collect()
 }
 
+/// The `on_date_mismatch` values fix accepts, in declaration order —
+/// `["values", "unit"]` (#1241), from `DateMismatchMode::ALL` for the same reason.
+#[pyfunction]
+fn registry_date_mismatch_modes() -> Vec<String> {
+    laterite_ags4_validator::DateMismatchMode::ALL
+        .iter()
+        .map(|m| m.as_str().into())
+        .collect()
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(registry_groups_json, m)?)?;
     m.add_function(wrap_pyfunction!(registry_ancestor_chain, m)?)?;
@@ -219,5 +229,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(registry_dict_rows_modes, m)?)?;
     m.add_function(wrap_pyfunction!(registry_row_order_modes, m)?)?;
     m.add_function(wrap_pyfunction!(registry_code_case_modes, m)?)?;
+    m.add_function(wrap_pyfunction!(registry_date_mismatch_modes, m)?)?;
     Ok(())
 }

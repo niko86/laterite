@@ -58,6 +58,8 @@ _DICT_ROWS_CHOICES = tuple(_native.registry_dict_rows_modes())
 _ROW_ORDER_CHOICES = tuple(_native.registry_row_order_modes())
 #: The `--on-code-case` modes, from `CodeCaseMode::ALL` in laterite-ags4-reference (#1010).
 _CODE_CASE_CHOICES = tuple(_native.registry_code_case_modes())
+#: The `--on-date-mismatch` modes, from `DateMismatchMode::ALL` in laterite-ags4-validator (#1241).
+_DATE_MISMATCH_CHOICES = tuple(_native.registry_date_mismatch_modes())
 
 #: Encoding labels the surface census resolves on every launcher. Mirrors
 #: `ENCODING_PROBES` in `commands/census.rs`; `test_census_probe_lists_agree` pins
@@ -487,6 +489,7 @@ def _run_fix(args: argparse.Namespace) -> int:
         dict_replace=args.dict_replace,
         on_code_case=args.on_code_case,
         recode=recode,
+        on_date_mismatch=args.on_date_mismatch,
     )
     if not r.get("ok"):
         print(f"error: {r.get('error')}", file=sys.stderr)
@@ -1153,6 +1156,12 @@ def _build_parser() -> argparse.ArgumentParser:
         default="keep",
     )
     pf.add_argument("--recode", dest="recode")
+    pf.add_argument(
+        "--on-date-mismatch",
+        dest="on_date_mismatch",
+        choices=_DATE_MISMATCH_CHOICES,
+        default="values",
+    )
 
     pdf = sub.add_parser("diff", add_help=False, parents=[gp, dp])
     pdf.add_argument("file")

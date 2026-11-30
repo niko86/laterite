@@ -175,11 +175,18 @@ what will change before anything is rewritten. Each fix carries its `kind`, the
 `rule` it answers, the `line` and a `risk`. And because `apply_fixes` takes the
 ledger back, you can hand it a **subset**: whatever the user actually ticked.
 
-`compute_fixes(bytes, { dictVersion?, encoding?, onCodeCase?, recode? })` takes
-its settings as one options object. `onCodeCase: "standard"` and `recode` ask
-for an ABBR code rewrite, with the same meaning as on `merge`. It comes back as
-one safe `recode_abbreviation` fix. A set whose rewrite would give two rows the
-same KEY is left as written.
+`compute_fixes(bytes, { dictVersion?, encoding?, onCodeCase?, recode?, onDateMismatch? })`
+takes its settings as one options object. `onCodeCase: "standard"` and `recode`
+ask for an ABBR code rewrite, with the same meaning as on `merge`. It comes back
+as one safe `recode_abbreviation` fix. A set whose rewrite would give two rows
+the same KEY is left as written.
+
+`onDateMismatch` says which side moves when a date column does not follow the
+UNIT it declares. The default, `"values"`, offers rewrites of the values into
+the declared format. `"unit"` offers no value rewrite and, for a column whose
+every value shares one form, one risky `rewrite_datetime_unit` fix that changes
+the UNIT instead. [Fix a dirty file](../cookbook/fix-a-dirty-file.md#dates)
+has the full table.
 
 Notice what repair does _not_ do. Rule 4 is gone; Rules 13/14/15/16/17 remain,
 because those are the mandatory catalogs this fragment never had and no repair

@@ -164,7 +164,7 @@ pub fn check(parsed: &ParsedFile, found: &mut impl Sink) {
                     Check::Yn => !matches!(v, "Y" | "N" | "y" | "n"),
                     Check::Dms => !is_dms(v),
                     Check::T => !is_elapsed_time(v, unit),
-                    Check::Dt => !structural_dt_match(v, unit) || !dt_semantic_ok(v, unit),
+                    Check::Dt => !dt_conforms(v, unit),
                     Check::Id | Check::Skip => unreachable!(),
                 };
                 if bad {
@@ -340,6 +340,13 @@ fn is_join_key(standard: &Dictionary, file_dict: &FileDict, code: &str, heading:
                 .heading(g, heading)
                 .is_some_and(|h| is_key(&h.status))
     })
+}
+
+/// Rule 8's whole verdict on one DT value. `super::date_columns` asks it too, so
+/// the column note and the date repairs can only ever call a value odd that
+/// Rule 8 itself reports.
+pub(super) fn dt_conforms(value: &str, unit: &str) -> bool {
+    structural_dt_match(value, unit) && dt_semantic_ok(value, unit)
 }
 
 fn unit_hint(chk: &Check, unit: &str) -> String {
@@ -704,6 +711,15 @@ fn lex_unit_value(unit: &str, value: &str) -> Option<DtFields> {
 /// `y/m/d/h/s/+/literal` grammar. `O-31` (empty UNIT) and `O-33`
 /// (pandas bound) still apply.
 fn dt_semantic_ok(value: &str, unit: &str) -> bool {
+    dt_moment(value, unit).is_some_and(in_pandas_range)
+}
+
+/// The moment `value` names when read through `unit`, with every field the
+/// UNIT does not ask for at its default. `None` when the value does not lex
+/// against the UNIT or names no real date or time. Apart from
+/// [`dt_semantic_ok`] so a date repair can check that a rewritten value reads
+/// back as the moment it was written from.
+pub(super) fn dt_moment(value: &str, unit: &str) -> Option<chrono::NaiveDateTime> {
     use chrono::NaiveDate;
 
     // Strip TZ from both sides — the offset (`Z(+hh:mm)`) is not
@@ -712,9 +728,7 @@ fn dt_semantic_ok(value: &str, unit: &str) -> bool {
     let u = unit.trim();
     let u_base = u.split_once('Z').map_or(u, |(a, _)| a);
 
-    let Some(f) = lex_unit_value(u_base, base) else {
-        return false;
-    };
+    let f = lex_unit_value(u_base, base)?;
 
     // Range checks. NaiveDate::from_ymd_opt rejects invalid (year,
     // month, day) combinations including leap-year edges; bounding
@@ -729,16 +743,14 @@ fn dt_semantic_ok(value: &str, unit: &str) -> bool {
     let second = f.second.unwrap_or(0);
 
     if hour > 23 || minute > 59 || second > 60 {
-        return false;
+        return None;
     }
 
     // Clamp leap-second to 59 for the chrono build (NaiveTime's range
     // is 0-59); the leap-second tolerance is already validated above.
     let s_for_build = second.min(59);
 
-    NaiveDate::from_ymd_opt(year, month, day)
-        .and_then(|d| d.and_hms_opt(hour, minute, s_for_build))
-        .is_some_and(in_pandas_range)
+    NaiveDate::from_ymd_opt(year, month, day).and_then(|d| d.and_hms_opt(hour, minute, s_for_build))
 }
 
 // The nDP / nSCI / nSF expected forms come from the AGS type-system leaf —

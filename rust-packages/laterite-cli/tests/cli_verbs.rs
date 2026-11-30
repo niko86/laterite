@@ -972,6 +972,75 @@ fn fix_on_code_case_and_recode_rewrite_and_skip_what_would_collide() {
 }
 
 #[test]
+fn fix_on_date_mismatch_picks_which_side_of_a_date_column_moves() {
+    // #1241: two day-first dates under an ISO UNIT. By default the values are
+    // rewritten; `unit` (with --risky) rewrites the UNIT and lists it instead.
+    let dir = scratch();
+    let src = dir.join("dates.ags");
+    let text = "\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\"\r\n\"UNIT\",\"\"\r\n\
+         \"TYPE\",\"ID\"\r\n\"DATA\",\"P1\"\r\n\r\n\"GROUP\",\"LOCA\"\r\n\
+         \"HEADING\",\"LOCA_ID\",\"LOCA_STAR\"\r\n\"UNIT\",\"\",\"yyyy-mm-dd\"\r\n\
+         \"TYPE\",\"ID\",\"DT\"\r\n\"DATA\",\"ZH001\",\"18/02/2009\"\r\n\
+         \"DATA\",\"ZH002\",\"25/12/2010\"\r\n\r\n\"GROUP\",\"UNIT\"\r\n\
+         \"HEADING\",\"UNIT_UNIT\",\"UNIT_DESC\"\r\n\"UNIT\",\"\",\"\"\r\n\
+         \"TYPE\",\"X\",\"X\"\r\n\"DATA\",\"yyyy-mm-dd\",\"d\"\r\n";
+    std::fs::write(&src, text).unwrap();
+    let run = |extra: &[&str], name: &str| {
+        let out = dir.join(name);
+        let mut args = vec![
+            "fix",
+            src.to_str().unwrap(),
+            "--fix-out",
+            out.to_str().unwrap(),
+        ];
+        args.extend(extra);
+        let o = lat(&args);
+        let written = std::fs::read_to_string(&out).unwrap_or_default();
+        (o, written)
+    };
+    let kinds = |o: &std::process::Output| -> Vec<String> {
+        let v: Value = serde_json::from_str(&stdout(o)).unwrap();
+        v["applied"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["kind"].as_str().unwrap().to_string())
+            .collect()
+    };
+
+    let (o, values) = run(&["--json"], "values.ags");
+    assert_eq!(kinds(&o), ["canonicalize_datetime"]);
+    assert_eq!(
+        values,
+        text.replace("18/02/2009", "2009-02-18")
+            .replace("25/12/2010", "2010-12-25")
+    );
+
+    let (o, unit) = run(
+        &["--json", "--risky", "--on-date-mismatch", "unit"],
+        "unit.ags",
+    );
+    assert_eq!(kinds(&o), ["rewrite_datetime_unit"]);
+    assert_eq!(
+        unit,
+        text.replace(
+            "\"UNIT\",\"\",\"yyyy-mm-dd\"",
+            "\"UNIT\",\"\",\"dd/mm/yyyy\""
+        ) + "\"DATA\",\"dd/mm/yyyy\",\"Day month year\"\r\n"
+    );
+
+    // Usage errors are lat's exit 5: the unit side without --risky, which
+    // could do nothing, and a side clap does not know. Neither writes a file.
+    let (o, written) = run(&["--on-date-mismatch", "unit"], "refused.ags");
+    assert_eq!(o.status.code(), Some(5), "stderr: {}", stderr(&o));
+    assert!(stderr(&o).contains("risky"), "{}", stderr(&o));
+    assert_eq!(written, "");
+    let (o, _) = run(&["--on-date-mismatch", "flip"], "bad.ags");
+    assert_eq!(o.status.code(), Some(5), "stderr: {}", stderr(&o));
+    assert!(stderr(&o).contains("--on-date-mismatch"), "{}", stderr(&o));
+}
+
+#[test]
 fn merge_dict_rows_prune_drops_the_restating_rows() {
     // Both deliveries restate a standard heading in DICT and declare one the
     // merged file never carries — the #1011 shape. `keep` (the default) writes

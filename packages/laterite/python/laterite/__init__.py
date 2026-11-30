@@ -211,6 +211,12 @@ RowOrderMode = Literal["input", "key"]
 #: warning either way. Matches the engine's `CodeCaseMode`.
 CodeCaseMode = Literal["keep", "standard"]
 
+#: Which way [`fix`][laterite.fix] settles a ``DT`` column whose values do not
+#: follow the UNIT it declares: ``"values"`` (the default — rewrite the values
+#: into the declared format) or ``"unit"`` (rewrite the UNIT to declare the values
+#: as they stand; needs ``risky=True``). Matches the engine's `DateMismatchMode`.
+DateMismatchMode = Literal["values", "unit"]
+
 
 def _row_order_arg(row_order: str) -> str:
     """Refuse an unknown ``row_order`` as a ``ValueError`` before any work — the
@@ -1443,20 +1449,23 @@ class Ags4File:
         encoding: str | None = None,
         recode: Mapping[str, Mapping[str, str]] | None = None,
         on_code_case: CodeCaseMode = "keep",
+        on_date_mismatch: DateMismatchMode = "values",
     ) -> Ags4File:
         """Repair this file and return a new, repaired [`Ags4File`][laterite.Ags4File] — the fluent
         transform, so ``read(path).fix().validate().save(out)`` reads as one chain.
         The **safe** mechanical fixes (CRLF / BOM / embedded-CR / short-row pad /
-        numeric reformat / TRAN delimiter+concatenator rows / whitespace trimmed off
-        an otherwise-defined abbreviation) are applied; ``risky=True``
-        also applies the intent-guessing ones (duplicate-heading rename, datetime
-        canonicalisation, typography). ``only`` / ``exclude`` restrict which rules'
+        numeric reformat / a date column rewritten into its declared format when
+        every value reads with certainty / TRAN delimiter+concatenator rows /
+        whitespace trimmed off an otherwise-defined abbreviation) are applied;
+        ``risky=True`` also applies the intent-guessing ones (duplicate-heading
+        rename, date rewrites that need a guess, typography). ``only`` / ``exclude`` restrict which rules'
         fixes are applied — rule labels from [`fixable_rules`][laterite.fixable_rules]
         (the risk gate still applies, so a rule whose only fix is risky needs
         ``risky=True`` even when named in ``only``). ``dict_version`` / ``encoding``
         override the edition / source encoding — ``encoding`` defaults to the one this
         handle was [`read`][laterite.read] with, so a cp1252 file is re-read as cp1252.
-        ``recode`` / ``on_code_case`` rewrite ABBR codes on request, as on the free
+        ``recode`` / ``on_code_case`` rewrite ABBR codes on request, and
+        ``on_date_mismatch`` picks which side of a date column moves, as on the free
         [`fix`][laterite.fix]. The same engine the browser fix UI uses.
 
         Non-destructive — the source on disk is untouched; persist the repaired handle
@@ -1481,6 +1490,7 @@ class Ags4File:
             encoding=encoding if encoding is not None else self._encoding,
             recode=recode,
             on_code_case=on_code_case,
+            on_date_mismatch=on_date_mismatch,
         )
         repaired = read(
             data=report.bytes, backend=self._backend, xn=self._xn, u=self._u
@@ -3393,17 +3403,19 @@ def fix(
     out: str | os.PathLike[str] | None = None,
     recode: Mapping[str, Mapping[str, str]] | None = None,
     on_code_case: CodeCaseMode = "keep",
+    on_date_mismatch: DateMismatchMode = "values",
 ) -> FixResult:
     """Mechanically repair an existing AGS4 file and return a [`FixResult`][laterite.FixResult].
 
     The same fix engine the browser uses, run headless: ``source`` is anything
     [`read`][laterite.read] accepts (path / file-like / bytes / AGS4 text), or name the input
     explicitly with one of the ``path`` / ``text`` / ``data`` doors. The **safe**
-    fixes (CRLF / BOM / embedded-CR / short-row pad / numeric reformat / the TRAN
-    delimiter+concatenator rows / whitespace trimmed off an otherwise-defined
-    abbreviation) are always applied; ``risky=True`` also applies the
-    intent-guessing ones (duplicate-heading rename, ``dd/mm`` datetime
-    canonicalisation, smart-quote→ASCII typography). The repaired bytes are
+    fixes (CRLF / BOM / embedded-CR / short-row pad / numeric reformat / a date
+    column rewritten into its declared format when every value reads with
+    certainty / the TRAN delimiter+concatenator rows / whitespace trimmed off an
+    otherwise-defined abbreviation) are always applied; ``risky=True`` also
+    applies the intent-guessing ones (duplicate-heading rename, date rewrites
+    that need a guess, smart-quote→ASCII typography). The repaired bytes are
     re-validated, so [`FixResult.findings`][laterite.FixResult.findings] is what could **not** be
     mechanically fixed.
 
@@ -3427,8 +3439,8 @@ def fix(
             file against. ``None`` derives it from the file's ``TRAN_AGS``.
         encoding: Override the source's text encoding. ``None`` auto-detects.
         risky: When ``True``, also apply the intent-guessing fixes (duplicate-heading
-            rename, datetime canonicalisation, typography) on top of the always-on
-            safe set. Defaults to ``False``.
+            rename, date rewrites that need a guess, typography) on top of the
+            always-on safe set. Defaults to ``False``.
         only: If given, apply *only* the fixes for these AGS Format Rule labels
             (the labels from [`fixable_rules`][laterite.fixable_rules]); fixes for
             other rules are left for you to handle.
@@ -3459,6 +3471,21 @@ def fix(
             [`FixResult.skipped`][laterite.FixResult.skipped], and the rest of the
             file is still fixed. ``fix`` never chooses a spelling itself — the
             "did you mean" codes in the Rule 16 FYIs are suggestions only.
+        on_date_mismatch: Which side moves when a ``DT`` column's values do not
+            follow the UNIT it declares. ``"values"`` (default) rewrites the
+            values into the declared format, whatever format that is, judging
+            the column as a whole. When every non-blank value shares one other
+            form and each reads with certainty, one safe fix rewrites them all.
+            When they share one form but day and month cannot be told apart,
+            nothing is rewritten without ``risky=True``, which reads each
+            day-first. When only some values are off, nothing is rewritten
+            without ``risky=True``, which converts each readable odd value on
+            its own. A value that is no real date is never changed. ``"unit"``
+            rewrites the UNIT cell to declare the values as they stand instead,
+            and lists the new unit in the ``UNIT`` group when it is missing. It
+            needs ``risky=True``, applies only to a column whose every value
+            shares one form, and offers nothing on any other column. These are
+            rule ``"8"`` repairs for ``only`` / ``exclude``.
 
     Returns:
         FixResult: The repaired UTF-8 ``bytes``, the residual ``findings`` that the
@@ -3470,8 +3497,11 @@ def fix(
         TypeError: If both ``in_place=True`` and ``out`` are given.
         ValueError: If ``only`` / ``exclude`` name a rule that is not fixable, or
             if ``recode`` / ``on_code_case="standard"`` is asked for while ``only``
-            leaves out rule ``"16"`` or ``exclude`` names it.
-        BadDictError: ``on_code_case`` is not ``"keep"`` or ``"standard"``, or a
+            leaves out rule ``"16"`` or ``exclude`` names it, or if
+            ``on_date_mismatch="unit"`` is asked for without ``risky=True`` or
+            while ``only`` leaves out rule ``"8"`` or ``exclude`` names it.
+        BadDictError: ``on_code_case`` is not ``"keep"`` or ``"standard"``,
+            ``on_date_mismatch`` is not ``"values"`` or ``"unit"``, or a
             ``recode`` entry names a heading the file does not type ``PA`` or a
             code it does not use there.
         Ags4Error: If ``in_place=True`` but the source is not a path (so there is
@@ -3492,6 +3522,20 @@ def fix(
             "fix(): recode= / on_code_case='standard' ask for an ABBR code rewrite, "
             'which is a rule "16" repair, but only= / exclude= leave rule "16" out'
         )
+    if on_date_mismatch == "unit":
+        # Both would otherwise return the file untouched with no word why.
+        if not risky:
+            raise ValueError(
+                "fix(): on_date_mismatch='unit' changes a UNIT to match its values, "
+                "which is a risky fix: pass risky=True as well"
+            )
+        if (only is not None and "8" not in only) or (
+            exclude is not None and "8" in exclude
+        ):
+            raise ValueError(
+                "fix(): on_date_mismatch='unit' is a rule \"8\" repair, but "
+                'only= / exclude= leave rule "8" out'
+            )
     p, txt, raw = _resolve_source(source, path=path, text=text, data=data)
     res = raise_for(
         _native.fix_file(
@@ -3509,6 +3553,7 @@ def fix(
                 if recode is None
                 else {h: dict(codes) for h, codes in recode.items()}
             ),
+            on_date_mismatch=on_date_mismatch,
         )
     )
     by_rule: dict[str, list[dict]] = json.loads(res["findings_json"])

@@ -54,6 +54,7 @@
           "--in-place": false,
           "--json": false,
           "--on-code-case": true,
+          "--on-date-mismatch": true,
           "--recode": true,
           "--risky": false,
           "<file>": true
@@ -137,6 +138,10 @@
         "fix --on-code-case": [
           "keep",
           "standard"
+        ],
+        "fix --on-date-mismatch": [
+          "unit",
+          "values"
         ],
         "merge --dict-rows": [
           "keep",
@@ -233,6 +238,7 @@
           "--in-place": false,
           "--json": false,
           "--on-code-case": true,
+          "--on-date-mismatch": true,
           "--recode": true,
           "--risky": false,
           "<file>": true
@@ -317,6 +323,10 @@
         "fix --on-code-case": [
           "keep",
           "standard"
+        ],
+        "fix --on-date-mismatch": [
+          "unit",
+          "values"
         ],
         "merge --dict-rows": [
           "keep",
@@ -413,6 +423,7 @@
           "--in-place": false,
           "--json": false,
           "--on-code-case": true,
+          "--on-date-mismatch": true,
           "--recode": true,
           "--risky": false,
           "<file>": true
@@ -497,6 +508,10 @@
         "fix --on-code-case": [
           "keep",
           "standard"
+        ],
+        "fix --on-date-mismatch": [
+          "unit",
+          "values"
         ],
         "merge --dict-rows": [
           "keep",

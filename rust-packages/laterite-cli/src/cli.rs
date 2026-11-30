@@ -21,6 +21,7 @@ use std::path::PathBuf;
 use clap::builder::TypedValueParser; // for `.map()` on PossibleValuesParser
 use clap::{ArgGroup, Args, Parser, Subcommand};
 use laterite_ags4_merge::{CodeCaseMode, DictRows, MissingTranMode, RowOrder, TypeClashMode};
+use laterite_ags4_validator::DateMismatchMode;
 
 /// The known subcommand names — the `main` default-subcommand pre-scan uses this
 /// to decide whether a bare `lat <file>` should have `validate` spliced in.
@@ -274,8 +275,8 @@ pub struct FixArgs {
     /// Machine-readable report of what was repaired (JSON).
     #[arg(long)]
     pub json: bool,
-    /// Also apply the intent-guessing fixes (duplicate-heading rename, ambiguous
-    /// dd/mm date canonicalisation, smart-quote→ASCII).
+    /// Also apply the intent-guessing fixes (duplicate-heading rename, date
+    /// rewrites that need a guess, smart-quote→ASCII).
     #[arg(long)]
     pub risky: bool,
     /// Overwrite the source file in place.
@@ -312,6 +313,28 @@ pub struct FixArgs {
     /// type PA, or a code it does not use, is refused.
     #[arg(long, value_name = "PATH")]
     pub recode: Option<PathBuf>,
+    /// A DT column whose values do not follow the UNIT it declares:
+    ///
+    ///   values — rewrite the values into the declared format (default). One
+    ///            fix for the column when every value shares one other form:
+    ///            safe when each reads with certainty, --risky when day and
+    ///            month cannot be told apart. When only some values are off,
+    ///            --risky converts each readable one on its own.
+    ///   unit   — rewrite the UNIT to declare the values as they stand, and
+    ///            list the new unit in the UNIT group when it is missing.
+    ///            Needs --risky, and a column whose every value shares one
+    ///            form; nothing is offered on any other column.
+    ///
+    /// A value that is no real date is never changed. The allowed values are
+    /// projected from `DateMismatchMode::ALL`.
+    #[arg(
+        long,
+        value_name = "SIDE",
+        default_value = "values",
+        value_parser = clap::builder::PossibleValuesParser::new(DateMismatchMode::ALL.map(|m| m.as_str()))
+            .map(|s| s.parse::<DateMismatchMode>().expect("clap restricted the value")),
+    )]
+    pub on_date_mismatch: DateMismatchMode,
 }
 
 #[derive(Args)]

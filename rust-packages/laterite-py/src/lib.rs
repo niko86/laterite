@@ -41,7 +41,7 @@ use laterite_ags4_core::index::{Sidecar as CoreSidecar, TierCoverage};
 use laterite_ags4_validator::findings::{Severity, Target};
 use laterite_ags4_validator::{
     CheckOptions, CodeRewrite, DictVersion, Dictionary, Findings, Fix, FixError, SkippedRewrite,
-    ValidatorError, WorldScope, fix_document_recoding, overlay,
+    ValidatorError, WorldScope, fix_document_directed, overlay,
 };
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -705,7 +705,15 @@ fn fix_core(
     dict_bytes: Option<&[u8]>,
     dict_replace: bool,
     rewrite: (&str, laterite_ags4_validator::fixes::Recode),
+    on_date_mismatch: &str,
 ) -> Result<FixCoreOut, (i32, String, String)> {
+    // Refused in the engine's own words, as `on_code_case` is below (#1241).
+    let on_date_mismatch: laterite_ags4_validator::DateMismatchMode = on_date_mismatch
+        .parse()
+        .map_err(|m: String| (5, "bad_args".to_string(), m))?;
+    if let Some(why) = on_date_mismatch.refusal(include_risky) {
+        return Err((5, "bad_args".to_string(), why.to_string()));
+    }
     // Parsed like merge's `on_code_case`, so an unknown token is refused in
     // the same words on both verbs (#1024).
     let rewrite = CodeRewrite {
@@ -760,14 +768,21 @@ fn fix_core(
     opts.include_fyi = false;
     opts.check_files = false;
     opts.encoding = enc;
-    let out = fix_document_recoding(&raw, &opts, include_risky, only, exclude, &rewrite).map_err(
-        |e| match e {
-            FixError::Validator(e) => map_err(&e),
-            // A recode naming what the file does not have is the caller's
-            // argument — `bad_args`, as merge's is.
-            FixError::Recode(e) => (5, "bad_args".to_string(), e.to_string()),
-        },
-    )?;
+    let out = fix_document_directed(
+        &raw,
+        &opts,
+        include_risky,
+        only,
+        exclude,
+        &rewrite,
+        on_date_mismatch,
+    )
+    .map_err(|e| match e {
+        FixError::Validator(e) => map_err(&e),
+        // A recode naming what the file does not have is the caller's
+        // argument — `bad_args`, as merge's is.
+        FixError::Recode(e) => (5, "bad_args".to_string(), e.to_string()),
+    })?;
     Ok((
         out.fixed,
         out.residual,
@@ -797,7 +812,7 @@ type FixCoreOut = (
 /// un-fixable input returns the same `{ok:false, …}` shape as `run_check`, so
 /// the Python layer raises the mapped exception.
 #[pyfunction]
-#[pyo3(signature = (path=None, text=None, data=None, dict_version=None, encoding=None, include_risky=false, only=None, exclude=None, dict_path=None, dict_bytes=None, dict_replace=false, on_code_case="keep", recode=None))]
+#[pyo3(signature = (path=None, text=None, data=None, dict_version=None, encoding=None, include_risky=false, only=None, exclude=None, dict_path=None, dict_bytes=None, dict_replace=false, on_code_case="keep", recode=None, on_date_mismatch="values"))]
 #[allow(clippy::too_many_arguments)]
 // PyO3 boundary: owns the deserialized input
 #[allow(clippy::needless_pass_by_value)]
@@ -816,6 +831,7 @@ fn fix_file<'py>(
     dict_replace: bool,
     on_code_case: &str,
     recode: Option<laterite_ags4_validator::fixes::Recode>,
+    on_date_mismatch: &str,
 ) -> PyResult<Bound<'py, PyDict>> {
     let exclude = exclude.unwrap_or_default();
     match fix_core(
@@ -831,6 +847,7 @@ fn fix_file<'py>(
         dict_bytes.as_deref(),
         dict_replace,
         (on_code_case, recode.unwrap_or_default()),
+        on_date_mismatch,
     ) {
         Err((code, kind, msg)) => err_dict(py, code, &kind, &msg),
         Ok((bytes, residual, applied, dv, res, risky_available, skipped)) => {

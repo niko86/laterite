@@ -1071,12 +1071,15 @@ test("Fix tab offers a RISKY datetime canonicalisation for a non-ISO DT cell", a
   // datetime.ags has TRAN_DATE = "05/06/2020" in a yyyy-mm-dd column — a Rule 8
   // miss the fixer rewrites to ISO. Both components are ≤ 12 and differ, so the
   // dd/mm reading is a genuine guess → RISKY, landing in the opt-in section, not
-  // fix-all-safe. (An unambiguous date like 18/08/2020 would be safe-by-default.)
+  // fix-all-safe. (A column whose every date reads one way only, like a lone
+  // 18/08/2020, would be safe-by-default.)
   await page
     .locator('input[type="file"]')
     .setInputFiles(fixture("datetime.ags"));
   await tab(page, "Fix").click();
-  await expect(page.getByText(/Canonicalise datetime/)).toBeVisible();
+  await expect(
+    page.getByText(/Rewrite the 1 date in TRAN\.TRAN_DATE/),
+  ).toBeVisible();
   await expect(page.getByText(/2020-06-05/).first()).toBeVisible();
 });
 

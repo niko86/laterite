@@ -1,0 +1,9 @@
+whole column: ['2009-02-18', '2010-12-25']
+   safe - Rewrite the 2 dates in LOCA.LOCA_STAR from dd/mm/yyyy to yyyy-mm-dd (Rule 8)
+declared dd/mm/yyyy: ['18/02/2009', '25/12/2010']
+lone odd value: ['2009-02-17', '18/02/2009', '2009-02-19'] risky available: 1
+  with risky:   ['2009-02-17', '2009-02-18', '2009-02-19']
+day or month? ['05/06/2009', '01/02/2010']
+  with risky:  ['2009-06-05', '2010-02-01']
+unit instead: ['05/06/2009', '01/02/2010']
+   Change the UNIT of LOCA.LOCA_STAR from "yyyy-mm-dd" to "dd/mm/yyyy" to match its 2 values, and list it in the UNIT group (Rule 8)

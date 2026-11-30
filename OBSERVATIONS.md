@@ -1016,6 +1016,64 @@ O-N below is an internal decision or behavioural note, not for external circulat
   the caller names the rewrite (`recode`, `on_code_case="standard"`,
   [[O-58]]).
 
+### O-62 [VARIANCE] A DT column that does not follow its declared UNIT gets one laterite-originated FYI (Related to Rule 8) per column, and its repair is judged by the column; python-ags4 reports each value and has no such check
+- **Observed** (#1241): Rule 8 reports a `DT` value that does not follow
+  the UNIT its column declares, and it reports each value on its own line.
+  A column of forty dates written `dd/mm/yyyy` under a UNIT of `yyyy-mm-dd`
+  is forty errors, and so is a column where one value in forty is off. The
+  two need different answers: the first is one disagreement about the
+  column, which either side could settle, and the second is a value to
+  look at. Nothing in the findings tells them apart, and nothing says
+  whether a value such as `05/06/2009` can be read without guessing which
+  number is the day.
+- **Spec** (`spec:AGS4-4.2-2025.pdf §4.1.1 Rule 8`): values are to be
+  presented in the units and type the group's UNIT and TYPE rows describe.
+  A date that does not follow its UNIT is a breach, and the rule is about
+  each value. It says nothing about summarising a column or about how a
+  departure is to be repaired.
+- **python-ags4** (`check.py::rule_8`): one finding per failing row, the
+  same as laterite's for an ISO UNIT ([[O-38]] covers the non-ISO UNITs it
+  cannot judge). It has no check whose subject is the column.
+- **Assessment**: both engines are right to report each value. The gap is
+  the reading of the column, which is what decides whether a repair is
+  mechanical, a guess, or a person's call. That is a reading aid and never
+  a judgement on the file, so it belongs in the opt-in FYI tier.
+- **Upstream-reportable**: **[NO]** — an additive laterite advisory, not a
+  python-ags4 defect or a spec ambiguity.
+- **Our decision** (#1241): with FYIs on, emit one `FYI (Related to Rule
+  8)` per `DT` column with at least one value that fails Rule 8, on the
+  group's UNIT row, never one per value and none on a column Rule 8 passes.
+  The declared UNIT is the reference whatever format it names, and blanks
+  are not judged. Three variants. Every non-blank value shares one other
+  form and each reads with certainty (a day above 12, a day equal to its
+  month, a year-first form, or a spelled month): the note says a fix
+  rewrites the values, and that the UNIT can be changed instead. Every
+  value shares one other form but day and month cannot be told apart in at
+  least one of them: the note says so, counts them, and says a plain fix
+  leaves the column. Anything else (some values follow the UNIT, the odd
+  ones differ among themselves, or one is no real date): the note counts
+  the odd values by form and leaves them for review. A column whose UNIT
+  is empty ([[O-31]]), carries a timezone, or names no full date is out of
+  scope and gets no note. Rule 8's own errors are unchanged, one per
+  value, so error counts and the python-ags4 parity set do not move. The
+  label is the one [[O-59]] introduced, so `laterite.compat` withholds it
+  and dual validation sees no new label; the parity classifier reads
+  labels and not messages, so it files a rust-only `FYI (Related to Rule
+  8)` under [[O-59]] whichever of the two raised it.
+- **The repairs follow the same reading** (#1241): `fix` rewrites a
+  uniform column in one fix, all or nothing, safe when every value reads
+  with certainty and risky (reading each day-first) when any does not. A
+  column that is not uniform gets nothing safe; with the risky fixes on,
+  each odd value that reads as a date is converted on its own. One value
+  is never used as evidence for another. A value that is no real date is
+  never changed, and a rewrite that would lose something (a time under a
+  date-only UNIT) is not offered. `on_date_mismatch="unit"` settles a
+  uniform column the other way, as a risky fix: the UNIT cell is rewritten
+  to declare the values as they stand, and the new unit is added to the
+  `UNIT` group when it is not listed, so no Rule 15 finding is left. This
+  tightened released behaviour: a lone day-first value in an ISO column
+  used to be rewritten by a plain `fix` and now needs the risky fixes.
+
 ## Post-V8 — #422 quote-aware universal-newline line splitting
 
 ### O-47 [NOTE] Quote-aware universal-newline parsing (#422): a lone-CR terminator now splits into rows + Rule 2a (converging with python), an embedded CR/LF stays in-field + Rule 6 (diverging)

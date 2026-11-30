@@ -49,6 +49,15 @@
       "rules": [
         "FYI (Related to Rule 16)"
       ]
+    },
+    {
+      "observation": "O-62",
+      "side": "ours",
+      "text": "python-ags4 reports the value that does not match and stops there. We also say what the date column looks like as a whole: whether every value is written another way, whether day and month can be told apart, or how many values are off, and what a fix would do about it. The error stands either way.",
+      "states": 2,
+      "rules": [
+        "FYI (Related to Rule 8)"
+      ]
     }
   ]
 }

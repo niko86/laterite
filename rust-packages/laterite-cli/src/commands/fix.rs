@@ -6,7 +6,7 @@
 use std::process::exit;
 
 use laterite_ags4_validator::{
-    CheckOptions, CodeRewrite, FixError, SkippedRewrite, findings, fix_document_recoding,
+    CheckOptions, CodeRewrite, FixError, SkippedRewrite, findings, fix_document_directed,
 };
 use laterite_cliutil::{Spinner, write_atomic};
 use serde_json::json;
@@ -43,6 +43,12 @@ pub fn run(args: &FixArgs, json: bool, quiet: bool) -> ! {
         recode: read_recode(args.recode.as_deref()),
         on_code_case: args.on_code_case,
     };
+    // A usage error, before the file is read: the unit direction offers only
+    // risky fixes, so without --risky it could do nothing.
+    if let Some(why) = args.on_date_mismatch.refusal(args.risky) {
+        eprintln!("error: {why}");
+        exit(5);
+    }
     let path = args.file.as_path();
     let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("file");
     let spinner = Spinner::start(&format!("fixing {name}..."), quiet);
@@ -55,7 +61,15 @@ pub fn run(args: &FixArgs, json: bool, quiet: bool) -> ! {
             exit(3);
         }
     };
-    let outcome = match fix_document_recoding(&raw, &opts, args.risky, None, &[], &rewrite) {
+    let outcome = match fix_document_directed(
+        &raw,
+        &opts,
+        args.risky,
+        None,
+        &[],
+        &rewrite,
+        args.on_date_mismatch,
+    ) {
         Ok(o) => o,
         Err(FixError::Validator(e)) => {
             drop(spinner);
