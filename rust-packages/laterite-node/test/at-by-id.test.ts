@@ -424,14 +424,18 @@ describe("at() — a value no group carrying the key has a row for (#1246)", () 
     expect(message).toMatch(/, and 5 more$/);
   });
 
-  it("does not find a value of another type", () => {
-    // LOCA_ID reads as text, so no row can equal a number.
+  it("does not find a value of another type", async () => {
+    // LOCA_ID reads as text and no cell of it reads as the number 5. The text
+    // value beside it still selects its rows: the engine used to refuse the
+    // whole filter, because it could not read `BH01` as a number.
     using ags = read(undefined, { text: AGS });
     const warn = spyOnWarnings();
-    ags.at("LOCA", ["BH01", 5]);
+    const sub = ags.at("LOCA", ["BH01", 5]);
     expect(warned(warn)).toEqual([
       expect.stringMatching(/1 of 2 values.*: 5$/),
     ]);
+    expect((await sub.table("LOCA")).map((r) => r.LOCA_ID)).toEqual(["BH01"]);
+    expect(await sub.table("SAMP")).toHaveLength(2);
   });
 
   it("does not throw under strict for a null, and names only the rest", () => {
@@ -544,4 +548,198 @@ describe("at(…, { by: '_id' }) — the same check on row identity", () => {
     expect(await sub.table("SAMP")).toEqual([]);
     expect(warn).not.toHaveBeenCalled();
   });
+});
+
+/** A LOCA whose key column is declared `agsType` and holds `cells`, each row
+ * told apart by its LOCA_FDEP. */
+const keyed = (agsType: string, ...cells: string[]): string =>
+  [
+    q("GROUP", "LOCA"),
+    q("HEADING", "LOCA_ID", "LOCA_FDEP"),
+    q("UNIT", "", "m"),
+    q("TYPE", agsType, "2DP"),
+    ...cells.map((cell, row) => q("DATA", cell, `${row}.00`)),
+    "",
+  ].join("\r\n");
+
+const depths = async (sub: { table(code: string): Promise<unknown[]> }) =>
+  (await sub.table("LOCA")).map((r) => (r as { LOCA_FDEP: number }).LOCA_FDEP);
+
+describe("at() — the check and the filter are one comparison", () => {
+  // The filter read a text cell as a number when the value given was one, and
+  // the check compared the cell itself: it reported a value not found while
+  // the filter returned its row, and `{ strict: true }` threw for a row that
+  // was there.
+  it.each(["ID", "U", "XN", "X"])(
+    "finds a number in a text key column typed %s, as the filter does",
+    async (agsType) => {
+      using ags = read(undefined, {
+        text: keyed(agsType, "101", "12.50", "7"),
+      });
+      const warn = spyOnWarnings();
+      for (const [value, row] of [
+        [101, 0],
+        [101n, 0],
+        [12.5, 1],
+        [7, 2],
+      ] as const) {
+        const sub = ags.at("LOCA", [value], { strict: true });
+        expect(await depths(sub)).toEqual([row]);
+      }
+      expect(warn).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["2DP", [7, 7n, "7", "7.0", " 7 "]],
+    ["0DP", [7, 7n, "7", "7.0", " 7 "]],
+  ] as const)(
+    "finds a value given in another form in a key column typed %s",
+    async (agsType, values) => {
+      using ags = read(undefined, { text: keyed(agsType, "101", "7") });
+      const warn = spyOnWarnings();
+      for (const value of values) {
+        const sub = ags.at("LOCA", [value], { strict: true });
+        expect(await depths(sub)).toEqual([1]);
+      }
+      expect(warn).not.toHaveBeenCalled();
+    },
+  );
+
+  // A value the key column cannot be compared with matches no row. It used to
+  // reject `table()` with the engine's own conversion or binding error.
+  it.each([
+    ["2DP", ["12.50", "7.00"], "abc", "7"],
+    ["0DP", ["12", "7"], "abc", "7"],
+    ["0DP", ["12", "7"], 7.5, 7],
+    ["ID", ["BH01", "101"], 5, "BH01"],
+    ["ID", ["BH01", "101"], true, "BH01"],
+    ["ID", ["BH01", "101"], ["BH01"], "BH01"],
+    ["ID", ["BH01", "101"], { id: "BH01" }, "BH01"],
+    ["ID", ["BH01", "101"], Number.NaN, "BH01"],
+    ["2DP", ["12.50", "7.00"], new Date(0), 7],
+  ] as [string, string[], unknown, unknown][])(
+    "a %s key column holding %j selects nothing for %j",
+    async (agsType, cells, bad, good) => {
+      using ags = read(undefined, { text: keyed(agsType, ...cells) });
+      const warn = spyOnWarnings();
+      const alone = ags.at("LOCA", [bad]);
+      expect(warned(warn)).toEqual([
+        expect.stringMatching(/1 of 1 values matched no row/),
+      ]);
+      expect(await alone.table("LOCA")).toEqual([]);
+      expect(() => ags.at("LOCA", [bad], { strict: true })).toThrow(Ags4Error);
+      // It does not take a value beside it down with it.
+      warn.mockClear();
+      const both = ags.at("LOCA", [good, bad]);
+      expect(warned(warn)).toEqual([
+        expect.stringMatching(/1 of 2 values matched no row/),
+      ]);
+      expect(await both.table("LOCA")).toHaveLength(1);
+      expect((await both.frames()).LOCA).toHaveLength(1);
+    },
+  );
+
+  it("matches no row on a row identity for a value that is not text", async () => {
+    using ags = read(undefined, { text: AGS });
+    const sid = await sampId(ags, "BH01", 1);
+    const warn = spyOnWarnings();
+    const sub = ags.at("SAMP", [sid, 5], { by: "_id" });
+    expect(warned(warn)).toEqual([
+      expect.stringMatching(/1 of 2 values.*: 5$/),
+    ]);
+    expect(await sub.table("SAMP")).toHaveLength(1);
+    expect(await sub.table("LLPL")).toHaveLength(2);
+  });
+
+  it("compares a boolean with a key column typed YN, and nothing else", async () => {
+    using ags = read(undefined, { text: keyed("YN", "Y", "N") });
+    const warn = spyOnWarnings();
+    expect(await depths(ags.at("LOCA", [true], { strict: true }))).toEqual([0]);
+    expect(warn).not.toHaveBeenCalled();
+    const sub = ags.at("LOCA", ["Y", 1, false]);
+    expect(warned(warn)).toEqual([
+      expect.stringMatching(/2 of 3 values matched no row.*: "Y", 1$/),
+    ]);
+    expect(await depths(sub)).toEqual([1]);
+  });
+
+  it("leaves a key column of a type it has no rule for to the engine, guarded", async () => {
+    // A `DT` key is a timestamp. What text the engine reads as one is its own
+    // business, so the value goes to it as given, and one it cannot read is
+    // no match rather than an error.
+    using ags = read(undefined, {
+      text: keyed("DT", "2024-01-02T03:04:05", "2024-01-03T03:04:05").replace(
+        q("UNIT", "", "m"),
+        q("UNIT", "yyyy-mm-ddThh:mm:ss", "m"),
+      ),
+    });
+    spyOnWarnings();
+    expect(await depths(ags.at("LOCA", ["2024-01-03 03:04:05"]))).toEqual([1]);
+    expect(await depths(ags.at("LOCA", ["abc", 5, true]))).toEqual([]);
+  });
+
+  // One statement of the rule: a value is reported not found exactly when a
+  // filter on that value alone selects no row, and a list selects what its
+  // values select one by one.
+  const MIXED: unknown[] = [
+    "101",
+    101,
+    101n,
+    "12.5",
+    "12.50",
+    12.5,
+    13,
+    "7",
+    7,
+    " 7",
+    "7.0",
+    "1e2",
+    100,
+    "BH01",
+    "NR",
+    "abc",
+    "",
+    99,
+    true,
+    2 ** 60,
+    2n ** 70n,
+    1e300,
+    Number.POSITIVE_INFINITY,
+    ["7"],
+  ];
+
+  describe.each(["ID", "U", "XN", "2DP", "0DP"])(
+    "a %s key column",
+    (agsType) => {
+      it.each([
+        [["101", "12.50", "7"]],
+        [["101", "BH01", "NR"]],
+        [["100", " 7", "7.0"]],
+      ])("holding %j", async (cells) => {
+        using ags = read(undefined, { text: keyed(agsType, ...cells) });
+        const warn = spyOnWarnings();
+        const rows = new Set<number>();
+        let missing = 0;
+        for (const value of MIXED) {
+          warn.mockClear();
+          const selected = await depths(ags.at("LOCA", [value]));
+          expect([value, warned(warn).length > 0]).toEqual([
+            value,
+            selected.length === 0,
+          ]);
+          for (const row of selected) rows.add(row);
+          if (selected.length === 0) missing += 1;
+        }
+        warn.mockClear();
+        const whole = ags.at("LOCA", MIXED);
+        expect(warned(warn)).toEqual([
+          expect.stringContaining(
+            `: ${missing} of ${MIXED.length} values matched no row`,
+          ),
+        ]);
+        expect(new Set(await depths(whole))).toEqual(rows);
+      });
+    },
+  );
 });

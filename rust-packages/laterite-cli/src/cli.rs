@@ -166,9 +166,13 @@ pub struct LockArgs {
     pub level: i32,
     /// scrypt work factor `log2(N)` for the passphrase KDF, 1 – 20 (default
     /// 18 — the interop-pinned value the browser + library use).
+    // `allow_negative_numbers` although no negative is a work factor: without
+    // it clap reads `--log-n -1` as an unknown flag `-1`, and the refusal names
+    // the wrong thing. With it the value reaches the range and is refused there.
     #[arg(
         long,
         value_name = "N",
+        allow_negative_numbers = true,
         value_parser = clap::value_parser!(u8).range(log_n_values())
     )]
     pub log_n: Option<u8>,
@@ -267,7 +271,9 @@ pub struct ValidateArgs {
     /// Keep at most N findings per rule; past N a rule is only counted. The
     /// verdict, exit code and counts still cover every finding, and the report
     /// names the rules that were cut. 0 reports the counts alone.
-    #[arg(long, value_name = "N")]
+    // `allow_negative_numbers` for the reason `--log-n` has it: so a `-1`
+    // after a space is refused as this flag's value, not as an unknown flag.
+    #[arg(long, value_name = "N", allow_negative_numbers = true)]
     pub max_findings_per_rule: Option<usize>,
     /// Interactive findings browser (needs the `tui` build feature + a terminal).
     /// It browses every finding, so it takes no cap.

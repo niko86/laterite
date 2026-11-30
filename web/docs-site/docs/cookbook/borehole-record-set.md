@@ -41,7 +41,14 @@ single borehole's whole story, not one group at a time.
     count of the rest. `ags.at("LOCA", ["BH01", "BH99"])` on a file without
     `BH99` warns about `BH99` and still returns the `BH01` rows. A value counts
     as found when any group carrying the key column has a row with it, so a
-    hole missing from `LOCA` but present in `SAMP` does not warn. Each call in
+    hole missing from `LOCA` but present in `SAMP` does not warn. Found means
+    what the filter matches. A value is compared as the key
+    column's own type and matches a cell only when the two are equal; nothing
+    is rounded. Text matches a text key as written. A number matches a text
+    cell written as that number in plain decimal: `12.5` finds `12.50`, `13`
+    does not. Text written as a plain decimal number matches a numeric key. A
+    value that cannot be compared (`"abc"` against a numeric key) matches no
+    row and is named with the values not found. Each call in
     a chain is checked against the file, not against what the earlier calls
     kept, and `by="_id"` is checked the same way. Pass `strict=True` to raise
     `ValueError` instead, for a script that must not carry on past a missing
@@ -89,7 +96,14 @@ single borehole's whole story, not one group at a time.
 
     An ID that is not in the file warns here too, through
     `process.emitWarning`, with the same message naming the values not found.
-    `at("LOCA", ids, { strict: true })` throws `Ags4Error` instead.
+    `at("LOCA", ids, { strict: true })` throws `Ags4Error` instead. Found
+    means what the filter matches, by the same rule as Python. A value is compared as the key
+    column's own type and matches a cell only when the two are equal; nothing
+    is rounded. Text matches a text key as written. A number matches a text
+    cell written as that number in plain decimal: `12.5` finds `12.50`, `13`
+    does not. Text written as a plain decimal number matches a numeric key. A
+    value that cannot be compared (`"abc"` against a numeric key) matches no
+    row and is named with the values not found.
 
 === "DuckDB"
 

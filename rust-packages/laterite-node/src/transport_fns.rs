@@ -77,14 +77,65 @@ pub fn transport_log_n_range() -> TransportRange {
     }
 }
 
+/// The zstd level a caller passed, or the default. A JS number is a double,
+/// and the binding's own conversion to `i32` keeps the integer part of `1.5`,
+/// reads `NaN` as 0 and wraps a number past 32 bits: each then packed at a
+/// level nobody asked for. So the double is taken as it came and refused here
+/// unless it is a whole number the leaf can be asked about.
+#[allow(dead_code)]
+fn level_arg(level: Option<f64>) -> Result<i32> {
+    let Some(v) = level else { return Ok(9) };
+    let (lo, hi) = laterite_transport::level_range().into_inner();
+    let refuse = |what: &str| {
+        napi_err(&TransportError::Zstd {
+            op: "level",
+            detail: format!("must be {what}{lo}..={hi}, got {v}"),
+        })
+    };
+    if !v.is_finite() || v.fract() != 0.0 {
+        return Err(refuse("a whole number "));
+    }
+    if v < f64::from(i32::MIN) || v > f64::from(i32::MAX) {
+        return Err(refuse(""));
+    }
+    // Whole and inside `i32` by the two checks above, so the cast is exact.
+    #[allow(clippy::cast_possible_truncation)]
+    Ok(v as i32)
+}
+
+/// The scrypt work factor a caller passed, or the default. Taken as a double
+/// and checked for the reason `level_arg` gives.
+#[allow(dead_code)]
+fn log_n_arg(log_n: Option<f64>) -> Result<u8> {
+    let Some(v) = log_n else {
+        return Ok(laterite_transport::SCRYPT_LOG_N);
+    };
+    let (lo, hi) = laterite_transport::LOG_N_RANGE.into_inner();
+    let refuse = |what: &str| {
+        napi_err(&TransportError::Age {
+            op: "work_factor",
+            detail: format!("scrypt log_n must be {what}{lo}..={hi}, got {v}"),
+        })
+    };
+    if !v.is_finite() || v.fract() != 0.0 {
+        return Err(refuse("a whole number "));
+    }
+    if v < f64::from(u8::MIN) || v > f64::from(u8::MAX) {
+        return Err(refuse(""));
+    }
+    // Whole and inside `u8` by the two checks above, so the cast is exact.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    Ok(v as u8)
+}
+
 /// zstd-compress `src` → `dest`. `level` is 1–22 (default 9, the AGS sweet spot);
 /// `0` is zstd's own default, a negative level is faster and compresses less. A
 /// level zstd does not have is an error.
 #[allow(dead_code)]
 #[napi]
 #[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
-pub fn transport_pack(src: String, dest: String, level: Option<i32>) -> Result<PackStats> {
-    let s = laterite_transport::pack(Path::new(&src), Path::new(&dest), level.unwrap_or(9))
+pub fn transport_pack(src: String, dest: String, level: Option<f64>) -> Result<PackStats> {
+    let s = laterite_transport::pack(Path::new(&src), Path::new(&dest), level_arg(level)?)
         .map_err(|e| napi_err(&e))?;
     Ok(PackStats {
         bytes: BigInt::from(s.bytes),
@@ -116,15 +167,15 @@ pub fn transport_lock(
     src: String,
     dest: String,
     password: String,
-    level: Option<i32>,
-    log_n: Option<u8>,
+    level: Option<f64>,
+    log_n: Option<f64>,
 ) -> Result<PackStats> {
     let s = laterite_transport::lock(
         Path::new(&src),
         Path::new(&dest),
         &password,
-        level.unwrap_or(9),
-        log_n.unwrap_or(laterite_transport::SCRYPT_LOG_N),
+        level_arg(level)?,
+        log_n_arg(log_n)?,
     )
     .map_err(|e| napi_err(&e))?;
     Ok(PackStats {
@@ -162,9 +213,8 @@ pub fn transport_unlock(src: String, dest: String, password: String) -> Result<U
 #[allow(dead_code)]
 #[napi]
 #[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
-pub fn transport_pack_bytes(data: Uint8Array, level: Option<i32>) -> Result<Buffer> {
-    let out =
-        laterite_transport::pack_bytes(&data, level.unwrap_or(9)).map_err(|e| napi_err(&e))?;
+pub fn transport_pack_bytes(data: Uint8Array, level: Option<f64>) -> Result<Buffer> {
+    let out = laterite_transport::pack_bytes(&data, level_arg(level)?).map_err(|e| napi_err(&e))?;
     Ok(Buffer::from(out))
 }
 
@@ -186,16 +236,12 @@ pub fn transport_unpack_bytes(data: Uint8Array) -> Result<Buffer> {
 pub fn transport_lock_bytes(
     data: Uint8Array,
     password: String,
-    level: Option<i32>,
-    log_n: Option<u8>,
+    level: Option<f64>,
+    log_n: Option<f64>,
 ) -> Result<Buffer> {
-    let out = laterite_transport::lock_bytes(
-        &data,
-        &password,
-        level.unwrap_or(9),
-        log_n.unwrap_or(laterite_transport::SCRYPT_LOG_N),
-    )
-    .map_err(|e| napi_err(&e))?;
+    let out =
+        laterite_transport::lock_bytes(&data, &password, level_arg(level)?, log_n_arg(log_n)?)
+            .map_err(|e| napi_err(&e))?;
     Ok(Buffer::from(out))
 }
 

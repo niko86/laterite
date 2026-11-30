@@ -256,9 +256,21 @@ CHECKS: list[tuple[str, str, list[str]]] = [
     # fact is non-trivial.
     ("fix.result_line", "fix", ["fix", "rule8_dp_wrong_precision.ags"]),
     # Refused before anything is opened or written, so the output paths are
-    # never created. `=` because clap reads a bare `-1`-style value as a flag.
+    # never created.
     ("refusal.not_a_number", "refusal", ["pack", _CLEAN, "never.zst", "--level=abc"]),
     ("refusal.out_of_range", "refusal", ["lock", _CLEAN, "never.age", "--log-n=0"]),
+    # A negative number after a space, on flags no negative is valid for: each
+    # parser has to take it as the flag's value before it can refuse it as one.
+    (
+        "refusal.negative_after_space",
+        "refusal",
+        ["lock", _CLEAN, "never.age", "--log-n", "-1"],
+    ),
+    (
+        "refusal.negative_after_space_unsigned",
+        "refusal",
+        ["validate", _CLEAN, "--max-findings-per-rule", "-1"],
+    ),
     ("refusal.no_value", "refusal", ["validate", _CLEAN, "--out"]),
     ("refusal.no_value_mode", "refusal", ["fix", _CLEAN, "--on-code-case"]),
     # A relative path, so the note names the certificate the same way on each.

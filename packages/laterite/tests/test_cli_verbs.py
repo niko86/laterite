@@ -494,13 +494,26 @@ _OPERANDS = {"pack": 2, "lock": 2, "validate": 1}
             "invalid value '99999999999999999999999' for "
             "'--max-findings-per-rule <N>': number too large to fit in target type",
         ),
+        # After a space a negative number is still the flag's value, on a flag
+        # no negative is valid for too.
+        (
+            "lock",
+            "--log-n -1",
+            "invalid value '-1' for '--log-n <N>': -1 is not in 1..=20",
+        ),
+        (
+            "validate",
+            "--max-findings-per-rule -1",
+            "invalid value '-1' for '--max-findings-per-rule <N>': "
+            "invalid digit found in string",
+        ),
     ],
 )
 def test_an_invalid_number_is_refused_in_the_binarys_words(
     capsys: Any, tmp_path: Any, verb: str, flag: str, first: str
 ) -> None:
     operands = [str(_CLEAN), str(tmp_path / "never")][: _OPERANDS[verb]]
-    code, _, err = _run(capsys, verb, *operands, flag)
+    code, _, err = _run(capsys, verb, *operands, *flag.split())
     assert code == 5
     assert err == f"error: {first}{_TIP}"
     assert not (tmp_path / "never").exists()

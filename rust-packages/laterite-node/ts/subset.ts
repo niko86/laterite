@@ -1,6 +1,7 @@
 import type { Table } from "apache-arrow";
 import type { Ags4File } from "./ags4-file";
 import type { QueryOptions, Row } from "./duckdb";
+import { quoteId } from "./duckdb";
 import { Ags4Error } from "./errors";
 
 /** What an `at()` filter keys on: `undefined` (the default) is the group's
@@ -30,6 +31,142 @@ const NAMES_SHOWN = 10;
  * is visible; anything else as it prints. */
 const show = (value: unknown): string =>
   typeof value === "string" ? JSON.stringify(value) : String(value);
+
+/** Text that reads as a plain decimal number, with or without an exponent. The
+ * one pattern both sides of a text-against-number comparison use: here, on a
+ * cell or a value, and in the filter's SQL, on the column. The engine's own
+ * cast accepts more (`inf`, `nan`, digit separators), which JavaScript does
+ * not read the same way; inside this pattern the two agree. */
+const NUMBER = /^ *[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)? *$/;
+const WHOLE = /^ *[+-]?[0-9]+ *$/;
+
+/** What one `at()` value is compared as against a key column, and so what a
+ * cell must equal for the value to be found. `engine` is a column type this
+ * module has no rule for (a date or time), left to the engine's own
+ * comparison: there the check has only the cell as read to go on, and can
+ * still disagree with what the engine selects. */
+type Comparand =
+  | { as: "text"; is: string }
+  | { as: "double"; is: number }
+  | { as: "bigint"; is: bigint }
+  | { as: "boolean"; is: boolean }
+  | { as: "engine"; is: string | number | bigint | boolean };
+
+/** How `value` is compared with a key column of `sqlType`, or `undefined`
+ * where it cannot be: it then matches no row.
+ *
+ * This is the one statement of what a value matches. `at()` is synchronous
+ * and the engine is not, so the not-found check cannot ask the engine what the
+ * filter will select. Instead the value is converted here, once, to the
+ * column's own type; the check compares that with the cells, and the filter
+ * hands the engine that and nothing else, so the engine only ever compares
+ * like with like and has no conversion of its own to make, or to fail at.
+ * laterite-py's `_comparand` is the same statement for Python, and one table
+ * of cases (`at-cases.test.ts`) is run through both.
+ *
+ * - A text column compares text as text, and a number with each cell that
+ *   reads as a number ({@link NUMBER}): `101` finds `"101"`.
+ * - A `DOUBLE` or `BIGINT` column compares a number, or text that reads as
+ *   one, as a number: `"7"` finds `7`. `7.5` is no whole number, so no
+ *   `BIGINT` cell.
+ * - A `BOOLEAN` column compares a boolean.
+ * - Anything that is not a string, number, bigint or boolean is no value the
+ *   engine can be given at all. */
+function comparand(sqlType: string, value: unknown): Comparand | undefined {
+  if (
+    typeof value !== "string" &&
+    typeof value !== "number" &&
+    typeof value !== "bigint" &&
+    typeof value !== "boolean"
+  )
+    return undefined;
+  const double = (n: number): Comparand | undefined =>
+    Number.isFinite(n) ? { as: "double", is: n } : undefined;
+  const bigint = (b: bigint): Comparand | undefined =>
+    BigInt.asIntN(64, b) === b ? { as: "bigint", is: b } : undefined;
+  switch (sqlType) {
+    case "VARCHAR":
+      if (typeof value === "string") return { as: "text", is: value };
+      return typeof value === "boolean" ? undefined : double(Number(value));
+    case "DOUBLE":
+      if (typeof value === "boolean") return undefined;
+      if (typeof value === "string")
+        return NUMBER.test(value) ? double(Number(value)) : undefined;
+      return double(Number(value));
+    case "BIGINT": {
+      if (typeof value === "boolean") return undefined;
+      if (typeof value === "bigint") return bigint(value);
+      // Digits alone are read exactly, however many; any other spelling goes
+      // through a double, which is exact for every whole number it can spell.
+      if (typeof value === "string" && WHOLE.test(value))
+        return bigint(BigInt(value.trim()));
+      if (typeof value === "string" && !NUMBER.test(value)) return undefined;
+      const n = Number(value);
+      return Number.isInteger(n) ? bigint(BigInt(n)) : undefined;
+    }
+    case "BOOLEAN":
+      return typeof value === "boolean"
+        ? { as: "boolean", is: value }
+        : undefined;
+    default:
+      return { as: "engine", is: value };
+  }
+}
+
+/** The SQL test an `at()` narrows `key` (a column of `sqlType`) to `values`
+ * with, and its parameters: {@link comparand} for each value, as the engine is
+ * to make it. A value with no comparand is left out, and a list of none is
+ * `FALSE`.
+ * @internal */
+export function keyTest(
+  key: string,
+  sqlType: string,
+  values: unknown[],
+): { sql: string; params: unknown[] } {
+  const column = quoteId(key);
+  const by = new Map<Comparand["as"], Comparand["is"][]>();
+  for (const value of values) {
+    const c = comparand(sqlType, value);
+    if (c === undefined) continue;
+    const same = by.get(c.as);
+    if (same === undefined) by.set(c.as, [c.is]);
+    else same.push(c.is);
+  }
+  const tests: string[] = [];
+  const params: unknown[] = [];
+  for (const [as, same] of by) {
+    const marks = (mark: string) => same.map(() => mark).join(", ");
+    if (as === "text" || as === "boolean") {
+      tests.push(`${column} IN (${marks("?")})`);
+    } else if (as === "bigint") {
+      tests.push(`${column} IN (${marks("CAST(? AS BIGINT)")})`);
+    } else if (as === "double" && sqlType === "DOUBLE") {
+      tests.push(`${column} IN (${marks("CAST(? AS DOUBLE)")})`);
+    } else if (as === "double") {
+      // A text column: only a cell NUMBER passes is read as a number, which
+      // is what the check reads too.
+      tests.push(
+        `(regexp_full_match(${column}, '${NUMBER.source}') AND ` +
+          `TRY_CAST(${column} AS DOUBLE) IN (${marks("CAST(? AS DOUBLE)")}))`,
+      );
+    } else {
+      // No rule of ours: the engine's own comparison, one value at a time
+      // and guarded, so a value it cannot convert is no match, not an error.
+      tests.push(...same.map(() => `TRY(${column} IN (?))`));
+    }
+    // A number goes over as its text and is cast back in the SQL above. The
+    // client picks a parameter's type from the number's size and shape, and
+    // refuses a whole number past 64 bits; its shortest text is read back as
+    // the same double whatever the client would have made of it.
+    params.push(
+      ...(as === "double" || as === "bigint" ? same.map(String) : same),
+    );
+  }
+  return {
+    sql: tests.length > 0 ? `(${tests.join(" OR ")})` : "FALSE",
+    params,
+  };
+}
 
 /** The distinct `vals` no row carries in any column an `at(group, …, { by })`
  * filter narrows on, in the order given, and how many distinct values were
@@ -72,8 +209,27 @@ function notFound(
   }
   for (const [code, column] of sources) {
     if (open.size === 0) break;
+    const sqlType = parent._sqlType(code, column);
+    // The values still open, under what a cell must equal to be one of them.
+    const sought = new Map<Comparand["is"], unknown[]>();
+    let numbers = false;
+    for (const value of open) {
+      const c = comparand(sqlType, value);
+      if (c === undefined) continue;
+      numbers ||= c.as === "double";
+      const same = sought.get(c.is);
+      if (same === undefined) sought.set(c.is, [value]);
+      else same.push(value);
+    }
+    if (sought.size === 0) continue;
+    const text = sqlType === "VARCHAR";
     for (const cell of parent._cells(code, column, by !== undefined)) {
-      if (open.delete(cell) && open.size === 0) break;
+      for (const value of sought.get(cell as Comparand["is"]) ?? [])
+        open.delete(value);
+      // A text cell is also the number it reads as, for a value that is one.
+      if (text && numbers && typeof cell === "string" && NUMBER.test(cell))
+        for (const value of sought.get(Number(cell)) ?? []) open.delete(value);
+      if (open.size === 0) break;
     }
   }
   return {

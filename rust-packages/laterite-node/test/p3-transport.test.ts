@@ -182,6 +182,61 @@ describe("lockBytes / unlockBytes (zstd + age passphrase, in-memory)", () => {
     },
   );
 
+  it.each([1.5, Number.NaN, Number.POSITIVE_INFINITY, -0.5])(
+    "rejects level %d, which is not a whole number",
+    (level) => {
+      // The binding used to hand zstd the integer part (and 0 for NaN), so the
+      // call succeeded at a level nobody asked for.
+      const src = p(`fraction-${level}.ags`);
+      writeFileSync(src, PAYLOAD);
+      const out = p(`never-fraction-${level}`);
+      const refusal = /zstd level: must be a whole number/;
+      expect(() => transport.packBytes(BYTES, level)).toThrow(refusal);
+      expect(() => transport.lockBytes(BYTES, "pw", level, TEST_LOG_N)).toThrow(
+        refusal,
+      );
+      expect(() => transport.pack(src, out, level)).toThrow(refusal);
+      expect(() => transport.lock(src, out, "pw", level, TEST_LOG_N)).toThrow(
+        refusal,
+      );
+      expect(existsSync(out)).toBe(false);
+    },
+  );
+
+  it("rejects a whole-number level too large for the binding to carry", () => {
+    // Past 32 bits the binding used to wrap the number round, to a level zstd
+    // has, and pack at that.
+    expect(() => transport.packBytes(BYTES, 2 ** 40)).toThrow(
+      /zstd level: .*got 1099511627776/,
+    );
+  });
+
+  it.each([1.5, Number.NaN, 10.5])(
+    "rejects logN %d, which is not a whole number",
+    (logN) => {
+      const src = p(`logn-${logN}.ags`);
+      writeFileSync(src, PAYLOAD);
+      const out = p(`never-logn-${logN}`);
+      const refusal = /scrypt log_n must be a whole number/;
+      expect(() => transport.lockBytes(BYTES, "pw", 9, logN)).toThrow(refusal);
+      expect(() => transport.lock(src, out, "pw", 9, logN)).toThrow(refusal);
+      expect(existsSync(out)).toBe(false);
+    },
+  );
+
+  it.each([-1, 300])("rejects logN %d in the range's own words", (logN) => {
+    expect(() => transport.lockBytes(BYTES, "pw", 9, logN)).toThrow(
+      new RegExp(`scrypt log_n must be .*got ${logN}`),
+    );
+  });
+
+  it("still takes a whole number written as a float", () => {
+    // 9.0 and 9 are one JS number.
+    const packed = transport.packBytes(BYTES, 9.0);
+    expect(Buffer.from(transport.unpackBytes(packed)).equals(BYTES)).toBe(true);
+    transport.lockBytes(BYTES, "pw", 9.0, 10.0);
+  });
+
   it.each([22, 0, -1, -131072])("level %d still packs", (level) => {
     const packed = transport.packBytes(BYTES, level);
     expect(Buffer.from(transport.unpackBytes(packed)).equals(BYTES)).toBe(true);

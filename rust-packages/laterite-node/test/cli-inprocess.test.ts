@@ -600,10 +600,22 @@ describe("cli (in-process): a refused flag value, in the binary's words", () => 
       "--max-findings-per-rule=99999999999999999999999",
       "invalid value '99999999999999999999999' for '--max-findings-per-rule <N>': number too large to fit in target type",
     ],
+    // After a space a negative number is still the flag's value, on a flag no
+    // negative is valid for too.
+    [
+      "lock",
+      "--log-n -1",
+      "invalid value '-1' for '--log-n <N>': -1 is not in 1..=20",
+    ],
+    [
+      "validate",
+      "--max-findings-per-rule -1",
+      "invalid value '-1' for '--max-findings-per-rule <N>': invalid digit found in string",
+    ],
   ])("%s %s", (verb, flag, first) => {
     const never = join(tmp(), "never");
     const operands = [CLEAN, never].slice(0, OPERANDS[verb]);
-    const { code, stderr } = runCli([verb, ...operands, flag]);
+    const { code, stderr } = runCli([verb, ...operands, ...flag.split(" ")]);
     expect(code).toBe(5);
     expect(stderr).toBe(`error: ${first}${TIP}`);
     expect(existsSync(never)).toBe(false);
