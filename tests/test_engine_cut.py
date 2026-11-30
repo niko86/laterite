@@ -523,13 +523,18 @@ def test_a_stuck_cascade_exits_4_with_no_pr_body(capsys, monkeypatch):
     )
 
 
-def test_the_cascade_reports_its_scope_every_round(capsys, monkeypatch):
+def test_the_cascade_reports_its_scope_and_refuses_an_unanswered_crate(
+    capsys, monkeypatch
+):
     reading = rs.Coherence(introduced=[], standing=0, unreachable=3, asked=9)
     monkeypatch.setattr(rs, "coherence_reading", lambda fetch, base: reading)
     monkeypatch.setattr(ec.sys, "argv", ["engine_cut.py", "--cascade"])
-    assert ec.main() == 0
+    # Reported AND refused: an unanswered crate may be stranded, so the run
+    # cannot claim the bumps it applied are the whole set.
+    assert ec.main() == ec.EXIT_UNCONCLUDED
     err = capsys.readouterr().err
     assert "9 published crate(s) asked, 3 unreachable" in err
+    assert "3 crate(s) could not be read from the registry" in err
     assert "concluding nothing" in err
 
 

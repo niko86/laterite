@@ -228,10 +228,14 @@ def main() -> int:
         # The last reading's facade debt: the cascade never bumps it, but the
         # PR body names the product release it owes (#1073).
         product: list[tuple[str, str]] = []
+        # Crates the registry never answered for, in any round.
+        dark = 0
 
         def stranded() -> list[tuple[str, str]]:
+            nonlocal dark
             reading = rs.coherence_reading(fetch, None)
             product[:] = reading.product
+            dark = max(dark, reading.unreachable)
             # Every round, clean or not: a registry that answered for nobody
             # would otherwise read as "nothing stranded" and open the PR.
             print(
@@ -254,6 +258,19 @@ def main() -> int:
         text = render_cascade(applied, product)
         if text:
             print(text)
+        if dark:
+            # The scope line above SAYS a crate went unanswered, and saying it
+            # was once the whole response: the run still exited 0, so a cut
+            # went ahead with one crate un-bumped and another under-bumped, and
+            # only the two release-status checks downstream noticed. A crate
+            # nobody could ask about may be stranded, so the bumps applied here
+            # are not known to be the whole set. Same refusal `--items` makes.
+            print(
+                f"cascade: {dark} crate(s) could not be read from the registry, "
+                "so the bumps above may be incomplete — re-run when it answers",
+                file=sys.stderr,
+            )
+            return EXIT_UNCONCLUDED
         return 0
     if len(sys.argv) != 3 or sys.argv[1] not in (
         "--items",
