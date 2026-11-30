@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import re
 import warnings as _warnings
 from collections.abc import Mapping
 from pathlib import Path
@@ -120,6 +121,10 @@ _U_MODES = ("string", "numeric")
 # which ids are wrong is the point of the message, and a list of thousands is
 # not a message.
 _AT_NAMES_SHOWN = 10
+
+# How DuckDB words a statement naming a table it does not hold. The engine's
+# text is the only place that name is given: the exception carries no field.
+_MISSING_TABLE = re.compile(r"Catalog Error: Table with name (.+) does not exist!")
 
 
 def _absent(cells: pl.Series, wanted: list) -> list:
@@ -774,10 +779,19 @@ class Ags4File:
         columns one name: polars refused that in its own words, and the engine
         took it by renaming the second column to a name the file never wrote.
         The file still opens, and its other groups read."""
+        refusal = self._refusal(code)
+        if refusal is not None:
+            raise refusal
+        return self._p["_handle"].table_for(code, content_hash, with_keys)
+
+    def _refusal(self, code: str) -> Ags4Error | None:
+        """Why group ``code`` cannot be a table, or ``None`` where it can. Apart
+        from ``_arrow_table`` so a caller loading every group can leave such a
+        group out without building anything."""
         seen: set[str] = set()
         for heading in self._g(code)["headings"]:
             if heading in seen:
-                raise Ags4Error(
+                return Ags4Error(
                     f"group {code!r} repeats the heading {heading!r} (AGS4 Rule 7), "
                     "so it cannot be read as a table: two columns would share one "
                     "name. fix(risky=True) renames the repeat; the other groups in "
@@ -787,7 +801,7 @@ class Ags4File:
                     exit_code=6,
                 )
             seen.add(heading)
-        return self._p["_handle"].table_for(code, content_hash, with_keys)
+        return None
 
     def _parent_of(self, code: str) -> str | None:
         if self._parents is None:
@@ -921,7 +935,12 @@ class Ags4File:
         valid SQL (``JOIN … USING``, several statements, ``?`` parameters), and a
         catalog query such as ``SHOW TABLES`` names no group yet answers from what
         is registered. Either way every group is registered, as before, so no
-        statement's result depends on this narrowing."""
+        statement's result depends on this narrowing.
+
+        Every group that can be a table, that is. One that cannot (see
+        ``_arrow_table``) must not stop a statement that never names it, so
+        that fallback leaves it out; ``_sql`` answers a statement that does
+        name it. A group named outright is refused here, by ``_register``."""
         import duckdb
 
         try:
@@ -930,9 +949,33 @@ class Ags4File:
             names = set()
         codes = [c for c in self._p["group_order"] if c.casefold() in names]
         if not codes:
-            self._register_all()
+            for code in self._p["group_order"]:
+                if self._refusal(code) is None:
+                    self._register(code)
         for code in codes:
             self._register(code)
+
+    def _sql(self, query: str, params: list | None = None) -> duckdb.DuckDBPyRelation:
+        """``query`` on the engine, for a statement ``_register_referenced``
+        has loaded the groups of. Where that left a group out and the statement
+        names it after all, the engine reports a table it could not find. The
+        caller is owed the reason it is not there, not the news that it is
+        missing, so that one error becomes the refusal every other accessor
+        gives. Any other error stays the engine's."""
+        import duckdb
+
+        try:
+            return self._engine().sql(query, params=params)
+        except duckdb.CatalogException as error:
+            missing = _MISSING_TABLE.match(str(error))
+            # Casefolded, as the engine matches a table name.
+            name = missing[1].casefold() if missing else None
+            for code in self._p["group_order"]:
+                refusal = self._refusal(code) if code.casefold() == name else None
+                if refusal is not None:
+                    # Nothing of the engine's chained behind it, as elsewhere.
+                    raise refusal from None
+            raise
 
     def _materialize(self, rel: duckdb.DuckDBPyRelation) -> Any:
         # polars via the Arrow capsule (pl.DataFrame(rel)) and pandas via
@@ -1022,9 +1065,14 @@ class Ags4File:
         (``JOIN … USING``, several statements, a catalog query) loads them all.
         SQL chained onto the returned relation that names a group the statement
         didn't needs a fresh ``ags.sql()`` (or ``ags.connection``, which loads
-        every group)."""
+        every group).
+
+        A group that cannot be a table (see [`table`][laterite.Ags4File.table])
+        is never loaded: a statement naming it raises
+        [`Ags4Error`][laterite.Ags4Error], and a statement naming only the
+        other groups runs."""
         self._register_referenced(query)
-        return self._engine().sql(query)
+        return self._sql(query)
 
     def at(
         self,
@@ -1980,14 +2028,13 @@ class AgsQuery:
         p._register_referenced(
             f"SELECT * FROM ({self._base}) AS _q WHERE {' AND '.join(preds) or 'TRUE'}"
         )
-        engine = p._engine()
-        cols = set(engine.sql(self._base).columns)  # schema only — doesn't execute
+        cols = set(p._sql(self._base).columns)  # schema only — doesn't execute
         key_where, params = self._key_where(None, cols)
         clauses = [key_where] if key_where != "TRUE" else []
         clauses.extend(preds)
         where = " AND ".join(clauses) if clauses else "TRUE"
         sel = ", ".join(f'"{c}"' for c in self._projection) if self._projection else "*"
-        return engine.sql(
+        return p._sql(
             f"SELECT {sel} FROM ({self._base}) AS _q WHERE {where}",
             params=params or None,
         )

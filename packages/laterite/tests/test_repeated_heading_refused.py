@@ -9,10 +9,14 @@ rows with the second column renamed `LOCA_ID_1`, a heading the file never wrote.
 
 The file still opens, its other groups read, and nothing that works on the
 file's text (validate, fix, save) is touched.
+
+`.sql()` and `.query()` leave the group out of the engine where they load every
+group, so a statement that never names it runs, as on Node (#1285).
 """
 
 from __future__ import annotations
 
+import duckdb
 import laterite as lat
 import pytest
 
@@ -29,6 +33,12 @@ TWICE = "\r\n".join(
         '"UNIT","","","m"',
         '"TYPE","ID","ID","2DP"',
         '"DATA","BH01","BH02","1.00"',
+        "",
+        '"GROUP","TRAN"',
+        '"HEADING","TRAN_ISNO","PROJ_ID"',
+        '"UNIT","",""',
+        '"TYPE","X","ID"',
+        '"DATA","1","P1"',
         "",
     ]
 )
@@ -47,12 +57,43 @@ ACCESSORS = {
     "table(keys=True)": lambda h, _: h.table("LOCA", keys=True),
     "arrow": lambda h, _: h.arrow("LOCA"),
     "sql": lambda h, _: h.sql("SELECT * FROM LOCA"),
-    "sql, every group loaded": lambda h, _: h.sql("SHOW TABLES"),
+    "sql in another case": lambda h, _: h.sql("select loca_id from loca"),
+    "sql with a schema": lambda h, _: h.sql("SELECT * FROM main.LOCA"),
+    "sql joining a sound group": lambda h, _: h.sql(
+        "SELECT * FROM PROJ JOIN LOCA ON TRUE"
+    ),
+    "sql in a subquery": lambda h, _: h.sql(
+        "SELECT * FROM PROJ WHERE PROJ_ID IN (SELECT LOCA_ID FROM LOCA)"
+    ),
+    # The statements DuckDB cannot name the tables of, so the engine is what
+    # finds the group missing.
+    "sql, JOIN USING": lambda h, _: h.sql(
+        "SELECT * FROM PROJ JOIN LOCA USING (PROJ_ID)"
+    ),
+    "sql, JOIN USING in another case": lambda h, _: h.sql(
+        "select * from proj join loca using (proj_id)"
+    ),
+    "sql, JOIN USING with a schema": lambda h, _: h.sql(
+        "SELECT * FROM PROJ JOIN main.LOCA USING (PROJ_ID)"
+    ),
+    "sql, JOIN USING beside sound groups": lambda h, _: h.sql(
+        "SELECT * FROM TRAN JOIN PROJ USING (PROJ_ID) JOIN LOCA ON TRUE"
+    ),
+    "sql, a later statement": lambda h, _: h.sql("SELECT 1; SELECT * FROM LOCA"),
+    "sql, an earlier statement": lambda h, _: h.sql("SELECT * FROM LOCA; SELECT 1"),
     "connection": lambda h, _: h.connection,
     "query.frame": lambda h, _: h.query("SELECT * FROM LOCA").frame(),
     "query.relation": lambda h, _: h.query("SELECT * FROM LOCA").relation(),
     "query.to_polars": lambda h, _: h.query("SELECT * FROM LOCA").to_polars(),
     "query.to_pandas": lambda h, _: h.query("SELECT * FROM LOCA").to_pandas(),
+    "query, JOIN USING": lambda h, _: h.query(
+        "SELECT * FROM PROJ JOIN LOCA USING (PROJ_ID)"
+    ).frame(),
+    "query, JOIN USING in a filter": lambda h, _: (
+        h.query("SELECT * FROM PROJ")
+        .filter("PROJ_ID IN (SELECT PROJ_ID FROM TRAN JOIN LOCA USING (PROJ_ID))")
+        .frame()
+    ),
     "at": lambda h, _: h.at("LOCA", ["BH01"]),
     "at(by=_id)": lambda h, _: h.at("LOCA", ["x"], by="_id"),
     "query.at[code]": lambda h, _: lat.AgsQuery(h, filters=[("LOCA", None, ["BH01"])])[
@@ -88,7 +129,7 @@ def test_the_refusal_is_a_laterite_error_only():
 @pytest.mark.parametrize("read_options", [{}, {"xn": "numeric"}, {"u": "numeric"}])
 def test_the_file_opens_and_its_other_groups_read(read_options):
     h = lat.read(text=TWICE, **read_options)
-    assert h.groups == ["PROJ", "LOCA"]
+    assert h.groups == ["PROJ", "LOCA", "TRAN"]
     assert h.headings("LOCA") == ["LOCA_ID", "LOCA_ID", "LOCA_FDEP"]
     assert h["PROJ"].to_dicts() == [{"PROJ_ID": "P1", "PROJ_NAME": "Demo"}]
     assert h.arrow("PROJ").num_rows == 1
@@ -98,11 +139,60 @@ def test_the_file_opens_and_its_other_groups_read(read_options):
     assert h.at("PROJ", ["P1"])["PROJ"].height == 1
 
 
+USING = "SELECT PROJ_NAME, TRAN_ISNO FROM PROJ JOIN TRAN USING (PROJ_ID)"
+
+
+@pytest.mark.parametrize("read_options", [{}, {"xn": "numeric"}, {"u": "numeric"}])
+def test_a_statement_that_loads_every_group_runs_on_the_sound_ones(read_options):
+    """DuckDB cannot name the tables of these, so every group is loaded for
+    them: every group that can be a table."""
+    h = lat.read(text=TWICE, **read_options)
+    assert h.sql(USING).fetchall() == [("Demo", "1")]
+    assert h.sql("SELECT 1; SELECT PROJ_ID FROM PROJ").fetchall() == [("P1",)]
+    assert h.sql("SELECT 42").fetchall() == [(42,)]
+    assert h.query(USING).frame().rows() == [("Demo", "1")]
+    assert h.query(USING).filter("TRAN_ISNO = '1'").select(
+        "PROJ_NAME"
+    ).to_polars().rows() == [("Demo",)]
+
+
+def test_a_catalog_query_lists_the_sound_groups_only():
+    h = lat.read(text=TWICE)
+    assert h.sql("SHOW TABLES").fetchall() == [("PROJ",), ("TRAN",)]
+    # A fresh handle, so this does not answer from what the first one loaded.
+    h = lat.read(text=TWICE)
+    assert h.query("SHOW TABLES").frame().rows() == [("PROJ",), ("TRAN",)]
+
+
 def test_a_refusal_does_not_spoil_the_handle():
     h = lat.read(text=TWICE)
     with pytest.raises(lat.Ags4Error, match=REFUSAL):
         h.sql("SELECT * FROM LOCA")
+    with pytest.raises(lat.Ags4Error, match=REFUSAL):
+        _ = h.connection
     assert h.sql("SELECT PROJ_ID FROM PROJ").fetchall() == [("P1",)]
+    assert h.sql(USING).fetchall() == [("Demo", "1")]
+    # Refused again, not answered from what an earlier call left behind.
+    with pytest.raises(lat.Ags4Error, match=REFUSAL):
+        h.sql("SELECT * FROM PROJ JOIN LOCA USING (PROJ_ID)")
+    with pytest.raises(lat.Ags4Error, match=REFUSAL):
+        h.sql("SELECT * FROM LOCA")
+
+
+def test_the_engine_keeps_its_other_errors():
+    """Only a table the engine lacks because the group was refused is
+    laterite's to explain."""
+    h = lat.read(text=TWICE)
+    for statement in (
+        "SELECT * FROM NOPE",
+        "SELECT * FROM NOPE JOIN PROJ USING (PROJ_ID)",
+    ):
+        with pytest.raises(
+            duckdb.CatalogException, match="Table with name NOPE does not exist"
+        ):
+            h.sql(statement)
+    with pytest.raises(duckdb.ParserException):
+        h.sql("SELEKT 1")
 
 
 def test_to_duckdb_writes_the_groups_asked_for(tmp_path):
