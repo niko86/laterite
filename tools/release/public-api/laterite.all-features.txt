@@ -106,8 +106,10 @@ impl core::marker::UnsafeUnpin for laterite::ags4::Severity
 impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::Severity
 impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::Severity
 #[non_exhaustive] pub enum laterite::ags4::TypeClash
+pub laterite::ags4::TypeClash::Coerce
 pub laterite::ags4::TypeClash::Promote
 pub laterite::ags4::TypeClash::Refuse
+pub laterite::ags4::TypeClash::Round
 pub laterite::ags4::TypeClash::Widen
 impl core::clone::Clone for laterite::ags4::TypeClash
 pub fn laterite::ags4::TypeClash::clone(&self) -> Self

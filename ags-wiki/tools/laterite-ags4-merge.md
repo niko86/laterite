@@ -42,14 +42,16 @@ Three load-bearing decisions (the full rationale is
   file-level `TRAN_DATE` predates an earlier file's, that contradiction is
   *warned* (advisory), never blocking — `TRAN_DATE` is the only machine-orderable
   transmission field, and even it is file-level, blind to a per-row regression.
-- **Type disagreement resolves up a lattice, never down.** A heading two files
-  typed differently is settled by `TypeClashMode`: `Error` refuses (the default),
-  `Widen` falls back to `X` (the top of the AGS type lattice — raw text holds any
-  value faithfully), and `Promote` keeps the column numeric by taking the greatest
-  precision in the `nDP` family and zero-padding the rest. `Widen` is
-  emission-only; `Promote` is the one type-clash mode that **rewrites a cell**,
-  confined to appending zeros to a decimal (`pad_decimals` — string-only, never
-  via `f64`, never rounding).
+- **Type disagreement is settled by a ladder with no hidden fallback (#1276).**
+  A heading two files typed differently is settled by `TypeClashMode`: `Error`
+  refuses (the default); `Promote` joins `nDP` types at the greatest precision
+  and zero-pads; `Coerce` also lets a column declared `X` join the typed one;
+  `Widen` always finishes (`U` when every type is a number type, `X`
+  otherwise) and rewrites no value; `Round` takes the coarsest `nDP` precision
+  and rounds half away from zero. `Promote`, `Coerce` and `Round` stop with one
+  `MergeError::TypeUnsettled` naming every column they will not settle. Padding
+  is `pad_decimals` and rounding is decimal text arithmetic — neither goes via
+  `f64`. The table is in [[dec-ags4-merge-semantics]].
 - **ABBR codes differing only by letter case are warned, and rewritten only on
   request (#1010).** Every such set raises an `abbr_code_case` warning carrying
   the spellings, the inputs that used each, and the single standard match.

@@ -58,13 +58,16 @@ contradicts that ordering the result carries a warning, never an error, because
 it is file-level and blind to a per-row regression — orderable enough to notice a
 contradiction, not enough to settle one.
 
-**Type disagreement resolves up, never down.** A heading two files typed
-differently is settled by `TypeClashMode`. `Error` refuses, and is the default.
-`Widen` falls back to `X`, the top of the AGS type lattice, where raw text holds
-any value faithfully. `Promote` keeps the column numeric at the greatest
-precision present. `Promote` is the only place merge rewrites a cell, and it is
-confined to appending zeros to a decimal — string-only, never through `f64`, and
-never rounding.
+**Type disagreement is settled by a ladder, with no hidden fallback.** A heading
+two files typed differently is settled by `TypeClashMode`. `Error` refuses, and
+is the default. `Promote` keeps an all-`nDP` clash numeric at the greatest
+precision present, appending zeros to a decimal — string-only, never through
+`f64`, never rounding. `Coerce` does the same and lets a column one file declared
+`X` join the typed one. `Widen` always finishes and rewrites no value: `U` when
+every type is a number type, `X` otherwise. `Round` takes the coarsest `nDP`
+precision and rounds half away from zero, on the decimal text. `Promote`,
+`Coerce` and `Round` stop with one error naming every column they will not
+settle; none of them turns a column to text.
 
 Row identity comes from the same keychain definition `laterite-ags4-diff`
 consumes, so what identifies a row is defined once for the whole toolchain.

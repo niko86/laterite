@@ -160,9 +160,9 @@ _UNIT_MM = _UNIT_M.replace('"UNIT","","m"', '"UNIT","","mm"').replace(
 )
 
 
-@pytest.mark.parametrize("mode", ["error", "widen", "promote"])
+@pytest.mark.parametrize("mode", ["error", "promote", "coerce", "widen", "round"])
 def test_conflicting_units_are_fatal_in_every_mode(mode):
-    """`widen`/`promote` settle a TYPE clash — but neither may absorb a UNIT
+    """The other modes settle a TYPE clash — but none may absorb a UNIT
     clash. There is no supertype of metres and millimetres, and picking one
     silently mislabels the other file's values."""
     with pytest.raises(laterite.MergeConflictError) as exc:
@@ -215,11 +215,15 @@ def test_promote_keeps_the_greatest_precision_and_pads_the_coarser_values():
     assert "5DP" in warned[0]["message"]
 
 
-def test_widen_still_throws_the_type_away():
-    """The contrast that motivates promote: same inputs, `widen` gives up the TYPE."""
+def test_widen_between_number_types_stops_at_u_and_rewrites_nothing():
+    """The contrast with promote: same inputs, `widen` gives up the precision but
+    goes no further than `U` (#1276; it used to make this column `X`)."""
     res = laterite.merge(_DP2, _DP5, on_type_clash="widen")
-    assert '"TYPE","ID","X"' in res.text
+    assert '"TYPE","ID","U"' in res.text
     assert _loca_rows(res.text) == [["BH01", "10.00"], ["BH02", "20.12345"]]
+    assert [w["kind"] for w in res.warnings if w["kind"].startswith("type_")] == [
+        "type_widened_to_u"
+    ]
 
 
 def test_error_is_the_default_and_names_both_escape_hatches():
@@ -232,27 +236,127 @@ def test_error_is_the_default_and_names_both_escape_hatches():
 
 def test_significant_figures_never_promote():
     """Zero-padding nDP is a formatting change; zero-padding nSF would assert
-    measurement precision the instrument never resolved. So nSF falls back to X."""
+    measurement precision the instrument never resolved. So promote stops — it
+    used to fall back to X, handing text to a caller who asked for numbers (#1276)."""
     sf3 = _UNIT_M.replace('"TYPE","ID","2DP"', '"TYPE","ID","3SF"')
     sf5 = _UNIT_M.replace('"TYPE","ID","2DP"', '"TYPE","ID","5SF"').replace(
         '"DATA","BH01","10.00"', '"DATA","BH02","20.123"'
     )
-    res = laterite.merge(sf3, sf5, on_type_clash="promote")
-    assert '"TYPE","ID","X"' in res.text, "nSF has no lossless join — widen"
-    assert _loca_rows(res.text) == [["BH01", "10.00"], ["BH02", "20.123"]]
-    assert not [w for w in res.warnings if w["kind"] == "type_promoted"]
+    with pytest.raises(laterite.MergeConflictError) as exc:
+        laterite.merge(sf3, sf5, on_type_clash="promote")
+    assert exc.value.exit_code == 6
+    assert "on_type_clash=promote" in str(exc.value)
+    assert "LOCA.LOCA_GL" in str(exc.value)
 
 
-@pytest.mark.parametrize("mode", ["promote", "widen"])
-def test_a_typed_column_meeting_x_is_reported_as_absorbed(mode):
-    """A caller who passes `promote` and sees no type warning concludes every
-    numeric column survived. One file declaring the heading `X` makes that false
-    in every mode, so merge says so — under its own kind, not `type_widened`."""
+# --- the ladder (#1276) -------------------------------------------------------
+# promote < coerce < widen each try harder to keep a number, and none falls back
+# to another: promote, coerce and round stop, naming every column they could not
+# settle, rather than turn a column to text.
+
+#: The issue's own shape: one delivery types the depth 2DP, the other X.
+_TYPED = _UNIT_M.replace("LOCA_GL", "LOCA_FDEP").replace("10.00", "12.50")
+_AS_TEXT = _TYPED.replace('"TYPE","ID","2DP"', '"TYPE","ID","X"').replace(
+    '"DATA","BH01","12.50"', '"DATA","BH02","8.5"\r\n"DATA","BH03","about 9"'
+)
+
+
+def test_promote_stops_naming_every_column_it_could_not_settle():
+    two = _A.replace('"TYPE","ID","2DP","2DP"', '"TYPE","ID","3SF","X"')
+    with pytest.raises(laterite.MergeConflictError) as exc:
+        laterite.merge(_A, two, on_type_clash="promote")
+    msg = str(exc.value)
+    assert "could not settle 2 column(s)" in msg
+    assert "LOCA.LOCA_NATE" in msg and "LOCA.LOCA_GL" in msg, msg
+    assert "widen" in msg, f"names the mode that always finishes: {msg}"
+
+
+def test_coerce_keeps_the_column_numeric_and_the_text_value_as_written(tmp_path):
+    res = laterite.merge(_TYPED, _AS_TEXT, on_type_clash="coerce")
+
+    assert '"TYPE","ID","2DP"' in res.text
+    assert _loca_rows(res.text) == [
+        ["BH01", "12.50"],
+        ["BH02", "8.50"],  # padded, never rounded
+        ["BH03", "about 9"],  # kept byte for byte
+    ]
+    kinds = [w["kind"] for w in res.warnings if w["heading"] == "LOCA_FDEP"]
+    assert kinds == ["type_coerced", "coerce_value_kept_verbatim"], res.warnings
+    assert res.warnings[-1]["message"].startswith("1 value(s) in LOCA.LOCA_FDEP")
+
+    # Rule 8 reports the one value that is not a number, and nothing else does.
+    found = laterite.validate(res.bytes).findings
+    rule8 = found.filter(found["rule"] == "AGS Format Rule 8")
+    assert rule8.height == 1, found
+    assert "about 9" in rule8["desc"][0]
+
+    # Read back it is a number column, with a null where the text was...
+    merged = laterite.read(res.bytes)
+    assert merged["LOCA"]["LOCA_FDEP"].to_list() == [12.5, 8.5, None]
+    # ...and saving it again still writes what the producer wrote.
+    assert b'"DATA","BH03","about 9"' in merged.save(tmp_path / "o.ags").read_bytes()
+
+
+def test_round_takes_the_coarsest_precision_half_away_from_zero():
+    fine = _UNIT_M.replace(
+        '"DATA","BH01","10.00"', '"DATA","BH01","12.55"\r\n"DATA","BH02","-12.55"'
+    )
+    coarse = _UNIT_M.replace('"TYPE","ID","2DP"', '"TYPE","ID","1DP"').replace(
+        '"DATA","BH01","10.00"', '"DATA","BH03","8.5"'
+    )
+    res = laterite.merge(fine, coarse, on_type_clash="round")
+    assert '"TYPE","ID","1DP"' in res.text
+    assert _loca_rows(res.text) == [
+        ["BH01", "12.6"],
+        ["BH02", "-12.6"],
+        ["BH03", "8.5"],
+    ]
+    (note,) = [w for w in res.warnings if w["kind"] == "type_rounded"]
+    assert "LOCA.LOCA_GL" in note["message"]
+    assert "2 value(s) lost a non-zero digit" in note["message"]
+    assert res.revisions == [], "rounding is not a row revision"
+
+
+def test_round_refuses_a_clash_that_is_not_all_ndp():
+    with pytest.raises(laterite.MergeConflictError) as exc:
+        laterite.merge(_TYPED, _AS_TEXT, on_type_clash="round")
+    assert "on_type_clash=round" in str(exc.value)
+    assert "LOCA.LOCA_FDEP" in str(exc.value)
+
+
+def test_a_column_widened_to_u_gains_its_type_row():
+    """`2DP` + `5DP` widens to `U`, a code neither file declared: without a `U`
+    row in the TYPE group the merged file would fail Rule 17."""
+    catalogue = (
+        '"GROUP","TYPE"\r\n"HEADING","TYPE_TYPE","TYPE_DESC"\r\n"UNIT","",""\r\n'
+        '"TYPE","X","X"\r\n"DATA","ID","Identifier"\r\n"DATA","X","Text"\r\n'
+        '"DATA","{ty}","Number"\r\n'
+    )
+    res = laterite.merge(
+        _DP2 + catalogue.format(ty="2DP"),
+        _DP5 + catalogue.format(ty="5DP"),
+        on_type_clash="widen",
+    )
+    assert '"DATA","U","U"' in res.text
+
+    def rule17(doc) -> int:
+        found = laterite.validate(doc).findings
+        return found.filter(found["rule"] == "AGS Format Rule 17").height
+
+    assert rule17(res.bytes) == 0
+    # The control: it is that row, and nothing else, keeping Rule 17 quiet.
+    assert rule17(res.text.replace('"DATA","U","U"\r\n', "")) == 1
+
+
+def test_a_typed_column_meeting_x_is_reported_as_absorbed():
+    """One file declaring the heading `X` means a widen can only reach `X`, so
+    merge says so — under its own kind, not `type_widened`. (`promote` reached
+    this too until #1276; it now stops, pinned above.)"""
     typed = _UNIT_M.replace("LOCA_GL", "LOCA_FDEP").replace("10.00", "12.50")
     as_text = typed.replace('"TYPE","ID","2DP"', '"TYPE","ID","X"').replace(
         '"DATA","BH01","12.50"', '"DATA","BH03","about 9"'
     )
-    res = laterite.merge(typed, as_text, on_type_clash=mode)
+    res = laterite.merge(typed, as_text, on_type_clash="widen")
 
     assert '"TYPE","ID","X"' in res.text, "the merged type itself is unchanged"
     type_notes = [w for w in res.warnings if w["kind"].startswith("type_")]
@@ -280,8 +384,8 @@ def test_promote_never_demotes_whatever_the_argument_order():
 def test_promote_lets_a_merged_row_still_content_hash_against_its_typed_source():
     """The property that motivates the mode. `_content_hash` canonicalises through
     the declared TYPE, so `10.00` hashes as a NUMBER under 2DP but as a STRING under
-    X. A widened merge therefore stops value-matching its own inputs; a promoted one
-    does not."""
+    U or X. A widened merge therefore stops value-matching its own inputs; a
+    promoted one does not."""
 
     def bh01_hash(doc) -> str:
         loca = laterite.read(doc, content_hash=True, keys=True)["LOCA"]
@@ -301,7 +405,7 @@ def test_promote_lets_a_merged_row_still_content_hash_against_its_typed_source()
 
     widened = laterite.merge(_DP2, _DP5, on_type_clash="widen")
     assert bh01_hash(widened.bytes) != src_hash, (
-        "the widen sharp edge, pinned: identical bytes, but X makes 10.00 a string "
+        "the widen sharp edge, pinned: identical bytes, but U makes 10.00 a string "
         "where 2DP made it a number"
     )
 
@@ -311,7 +415,7 @@ def test_an_unknown_mode_is_rejected_by_name():
         laterite.merge(_DP2, _DP5, on_type_clash="yolo")
     msg = str(exc.value)
     assert "yolo" in msg
-    for mode in ("error", "widen", "promote"):
+    for mode in ("error", "promote", "coerce", "widen", "round"):
         assert mode in msg, f"the rejection must list {mode!r}: {msg}"
 
 
@@ -332,16 +436,64 @@ def test_cli_merge_writes_the_same_bytes_as_the_library(tmp_path, capsys):
     b.write_text(_B)
     out = tmp_path / "merged.ags"
 
+    # `_B` re-types LOCA_NATE 2DP -> X, which is coerce's clash to settle; under
+    # promote this fell back to X until #1276 and now stops (pinned below).
     assert (
         _cli.main(
-            ["merge", str(a), str(b), "--out", str(out), "--on-type-clash", "promote"]
+            ["merge", str(a), str(b), "--out", str(out), "--on-type-clash", "coerce"]
         )
         == 0
     )
     capsys.readouterr()
 
-    expected = laterite.merge(str(a), str(b), on_type_clash="promote").bytes
+    expected = laterite.merge(str(a), str(b), on_type_clash="coerce").bytes
     assert out.read_bytes() == expected, "the CLI must not reshape the merged document"
+
+
+@pytest.mark.parametrize(
+    ("mode", "kind"),
+    [("coerce", "type_coerced"), ("widen", "type_absorbed_by_x")],
+)
+def test_cli_merge_settles_a_typed_vs_x_clash(tmp_path, capsys, mode, kind):
+    from laterite import _cli
+
+    a, b = tmp_path / "a.ags", tmp_path / "b.ags"
+    a.write_text(_A)
+    b.write_text(_B)
+    out = tmp_path / "merged.ags"
+    argv = ["merge", str(a), str(b), "--out", str(out), "--on-type-clash", mode]
+    assert _cli.main(argv) == 0
+    printed = capsys.readouterr().out
+    assert f"[{kind}]" in printed and "LOCA.LOCA_NATE" in printed, printed
+
+
+def test_cli_merge_promote_stops_instead_of_widening(tmp_path, capsys):
+    """`promote` asked for numbers: a 2DP-vs-X clash exits 6 naming the column and
+    writes nothing. It used to fall back to X with a warning (#1276)."""
+    from laterite import _cli
+
+    a, b = tmp_path / "a.ags", tmp_path / "b.ags"
+    a.write_text(_A)
+    b.write_text(_B)
+    out = tmp_path / "merged.ags"
+    argv = ["merge", str(a), str(b), "--out", str(out), "--on-type-clash", "promote"]
+    assert _cli.main(argv) == 6
+    err = capsys.readouterr().err
+    assert "on_type_clash=promote" in err and "LOCA.LOCA_NATE" in err, err
+    assert not out.exists()
+
+
+def test_cli_merge_round_reports_how_many_values_lost_a_digit(tmp_path, capsys):
+    from laterite import _cli
+
+    a, b = tmp_path / "a.ags", tmp_path / "b.ags"
+    a.write_text(_DP5)
+    b.write_text(_DP2)
+    out = tmp_path / "merged.ags"
+    argv = ["merge", str(a), str(b), "--out", str(out), "--on-type-clash", "round"]
+    assert _cli.main(argv) == 0
+    assert "[type_rounded]" in capsys.readouterr().out
+    assert '"DATA","BH02","20.12"' in out.read_text()
 
 
 def test_cli_merge_json_uses_the_wire_spelling(tmp_path, capsys):
@@ -364,7 +516,7 @@ def test_cli_merge_json_uses_the_wire_spelling(tmp_path, capsys):
             "--out",
             str(out),
             "--on-type-clash",
-            "promote",
+            "coerce",
             "--json",
         ]
     )

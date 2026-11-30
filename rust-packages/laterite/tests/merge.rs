@@ -171,13 +171,12 @@ fn a_type_clash_is_refused_by_default() {
     assert!(msg.contains("widen") || msg.contains("promote"), "{msg}");
 }
 
-/// A note has to say WHERE, not just that something happened. `type_widened`
-/// is the one that carries a heading, so it is the case that can tell a real
-/// accessor from one returning `None`.
+/// A note has to say WHERE, not just that something happened. A type note is
+/// one that carries a heading, so it is the case that can tell a real accessor
+/// from one returning `None`.
 ///
-/// Two different NON-`X` types, deliberately: `X` absorbs a typed column
-/// silently, so an `X`-vs-`2DP` clash widens without a word and this test would
-/// find no note at all. It is the pair that has no obvious winner that warns.
+/// Two number types, so the widen stops at `U` (#1276) and says so under
+/// `type_widened_to_u`; `type_widened` is kept for a column that became `X`.
 #[test]
 fn a_note_names_the_group_and_heading_it_settled() {
     let three_sig_figs = FIRST.replace("\"TYPE\",\"ID\",\"2DP\"", "\"TYPE\",\"ID\",\"3SF\"");
@@ -190,7 +189,7 @@ fn a_note_names_the_group_and_heading_it_settled() {
     let note = merged
         .notes()
         .iter()
-        .find(|n| n.kind() == "type_widened")
+        .find(|n| n.kind() == "type_widened_to_u")
         .unwrap_or_else(|| panic!("widening said nothing: {:?}", merged.notes()));
 
     assert_eq!(note.group(), Some("LOCA"));
@@ -249,6 +248,75 @@ fn promote_takes_the_greater_precision_and_pads_the_coarser() {
         level(&merged, "BH02"),
         "9.00",
         "the coarser file's cell padded"
+    );
+}
+
+/// Promote asked for numbers, so a clash it cannot join is refused rather than
+/// turned to text (the fallback #1276 removed). Same kind as an unchosen clash:
+/// the caller settles both the same way.
+#[test]
+fn promote_refuses_what_it_cannot_join_instead_of_widening() {
+    let three_sig_figs = FIRST.replace("\"TYPE\",\"ID\",\"2DP\"", "\"TYPE\",\"ID\",\"3SF\"");
+
+    let err = ags4::merge_bytes([three_sig_figs.as_bytes(), SECOND.as_bytes()])
+        .on_type_clash(TypeClash::Promote)
+        .run()
+        .unwrap_err();
+
+    assert_eq!(err.kind(), ErrorKind::TypeConflict);
+    let msg = err.to_string();
+    assert!(msg.contains("LOCA.LOCA_GL"), "{msg}");
+    assert!(msg.contains("on_type_clash=promote"), "{msg}");
+}
+
+/// Coerce: the file that declared the column `X` joins the typed one, padded.
+#[test]
+fn coerce_joins_a_column_declared_as_text_to_the_typed_one() {
+    let typed_as_text = FIRST
+        .replace("\"TYPE\",\"ID\",\"2DP\"", "\"TYPE\",\"ID\",\"X\"")
+        .replace("\"9.00\"", "\"9\"");
+
+    let merged = ags4::merge_bytes([typed_as_text.as_bytes(), SECOND.as_bytes()])
+        .on_type_clash(TypeClash::Coerce)
+        .run()
+        .unwrap();
+
+    let doc = ags4::read_str(merged.text()).run().unwrap();
+    let loca = doc.group("LOCA").unwrap();
+    let i = loca
+        .headings()
+        .iter()
+        .position(|h| *h == "LOCA_GL")
+        .unwrap();
+    assert_eq!(loca.types()[i], "2DP", "still a number");
+    assert_eq!(level(&merged, "BH02"), "9.00", "padded, not rounded");
+    assert!(merged.notes().iter().any(|n| n.kind() == "type_coerced"));
+}
+
+/// Round: the coarsest precision, half away from zero, and a note that counts.
+#[test]
+fn round_takes_the_coarser_precision_and_says_how_many_values_lost_a_digit() {
+    let coarse = FIRST
+        .replace("\"TYPE\",\"ID\",\"2DP\"", "\"TYPE\",\"ID\",\"1DP\"")
+        .replace("\"12.50\"", "\"12.5\"")
+        .replace("\"9.00\"", "\"9.0\"");
+
+    let merged = ags4::merge_bytes([coarse.as_bytes(), SECOND.as_bytes()])
+        .on_type_clash(TypeClash::Round)
+        .run()
+        .unwrap();
+
+    assert_eq!(level(&merged, "BH03"), "7.3", "7.25, half away from zero");
+    assert_eq!(level(&merged, "BH01"), "13.8");
+    let note = merged
+        .notes()
+        .iter()
+        .find(|n| n.kind() == "type_rounded")
+        .unwrap_or_else(|| panic!("rounding said nothing: {:?}", merged.notes()));
+    assert!(
+        note.message().contains("2 value(s) lost"),
+        "{}",
+        note.message()
     );
 }
 

@@ -147,7 +147,7 @@ fn registry_fallback_edition() -> String {
 }
 
 /// The `--on-type-clash` modes merge accepts, in declaration order —
-/// `["error", "widen", "promote"]`.
+/// `["error", "promote", "coerce", "widen", "round"]`.
 ///
 /// Same reason as [`registry_editions`]: the set is defined once, by
 /// [`TypeClashMode::ALL`] in `laterite-ags4-merge`, and Python kept a hand-typed

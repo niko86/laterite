@@ -90,9 +90,9 @@ export class WorldCheckRequiresSourceError extends Ags4Error {
 }
 
 /** A `merge()` could not be reconciled: two files typed the same heading
- * differently (strict mode), or the merged output failed to emit. Pass
- * `onTypeClash: "promote"` to keep the greatest `nDP` precision, or `"widen"` to fall
- * back to `X` (text). A conflicting UNIT is fatal in every mode. */
+ * differently and `onTypeClash` was `"error"` (the default) or a value that
+ * could not settle it, or the merged output failed to emit. `"widen"` always
+ * finishes. A conflicting UNIT is fatal in every mode. */
 export class MergeConflictError extends Ags4Error {
   constructor(message: string, exitCode = 6) {
     super(message, exitCode);

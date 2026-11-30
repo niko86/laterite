@@ -135,7 +135,7 @@ describe("the --tran-* flags", () => {
       // The fixtures genuinely disagree on a TYPE, so the clash mode is part of
       // making this a merge at all — it is not what is under test here.
       "--on-type-clash",
-      "promote",
+      "coerce",
     ]);
     expect(code).toBe(0);
   });
@@ -161,7 +161,7 @@ describe("the --tran-* flags", () => {
       "--out",
       out,
       "--on-type-clash",
-      "promote",
+      "coerce",
       "--tran-issue",
       "1",
     ]);

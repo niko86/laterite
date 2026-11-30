@@ -176,11 +176,12 @@ BuildMode = Literal["autofix", "report", "strict"]
 Edition = Literal["4.0.3", "4.0.4", "4.1", "4.1.1", "4.2"]
 
 #: How [`merge`][laterite.merge] settles a heading two deliveries typed differently:
-#: `"error"` (default — refuse), `"widen"` (fall back to `X`; raw values kept, TYPE
-#: thrown away), or `"promote"` (keep the greatest precision when every clashing code
-#: is `nDP` — `2DP` + `5DP` → `5DP` — and zero-pad the coarser values; no digit is
-#: changed). Matches the engine's `TypeClashMode`.
-TypeClashMode = Literal["error", "widen", "promote"]
+#: `"error"` (default, refuse), `"promote"` (keep the greatest precision when every
+#: clashing code is `nDP`, zero-padding the coarser values), `"coerce"` (promote,
+#: and a column declared `X` joins the typed one), `"widen"` (`U` when every code is
+#: a number type, `X` otherwise; no value rewritten) or `"round"` (the coarsest
+#: `nDP` precision, rounded). Matches the engine's `TypeClashMode`.
+TypeClashMode = Literal["error", "promote", "coerce", "widen", "round"]
 
 #: What [`merge`][laterite.merge] does when no `tran=` stamp is supplied and the
 #: sources carry `TRAN` rows of their own: `"reconcile"` (the default — fold `TRAN`
@@ -3684,11 +3685,13 @@ class MergeResult:
     record for something merge resolved without failing. Its ``kind`` is one of:
 
     - ``recency_contradiction`` — a file stamped older carried the winning row.
-    - ``type_promoted``, ``type_widened``, ``type_absorbed_by_x`` — a column
-      whose TYPE two files disagreed on (the last when one typed column met
-      ``X`` and so became ``X``).
-    - ``promote_value_kept_verbatim`` — a promoted column holds values that
-      could not be zero-padded and were kept as written.
+    - ``type_promoted``, ``type_coerced``, ``type_widened_to_u``,
+      ``type_widened``, ``type_absorbed_by_x``, ``type_rounded`` — a column
+      whose TYPE two files disagreed on, named for what became of it (the
+      last two ``X`` kinds: two typed files, or one typed column meeting ``X``).
+    - ``promote_value_kept_verbatim``, ``coerce_value_kept_verbatim``,
+      ``round_value_kept_verbatim`` — a column settled by rewriting holds
+      values that could not be rewritten and were kept as written.
     - ``duplicate_key_in_file`` — one input has two rows with the same KEY.
     - ``parent_revised_check_children`` — a parent group's row was revised and
       its child groups are present; merge does not check they still agree.
@@ -3772,31 +3775,52 @@ def merge(
     **different TYPEs**, ``on_type_clash`` decides — and the default (``"error"``)
     refuses to guess, raising [`MergeConflictError`][laterite.MergeConflictError]:
 
-    * ``"widen"`` falls back to ``X`` (text), keeping every raw value byte-for-byte.
-      Lossless on the bytes, but it **throws the column's TYPE away**.
+    The other four values are a ladder, each trying harder to keep the column a
+    number. Types sit on three levels: fixed-form numbers (``nDP``, ``nSF``,
+    ``nSCI``), then ``U`` (any finite number), then ``X`` (anything).
+
     * ``"promote"`` keeps the column *numeric* when every clashing code is in the
       ``nDP`` family: it takes the greatest precision (``2DP`` + ``5DP`` → ``5DP``)
       and zero-pads the coarser file's values (``10.00`` → ``10.00000``), so the
-      merged file satisfies Rule 8. No digit is ever changed — merge never rounds,
-      never demotes, and a value it cannot pad losslessly is kept verbatim and
-      warned about. ``nSF`` / ``nSCI`` and cross-family clashes fall back to
-      ``"widen"``, because padding *significant figures* would overstate the
-      precision the instrument actually measured.
+      merged file satisfies Rule 8. No digit is ever changed, and a value it
+      cannot pad losslessly is kept verbatim and warned about.
+    * ``"coerce"`` does the same, and a column one file declared ``X`` joins the
+      typed column (``2DP`` + ``X`` → ``2DP``). Numeric values are zero-padded,
+      never rounded. A value that is not a number is kept as written and
+      counted in one warning for the column; Rule 8 then reports it on the
+      merged file.
+    * ``"widen"`` always finishes, going up only as far as needed: ``U`` when
+      every clashing code is a number type, ``X`` otherwise. It rewrites no
+      value. A column widened to ``U`` gains a ``U`` row in the ``TYPE`` group
+      if the file had none.
+    * ``"round"`` merges *down*: when every clashing code is ``nDP`` it takes the
+      coarsest precision and rounds the finer values half away from zero
+      (``12.55`` → ``12.6``, ``-12.55`` → ``-12.6``), on the decimal text. Its
+      warning says how many values lost a non-zero digit. It refuses a KEY
+      heading. No other value ever rounds.
+
+    ``"promote"``, ``"coerce"`` and ``"round"`` have no fallback: a clash they
+    cannot settle raises [`MergeConflictError`][laterite.MergeConflictError],
+    naming every such column at once, and no column is turned to text. Pass
+    ``"widen"`` for a merge that always finishes.
 
     ``"promote"`` is what lets a merged file still value-dedup against its own
     inputs: [`_content_hash`][laterite.read] canonicalises ``10.00`` as a *number*
-    under ``2DP`` but as a *string* under ``X``, so a widened column no longer
-    matches its typed source while a promoted one does.
+    under ``2DP`` but as a *string* under ``U`` or ``X``, so a widened column no
+    longer matches its typed source while a promoted one does.
 
     Every settled clash leaves one warning per heading, and its ``kind`` says what
-    became of the column: ``type_promoted`` (still numeric, at the greatest
-    precision), ``type_widened`` (two different non-``X`` types, now ``X``) or
-    ``type_absorbed_by_x`` (one typed column met a file declaring it ``X``, so it is
-    now ``X``). The last fires under ``"promote"`` too: no mode can keep a column
-    numeric once a file has declared it ``X``.
+    became of the column: ``type_promoted`` (the greatest ``nDP`` precision),
+    ``type_coerced`` (an ``X`` column joined the typed one), ``type_widened_to_u``
+    (number types, now ``U``), ``type_widened`` (two different non-``X`` types,
+    now ``X``), ``type_absorbed_by_x`` (one typed column met a file declaring it
+    ``X``, so it is now ``X``) or ``type_rounded`` (the coarsest ``nDP``
+    precision).
 
-    A typed column widening or promoting around an unchanged value is *not* a
-    revision — zero-padding changes the bytes but not the value.
+    A column widening, promoting or coercing around an unchanged value is *not* a
+    revision: zero-padding changes the bytes but not the value. In a rounded
+    column a revision is judged on the rounded values, so rounding alone is never
+    one; it is reported by ``type_rounded``.
 
     A conflicting **UNIT** is fatal in every mode: ``TYPE`` has a universal absorber
     (``X``), ``UNIT`` has none, and silently picking one would mislabel the other
@@ -3816,10 +3840,12 @@ def merge(
         *sources: Two or more documents to merge, each a path, AGS4 text, raw bytes,
             a file-like, or an [`Ags4File`][laterite.Ags4File]. Order is authority —
             a later argument wins a KEY conflict.
-        on_type_clash: How to settle a heading two files typed differently —
-            ``"error"`` (default, refuse), ``"widen"`` (fall back to ``X``) or
-            ``"promote"`` (keep the greatest ``nDP`` precision, zero-padding the
-            coarser values).
+        on_type_clash: How to settle a heading two files typed differently:
+            ``"error"`` (default, refuse), ``"promote"`` (keep the greatest
+            ``nDP`` precision, zero-padding the coarser values), ``"coerce"``
+            (promote, and an ``X`` column joins the typed one), ``"widen"``
+            (``U`` for number types, ``X`` otherwise; no value rewritten) or
+            ``"round"`` (the coarsest ``nDP`` precision, rounded).
         on_missing_tran: What to do when no ``tran`` is given and the sources carry
             ``TRAN`` rows of their own — ``"reconcile"`` (default) folds ``TRAN``
             like any other group and warns, leaving a merged file with one ``TRAN``
@@ -3882,7 +3908,8 @@ def merge(
 
     Raises:
         MergeConflictError: A heading was typed differently by two files and
-            ``on_type_clash="error"`` (the default) refused to settle it; two files
+            ``on_type_clash="error"`` (the default) refused to settle it, or
+            ``"promote"``, ``"coerce"`` or ``"round"`` could not; two files
             declared conflicting UNITs (fatal in every mode); no ``tran`` was given
             and ``on_missing_tran="error"`` refused rather than warned; a code
             rewrite (``recode`` or ``on_code_case="standard"``) would give two

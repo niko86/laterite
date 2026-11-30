@@ -1,9 +1,10 @@
-//! The type-clash lattice (laterite#500).
+//! `promote`, the first rung of the type-clash ladder (laterite#500; the other
+//! rungs are pinned in `ladder.rs`).
 //!
-//! `widen` resolves every TYPE disagreement to `X`, which is byte-faithful but
-//! throws the type away — and `X` is the *least* informative answer available. For
-//! a `2DP` vs `5DP` clash we can do better: keep `5DP`, the greatest precision
-//! declared, and zero-pad the lower-precision file's cells.
+//! `widen` settles a TYPE disagreement by giving up precision, which is
+//! byte-faithful but the least informative answer available. For a `2DP` vs `5DP`
+//! clash we can do better: keep `5DP`, the greatest precision declared, and
+//! zero-pad the lower-precision file's cells.
 //!
 //! Two constraints make that non-trivial, and these tests pin both:
 //!
@@ -155,42 +156,45 @@ fn zero_dp_and_two_dp_promote_to_two_dp() {
 
 /// **Significant figures must NOT promote.** Padding `3SF` to `5SF` would assert two
 /// digits of measured precision the instrument never resolved — a lie about the
-/// data, not a reformatting. So an nSF clash falls back to `X`, values untouched.
+/// data, not a reformatting. So an nSF clash is left unsettled and the merge stops.
+///
+/// Until #1276 this fell back to `X` with a `type_widened` warning; a caller who
+/// asked for numbers was handed text. The refusal is the replacement.
 #[test]
-fn significant_figures_fall_back_to_x_and_are_never_padded() {
-    let r = merge(
+fn significant_figures_are_never_padded_and_promote_stops() {
+    let err = merge(
         &[p("3SF", "BH01", "10.0"), p("5SF", "BH02", "20.123")],
         TypeClashMode::Promote,
     )
-    .expect("valid");
-    let (ty, rows) = loca_gl(&r);
-    assert_eq!(ty, "X", "nSF has no lossless join — widen, don't promote");
-    assert_eq!(rows[0].1, "10.0", "bytes untouched");
-    assert_eq!(rows[1].1, "20.123");
-    assert!(
-        r.warnings.iter().any(|w| w.kind == "type_widened"),
-        "the fallback is reported as a widen, not a promote"
-    );
-    assert!(!r.warnings.iter().any(|w| w.kind == "type_promoted"));
+    .expect_err("nSF has no lossless join");
+    let MergeError::TypeUnsettled { mode, columns } = &err else {
+        panic!("expected TypeUnsettled, got {err:?}");
+    };
+    assert_eq!(*mode, TypeClashMode::Promote);
+    assert_eq!(columns.len(), 1);
+    assert_eq!(columns[0].heading, "LOCA_GL");
+    assert_eq!(columns[0].types, ["3SF", "5SF"]);
 }
 
-/// Anything involving `X`, or crossing type families, has no numeric join → `X`.
+/// Anything involving `X`, or crossing type families, has no `nDP` join, so
+/// promote stops rather than widening (the fallback #1276 removed).
 #[test]
-fn x_and_cross_family_clashes_still_widen() {
+fn x_and_cross_family_clashes_stop_under_promote() {
     for (a, b, va, vb) in [
         ("2DP", "X", "10.00", "about ten"),   // typed vs free text
         ("2DP", "DT", "10.00", "2020-08-18"), // cross-family
         ("2DP", "2SCI", "10.00", "1.0E+01"),  // nDP vs nSCI — different precision claim
     ] {
-        let r = merge(
+        let err = merge(
             &[p(a, "BH01", va), p(b, "BH02", vb)],
             TypeClashMode::Promote,
         )
-        .unwrap_or_else(|e| panic!("{a} vs {b} should widen, not fail: {e}"));
-        let (ty, rows) = loca_gl(&r);
-        assert_eq!(ty, "X", "{a} vs {b} must widen to X");
-        assert_eq!(rows[0].1, va, "{a} vs {b}: bytes untouched");
-        assert_eq!(rows[1].1, vb);
+        .expect_err("promote never turns a column to text");
+        assert!(
+            matches!(err, MergeError::TypeUnsettled { .. }),
+            "{a} vs {b}: {err:?}"
+        );
+        assert!(err.to_string().contains("LOCA.LOCA_GL"), "{err}");
     }
 }
 

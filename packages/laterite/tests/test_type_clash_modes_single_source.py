@@ -1,7 +1,7 @@
 """The `--on-type-clash` mode set has ONE source, and the copies are pinned to it.
 
-`TypeClashMode::ALL` in `laterite-ags4-merge` is the authority — `error`, `widen`,
-`promote`, in that order (default first). It was hand-copied across the tree with
+`TypeClashMode::ALL` in `laterite-ags4-merge` is the authority — `error`, `promote`,
+`coerce`, `widen`, `round`, in that order (default first). It was hand-copied across the tree with
 nothing comparing the copies back: `_cli.py`'s `_CLASH_CHOICES` (the argparse choice
 list, load-bearing — it decides what the CLI accepts) sat one line below
 `_DICT_CHOICES`, which already asks the registry. A fourth mode added to the Rust
@@ -40,7 +40,7 @@ def _authority() -> list[str]:
 
 def test_the_native_list_is_the_merge_enum() -> None:
     """The bridge itself. Ordered (default `error` first), as `ALL` is declared."""
-    assert _authority() == ["error", "widen", "promote"], (
+    assert _authority() == ["error", "promote", "coerce", "widen", "round"], (
         "if this changed deliberately (a mode added/removed/reordered in "
         "laterite-ags4-merge's TypeClashMode::ALL), update this expectation — it is the "
         "one place the concrete set is asserted, so it should be a visible edit"

@@ -18,6 +18,9 @@ pub laterite_ags4_merge::MergeError::TypeConflict
 pub laterite_ags4_merge::MergeError::TypeConflict::group: alloc::string::String
 pub laterite_ags4_merge::MergeError::TypeConflict::heading: alloc::string::String
 pub laterite_ags4_merge::MergeError::TypeConflict::types: alloc::vec::Vec<alloc::string::String>
+pub laterite_ags4_merge::MergeError::TypeUnsettled
+pub laterite_ags4_merge::MergeError::TypeUnsettled::columns: alloc::vec::Vec<laterite_ags4_merge::UnsettledColumn>
+pub laterite_ags4_merge::MergeError::TypeUnsettled::mode: laterite_ags4_merge::TypeClashMode
 pub laterite_ags4_merge::MergeError::UnitConflict
 pub laterite_ags4_merge::MergeError::UnitConflict::group: alloc::string::String
 pub laterite_ags4_merge::MergeError::UnitConflict::heading: alloc::string::String
@@ -62,11 +65,13 @@ impl core::marker::UnsafeUnpin for laterite_ags4_merge::MissingTranMode
 impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_merge::MissingTranMode
 impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_merge::MissingTranMode
 pub enum laterite_ags4_merge::TypeClashMode
+pub laterite_ags4_merge::TypeClashMode::Coerce
 pub laterite_ags4_merge::TypeClashMode::Error
 pub laterite_ags4_merge::TypeClashMode::Promote
+pub laterite_ags4_merge::TypeClashMode::Round
 pub laterite_ags4_merge::TypeClashMode::Widen
 impl laterite_ags4_merge::TypeClashMode
-pub const laterite_ags4_merge::TypeClashMode::ALL: [laterite_ags4_merge::TypeClashMode; 3]
+pub const laterite_ags4_merge::TypeClashMode::ALL: [laterite_ags4_merge::TypeClashMode; 5]
 pub fn laterite_ags4_merge::TypeClashMode::as_str(self) -> &'static str
 impl core::clone::Clone for laterite_ags4_merge::TypeClashMode
 pub fn laterite_ags4_merge::TypeClashMode::clone(&self) -> Self
@@ -170,4 +175,24 @@ impl core::marker::Unpin for laterite_ags4_merge::RevisionNote
 impl core::marker::UnsafeUnpin for laterite_ags4_merge::RevisionNote
 impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_merge::RevisionNote
 impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_merge::RevisionNote
+pub struct laterite_ags4_merge::UnsettledColumn
+pub laterite_ags4_merge::UnsettledColumn::group: alloc::string::String
+pub laterite_ags4_merge::UnsettledColumn::heading: alloc::string::String
+pub laterite_ags4_merge::UnsettledColumn::reason: &'static str
+pub laterite_ags4_merge::UnsettledColumn::types: alloc::vec::Vec<alloc::string::String>
+impl core::clone::Clone for laterite_ags4_merge::UnsettledColumn
+pub fn laterite_ags4_merge::UnsettledColumn::clone(&self) -> Self
+impl core::cmp::Eq for laterite_ags4_merge::UnsettledColumn
+impl core::cmp::PartialEq for laterite_ags4_merge::UnsettledColumn
+pub fn laterite_ags4_merge::UnsettledColumn::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite_ags4_merge::UnsettledColumn
+pub fn laterite_ags4_merge::UnsettledColumn::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite_ags4_merge::UnsettledColumn
+impl core::marker::Freeze for laterite_ags4_merge::UnsettledColumn
+impl core::marker::Send for laterite_ags4_merge::UnsettledColumn
+impl core::marker::Sync for laterite_ags4_merge::UnsettledColumn
+impl core::marker::Unpin for laterite_ags4_merge::UnsettledColumn
+impl core::marker::UnsafeUnpin for laterite_ags4_merge::UnsettledColumn
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_merge::UnsettledColumn
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_merge::UnsettledColumn
 pub fn laterite_ags4_merge::merge_parsed(&[laterite_ags4_parse::ParsedFile], &laterite_ags4_merge::MergeOpts) -> core::result::Result<laterite_ags4_merge::MergeResult, laterite_ags4_merge::MergeError>

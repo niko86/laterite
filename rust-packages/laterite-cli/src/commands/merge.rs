@@ -134,16 +134,43 @@ pub fn run(args: &MergeArgs, json: bool, quiet: bool) -> ! {
             types,
         }) => {
             eprintln!("error: TYPE conflict in {group}.{heading}: files declared {types:?}");
-            // Both escape hatches, in lattice order — promote first, because it is
-            // the one that KEEPS the type. Offering only the lossy one would push
-            // every clash toward X, which is exactly what laterite-dev#500 set out to stop.
+            // Every way out, in ladder order — the ones that KEEP a number first.
+            // Offering only the lossy ones would push every clash toward text,
+            // which is exactly what laterite-dev#500 set out to stop.
             eprintln!(
                 "hint: --on-type-clash promote  keeps the greatest precision when every code is \
                  nDP (e.g. 2DP + 5DP -> 5DP, coarser values zero-padded; no digit is changed)"
             );
             eprintln!(
-                "hint: --on-type-clash widen    falls back to X (free text) — raw values kept, \
-                 but the column's TYPE is thrown away"
+                "hint: --on-type-clash coerce   promote, and a column declared X joins the typed \
+                 column"
+            );
+            eprintln!(
+                "hint: --on-type-clash widen    always finishes: U when every code is a number \
+                 type, X (free text) otherwise — no value is rewritten"
+            );
+            eprintln!(
+                "hint: --on-type-clash round    takes the coarsest precision when every code is \
+                 nDP and rounds the finer values"
+            );
+            exit(6);
+        }
+        Err(MergeError::TypeUnsettled { mode, columns }) => {
+            eprintln!(
+                "error: --on-type-clash {} could not settle {} column(s); nothing was written \
+                 and no column was turned to text",
+                mode.as_str(),
+                columns.len()
+            );
+            for c in &columns {
+                eprintln!(
+                    "  TYPE conflict in {}.{}: files declared {:?} ({})",
+                    c.group, c.heading, c.types, c.reason
+                );
+            }
+            eprintln!(
+                "hint: --on-type-clash widen    always finishes: U when every code is a number \
+                 type, X (free text) otherwise — no value is rewritten"
             );
             exit(6);
         }

@@ -386,8 +386,11 @@ export declare function listRules(): string
  * `laterite-ags4-merge` leaf the CLI uses. Files merge in argument order (a
  * later file wins a KEY conflict); rows are identified by their dictionary KEY
  * headings. A heading two files typed differently throws `MergeConflictError`
- * unless `onTypeClash` settles it — `"widen"` falls back to `X` (raw values kept),
- * `"promote"` keeps the greatest nDP precision (zero-padding the coarser values).
+ * unless `onTypeClash` settles it — `"promote"` keeps the greatest nDP precision
+ * (zero-padding the coarser values), `"coerce"` also joins an `X` column to the
+ * typed one, `"widen"` goes to `U` for number types and `X` otherwise (no value
+ * rewritten), `"round"` takes the coarsest nDP precision. `"promote"`, `"coerce"`
+ * and `"round"` throw the same error, naming every column they will not settle.
  * A complete `tran` stamps a synthesised merge-TRAN; omit it and TRAN is
  * reconciled like any other group — or, with `onMissingTran: "error"`, the
  * merge is refused before any bytes are produced. The edition is the newest file's `TRAN_AGS`
@@ -630,7 +633,7 @@ export interface TruncatedRule {
 
 /**
  * The `--on-type-clash` modes merge accepts, in declaration order —
- * `["error", "widen", "promote"]`.
+ * `["error", "promote", "coerce", "widen", "round"]`.
  *
  * GENERATED, same as [`editions`]: the set is owned by `TypeClashMode::ALL` in
  * laterite-ags4-merge. Exposed so the JS launcher does not keep a hand-written

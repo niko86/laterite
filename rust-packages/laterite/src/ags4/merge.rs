@@ -8,6 +8,11 @@ use super::{Document, WriteMode, validator_kind};
 use crate::{Error, ErrorKind};
 
 /// How to settle a heading two files typed differently.
+///
+/// A ladder: each choice tries harder to keep the column a number, and none
+/// quietly does what another does. Types sit on three levels — fixed-form
+/// numbers (`nDP`, `nSF`, `nSCI`), then `U` (any finite number), then `X`
+/// (anything).
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TypeClash {
@@ -16,9 +21,8 @@ pub enum TypeClash {
     /// single-file fixup, so an automatic resolution is something you ask for.
     #[default]
     Refuse,
-    /// Fall back to `X`, free text. Lossless at the byte level — every value's
-    /// raw characters survive — but it throws the type away, which is the least
-    /// informative resolution available.
+    /// Always finish, going up only as far as needed: `U` when every clashing
+    /// code is a number type, `X` otherwise. No value is rewritten.
     Widen,
     /// Keep the column numeric where that costs no digit: when every clashing
     /// code is in the `nDP` family, take **max(n)** and zero-pad the coarser
@@ -26,9 +30,19 @@ pub enum TypeClash {
     ///
     /// Promote, never demote — taking the lower precision would round `10.00123`
     /// to `10.00` and destroy data. That also makes the outcome independent of
-    /// the order the files were given in. Anything outside the `nDP` family
-    /// falls back to [`TypeClash::Widen`].
+    /// the order the files were given in. Anything outside the `nDP` family is
+    /// left unsettled and the merge fails, naming every such column; it never
+    /// falls back to text.
     Promote,
+    /// [`TypeClash::Promote`], and a column one file declared `X` joins the
+    /// typed column. Numeric values are zero-padded, never rounded; a value
+    /// that is not a number is kept as written and counted in a [`Note`], and
+    /// Rule 8 then reports it on the merged file.
+    Coerce,
+    /// Merge down to the coarsest `nDP` precision, rounding half away from
+    /// zero. The one lossy choice: it leaves a [`Note`] counting the values that
+    /// lost a digit, and refuses a KEY heading or a clash that is not all `nDP`.
+    Round,
 }
 
 impl TypeClash {
@@ -37,6 +51,8 @@ impl TypeClash {
             TypeClash::Refuse => TypeClashMode::Error,
             TypeClash::Widen => TypeClashMode::Widen,
             TypeClash::Promote => TypeClashMode::Promote,
+            TypeClash::Coerce => TypeClashMode::Coerce,
+            TypeClash::Round => TypeClashMode::Round,
         }
     }
 }
@@ -88,8 +104,8 @@ pub struct Note {
 
 impl Note {
     /// What sort of note this is — a recency contradiction, a type promoted,
-    /// widened or absorbed by `X` (`type_absorbed_by_x`: one typed column met a
-    /// file declaring it `X`), a missing merge transmission.
+    /// coerced, widened, rounded or absorbed by `X` (`type_absorbed_by_x`: one
+    /// typed column met a file declaring it `X`), a missing merge transmission.
     #[must_use]
     pub fn kind(&self) -> &str {
         &self.kind
@@ -438,7 +454,9 @@ impl<'a> Merge<'a> {
             // siblings' — `type_conflict`, `unit_conflict` — so a caller routing
             // on `kind_str()` reads the same thing whichever surface answered.
             let kind = match &e {
-                MergeError::TypeConflict { .. } => ErrorKind::TypeConflict,
+                MergeError::TypeConflict { .. } | MergeError::TypeUnsettled { .. } => {
+                    ErrorKind::TypeConflict
+                }
                 MergeError::UnitConflict { .. } => ErrorKind::UnitConflict,
                 MergeError::MissingTran => ErrorKind::MissingTran,
                 // Neither is reachable while this facade never asks for a code

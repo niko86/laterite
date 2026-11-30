@@ -157,7 +157,13 @@ describe("merge → MergeResult", () => {
       .replace('"UNIT","","m"', '"UNIT","","mm"')
       .replace('"DATA","BH01","10.00"', '"DATA","BH02","10500.00"');
 
-    for (const onTypeClash of ["error", "widen", "promote"] as const) {
+    for (const onTypeClash of [
+      "error",
+      "promote",
+      "coerce",
+      "widen",
+      "round",
+    ] as const) {
       let caught: unknown;
       try {
         merge([Buffer.from(inM), Buffer.from(inMm)], { onTypeClash });
@@ -174,8 +180,8 @@ describe("merge → MergeResult", () => {
 });
 
 // --- the type-clash lattice (laterite-dev#500) ----------------------------------------
-// Same three modes, same vocabulary, same resolved values as `test_merge.py` and
-// the Rust `promote.rs` — the shared leaf is the point.
+// Same five modes, same vocabulary, same resolved values as `test_merge.py` and
+// the Rust `promote.rs` / `ladder.rs` — the shared leaf is the point.
 describe("merge onTypeClash", () => {
   // LOCA_GL typed 2DP in one delivery, 5DP in the other.
   const DP2 = [
@@ -208,12 +214,16 @@ describe("merge onTypeClash", () => {
     expect(promoted[0]?.heading).toBe("LOCA_GL");
   });
 
-  it("widen throws the TYPE away instead (the contrast that motivates promote)", () => {
+  // #1276: two number types widen only as far as U. This column used to be X.
+  it("widen stops at U between two number types, rewriting nothing", () => {
     const res = merge([Buffer.from(DP2), Buffer.from(DP5)], {
       onTypeClash: "widen",
     });
-    expect(res.text).toContain('"TYPE","ID","X"');
+    expect(res.text).toContain('"TYPE","ID","U"');
     expect(res.text).toContain('"DATA","BH01","10.00"'); // bytes untouched
+    expect(
+      res.warnings.filter((w) => w.kind.startsWith("type_")).map((w) => w.kind),
+    ).toEqual(["type_widened_to_u"]);
   });
 
   it("error is the default, and names BOTH escape hatches", () => {
@@ -236,19 +246,61 @@ describe("merge onTypeClash", () => {
       '"DATA","BH01","10.00"',
       '"DATA","BH02","20.123"',
     );
-    const res = merge([Buffer.from(sf3), Buffer.from(sf5)], {
-      onTypeClash: "promote",
-    });
-    expect(res.text).toContain('"TYPE","ID","X"');
-    expect(res.warnings.filter((w) => w.kind === "type_promoted")).toHaveLength(
-      0,
-    );
+    // It used to fall back to X; a caller who asked for numbers got text (#1276).
+    let caught: unknown;
+    try {
+      merge([Buffer.from(sf3), Buffer.from(sf5)], { onTypeClash: "promote" });
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(MergeConflictError);
+    const err = caught as MergeConflictError;
+    expect(err.exitCode).toBe(6);
+    expect(err.message).toContain("on_type_clash=promote");
+    expect(err.message).toContain("LOCA.LOCA_GL");
   });
 
-  // A caller who passes `promote` and sees no type warning concludes every
-  // numeric column survived. One file declaring the heading `X` makes that
-  // false in every mode, so merge says so under its own kind.
-  it.each(["promote", "widen"] as const)(
+  const AS_TEXT = DP2.replace('"TYPE","ID","2DP"', '"TYPE","ID","X"').replace(
+    '"DATA","BH01","10.00"',
+    '"DATA","BH02","8.5"\r\n"DATA","BH03","about 9"',
+  );
+
+  it("coerce joins an X column to the typed one, keeping real text as written", () => {
+    const res = merge([Buffer.from(DP2), Buffer.from(AS_TEXT)], {
+      onTypeClash: "coerce",
+    });
+    expect(res.text).toContain('"TYPE","ID","2DP"');
+    expect(res.text).toContain('"DATA","BH02","8.50"'); // padded, never rounded
+    expect(res.text).toContain('"DATA","BH03","about 9"'); // byte for byte
+    expect(
+      res.warnings.filter((w) => w.heading === "LOCA_GL").map((w) => w.kind),
+    ).toEqual(["type_coerced", "coerce_value_kept_verbatim"]);
+  });
+
+  it("round takes the coarsest nDP precision, half away from zero", () => {
+    const fine = DP2.replace(
+      '"DATA","BH01","10.00"',
+      '"DATA","BH01","12.55"\r\n"DATA","BH02","-12.55"',
+    );
+    const coarse = DP2.replace(
+      '"TYPE","ID","2DP"',
+      '"TYPE","ID","1DP"',
+    ).replace('"DATA","BH01","10.00"', '"DATA","BH03","8.5"');
+    const res = merge([Buffer.from(fine), Buffer.from(coarse)], {
+      onTypeClash: "round",
+    });
+    expect(res.text).toContain('"TYPE","ID","1DP"');
+    expect(res.text).toContain('"DATA","BH01","12.6"');
+    expect(res.text).toContain('"DATA","BH02","-12.6"');
+    const rounded = res.warnings.filter((w) => w.kind === "type_rounded");
+    expect(rounded).toHaveLength(1);
+    expect(rounded[0]?.message).toContain("2 value(s) lost a non-zero digit");
+    expect(res.revisions).toEqual([]);
+  });
+
+  // One file declaring the heading `X` means a widen can only reach `X`, so
+  // merge says so under its own kind. (`promote` reached this too until #1276.)
+  it.each(["widen"] as const)(
     "reports a typed column meeting X as type_absorbed_by_x under %s",
     (onTypeClash) => {
       const asText = DP2.replace(
@@ -273,6 +325,8 @@ describe("merge onTypeClash", () => {
       merge([Buffer.from(DP2), Buffer.from(DP5)], {
         onTypeClash: "yolo" as unknown as "widen",
       }),
-    ).toThrow(/yolo[\s\S]*error[\s\S]*widen[\s\S]*promote/);
+    ).toThrow(
+      /yolo[\s\S]*error[\s\S]*promote[\s\S]*coerce[\s\S]*widen[\s\S]*round/,
+    );
   });
 });

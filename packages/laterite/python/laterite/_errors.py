@@ -78,8 +78,9 @@ class WorldCheckRequiresSourceError(Ags4Error):
 class MergeConflictError(Ags4Error):
     """A [`merge`][laterite.merge] could not be reconciled. Either two files typed the
     same heading differently and ``on_type_clash="error"`` (the default) refused to
-    guess — pass ``"promote"`` to keep the greatest ``nDP`` precision, or ``"widen"``
-    to fall back to ``X`` text; or two files declared conflicting **UNITs**, which is
+    guess, or the chosen ``"promote"``, ``"coerce"`` or ``"round"`` could not settle
+    it — pass ``"widen"`` for a merge that always finishes; or two files declared
+    conflicting **UNITs**, which is
     fatal in every mode (no mode can absorb it — see below); or a requested ABBR
     code rewrite (``recode`` / ``on_code_case="standard"``) would give two rows the
     same KEY, so merging them would lose one; or the merged output failed the

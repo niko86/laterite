@@ -156,8 +156,10 @@
           "reconcile"
         ],
         "merge --on-type-clash": [
+          "coerce",
           "error",
           "promote",
+          "round",
           "widen"
         ],
         "merge --row-order": [
@@ -341,8 +343,10 @@
           "reconcile"
         ],
         "merge --on-type-clash": [
+          "coerce",
           "error",
           "promote",
+          "round",
           "widen"
         ],
         "merge --row-order": [
@@ -526,8 +530,10 @@
           "reconcile"
         ],
         "merge --on-type-clash": [
+          "coerce",
           "error",
           "promote",
+          "round",
           "widen"
         ],
         "merge --row-order": [

@@ -175,9 +175,125 @@ fn merge_rejects_an_unknown_clash_mode() {
         .unwrap();
     assert!(!o.status.success());
     let err = String::from_utf8_lossy(&o.stderr);
-    for mode in ["error", "widen", "promote"] {
+    for mode in ["error", "promote", "coerce", "widen", "round"] {
         assert!(err.contains(mode), "lists {mode}: {err}");
     }
+}
+
+/// One `LOCA_GL` column typed `ty`, one borehole — the smallest pair that clashes.
+fn gl(ty: &str, id: &str, value: &str) -> String {
+    format!(
+        "\"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\"LOCA_GL\",\"LOCA_NATE\"\r\n\
+         \"UNIT\",\"\",\"m\",\"m\"\r\n\"TYPE\",\"ID\",\"{ty}\",\"{ty}\"\r\n\
+         \"DATA\",\"{id}\",\"{value}\",\"{value}\"\r\n"
+    )
+}
+
+/// `lat merge` over two deliveries with `--on-type-clash <mode>`; returns the
+/// process output and the merged text (empty when nothing was written).
+fn clash(name: &str, mode: &str, a: &str, b: &str) -> (std::process::Output, String) {
+    let d = scratch();
+    let (pa, pb, out) = (
+        d.join(format!("{name}-a.ags")),
+        d.join(format!("{name}-b.ags")),
+        d.join(format!("{name}-out.ags")),
+    );
+    std::fs::write(&pa, a).unwrap();
+    std::fs::write(&pb, b).unwrap();
+    let _ = std::fs::remove_file(&out);
+    let o = Command::new(env!("CARGO_BIN_EXE_lat"))
+        .args(["merge"])
+        .args([&pa, &pb])
+        .arg("--out")
+        .arg(&out)
+        .args(["--on-type-clash", mode])
+        .output()
+        .unwrap();
+    let merged = std::fs::read_to_string(&out).unwrap_or_default();
+    (o, merged)
+}
+
+/// `promote` asked for numbers: a clash it cannot join exits 6 naming EVERY such
+/// column, and writes nothing — it used to fall back to X with a warning (#1276).
+#[test]
+fn merge_promote_stops_naming_every_column_instead_of_widening() {
+    let (o, merged) = clash(
+        "strict-promote",
+        "promote",
+        &gl("2DP", "BH1", "12.50"),
+        &gl("3SF", "BH2", "8.50"),
+    );
+    assert_eq!(o.status.code(), Some(6));
+    assert!(merged.is_empty(), "nothing is written: {merged}");
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(
+        err.contains("--on-type-clash promote could not settle 2 column(s)"),
+        "{err}"
+    );
+    for column in ["LOCA.LOCA_GL", "LOCA.LOCA_NATE"] {
+        assert!(err.contains(column), "names {column}: {err}");
+    }
+    assert!(err.contains("hint: --on-type-clash widen"), "{err}");
+}
+
+/// `coerce`: the delivery that declared the column X joins the typed one.
+#[test]
+fn merge_coerce_joins_an_x_column_to_the_typed_one() {
+    let (o, merged) = clash(
+        "coerce",
+        "coerce",
+        &gl("2DP", "BH1", "12.50"),
+        &gl("X", "BH2", "8.5"),
+    );
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(merged.contains(r#""TYPE","ID","2DP","2DP""#), "{merged}");
+    assert!(merged.contains(r#""DATA","BH2","8.50","8.50""#), "{merged}");
+    let stdout = String::from_utf8_lossy(&o.stdout);
+    assert!(
+        stdout.contains("warning [type_coerced]") && stdout.contains("LOCA.LOCA_GL"),
+        "{stdout}"
+    );
+}
+
+/// `round`: the coarsest precision, half away from zero, with the count.
+#[test]
+fn merge_round_takes_the_coarsest_precision_and_reports_the_count() {
+    let (o, merged) = clash(
+        "round",
+        "round",
+        &gl("2DP", "BH1", "12.55"),
+        &gl("1DP", "BH2", "8.5"),
+    );
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(merged.contains(r#""TYPE","ID","1DP","1DP""#), "{merged}");
+    assert!(merged.contains(r#""DATA","BH1","12.6","12.6""#), "{merged}");
+    let stdout = String::from_utf8_lossy(&o.stdout);
+    assert!(
+        stdout.contains("warning [type_rounded]") && stdout.contains("1 value(s) lost"),
+        "{stdout}"
+    );
+}
+
+/// `widen` between two number types stops at U and rewrites nothing.
+#[test]
+fn merge_widen_stops_at_u_for_two_number_types() {
+    let (o, merged) = clash(
+        "widen-u",
+        "widen",
+        &gl("2DP", "BH1", "12.50"),
+        &gl("1DP", "BH2", "8.5"),
+    );
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(merged.contains(r#""TYPE","ID","U","U""#), "{merged}");
+    assert!(
+        merged.contains(r#""DATA","BH1","12.50","12.50""#),
+        "{merged}"
+    );
+    assert!(merged.contains(r#""DATA","BH2","8.5","8.5""#), "{merged}");
+    assert!(
+        String::from_utf8_lossy(&o.stdout).contains("warning [type_widened_to_u]"),
+        "the widen is announced"
+    );
 }
 
 /// Four of five `--tran-*` flags is a USAGE error naming what's missing — not a

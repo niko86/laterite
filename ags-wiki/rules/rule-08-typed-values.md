@@ -33,7 +33,7 @@ Rule **normative content is unchanged across AGS 4.0.3 → 4.2** — verified by
 
 Value vs declared UNIT/TYPE. Structural per-char matcher + chrono semantic check; DT/datetime bounded to pandas Timestamp range (O-33); empty-UNIT DT flags (O-31); unrecognised UNIT lenient (O-12); ID-uniqueness is Rule 10a's job not 8's (O-11).
 
-`laterite-ags4-merge`'s `promote` mode (the TYPE-clash lattice, [[dec-ags4-merge-semantics]]) is this rule's other consumer: promoting a heading's TYPE (e.g. `2DP`→`5DP`) without rewriting the values would yield a Rule-8-invalid merged file, which is exactly why `promote` is the one merge mode that rewrites a cell (zero-padding, string-only, never rounding).
+`laterite-ags4-merge`'s `promote` mode (the TYPE-clash lattice, [[dec-ags4-merge-semantics]]) is this rule's other consumer: promoting a heading's TYPE (e.g. `2DP`→`5DP`) without rewriting the values would yield a Rule-8-invalid merged file, which is exactly why `promote` rewrites a cell (zero-padding, string-only, never rounding). `coerce` pads the same way and leaves a value that is not a number for this rule to report; `round` (#1276) is the one mode that rounds.
 
 The `n` in a parametric TYPE (`nDP`/`nSF`/`nSCI`) is read straight off the file's TYPE row with no upper bound and feeds a format width when this rule renders a value to its expected form — a crafted count was an OOM/DoS on both validators, hardened by a clamp; see [[O-49]] / [[numeric-type-count-uncapped-format-width]].
 

@@ -300,9 +300,11 @@ export function revisionDiff(
 
 /** Merge two AGS4 deliveries (`a` then `b`, `b` wins a KEY conflict) into one
  *  file — the engine-consistent, KEY-aware reconciliation. `onTypeClash` settles a
- *  heading the two files typed differently: `"error"` rejects, `"widen"` falls back
- *  to `X` (raw values kept, TYPE thrown away), `"promote"` keeps the greatest `nDP`
- *  precision and zero-pads the coarser values. A conflicting UNIT is fatal in every
+ *  heading the two files typed differently: `"error"` rejects, `"promote"` keeps
+ *  the greatest `nDP` precision and zero-pads the coarser values, `"coerce"` also
+ *  joins an `X` column to the typed one, `"widen"` goes to `U` or `X` and rewrites
+ *  no value, `"round"` takes the coarsest `nDP` precision. `"promote"`, `"coerce"`
+ *  and `"round"` reject a clash they cannot settle. A conflicting UNIT is fatal in every
  *  mode. The optional `tran*` stamp a synthesised merge-TRAN. Rejects (an unsettled
  *  clash / parse error) with the engine message. */
 /** The transmission a merged file represents. All five members are required
