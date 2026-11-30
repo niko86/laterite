@@ -78,6 +78,26 @@ describe("fix() — per-rule selection (only/exclude)", () => {
     expect(r.text).toMatch(/"BH1","1\.0"/); // untouched
   });
 
+  // #1242 — Rule 10a joined the fixable rules: a DATA row repeated field for
+  // field is removed, and the label selects it like any other.
+  const REPEATED_ROW =
+    '"GROUP","LOCA"\r\n"HEADING","LOCA_ID","LOCA_FDEP"\r\n"UNIT","","m"\r\n' +
+    '"TYPE","ID","2DP"\r\n"DATA","BH1","10.00"\r\n"DATA","BH1","10.00"\r\n';
+
+  it("only:['10a'] removes the repeated row; exclude:['10a'] keeps it", () => {
+    const only = fix(undefined, { text: REPEATED_ROW, only: ["10a"] });
+    expect(only.applied.map((a) => [a.kind, a.label, a.risk])).toEqual([
+      [
+        "remove_duplicate_row",
+        "Remove DATA row identical to line 5 (Rule 10a)",
+        "safe",
+      ],
+    ]);
+    expect(only.text.match(/"DATA","BH1","10\.00"/g)).toHaveLength(1);
+    const excluded = fix(undefined, { text: REPEATED_ROW, exclude: ["10a"] });
+    expect(excluded.text).toBe(REPEATED_ROW);
+  });
+
   it("rejects a non-fixable rule label (mirrors laterite-py _validate_fixable)", () => {
     // The static FixableRule type already blocks these at compile time; the casts
     // deliberately bypass it to prove the RUNTIME guard also rejects a bad label

@@ -64,6 +64,13 @@ CASES: dict[str, dict] = {
         "text": '"GROUP","LOCA"\r\n"HEADING","LOCA_ID","LOCA_GL"\r\n"UNIT","","m"\r\n'
         '"TYPE","ID","2DP"\r\n"DATA","BH1","1.0"\r\n'
     },
+    # a DATA row repeated field for field -> Rule 10a (RemoveDuplicateRow, safe;
+    # rows that only share a KEY stay declined, proven by
+    # test_rule_10a_key_sharing_rows_stay_declined below)
+    "10a": {
+        "text": '"GROUP","LOCA"\r\n"HEADING","LOCA_ID","LOCA_FDEP"\r\n"UNIT","","m"\r\n'
+        '"TYPE","ID","2DP"\r\n"DATA","BH1","10.00"\r\n"DATA","BH1","10.00"\r\n'
+    },
     # TRAN with empty TRAN_DLIM -> Rule 11a (InsertTranDlim, safe)
     "11a": {
         "text": '"GROUP","TRAN"\r\n"HEADING","TRAN_DLIM","TRAN_RCON"\r\n"UNIT","",""\r\n'
@@ -153,6 +160,71 @@ def test_rule_5_overflow_stays_declined():
     assert any(f["rule"] == "AGS Format Rule 5" for f in fixed.findings), (
         f"the finding must survive: {fixed.findings}"
     )
+
+
+def _loca(*rows: str) -> str:
+    return (
+        '"GROUP","LOCA"\r\n"HEADING","LOCA_ID","LOCA_FDEP","LOCA_REM"\r\n'
+        '"UNIT","","m",""\r\n"TYPE","ID","2DP","X"\r\n'
+        + "".join(f"{r}\r\n" for r in rows)
+    )
+
+
+_BH1 = '"DATA","BH1","10.00","clay"'
+
+
+def _removed(fixed) -> list[dict]:
+    return [a for a in fixed.applied if a["kind"] == "remove_duplicate_row"]
+
+
+def test_rule_10a_plain_fix_drops_the_copy_and_both_its_findings():
+    """The issue's file through the default (safe) tier: the second row goes,
+    and with it the Rule 10a and Rule 8 findings it caused."""
+    before = L.read(**CASES["10a"]).validate()
+    assert {"AGS Format Rule 10a", "AGS Format Rule 8"} <= _rules(before.report)
+    fixed = L.fix(**CASES["10a"])
+    assert [(a["label"], a["risk"], a["line"]) for a in _removed(fixed)] == [
+        ("Remove DATA row identical to line 5 (Rule 10a)", "safe", 6)
+    ]
+    assert fixed.text.count('"DATA","BH1","10.00"') == 1
+    after = _rules(L.read(data=fixed.bytes).validate().report)
+    assert not {"AGS Format Rule 10a", "AGS Format Rule 8"} & after
+
+
+def test_rule_10a_three_copies_leave_the_first():
+    """Each extra copy is its own fix, and each names the first occurrence."""
+    fixed = L.fix(text=_loca(_BH1, _BH1, _BH1))
+    assert [a["label"] for a in _removed(fixed)] == [
+        "Remove DATA row identical to line 5 (Rule 10a)"
+    ] * 2
+    assert fixed.text == _loca(_BH1)
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        # same KEY, another field differs: which to keep is a judgement
+        '"DATA","BH1","10.00","sand"',
+        # a trailing space is content
+        '"DATA","BH1","10.00","clay "',
+    ],
+)
+def test_rule_10a_key_sharing_rows_stay_declined(second):
+    text = _loca(_BH1, second)
+    fixed = L.fix(risky=True, text=text)
+    assert not _removed(fixed), fixed.applied
+    assert fixed.text == text
+    assert any(f["rule"] == "AGS Format Rule 10a" for f in fixed.findings)
+
+
+def test_rule_10a_is_selectable_by_only_and_exclude():
+    text = _loca(_BH1, _BH1)
+    only = L.fix(text=text, only=["10a"])
+    assert [a["kind"] for a in only.applied] == ["remove_duplicate_row"]
+    assert only.text == _loca(_BH1)
+    excluded = L.fix(text=text, exclude=["10a"])
+    assert not _removed(excluded)
+    assert excluded.text == text
 
 
 def test_rule_7_rename_resolves_the_duplicate():

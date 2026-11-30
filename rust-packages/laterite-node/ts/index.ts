@@ -688,7 +688,7 @@ export function listRules(): RuleMeta[] {
  * the engine's `fixable_rules()` by a cross-surface drift gate
  * (`test_typed_choices.py`). Use {@link listRules} (`fixable: true`) at runtime. */
 export type FixableRule =
-  "1" | "2a" | "4" | "5" | "6" | "7" | "8" | "11a" | "11b" | "16";
+  "1" | "2a" | "4" | "5" | "6" | "7" | "8" | "10a" | "11a" | "11b" | "16";
 
 export interface FixOptions {
   /** Repair in-memory `text` instead of a file path. */
