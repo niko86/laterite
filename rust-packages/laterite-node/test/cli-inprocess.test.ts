@@ -245,6 +245,42 @@ describe("cli (in-process): read", () => {
     expect(stdout.split("\n")[0]).toContain("PROJ_ID");
   });
 
+  it("read <group> shows a short row's missing cells as blanks", () => {
+    // A DATA row with fewer fields than the HEADING row is a real delivery
+    // defect, and `read` is how someone looks at it. The cells that are not
+    // there must read as empty — never as the word "undefined", and never by
+    // sliding the next row's values left.
+    const src = join(tmp(), "short-row.ags");
+    writeFileSync(
+      src,
+      '"GROUP","LOCA"\r\n' +
+        '"HEADING","LOCA_ID","LOCA_GL","LOCA_REM"\r\n' +
+        '"UNIT","","m",""\r\n' +
+        '"TYPE","ID","2DP","X"\r\n' +
+        '"DATA","BH01","12.30","north pit"\r\n' +
+        '"DATA","BH02"\r\n' +
+        '"DATA","BH03","9.85","south pit"\r\n',
+    );
+    const csv = runCli(["read", src, "LOCA", "--csv"]);
+    expect(csv.code).toBe(0);
+    expect(csv.stdout.trimEnd().split("\n")).toEqual([
+      "LOCA_ID,LOCA_GL,LOCA_REM",
+      "BH01,12.30,north pit",
+      "BH02,,",
+      "BH03,9.85,south pit",
+    ]);
+
+    const human = runCli(["read", src, "LOCA"]);
+    expect(human.code).toBe(0);
+    expect(human.stdout).not.toContain("undefined");
+    // Content, not layout: header, separator and one line per DATA row, with
+    // BH02's line carrying no value from either neighbour.
+    const lines = human.stdout.trimEnd().split("\n");
+    expect(lines).toHaveLength(5);
+    const bh02 = lines.find((l) => l.startsWith("BH02")) ?? "";
+    expect(bh02.replaceAll(/[\s|]/g, "")).toBe("BH02");
+  });
+
   it("read <group> --json renders the engine JSON body", () => {
     const { code, stdout } = runCli(["read", CLEAN, "PROJ", "--json"]);
     expect(code).toBe(0);
@@ -537,6 +573,32 @@ describe("cli (in-process): fix", () => {
     expect(report.residual).toBeGreaterThan(0);
   });
 
+  it("--json keeps `line` on a whole-file fix, as null", () => {
+    // Stripping a byte-order mark repairs the FILE, not a line, so the entry
+    // has no line number. `--json` is a wire format: a consumer reading
+    // `applied[i].line` must find the key there and null, not find it missing
+    // on exactly the fixes that have no line to give.
+    const dir = tmp();
+    const src = join(dir, "bom.ags");
+    writeFileSync(
+      src,
+      Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), readFileSync(CLEAN)]),
+    );
+    const { code, stdout } = runCli(["fix", src, "--json"]);
+    expect(code).toBe(0);
+    const report = JSON.parse(stdout) as {
+      applied: Record<string, unknown>[];
+      residual: number;
+    };
+    expect(report.applied.map((a) => a.kind)).toEqual(["strip_bom"]);
+    expect(report.applied[0]).toHaveProperty("line", null);
+    expect(report.residual).toBe(0);
+    // And the repair landed: the written file is the BOM-less original.
+    expect(readFileSync(join(dir, "bom.fixed.ags"))).toEqual(
+      readFileSync(CLEAN),
+    );
+  });
+
   it("fix with no file → exit 5", () => {
     expect(runCli(["fix"]).code).toBe(5);
   });
@@ -577,6 +639,32 @@ describe("cli (in-process): diff", () => {
 
   it("diff of a missing file → exit 3", () => {
     expect(runCli(["diff", CLEAN, "/no/such/file.ags"]).code).toBe(3);
+  });
+
+  it("diff against a file that is not AGS4 → exit 4, and no delta is printed", () => {
+    // The file exists, so this is not the missing-file case above: the engine
+    // refuses it, and the refusal must arrive as its own exit code with the
+    // reason — not as an empty delta that reads like "nothing changed".
+    const notAgs = join(tmp(), "notes.txt");
+    writeFileSync(notAgs, "site visit notes, nothing to do with AGS4\n");
+    const { code, stdout, stderr } = runCli(["diff", CLEAN, notAgs]);
+    expect(code).toBe(4);
+    expect(stderr).toContain("not a parseable AGS4 file");
+    expect(stdout).toBe("");
+  });
+
+  it("diff with an edition that does not exist → exit 5, naming the real ones", () => {
+    const { code, stdout, stderr } = runCli([
+      "diff",
+      CLEAN,
+      CLEAN,
+      "--dict-version",
+      "9.9",
+    ]);
+    expect(code).toBe(5);
+    expect(stderr).toContain("9.9");
+    expect(stderr).toContain("4.2");
+    expect(stdout).toBe("");
   });
 });
 
@@ -673,6 +761,111 @@ describe("cli (in-process): merge", () => {
     ).toBe(5);
   });
 
+  it.each([
+    ["--on-missing-tran", "recncile", "reconcile"],
+    ["--dict-rows", "kep", "keep"],
+  ])(
+    "a typo'd %s is refused by name, with the modes it could have been",
+    (flag, typo, real) => {
+      // Each of these flags has a default, so a typo that fell through would
+      // quietly run the merge under the default and write a file — the user
+      // asked for one behaviour and got another with exit 0. The message is
+      // what lets them fix it without opening the guide.
+      const out = join(tmp(), "merged.ags");
+      const { code, stderr } = runCli([
+        "merge",
+        MERGE_A,
+        MERGE_B,
+        "--out",
+        out,
+        "--on-type-clash",
+        "promote",
+        flag,
+        typo,
+      ]);
+      expect(code).toBe(5);
+      expect(stderr).toContain(flag);
+      expect(stderr).toContain(`'${typo}'`);
+      expect(stderr).toContain(real);
+      expect(existsSync(out)).toBe(false);
+    },
+  );
+
+  it("a --recode file that is not there → exit 3, on merge and on fix alike", () => {
+    // One reader serves both verbs so they cannot disagree. A missing map is
+    // a missing FILE (3), not a malformed map (5) — and neither verb may go
+    // on to write output as though no recode had been asked for.
+    const dir = tmp();
+    const recode = join(dir, "no-such-recode.json");
+    const out = join(dir, "merged.ags");
+    const merged = runCli([
+      "merge",
+      MERGE_A,
+      MERGE_B,
+      "--out",
+      out,
+      "--on-type-clash",
+      "promote",
+      "--recode",
+      recode,
+    ]);
+    expect(merged.code).toBe(3);
+    expect(merged.stderr).toContain(recode);
+    expect(existsSync(out)).toBe(false);
+
+    const src = join(dir, "data.ags");
+    copyFileSync(CLEAN, src);
+    const fixed = runCli(["fix", src, "--recode", recode]);
+    expect(fixed.code).toBe(3);
+    expect(fixed.stderr).toContain(recode);
+    expect(existsSync(join(dir, "data.fixed.ags"))).toBe(false);
+  });
+
+  it("a --recode file that is not JSON → exit 5, naming the flag and the file", () => {
+    // The other half of the split above: the file is there, so this is a bad
+    // ARGUMENT (5). A hand-edited map with a trailing comma is the likely way
+    // here, and a bare parser message with no file in it does not say which
+    // of the several inputs on the command line to open.
+    const dir = tmp();
+    const recode = join(dir, "recode.json");
+    writeFileSync(recode, '{"SAMP_TYPE": {"u": "U",}}');
+    const out = join(dir, "merged.ags");
+    const { code, stderr } = runCli([
+      "merge",
+      MERGE_A,
+      MERGE_B,
+      "--out",
+      out,
+      "--on-type-clash",
+      "promote",
+      "--recode",
+      recode,
+    ]);
+    expect(code).toBe(5);
+    expect(stderr).toContain(`--recode ${recode}`);
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it("an --out that cannot be written → exit 3, naming the path", () => {
+    // The merge itself succeeded; only the write failed. Without the path in
+    // the message the user sees a bare ENOENT after naming two inputs that do
+    // exist, and goes looking at the wrong files.
+    const out = join(tmp(), "no-such-dir", "merged.ags");
+    const { code, stdout, stderr } = runCli([
+      "merge",
+      MERGE_A,
+      MERGE_B,
+      "--out",
+      out,
+      "--on-type-clash",
+      "promote",
+    ]);
+    expect(code).toBe(3);
+    expect(stderr).toContain(`writing ${out}`);
+    // No summary of a merge that was never delivered.
+    expect(stdout).toBe("");
+  });
+
   it("needs at least two files → exit 5", () => {
     const out = join(tmp(), "merged.ags");
     expect(runCli(["merge", MERGE_A, "--out", out]).code).toBe(5);
@@ -762,6 +955,38 @@ describe("cli (in-process): transport", () => {
     expect(runCli(["pack", CLEAN, packed]).code).toBe(0);
     expect(runCli(["unpack", packed, back]).code).toBe(0);
     expect(readFileSync(back)).toEqual(readFileSync(CLEAN));
+  });
+
+  it("pack --level reaches the compressor, and any level still unpacks", () => {
+    // A flag that is accepted and dropped looks exactly like one that works
+    // until the output is compared — so compare it. The input is large and
+    // repetitive enough that the lowest and highest levels cannot tie.
+    const dir = tmp();
+    const src = join(dir, "many-holes.ags");
+    const rows = Array.from({ length: 400 }, (_, i) => {
+      const id = `BH${String(i + 1).padStart(4, "0")}`;
+      const gl = ((i * 37) % 1000) / 10;
+      return `"DATA","${id}","${gl.toFixed(2)}","trial pit ${(i * 7) % 13} by the east fence"\r\n`;
+    });
+    writeFileSync(
+      src,
+      '"GROUP","LOCA"\r\n' +
+        '"HEADING","LOCA_ID","LOCA_GL","LOCA_REM"\r\n' +
+        '"UNIT","","m",""\r\n' +
+        '"TYPE","ID","2DP","X"\r\n' +
+        rows.join(""),
+    );
+    const fast = join(dir, "fast.zst");
+    const small = join(dir, "small.zst");
+    expect(runCli(["pack", src, fast, "--level", "1"]).code).toBe(0);
+    expect(runCli(["pack", src, small, "--level", "19"]).code).toBe(0);
+    expect(readFileSync(small).length).toBeLessThan(readFileSync(fast).length);
+
+    for (const packed of [fast, small]) {
+      const back = `${packed}.ags`;
+      expect(runCli(["unpack", packed, back]).code).toBe(0);
+      expect(readFileSync(back)).toEqual(readFileSync(src));
+    }
   });
 
   it(

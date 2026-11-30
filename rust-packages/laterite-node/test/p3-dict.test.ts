@@ -114,6 +114,35 @@ describe("lat node — cert records which dictionary judged (O-48)", () => {
     expect(bare.certified).toBe(false);
     expect(bare.revalidateReason).toBe("dictionary_changed");
   });
+
+  it("a dictionary held in memory works on the handle: validate, certify, re-read", () => {
+    // A caller with the dictionary in memory (fetched, or read once and reused)
+    // passes bytes, not a path. On the HANDLE that is a different argument to
+    // the engine from the path spelling, on both `validate` and `certify` —
+    // and an overlay that is accepted and dropped looks like one that works
+    // until the findings are counted.
+    const bytes = readFileSync(DICT_JSON);
+
+    const viaBytes = read(DELIVERY).validate({ dictionary: bytes }).report!;
+    expect(xtra(viaBytes)).toBe(0);
+    expect(viaBytes.count).toBe(
+      validate(DELIVERY, { dictionary: DICT_JSON }).count,
+    );
+
+    // The same lifecycle the path spelling gets above: the mint stamps the
+    // dictionary, a read under that dictionary is answered by the certificate,
+    // and a bare read is not.
+    const src = mkSrc();
+    const idx = read(src).certify(undefined, { dictionary: bytes });
+    const same = read(src, { index: idx }).validate({
+      dictionary: bytes,
+    }).report!;
+    expect(same.certified).toBe(true);
+    expect(same.revalidateReason).toBeUndefined();
+    const bare = read(src, { index: idx }).validate().report!;
+    expect(bare.certified).toBe(false);
+    expect(bare.revalidateReason).toBe("dictionary_changed");
+  });
 });
 
 describe("lat node CLI — --dict / --dict-replace", () => {
