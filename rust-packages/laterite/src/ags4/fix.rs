@@ -89,11 +89,13 @@ impl Fix {
     /// Also apply the fixes that guess intent.
     ///
     /// The **safe** set — CRLF, BOM, embedded CR, short-row padding, numeric
-    /// reformatting, the `TRAN` delimiter and concatenator rows — is always
-    /// applied, because each is unambiguous from the file alone. The risky set
-    /// (duplicate-heading rename, `dd/mm` datetime canonicalisation,
-    /// smart-quote to ASCII) rewrites something whose intent the file does not
-    /// settle, which is why it is yours to ask for.
+    /// reformatting, the `TRAN` delimiter and concatenator rows, and a date
+    /// column whose values all share one other form and each read with
+    /// certainty — is always applied, because each is unambiguous from the
+    /// file alone. The risky set (duplicate-heading rename, a date column
+    /// where day and month cannot be told apart, a lone odd date in a mixed
+    /// column, smart-quote to ASCII) rewrites something whose intent the file
+    /// does not settle, which is why it is yours to ask for.
     ///
     /// [`Fixed::risky_available`] says how many the safe run withheld, so you
     /// can offer the choice rather than make the caller guess it exists.

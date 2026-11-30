@@ -62,6 +62,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **The web app's dropdowns show your saved choice after a reload.** An edition or encoding you had picked was still being used, but the dropdown came back reading its first option ("Auto", "UTF-8"), so the page could say one edition and validate against another.
 - **The web app's data explorer shows values to their declared decimal places.** A `2DP` value the file reports as `25.00` was displayed as `25`. The group browser now pads to the places the file's TYPE row declares, and never rounds a value that carries more.
 - **Lining up columns in the web app no longer piles the findings on top of each other.** Ticking the option redrew the list at guessed row heights, so one finding overlapped the next.
+- **Python `read(..., xn="numeric")` casts every column the file declares `XN`.** The option chose its columns from the bundled dictionary alone, so a heading the file's TYPE row declares `XN` where the dictionary says otherwise (`LOCA_FDEP`, `2DP` in the dictionary) stayed text, and so did any `XN` column in a user-defined group or heading. Those columns are now cast to `Float64` like the rest, a non-numeric token becoming null. A heading the dictionary types `XN` is still cast as before.
 
 ## [0.17.1] — 2026-11-25
 

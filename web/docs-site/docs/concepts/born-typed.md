@@ -23,7 +23,14 @@ the file says. An `XN` column may carry a token that is not a number (`NP`,
 `<5`). A `U` column is always a number, but its written form states its accuracy:
 `12.50` and `12.5` are different readings. Each has an opt-in on `read()` for
 when you want the number, `xn="numeric"` and `u="numeric"`, and neither changes
-what is written back. See [Read XN columns as numeric](../cookbook/read-xn-numeric.md).
+what is written back. See [Read XN and U columns as numeric](../cookbook/read-xn-numeric.md).
+
+Reading is not checking. `read()` gives each cell the best typed value it can
+and says nothing about a cell that breaks its declaration. A date written
+`18/02/2009` under a `yyyy-mm-dd` unit is still read as a date. One whose day
+and month could go either way (`03/02/2009`) is read day-first, and a value that
+is no date at all reads as null. [`validate()`](../cookbook/validate-a-delivery.md) is what
+reports them, under Rule 8.
 
 !!! note "Why it matters"
     A born-typed frame means arithmetic, sorting, and joins just work: add a

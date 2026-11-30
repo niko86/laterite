@@ -236,19 +236,24 @@ fn reconcile(
     if ro.remove("FYI (Related to Rule 10c)") {
         ids.push("O-56");
     }
-    // O-59: laterite names a standard heading whose TYPE row differs from the
-    // dictionary edition's type (#1013). python-ags4 never compares the two, so
-    // the label is rust-only by construction on any such file, and forge's
-    // `include_fyi` run would otherwise file every one as an action.
-    if ro.remove("FYI (Related to Rule 8)") {
+    // O-59: the declared-type advisory on a KEY heading rides the warning tier
+    // (promoted once O-52's TYPE-row trigger showed what it costs), so forge's
+    // `include_warnings` run would otherwise file every file that types a KEY
+    // column its own way as an action. Nothing else raises this label, so it
+    // names the record outright.
+    if ro.remove("Warning (Related to Rule 8)") {
         ids.push("O-59");
     }
-    // The same advisory on a KEY heading rides the warning tier (O-59, promoted
-    // once O-52's TYPE-row trigger showed what it costs), so forge's
-    // `include_warnings` run would otherwise file every file that types a KEY
-    // column its own way as an action. One record, whichever tiers are present.
-    if ro.remove("Warning (Related to Rule 8)") && !ids.contains(&"O-59") {
-        ids.push("O-59");
+    // O-59 or O-62: two laterite-only notes share the FYI label — a heading
+    // whose TYPE row differs from the dictionary edition's type (#1013), and a
+    // DT column that departs from its UNIT (#1241). python-ags4 raises neither,
+    // so the label is rust-only by construction and forge's `include_fyi` run
+    // would otherwise file every one as an action. Which of the two raised it
+    // is in the message, and this classifier is handed labels only, so it
+    // names both rather than guess: `O-59/O-62` reads "one of these, or both",
+    // where `+` joins records that each certainly applied.
+    if ro.remove("FYI (Related to Rule 8)") {
+        ids.push("O-59/O-62");
     }
     // O-60: laterite names a DICT row that redeclares a standard group or
     // heading (#1011). python-ags4 only reads DICT for what the standard lacks
@@ -531,11 +536,14 @@ mod tests {
 
     #[test]
     fn o59_rust_only_declared_type_fyi_is_known_divergence() {
+        // The FYI label is shared with O-62's per-column date note, and the
+        // classifier sees labels only, so it names both records rather than
+        // credit O-59 with a note it may not have raised.
         let r = rules(&["FYI (Related to Rule 8)"]);
         let p = Ok(BTreeSet::new());
         match classify(&r, &p) {
-            Parity::KnownDivergence { observation, .. } => assert_eq!(observation, "O-59"),
-            other => panic!("expected KnownDivergence O-59, got {other:?}"),
+            Parity::KnownDivergence { observation, .. } => assert_eq!(observation, "O-59/O-62"),
+            other => panic!("expected KnownDivergence O-59/O-62, got {other:?}"),
         }
         // Negative guard: it reconciles ITSELF, never a real Rule 8
         // difference standing beside it.
@@ -544,15 +552,18 @@ mod tests {
             classify(&both, &Ok(BTreeSet::new())),
             Parity::RustOnlyRules { .. }
         ));
-        // The KEY-heading tier reconciles to the same record, and both tiers at
-        // once name it once.
-        for labels in [
-            &["Warning (Related to Rule 8)"][..],
-            &["FYI (Related to Rule 8)", "Warning (Related to Rule 8)"][..],
+        // The KEY-heading tier is O-59's alone. With both tiers present the
+        // warning settles that O-59 applied and the FYI stays undecided.
+        for (labels, want) in [
+            (&["Warning (Related to Rule 8)"][..], "O-59"),
+            (
+                &["FYI (Related to Rule 8)", "Warning (Related to Rule 8)"][..],
+                "O-59+O-59/O-62",
+            ),
         ] {
             match classify(&rules(labels), &Ok(BTreeSet::new())) {
-                Parity::KnownDivergence { observation, .. } => assert_eq!(observation, "O-59"),
-                other => panic!("expected KnownDivergence O-59 for {labels:?}, got {other:?}"),
+                Parity::KnownDivergence { observation, .. } => assert_eq!(observation, want),
+                other => panic!("expected KnownDivergence {want} for {labels:?}, got {other:?}"),
             }
         }
     }

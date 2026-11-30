@@ -811,19 +811,36 @@ class Ags4File:
     def _xn_select(self, con: duckdb.DuckDBPyConnection, tmp: str, code: str) -> str:
         """The projection for ``xn="numeric"``: ``* REPLACE (...)`` casting this
         group's XN-typed columns to DOUBLE — non-numeric AGS qualifiers (NP, <5,
-        >100, …) become null via ``TRY_CAST``. Registry-driven and intersected
-        with the columns actually present, so it's a no-op (``*``) for a group
-        with no XN headings or a passthrough group absent from the dictionary."""
+        >100, …) become null via ``TRY_CAST``. Two sources name a column, and
+        either is enough: the file's own TYPE row declaring it ``XN`` (which
+        reaches a heading the dictionary types differently and a group the
+        dictionary has never heard of, as ``_u_select`` does), and the bundled
+        dictionary typing a present heading ``XN`` whatever the file declares.
+        A no-op (``*``) when neither names one."""
+        cols: list[str] = []
+        seen: set[str] = set()
+        fg = self._g(code)
+        for heading, ags_type in zip(fg["headings"], fg["types"], strict=False):
+            # A repeated heading reaches the engine under its own name once,
+            # as its first occurrence, so that is the only one REPLACE can name.
+            if heading in seen:
+                continue
+            seen.add(heading)
+            if ags_type.strip() == "XN":
+                cols.append(heading)
         g = _GROUPS.get(code)
-        if g is None:
-            return "*"  # dynamic / passthrough group — no dictionary XN info
-        xn_headings = {h.name for h in g.headings if h.type == "XN"}
-        if not xn_headings:
-            return "*"
-        present = {
-            row[0] for row in con.execute(f'DESCRIBE SELECT * FROM "{tmp}"').fetchall()
-        }
-        cols = [c for c in present if c in xn_headings]
+        xn_headings = (
+            {h.name for h in g.headings if h.type == "XN"} if g is not None else set()
+        )
+        if xn_headings:
+            # The dictionary path is kept beside the TYPE-row one, not replaced
+            # by it: it is what casts a dictionary-XN heading the file declares
+            # as something else, and whether that should go is not settled.
+            present = {
+                row[0]
+                for row in con.execute(f'DESCRIBE SELECT * FROM "{tmp}"').fetchall()
+            }
+            cols += sorted(c for c in present & xn_headings if c not in cols)
         if not cols:
             return "*"
         replace = ", ".join(f'TRY_CAST("{c}" AS DOUBLE) AS "{c}"' for c in cols)
@@ -2219,9 +2236,10 @@ def read(
 
     ``xn`` controls AGS ``XN``-typed columns (numeric values that may carry a
     non-numeric qualifier — ``NP`` / ``<5`` / ``>100``). ``"string"`` (default)
-    keeps them byte-faithful as text; ``"numeric"`` casts them to ``Float64``
-    across the whole handle (``ags[code]`` / ``sql`` / ``at``), with non-numeric
-    tokens becoming null. This is read-side only — [`Ags4File.save`][laterite.Ags4File.save] and the
+    keeps them byte-faithful as text; ``"numeric"`` casts every column the
+    file's TYPE row declares ``XN``, and every heading the dictionary types
+    ``XN``, to ``Float64`` across the whole handle (``ags[code]`` / ``sql`` /
+    ``at``), with non-numeric tokens becoming null. This is read-side only — [`Ags4File.save`][laterite.Ags4File.save] and the
     ``.text`` / ``.bytes`` doors stay byte-faithful regardless of the setting.
     (A fuller bidirectional XN treatment is future work.)
 
