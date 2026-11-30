@@ -14,6 +14,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 | version | change |
 |---|---|
 | [Unreleased](#unreleased) | plain `fix` no longer rewrites a lone odd date. |
+| [Unreleased](#unreleased) | `nan`, `inf` and `infinity` now fail validation in a `TYPE U` column. |
 | [0.17.0](#0170--2026-11-16) | the `arrow` feature moves to arrow 60. |
 | [0.16.0](#0160--2026-10-23) | `laterite-ags4-validator` 0.21 caps findings in the engine (#1089). |
 | [0.16.0](#0160--2026-10-23) | the browser package's `maxPerRule` option is gone (#1089). |
@@ -50,6 +51,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 ### Changed
 
 - **Breaking:** plain `fix` no longer rewrites a lone odd date. A single day-first value such as `18/02/2009` among ISO dates in an ISO column used to be rewritten by `fix()` with no options. A column where only some values are off is now left for you to look at, and each readable odd value is converted only with `risky=True` (`{ risky: true }`, `lat fix --risky`). Pass that to get the old result. A column whose every value is off in the same way is still repaired by plain `fix`. In the browser, `compute_fixes` now offers such a value as a risky fix instead of a safe one.
+- **Breaking:** `nan`, `inf` and `infinity` now fail validation in a `TYPE U` column. A `U` value has to be a finite number. Rule 8 used to pass these, in any letter case and with or without a sign, along with a value too large to represent such as `1e999`, so a file carrying one validated clean and now reports a Rule 8 error for that cell on every surface. The `nDP`, `nSF` and `nSCI` types already rejected them. Finite values are judged as before, including `1e5`, `+1.5`, `.5`, `5.` and a value with spaces around it. python-ags4 reports `nan` and the too-large value too, and accepts `inf` and `infinity`, so on those laterite is now the stricter of the two (O-63).
 - **`merge`'s `type_promoted` and `type_widened` messages name the column.** `lat merge` prints a warning as its kind and message, so these two said a type had changed without saying where. The message now includes the group and heading, as `LOCA.LOCA_FDEP`. The `group` and `heading` fields are unchanged; code that compares the whole message text will see the difference.
 - **laterite.dev no longer opens with an error count in its top bar.** On a tall screen the demo's first table is already visible under the headline, so the masthead showed the demo file's error count before the reader had done anything. The count now appears there once the reader has scrolled into the demo; until then it stays on the file card beside the headline.
 - **Small web app tidy-ups.** Charts opens on the first group with a number to plot instead of an empty plot of the project row, the Export tab's dropdowns and buttons match the rest of the app, and a one-row group reads "1 row".

@@ -5,7 +5,7 @@ laterite is an **independent** implementation of the AGS4 rules, calibrated agai
 (see [Cross-surface parity](../concepts/cross-surface-parity.md)). Two independent implementations of
 one specification will disagree, so every disagreement is written down rather than smoothed over.
 
-**28 of them change what you see.** They are not all the same kind of thing, which is why this
+**29 of them change what you see.** They are not all the same kind of thing, which is why this
 page is grouped by what actually happened rather than filed under one heading: some are deliberate
 differences from python-ags4, some are places the two agree and the *spec* is the outlier, and some are
 laterite's own false negatives that the comparison caught and closed.
@@ -30,6 +30,7 @@ same source, so a record cannot be resolved there and stay live here.
 | **O-45** | An unrecognised `TRAN_AGS` edition → a laterite **WARNING** (Related to Rule 14), shown by default and **not fatal**. |
 | **O-49** | A numeric TYPE's count, the `n` in `nDP`/`nSF`/`nSCI`, is clamped to **30**. Read uncapped, a crafted `9999999999SF` drives python-ags4 into a ~10 GB string. |
 | **O-50** | A 0DP value outside `i64` **converts to Null**; python-ags4's conversion keeps full precision. Both validators flag the cell, so the difference is in conversion, not validation. |
+| **O-63** | A `U` value must be a finite number. `nan` fails Rule 8 in both validators. `inf` and `infinity`, in any letter case and with either sign, fail Rule 8 in laterite and **pass in python-ags4**. |
 
 ## Where both depart from the written spec
 
