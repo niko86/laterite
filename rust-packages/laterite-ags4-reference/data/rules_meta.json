@@ -182,6 +182,10 @@
         {
           "id": "O-62",
           "note": "Rule 8 reports a date that does not follow its UNIT one value at a time, in both validators. With --show-fyi laterite adds one note per date column that departs from the UNIT it declares, saying which of three cases the column is in: every value shares one other form and reads with certainty, every value shares one other form but day and month cannot be told apart, or only some values are off. The note says what a fix would do in that case. The errors themselves, and their count, are unchanged."
+        },
+        {
+          "id": "O-63",
+          "note": "A U value has no fixed number of decimal places or significant figures, but it must be a finite number. nan, inf and infinity, in any letter case and with either sign, are errors here, as is a value too large to represent such as 1e999. python-ags4 reports nan and the too-large value as well, and accepts inf and infinity, so a file whose only fault is an infinite U value fails here and passes there."
         }
       ]
     },

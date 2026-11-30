@@ -749,6 +749,21 @@
             "spec": "silent",
             "converged": false
           }
+        },
+        {
+          "id": "O-63",
+          "kind": "VARIANCE",
+          "title": "Rule 8 — a `U` value must be a finite number: `nan` is now rejected (python parity), and `inf`/`infinity` are rejected where python-ags4 accepts them",
+          "upstream": true,
+          "body": "- **Observed** (#1266): a `U` column passed Rule 8 with `nan`, `inf`,\n  `-inf` or `infinity` in it, in any letter case and with either sign.\n  The check asked only whether the trimmed value parsed as a float, and\n  the float parser reads all of those as numbers. It also rounds a\n  literal too large to represent (`1e999`) to infinity, so that passed\n  too. The `nDP`, `nSF` and `nSCI` checks already refused every one of\n  the spellings, which left `U` as the only numeric type that took them.\n- **Spec** (`spec:AGS4-4.2-2025.pdf §3.3`, the data-type table, and\n  §4.1.1 Rule 8): `U` is described as a value whose format varies, for\n  fields reported to differing accuracy. Rule 8 requires a value to be\n  of the type its TYPE row declares. Neither gives a grammar for a\n  number, and neither mentions a not-a-number or an infinite value.\n- **python-ags4** (`check.py::rule_8`, the `U` arm, probed through the\n  dual validator on one-value files): it converts the column with\n  pandas and reports a cell that comes back missing. So it reports\n  `nan` in every case and with either sign, and it reports `1e999` and\n  `-1e999`. It accepts `inf`, `Inf`, `INF`, `+inf`, `-inf`, `infinity`\n  and `-infinity`, because pandas reads those as infinite numbers and\n  an infinite number is not missing. It accepts `1e-999`, which rounds\n  to zero.\n- **Assessment**: a field reported to differing accuracy holds a\n  measurement, and a measurement is finite. `nan` and `inf` in a\n  delivery are what a program prints for a missing or overflowed\n  result, so they are export defects of the same kind as the `0018`\n  year of [[O-33]]. python-ags4's own behaviour agrees with that for\n  two of the three cases: it rejects `nan` and it rejects an overflowed\n  literal. That it then accepts the word `inf` follows from the\n  missing-value test it uses and not from a reading of the type, and\n  the result is inconsistent on its face (`1e999` fails, `inf` passes,\n  and both are the same float).\n- **Upstream-reportable**: **[VARIANCE]** — python-ags4 accepts an\n  infinite value in a `U` column while rejecting `nan` and an\n  overflowed literal there. Worth raising both as a python-ags4\n  inconsistency and as a line the data-type table could carry: a\n  numeric type holds a finite number.\n- **Our decision** (#1266): a `U` value must parse as a finite number.\n  `nan`, `inf` and `infinity` in any letter case, with or without a\n  sign, and a literal that overflows to infinity, are Rule 8 errors.\n  Everything finite that passed before still passes: an exponent in\n  either case, a leading sign, a bare leading or trailing point,\n  surrounding spaces, and a literal too small to represent. On `nan`\n  and on an overflowed literal this closes a false negative and matches\n  python-ags4. On `inf` and `infinity` laterite is now the stricter\n  side, and a file whose only finding is that cell fails here and\n  passes there. The label is plain `AGS Format Rule 8`, so the parity\n  classifier, which reads labels and not messages, has nothing to\n  recognise the case by: such a file is reported as a rust-only Rule 8\n  and is deliberately not reconciled, because an arm keyed on that\n  label would also hide every other Rule 8 disagreement. No other\n  type's check changed. This tightened released behaviour.\n\n",
+          "user_facing": {
+            "summary": "A `U` value must be a finite number. `nan` fails Rule 8 in both validators. `inf` and `infinity`, in any letter case and with either sign, fail Rule 8 in laterite and **pass in python-ags4**."
+          },
+          "relation": {
+            "python": "reports-differently",
+            "spec": "silent",
+            "converged": false
+          }
         }
       ]
     }

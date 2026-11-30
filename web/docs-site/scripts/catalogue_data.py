@@ -197,8 +197,8 @@ TYPE_GLOSSARY: list[dict] = [
         "so the same heading may hold `12.5` and `12.50`. Read as a string "
         "by default, because the written form states the accuracy and a "
         'float cannot keep it. The opt-in `u="numeric"` read knob gives '
-        "floats instead. The validator requires the value to parse as a "
-        "number.",
+        "floats instead. The validator requires the value to be a finite "
+        "number, so `nan` and `inf` are errors.",
         "example": "`12.5`, `12.50`, `0.003`",
     },
     {

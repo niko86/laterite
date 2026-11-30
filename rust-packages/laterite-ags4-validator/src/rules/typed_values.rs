@@ -160,7 +160,12 @@ pub fn check(parsed: &ParsedFile, found: &mut impl Sink) {
                             Err(_) => true, // non-numeric under nSF
                         }
                     }
-                    Check::U => v.trim().parse::<f64>().is_err(),
+                    // Finite, not merely parseable: `f64`'s parser also
+                    // reads `nan`, `inf` and `infinity` in any case, and
+                    // rounds an out-of-range literal (`1e999`) to infinity.
+                    // None of those is a value a field can hold, and the
+                    // nDP/nSF/nSCI arms already refuse the spellings (O-63).
+                    Check::U => !v.trim().parse::<f64>().is_ok_and(f64::is_finite),
                     Check::Yn => !matches!(v, "Y" | "N" | "y" | "n"),
                     Check::Dms => !is_dms(v),
                     Check::T => !is_elapsed_time(v, unit),
@@ -1024,6 +1029,73 @@ mod tests {
         assert!(run(&grp("T", "hh:mm", &["1:99"])).contains_key(RULE_8));
         assert!(!run(&grp("U", "", &["1.5"])).contains_key(RULE_8));
         assert!(run(&grp("U", "", &["abc"])).contains_key(RULE_8));
+    }
+
+    /// A `U` value has to be a finite number (O-63, #1266). `f64`'s parser reads
+    /// every spelling below as a number, so each is its own one-row file: a
+    /// column of them would pass on the first rejection alone.
+    #[test]
+    fn u_rejects_every_non_finite_spelling() {
+        for v in [
+            "nan",
+            "NaN",
+            "NAN",
+            "+nan",
+            "-nan",
+            "inf",
+            "Inf",
+            "INF",
+            "+inf",
+            "-inf",
+            "-INF",
+            "infinity",
+            "Infinity",
+            "INFINITY",
+            "+infinity",
+            "-infinity",
+            " inf ",
+            // Not a spelling of infinity, but out of range and rounded to it.
+            "1e999",
+            "-1e999",
+        ] {
+            let f = run(&grp("U", "", &[v]));
+            let r8 = f
+                .get(RULE_8)
+                .unwrap_or_else(|| panic!("{v:?} must fail Rule 8 in a U column"));
+            assert_eq!(r8.len(), 1, "{v:?}: {r8:?}");
+            assert!(r8[0].desc.contains(&format!("{v:?}")), "{}", r8[0].desc);
+        }
+    }
+
+    /// The finite forms `U` accepted before still pass: an exponent in either
+    /// case, a leading sign, a bare leading or trailing point, surrounding
+    /// spaces, and a literal too small to represent (it rounds to zero, which
+    /// is finite).
+    #[test]
+    fn u_still_accepts_every_finite_form() {
+        for v in [
+            "1e5", "1E-3", "+1.5", "-1.5", ".5", "5.", "-.5", " 1.5 ", "12.50", "12.5", "0",
+            "1e308", "1e-999",
+        ] {
+            assert!(
+                !run(&grp("U", "", &[v])).contains_key(RULE_8),
+                "{v:?} must pass Rule 8 in a U column"
+            );
+        }
+    }
+
+    /// The finite requirement is `U`'s alone here: the other numeric arms
+    /// already refused these spellings, and still do.
+    #[test]
+    fn other_numeric_types_reject_non_finite_spellings() {
+        for ty in ["2DP", "2SF", "2SCI"] {
+            for v in ["nan", "inf", "-inf", "infinity"] {
+                assert!(
+                    run(&grp(ty, "", &[v])).contains_key(RULE_8),
+                    "{v:?} must fail Rule 8 in a {ty} column"
+                );
+            }
+        }
     }
 
     /// A Rule 8 finding must point at the right heading and 1-based row, and

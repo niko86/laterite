@@ -53,6 +53,7 @@ O-N below is an internal decision or behavioural note, not for external circulat
 | O-52 | VARIANCE | A DECLINED Rule 10c parentage check is reported — an all-empty parent-KEY child row produces a WARNING naming what could not be checked; python-ags4's silence there is a coincidence of its UNIT/TYPE pseudo-rows, not a decision |
 | O-56 | SPEC | A KEY heading owned outside the declared parent chain is a link Rule 10c cannot ask about — reported as an FYI where the owner could have been the parent |
 | O-49 | VARIANCE | A numeric TYPE's count (the n in nDP/nSF/nSCI) is read uncapped from the file and fed into a format width — a crafted "9999999999SF" OOMs python-ags4 (~10 GB string); laterite now clamps to 30 |
+| O-63 | VARIANCE | Rule 8 — a `U` value must be a finite number: `nan` is now rejected (python parity), and `inf`/`infinity` are rejected where python-ags4 accepts them |
 
 ## V1 — line-level rules (Rules 1, 3, 5, 6)
 
@@ -1114,6 +1115,58 @@ O-N below is an internal decision or behavioural note, not for external circulat
 - **Assessment**: empirically grounded — real geotech 0DP columns are single-digit to low-thousands; the one integer that grows, a cyclic-triaxial cycle count, is ~1e4 even in demanding tests, so i64 (~9.2e18) is never approached. The guard only fires on a ≥19-digit value, which in a whole-number column is an Excel/export error. Reject-to-Null surfaces that error (the value already carries a Rule 8 finding) instead of fabricating a wrong number, and leaves every genuine value + hash unchanged. Full-precision preservation (matching python's conversion) was considered and DEFERRED: it needs arbitrary-precision storage threaded through `_content_hash` + typed-read, and buys nothing when the validator already flags the giant value (a forward-looking note in `parse_ags_integer` records exactly what to change if that ever becomes necessary).
 - **Upstream-reportable**: **[NO]** — python-ags4's numeric conversion is not defective here; it preserves precision, and WE were the lossy side (silent saturation). laterite-dev#611 fixes it on our side. Recorded for our own decision trail, and as the sibling of O-49 (the Class B count-DoS, where python-ags4 IS the reportable side).
 - **Our decision** (laterite-dev#611): range-guard `parse_ags_integer` so an out-of-i64 0DP value converts to Null, not a saturated integer (the "reject overflow" option). Single-sourced across the leaf's `parse_value`/`ags4_str` and laterite-py so the typed-read object and the hash canonicalisation cannot drift (the laterite-dev#503 RL lesson). See O-49 for the sibling numeric-TYPE-count DoS.
+
+### O-63 [VARIANCE] Rule 8 — a `U` value must be a finite number: `nan` is now rejected (python parity), and `inf`/`infinity` are rejected where python-ags4 accepts them
+- **Observed** (#1266): a `U` column passed Rule 8 with `nan`, `inf`,
+  `-inf` or `infinity` in it, in any letter case and with either sign.
+  The check asked only whether the trimmed value parsed as a float, and
+  the float parser reads all of those as numbers. It also rounds a
+  literal too large to represent (`1e999`) to infinity, so that passed
+  too. The `nDP`, `nSF` and `nSCI` checks already refused every one of
+  the spellings, which left `U` as the only numeric type that took them.
+- **Spec** (`spec:AGS4-4.2-2025.pdf §3.3`, the data-type table, and
+  §4.1.1 Rule 8): `U` is described as a value whose format varies, for
+  fields reported to differing accuracy. Rule 8 requires a value to be
+  of the type its TYPE row declares. Neither gives a grammar for a
+  number, and neither mentions a not-a-number or an infinite value.
+- **python-ags4** (`check.py::rule_8`, the `U` arm, probed through the
+  dual validator on one-value files): it converts the column with
+  pandas and reports a cell that comes back missing. So it reports
+  `nan` in every case and with either sign, and it reports `1e999` and
+  `-1e999`. It accepts `inf`, `Inf`, `INF`, `+inf`, `-inf`, `infinity`
+  and `-infinity`, because pandas reads those as infinite numbers and
+  an infinite number is not missing. It accepts `1e-999`, which rounds
+  to zero.
+- **Assessment**: a field reported to differing accuracy holds a
+  measurement, and a measurement is finite. `nan` and `inf` in a
+  delivery are what a program prints for a missing or overflowed
+  result, so they are export defects of the same kind as the `0018`
+  year of [[O-33]]. python-ags4's own behaviour agrees with that for
+  two of the three cases: it rejects `nan` and it rejects an overflowed
+  literal. That it then accepts the word `inf` follows from the
+  missing-value test it uses and not from a reading of the type, and
+  the result is inconsistent on its face (`1e999` fails, `inf` passes,
+  and both are the same float).
+- **Upstream-reportable**: **[VARIANCE]** — python-ags4 accepts an
+  infinite value in a `U` column while rejecting `nan` and an
+  overflowed literal there. Worth raising both as a python-ags4
+  inconsistency and as a line the data-type table could carry: a
+  numeric type holds a finite number.
+- **Our decision** (#1266): a `U` value must parse as a finite number.
+  `nan`, `inf` and `infinity` in any letter case, with or without a
+  sign, and a literal that overflows to infinity, are Rule 8 errors.
+  Everything finite that passed before still passes: an exponent in
+  either case, a leading sign, a bare leading or trailing point,
+  surrounding spaces, and a literal too small to represent. On `nan`
+  and on an overflowed literal this closes a false negative and matches
+  python-ags4. On `inf` and `infinity` laterite is now the stricter
+  side, and a file whose only finding is that cell fails here and
+  passes there. The label is plain `AGS Format Rule 8`, so the parity
+  classifier, which reads labels and not messages, has nothing to
+  recognise the case by: such a file is reported as a rust-only Rule 8
+  and is deliberately not reconciled, because an arm keyed on that
+  label would also hide every other Rule 8 disagreement. No other
+  type's check changed. This tightened released behaviour.
 
 ## How to add an entry
 

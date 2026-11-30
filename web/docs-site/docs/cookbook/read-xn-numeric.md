@@ -53,6 +53,11 @@ A valid `U` cell is always a number, so unlike `XN` this loses no qualifier. A
 cell that does not parse becomes a null, with no error or warning, and
 [validation](validate-a-delivery.md) already reports that cell under Rule 8.
 
+Validation also reports `nan`, `inf` and `infinity` in a `U` column, because a
+valid value is a finite number. Those cells do parse, so the cast gives a float
+NaN or infinity for them and not a null. Validate the file first if that
+matters to what you compute.
+
 `u` and `xn` are separate options. Set either, both or neither.
 
 Neither changes what is written. `save()`, `.text` and `.bytes` give each cell as

@@ -37,6 +37,10 @@
         "breaking": true
       },
       {
+        "text": "**Breaking:** `nan`, `inf` and `infinity` now fail validation in a `TYPE U` column. A `U` value has to be a finite number. Rule 8 used to pass these, in any letter case and with or without a sign, along with a value too large to represent such as `1e999`, so a file carrying one validated clean and now reports a Rule 8 error for that cell on every surface. The `nDP`, `nSF` and `nSCI` types already rejected them. Finite values are judged as before, including `1e5`, `+1.5`, `.5`, `5.` and a value with spaces around it. python-ags4 reports `nan` and the too-large value too, and accepts `inf` and `infinity`, so on those laterite is now the stricter of the two (O-63).",
+        "breaking": true
+      },
+      {
         "text": "**`merge`'s `type_promoted` and `type_widened` messages name the column.** `lat merge` prints a warning as its kind and message, so these two said a type had changed without saying where. The message now includes the group and heading, as `LOCA.LOCA_FDEP`. The `group` and `heading` fields are unchanged; code that compares the whole message text will see the difference."
       },
       {
