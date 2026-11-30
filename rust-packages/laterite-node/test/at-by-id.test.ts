@@ -448,25 +448,6 @@ describe("at() — a value no group carrying the key has a row for (#1246)", () 
     );
   });
 
-  it("checks a group that repeats the key heading on the first of the two", () => {
-    // `at()` took such a file before the check existed, so the check must
-    // not be what stops it. Nothing of laterite's refuses the group later
-    // either: see repeated-heading.test.ts for what reading it does.
-    const twice = [
-      q("GROUP", "LOCA"),
-      q("HEADING", "LOCA_ID", "LOCA_ID"),
-      q("UNIT", "", ""),
-      q("TYPE", "ID", "ID"),
-      q("DATA", "BH01", "BH02"),
-      "",
-    ].join("\r\n");
-    using ags = read(undefined, { text: twice });
-    const warn = spyOnWarnings();
-    ags.at("LOCA", ["BH01"], { strict: true });
-    expect(warn).not.toHaveBeenCalled();
-    expect(() => ags.at("LOCA", ["BH02"], { strict: true })).toThrow(/"BH02"/);
-  });
-
   it("reads only the group named when it holds every value", () => {
     // The check is the one read `at()` forces, so it stops at the first group
     // that settles it and skips the row-identity pass.

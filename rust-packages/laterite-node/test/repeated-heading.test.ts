@@ -1,12 +1,19 @@
-// A group whose HEADING row names one heading twice (AGS4 Rule 7), as Node
-// reads it today. Pinned so the next change to it is a decision: Python
-// refuses such a group in its own words on every accessor (#1267), and Node
-// does not yet. It has no refusal of its own. `table()` hands the group back
-// with two columns of one name, and the engine's own error is what stops
-// `sql()` and a subset's `table()`.
+// A group whose HEADING row names one heading twice (AGS4 Rule 7) is refused,
+// the same way by every accessor (#1271), as Python refuses it (#1267).
+//
+// Such a group cannot be a table: two columns would share a name. It used to
+// depend on the door. `table()` handed the two same-named columns back, and
+// the engine's own catalog error stopped a subset's `table()` and every
+// `sql()` on the file, whichever group the statement named.
+//
+// The file still opens, its other groups read, and nothing that works on the
+// file's text (validate, fix, save) is touched.
 
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { Ags4Error, read } from "../ts/index";
+import { type Ags4File, Ags4Error, read } from "../ts/index";
 
 const q = (...cells: string[]) => cells.map((c) => `"${c}"`).join(",");
 
@@ -23,76 +30,182 @@ const TWICE = [
   q("TYPE", "ID", "ID", "2DP"),
   q("DATA", "BH01", "BH02", "1.00"),
   "",
+  q("GROUP", "TRAN"),
+  q("HEADING", "TRAN_ISNO", "PROJ_ID"),
+  q("UNIT", "", ""),
+  q("TYPE", "X", "ID"),
+  q("DATA", "1", "P1"),
+  "",
 ].join("\r\n");
 
-// DuckDB's words, not laterite's.
-const ENGINE_ERROR = /^Catalog Error: Column with name LOCA_ID already exists/;
+// Python's words, but for the spelling of the fix call.
+const REFUSAL =
+  "group 'LOCA' repeats the heading 'LOCA_ID' (AGS4 Rule 7), so it cannot " +
+  "be read as a table: two columns would share one name. fix({ risky: true }) " +
+  "renames the repeat; the other groups in this file read as usual.";
 
-const rejection = async (run: () => Promise<unknown>): Promise<Error> => {
+/** What `run` throws or rejects with. */
+const refusal = async (run: () => unknown): Promise<unknown> => {
   try {
     await run();
   } catch (error) {
-    return error as Error;
+    return error;
   }
-  throw new Error("expected a rejection");
+  throw new Error("expected a refusal");
+};
+
+// Every door onto the group's rows.
+const ACCESSORS: Record<string, (ags: Ags4File, dir: string) => unknown> = {
+  "table()": (ags) => ags.table("LOCA"),
+  "table({ keys: true })": (ags) => ags.table("LOCA", { keys: true }),
+  "sql()": (ags) => ags.sql("SELECT * FROM LOCA"),
+  "sql({ arrow: true })": (ags) =>
+    ags.sql("SELECT * FROM LOCA", { arrow: true }),
+  "sql() in another case": (ags) => ags.sql("select loca_id from loca"),
+  "sql() with a schema": (ags) => ags.sql("SELECT * FROM main.LOCA"),
+  "sql() joining a sound group": (ags) =>
+    ags.sql("SELECT * FROM PROJ JOIN LOCA ON TRUE"),
+  "sql() in a subquery": (ags) =>
+    ags.sql("SELECT * FROM PROJ WHERE PROJ_ID IN (SELECT LOCA_ID FROM LOCA)"),
+  "at()": (ags) => ags.at("LOCA", ["BH01"]),
+  "at({ strict: true })": (ags) => ags.at("LOCA", ["BH01"], { strict: true }),
+  'at({ by: "_id" })': (ags) => ags.at("LOCA", ["x"], { by: "_id" }),
+  "at().table(), no value to check": (ags) => ags.at("LOCA", []).table("LOCA"),
+  "another group's at().table()": (ags) => ags.at("PROJ", ["P1"]).table("LOCA"),
+  "at().frames()": (ags) => ags.at("LOCA", []).frames(),
+  connection: (ags) => ags.connection,
+  "toDuckdb()": (ags, dir) => ags.toDuckdb(join(dir, "out.duckdb")),
 };
 
 describe("a group that repeats a heading", () => {
-  it("opens, and reads its other groups", () => {
+  it.each(Object.keys(ACCESSORS))(
+    "%s refuses it in the same words",
+    async (accessor) => {
+      const dir = mkdtempSync(join(tmpdir(), "lat-twice-"));
+      try {
+        using ags = read(undefined, { text: TWICE });
+        const error = await refusal(() => ACCESSORS[accessor]!(ags, dir));
+        expect(error).toBeInstanceOf(Ags4Error);
+        // Not a subclass, and nothing of the engine's chained behind it.
+        expect((error as Ags4Error).name).toBe("Ags4Error");
+        expect((error as Ags4Error).cause).toBeUndefined();
+        expect((error as Ags4Error).message).toBe(REFUSAL);
+        // The class the engine's own read codec gives a duplicate heading.
+        expect((error as Ags4Error).exitCode).toBe(6);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("opens, and reads its other groups", async () => {
     using ags = read(undefined, { text: TWICE });
-    expect(ags.groups).toEqual(["PROJ", "LOCA"]);
+    expect(ags.groups).toEqual(["PROJ", "LOCA", "TRAN"]);
+    expect(ags.has("LOCA")).toBe(true);
     expect(ags.headings("LOCA")).toEqual(["LOCA_ID", "LOCA_ID", "LOCA_FDEP"]);
+    expect(ags.units("LOCA")).toEqual(["", "", "m"]);
+    expect(ags.types("LOCA")).toEqual(["ID", "ID", "2DP"]);
     expect(ags.table("PROJ").toArray()[0].toJSON()).toEqual({
       PROJ_ID: "P1",
       PROJ_NAME: "Demo",
     });
-  });
-
-  it("table() hands the group back with two columns of one name", () => {
-    using ags = read(undefined, { text: TWICE });
-    for (const keys of [false, true]) {
-      const table = ags.table("LOCA", { keys });
-      expect(table.numRows).toBe(1);
-      expect(
-        table.schema.fields
-          .map((f) => f.name)
-          .filter((n) => !n.startsWith("_")),
-      ).toEqual(["LOCA_ID", "LOCA_ID", "LOCA_FDEP"]);
-    }
-  });
-
-  it("sql() fails on the engine's error, whichever group the query names", async () => {
-    // Every group is loaded before a statement runs, so a query that names
-    // only a sound group meets the same error.
-    using ags = read(undefined, { text: TWICE });
-    for (const query of ["SELECT * FROM LOCA", "SELECT * FROM PROJ"]) {
-      const error = await rejection(() => ags.sql(query));
-      expect(error.message).toMatch(ENGINE_ERROR);
-      expect(error).not.toBeInstanceOf(Ags4Error);
-    }
-  });
-
-  it("at() takes the group, and reading it from the subset fails the same way", async () => {
-    using ags = read(undefined, { text: TWICE });
-    const sub = ags.at("LOCA", ["BH01"], { strict: true });
-    expect(sub.groups).toEqual(["LOCA"]);
-    const error = await rejection(() => sub.table("LOCA"));
-    expect(error.message).toMatch(ENGINE_ERROR);
-    expect(error).not.toBeInstanceOf(Ags4Error);
-    // A group the subset loads on its own still reads.
+    expect(ags.table("PROJ", { keys: true }).numRows).toBe(1);
+    const sub = ags.at("PROJ", ["P1"], { strict: true });
+    expect(sub.groups).toEqual(["PROJ", "TRAN"]);
     expect(await sub.table("PROJ")).toEqual([
       { PROJ_ID: "P1", PROJ_NAME: "Demo" },
     ]);
+    expect(Object.keys(await sub.frames())).toEqual(["PROJ", "TRAN"]);
+  });
+
+  it("sql() runs a statement that names only sound groups", async () => {
+    using ags = read(undefined, { text: TWICE });
+    expect(
+      await ags.sql("SELECT * EXCLUDE (_id, _parent_id) FROM PROJ"),
+    ).toEqual([{ PROJ_ID: "P1", PROJ_NAME: "Demo" }]);
+    expect(
+      await ags.sql(
+        "SELECT PROJ_NAME, TRAN_ISNO FROM PROJ JOIN TRAN USING (PROJ_ID)",
+      ),
+    ).toEqual([{ PROJ_NAME: "Demo", TRAN_ISNO: "1" }]);
+  });
+
+  it("a refusal does not spoil the handle", async () => {
+    using ags = read(undefined, { text: TWICE });
+    expect(await refusal(() => ags.sql("SELECT * FROM LOCA"))).toBeInstanceOf(
+      Ags4Error,
+    );
+    expect(await refusal(() => ags.connection)).toBeInstanceOf(Ags4Error);
+    expect(await ags.sql("SELECT PROJ_ID FROM PROJ")).toEqual([
+      { PROJ_ID: "P1" },
+    ]);
+    // Refused again, not answered from a table an earlier call left behind.
+    expect(await refusal(() => ags.sql("SELECT * FROM LOCA"))).toBeInstanceOf(
+      Ags4Error,
+    );
+  });
+
+  it("sql() leaves the engine's other errors as the engine's", async () => {
+    // Only a table the engine lacks because the group was refused is
+    // laterite's to explain.
+    using ags = read(undefined, { text: TWICE });
+    const missing = (await refusal(() =>
+      ags.sql("SELECT * FROM NOPE"),
+    )) as Error;
+    expect(missing).not.toBeInstanceOf(Ags4Error);
+    expect(missing.message).toMatch(/Table with name NOPE does not exist/);
+    const syntax = (await refusal(() => ags.sql("SELEKT 1"))) as Error;
+    expect(syntax).not.toBeInstanceOf(Ags4Error);
+    expect(syntax.message).toMatch(/^Parser Error/);
+  });
+
+  it("toDuckdb() writes the groups asked for", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lat-twice-"));
+    try {
+      using ags = read(undefined, { text: TWICE });
+      const stats = await ags.toDuckdb(join(dir, "proj.duckdb"), {
+        groups: ["PROJ"],
+      });
+      expect(stats.tables_written).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("validates and re-emits the file as written", () => {
     using ags = read(undefined, { text: TWICE });
     expect(ags.text).toContain(q("HEADING", "LOCA_ID", "LOCA_ID", "LOCA_FDEP"));
-    const { findings } = ags.validate().report!;
-    expect(
-      findings.some(
+    expect(ags.bytes.toString("utf8")).toBe(ags.text);
+    const rule7 = ags
+      .validate()
+      .report!.findings.filter(
         (f) => f.rule === "AGS Format Rule 7" && f.group === "LOCA",
-      ),
-    ).toBe(true);
+      );
+    expect(rule7).toHaveLength(1);
+    expect(rule7[0]!.desc).toContain("LOCA_ID");
+  });
+
+  it("the safe fix leaves the repeat, and the risky fix makes it readable", async () => {
+    using ags = read(undefined, { text: TWICE });
+    using safe = ags.fix();
+    expect(safe.headings("LOCA")).toEqual(["LOCA_ID", "LOCA_ID", "LOCA_FDEP"]);
+    expect(safe.fixReport!.applied).toEqual([]);
+
+    // What the refusal points the caller at.
+    using fixed = ags.fix({ risky: true });
+    expect(fixed.fixReport!.applied.map((a) => a.kind)).toEqual([
+      "rename_duplicate_heading",
+    ]);
+    expect(fixed.table("LOCA").toArray()[0].toJSON()).toEqual({
+      LOCA_ID: "BH01",
+      LOCA_ID_1: "BH02",
+      LOCA_FDEP: 1,
+    });
+    expect(await fixed.sql("SELECT LOCA_ID_1 FROM LOCA")).toEqual([
+      { LOCA_ID_1: "BH02" },
+    ]);
+    expect(
+      await fixed.at("LOCA", ["BH01"], { strict: true }).table("LOCA"),
+    ).toHaveLength(1);
   });
 });
