@@ -1193,6 +1193,15 @@ export type MergeSource = string | Uint8Array | Ags4File;
  * {@link MergeOptions.onTypeClash} for the five values. Pass a complete `opts.tran` to
  * stamp a synthesised merge-TRAN recording the inputs' issues/dates in `TRAN_REM`.
  *
+ * Every value is written as its source had it. A value that does not fit its
+ * column's TYPE (`8.555` under `1DP`, a date in another form than its UNIT
+ * declares, a padded code) is not repaired: it is written unchanged,
+ * {@link validate} reports it on the merged file under the rule that reports
+ * it on the source, and {@link fix} on the merged file repairs it and lists
+ * what it changed. `merge` changes a value only where an option asks
+ * (`onTypeClash`'s padding or rounding, `recode`, `onCodeCase`, `tran`), and
+ * each is reported in `warnings`.
+ *
  * @param sources - Two or more documents to merge (path / bytes / `Ags4File`).
  * @param opts - {@link MergeOptions}.
  * @returns A {@link MergeResult}: the merged `bytes` + `warnings` / `revisions` audit.

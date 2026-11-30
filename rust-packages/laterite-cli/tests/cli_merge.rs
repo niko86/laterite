@@ -296,6 +296,49 @@ fn merge_widen_stops_at_u_for_two_number_types() {
     );
 }
 
+/// With no clash to settle, every value is written as its delivery had it: one
+/// that does not fit its TYPE is not rounded on the way out, and `lat validate`
+/// reports it on the merged file (#1302). Both were rewritten before, with
+/// nothing said.
+#[test]
+fn merge_writes_a_value_that_does_not_fit_its_type_as_given() {
+    let (o, merged) = clash(
+        "as-given",
+        "error",
+        &gl("1DP", "BH1", "8.555"),
+        &gl("1DP", "BH2", "12.55"),
+    );
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(
+        merged.contains(r#""DATA","BH1","8.555","8.555""#),
+        "{merged}"
+    );
+    assert!(
+        merged.contains(r#""DATA","BH2","12.55","12.55""#),
+        "{merged}"
+    );
+    assert!(
+        !String::from_utf8_lossy(&o.stdout).contains("warning"),
+        "nothing was settled, so nothing is announced"
+    );
+
+    let v = Command::new(env!("CARGO_BIN_EXE_lat"))
+        .arg("validate")
+        .arg(scratch().join("as-given-out.ags"))
+        .arg("--json")
+        .output()
+        .unwrap();
+    let report = String::from_utf8_lossy(&v.stdout);
+    for value in ["8.555", "12.55"] {
+        assert!(
+            report.contains(&format!(
+                r#"Value \"{value}\" in LOCA_GL does not match its declared TYPE \"1DP\"."#
+            )),
+            "Rule 8 reports {value}: {report}"
+        );
+    }
+}
+
 /// Four of five `--tran-*` flags is a USAGE error naming what's missing — not a
 /// silently unstamped file, and not a TRAN with three blank REQUIRED cells.
 ///

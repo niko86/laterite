@@ -69,6 +69,14 @@ precision and rounds half away from zero, on the decimal text. `Promote`,
 `Coerce` and `Round` stop with one error naming every column they will not
 settle; none of them turns a column to text.
 
+**Every other value is written as its input had it.** Merge changes a value only
+where the caller asked (the pad or round above, a code rewrite) and says so in a
+warning. A value that does not fit its column's TYPE is written unchanged, and
+the rule that covers it reports it on the merged file as it would on the input;
+the validator's `fix` on the merged file is the repair. `MergeOpts::emit_mode`
+is `Report` by default for that reason. Setting it to `AutoFix` applies the
+validator's safe repairs in the same call.
+
 Row identity comes from the same keychain definition `laterite-ags4-diff`
 consumes, so what identifies a row is defined once for the whole toolchain.
 

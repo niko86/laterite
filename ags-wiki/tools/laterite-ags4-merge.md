@@ -72,12 +72,14 @@ In: a slice of `ParsedFile`s (argument order = authority) and `MergeOpts`
 (including the `TypeClashMode`, and the `CodeCaseMode` + `Recode` re-exported
 from [[laterite-ags4-reference]]). Out: a `MergeResult` (merged bytes +
 `MergeWarning`s + `RevisionNote`s) or a `MergeError`. The merged bytes are written
-through [[laterite-ags4-emit]], whose default `EmitMode::AutoFix` repairs
-Rule-8-invalid cells exactly as it does for every other writer — that is emit's
-contract, not merge's. The one exception is a value a `*_value_kept_verbatim`
-warning reports as kept: merge names those cells to emit (`emit_ags4_keeping`),
-which leaves them exactly as written, so Rule 8 reports them on the merged file
-as the warning says (#1278).
+through [[laterite-ags4-emit]] under `EmitMode::Report`, which repairs nothing
+(#1302): every value merge was not asked to change is written as its input had
+it, and the rule that covers a value that does not fit reports it on the merged
+file. Until #1302 the default was `AutoFix`. A caller of the crate can still set
+`MergeOpts::emit_mode` to `AutoFix`; a value a `*_value_kept_verbatim` warning
+reports as kept is spared even then, because merge names those cells to emit
+(`emit_ags4_keeping`, #1278). The list of what merge writes as given and what
+it changes is in [[dec-ags4-merge-semantics]].
 
 ## Where it lives
 

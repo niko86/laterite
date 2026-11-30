@@ -335,6 +335,133 @@ def test_promote_writes_a_number_it_cannot_pad_exactly_as_written():
     assert "10.0000012" in reported
 
 
+# --- every value is written as its input had it (#1302) -------------------------
+# Until #1302 the write that ended a merge applied `fix`'s safe repairs, so a
+# value that did not fit its column's TYPE came out changed with nothing in
+# `warnings` or `revisions` to say so. #1278 above stopped that for the values
+# a `*_value_kept_verbatim` warning counts; this is the rule for every value.
+
+_DP1_A = _UNIT_M.replace('"TYPE","ID","2DP"', '"TYPE","ID","1DP"').replace(
+    '"DATA","BH01","10.00"', '"DATA","BH01","8.555"\r\n"DATA","BH02","10.0"'
+)
+_DP1_B = _UNIT_M.replace('"TYPE","ID","2DP"', '"TYPE","ID","1DP"').replace(
+    '"DATA","BH01","10.00"', '"DATA","BH03","12.55"\r\n"DATA","BH04","7.5"'
+)
+
+
+def test_merge_writes_a_value_that_does_not_fit_its_type_as_given():
+    """The issue's table: two `1DP` files, merged plainly, no clash anywhere."""
+    res = laterite.merge(_DP1_A, _DP1_B)
+
+    assert _loca_rows(res.text) == [
+        ["BH01", "8.555"],  # was 8.6
+        ["BH02", "10.0"],
+        ["BH03", "12.55"],  # was 12.6
+        ["BH04", "7.5"],
+    ]
+    assert res.warnings == [] and res.revisions == []
+
+    # Reported on the merged file exactly as on the inputs.
+    assert _rule8(res.bytes) == _rule8(_DP1_A) + _rule8(_DP1_B)
+    assert len(_rule8(res.bytes)) == 2
+
+    # `fix` on the merged file is the repair, and it says what it did.
+    fixed = laterite.fix(data=res.bytes)
+    assert _loca_rows(fixed.text) == [
+        ["BH01", "8.6"],
+        ["BH02", "10.0"],
+        ["BH03", "12.6"],
+        ["BH04", "7.5"],
+    ]
+    assert [f["kind"] for f in fixed.applied] == ["reformat_numeric"] * 2
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["8.5", "8.555", "+1", ".5", "1e3", " 8.50 ", "n/a", "", "8.50"],
+)
+def test_merge_writes_each_spelling_of_a_value_as_given(value):
+    """Too few decimals, too many, a number written another way, padding, text,
+    an empty cell, and a valid value: none is merge's to rewrite."""
+    a = _UNIT_M.replace('"BH01","10.00"', f'"BH01","{value}"')
+    res = laterite.merge(a, _UNIT_M.replace("BH01", "BH02"))
+
+    assert _loca_rows(res.text) == [["BH01", value], ["BH02", "10.00"]]
+    assert _rule8(res.bytes) == _rule8(a)
+
+
+def test_merge_writes_a_date_column_and_a_padded_code_as_given():
+    """The two repairs that were not Rule 8's number reformat: a `DT` column
+    whose every value is in another form than its UNIT declares, and a `PA`
+    code with a space before it."""
+    a = "\r\n".join(
+        [
+            '"GROUP","PROJ"',
+            '"HEADING","PROJ_ID"',
+            '"UNIT",""',
+            '"TYPE","ID"',
+            '"DATA","P1"',
+            '"GROUP","ABBR"',
+            '"HEADING","ABBR_HDNG","ABBR_CODE","ABBR_DESC"',
+            '"UNIT","","",""',
+            '"TYPE","X","X","X"',
+            '"DATA","LOCA_TYPE","CP","Cable percussion"',
+            '"GROUP","LOCA"',
+            '"HEADING","LOCA_ID","LOCA_TYPE","LOCA_STAR"',
+            '"UNIT","","","yyyy-mm-dd"',
+            '"TYPE","ID","PA","DT"',
+            '"DATA","BH01"," CP","18/08/2020"',
+            "",
+        ]
+    )
+    b = a.replace('"BH01"," CP","18/08/2020"', '"BH02","CP","25/12/2021"')
+    res = laterite.merge(a, b)
+
+    assert _loca_rows(res.text) == [
+        ["BH01", " CP", "18/08/2020"],
+        ["BH02", "CP", "25/12/2021"],
+    ]
+    found = laterite.validate(res.bytes).findings
+    by_rule = found.group_by("rule").len()
+    counts = dict(zip(by_rule["rule"].to_list(), by_rule["len"].to_list(), strict=True))
+    assert counts["AGS Format Rule 8"] == 2, counts
+    assert counts["AGS Format Rule 16"] == 1, counts
+
+
+@pytest.mark.parametrize("mode", ["promote", "coerce", "widen", "round"])
+def test_settling_one_column_leaves_every_other_value_as_given(mode):
+    """A clash in LOCA_GL is settled as the mode says and reported; LOCA_NATE,
+    which no file disagrees about, is written as given under every mode."""
+
+    def two_cols(gl_type, row):
+        return (
+            _UNIT_M.replace(
+                '"HEADING","LOCA_ID","LOCA_GL"',
+                '"HEADING","LOCA_ID","LOCA_GL","LOCA_NATE"',
+            )
+            .replace('"UNIT","","m"', '"UNIT","","m","m"')
+            .replace('"TYPE","ID","2DP"', f'"TYPE","ID","{gl_type}","1DP"')
+            .replace('"DATA","BH01","10.00"', row)
+        )
+
+    a = two_cols("2DP", '"DATA","BH01","10.00","8.555"')
+    b = two_cols("X" if mode == "coerce" else "1DP", '"DATA","BH02","12.5","12.55"')
+    res = laterite.merge(a, b, on_type_clash=mode)
+
+    settled = {
+        "promote": ["10.00", "12.50"],
+        "coerce": ["10.00", "12.50"],
+        "widen": ["10.00", "12.5"],
+        "round": ["10.0", "12.5"],
+    }[mode]
+    # Columns are written in dictionary order: LOCA_ID, LOCA_NATE, LOCA_GL.
+    rows = _loca_rows(res.text)
+    assert [r[2] for r in rows] == settled
+    assert [r[1] for r in rows] == ["8.555", "12.55"]  # were 8.6 and 12.6
+    assert [w["heading"] for w in res.warnings] == ["LOCA_GL"], res.warnings
+    assert len(_rule8(res.bytes)) == 2
+
+
 def test_round_takes_the_coarsest_precision_half_away_from_zero():
     fine = _UNIT_M.replace(
         '"DATA","BH01","10.00"', '"DATA","BH01","12.55"\r\n"DATA","BH02","-12.55"'

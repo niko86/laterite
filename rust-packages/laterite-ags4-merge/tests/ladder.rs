@@ -677,12 +677,13 @@ fn an_unknown_value_is_refused_naming_the_five_valid_ones() {
 }
 
 // ---------------------------------------------------------------------------
-// Kept values under the DEFAULT emit mode (#1278).
+// Kept values when the caller asks the write to repair (#1278).
 //
 // The tests above reach for Report or Strict, neither of which repairs
-// anything. Every surface merges under `AutoFix`, whose Rule 8 repair
-// re-renders a number through `f64` — and so used to shorten the very value a
-// `*_value_kept_verbatim` warning had just said was kept.
+// anything. `AutoFix` was every surface's default until #1302 and is still a
+// caller's to set; its Rule 8 repair re-renders a number through `f64` — and
+// so used to shorten the very value a `*_value_kept_verbatim` warning had
+// just said was kept.
 // ---------------------------------------------------------------------------
 
 fn autofix(files: &[ParsedFile], mode: TypeClashMode) -> MergeResult {

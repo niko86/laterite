@@ -400,11 +400,11 @@ pub fn emit_ags4(groups: &[GroupInput], opts: &EmitOpts) -> Result<EmitResult, E
 /// [`EmitMode::AutoFix`] therefore must not repair.
 ///
 /// Merge is why this exists (#1278). It tells its caller that a value it could
-/// not pad "was kept" and that Rule 8 will report it, then emits under
-/// `AutoFix` — whose Rule 8 repair re-renders a too-precise number through
-/// `f64`, shortening the very value the warning said was kept. `AutoFix` is
-/// right to repair what nobody has spoken for; it is wrong to overrule a
-/// decision the caller already reported.
+/// not pad "was kept" and that Rule 8 will report it, and it may then be asked
+/// to emit under `AutoFix` (its default until #1302) — whose Rule 8 repair
+/// re-renders a too-precise number through `f64`, shortening the very value
+/// the warning said was kept. `AutoFix` is right to repair what nobody has
+/// spoken for; it is wrong to overrule a decision the caller already reported.
 ///
 /// A cell is named by group, heading and **text**, not by position: emit puts
 /// columns in dictionary order and, under [`RowOrder::Key`], sorts rows, so a
