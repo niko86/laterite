@@ -64,6 +64,9 @@
     "removed": [],
     "fixed": [
       {
+        "text": "**The web app's Fix panel shows a removed row as removed.** A fix that deletes a whole line, such as a duplicate row, was previewed as the row followed by an empty `+` line, which read as the row being replaced with a blank one. It now shows the removed row alone."
+      },
+      {
         "text": "**The web app's findings list no longer goes blank.** Clearing every rule filter and turning them back on left an empty box under a count that said the findings were showing, and so did loading a faulty file straight after a clean one. The list now comes back each time."
       },
       {

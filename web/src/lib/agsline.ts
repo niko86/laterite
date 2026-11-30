@@ -228,11 +228,15 @@ export function alignBlock(block: GroupBlock): AlignedBlock {
  * context (GROUP/HEADING/UNIT/TYPE headers + nearby data rows). Returns
  * `null` when there is no enclosing GROUP block (caller falls back to the
  * single-line per-edit diff).
+ *
+ * `after === null` means the fix removes the line outright: the row is shown
+ * as a lone `del`, because an empty `ins` row under it reads as "replaced with
+ * a blank line", which is not what happens to the file.
  */
 export function fixBlock(
   lines: string[],
   line1: number,
-  after: string,
+  after: string | null,
 ): GroupBlock | null {
   const block = groupBlock(lines, line1);
   if (!block) return null;
@@ -240,7 +244,8 @@ export function fixBlock(
   for (const r of block.rows) {
     if (r.hit && r.ellipsis === undefined) {
       rows.push({ ...r, variant: "del" });
-      rows.push({ n: r.n, raw: after, hit: true, variant: "ins" });
+      if (after !== null)
+        rows.push({ n: r.n, raw: after, hit: true, variant: "ins" });
     } else {
       rows.push(r);
     }

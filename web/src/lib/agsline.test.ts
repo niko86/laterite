@@ -349,6 +349,18 @@ describe("fixBlock", () => {
     ).toBeUndefined();
   });
 
+  it("shows a removed line as a lone del row, with no ins under it", () => {
+    const blk = fixBlock(SMALL_BLOCK, 6, null)!;
+    const marked = blk.rows.filter((r) => r.variant);
+    expect(marked).toHaveLength(1);
+    expect(marked[0]).toMatchObject({
+      raw: '"DATA","BH02","CP"',
+      variant: "del",
+    });
+    // The neighbours are still there for context.
+    expect(blk.rows.map((r) => r.n)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  });
+
   it("returns null when there's no enclosing GROUP block to anchor the fix", () => {
     const lines = ["", '"DATA","orphan","x"'];
     expect(fixBlock(lines, 2, '"DATA","orphan","y"')).toBeNull();
