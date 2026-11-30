@@ -57,6 +57,12 @@ Four verb pairs, each with a bytes-level and a path-level form:
 Errors are one `TransportError` enum; consumers map it to their own type
 (`From<TransportError> for CliError` in core, `napi::Error` in the Node binding).
 
+Two arguments are range-checked here, so every surface inherits one check: a
+zstd level outside `level_range()` (which asks zstd, rather than restating its
+range) and a scrypt work factor outside `LOG_N_RANGE`. Both are errors, never a
+clamp. The three `lat` launchers read the same two items for `--level` and
+`--log-n`, so a flag and the library call behind it cannot disagree (#1287).
+
 ## Where it lives
 
 `repo:rust-packages/laterite-transport`. Deps are `zstd`, `age`, and `thiserror`

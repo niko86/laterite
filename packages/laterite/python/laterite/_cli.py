@@ -234,15 +234,14 @@ def _non_negative_int(v: str) -> int:
 
 
 #: Every `--level` zstd itself accepts: its negative (fast) levels and 0 (its own
-#: default) included. Written out because nothing here can ask zstd for it; the
-#: binary and the Node launcher carry the same pair, and `laterite-transport`'s
-#: `the_level_range_the_launchers_hold_is_zstds_own` test pins it to zstd.
-_ZSTD_LEVELS = (-131072, 22)
+#: default) included. Asked of the transport crate, which asks zstd and is what
+#: refuses a level in the library call, so the flag and the call cannot disagree.
+_ZSTD_LEVELS: tuple[int, int] = _native.transport_level_range()
 
-#: What the binary can PARSE as `--log-n` (it holds a byte), not the usable scrypt
-#: range: a work factor scrypt cannot use is the library's to refuse, as a schema
-#: error, identically on every launcher.
-_LOG_N_PARSE = (0, 255)
+#: The scrypt work factors `--log-n` takes, from the same crate. The library
+#: refuses the rest too, but as a schema error (exit 6); refusing them here makes
+#: every bad `--log-n` one invalid value (exit 5), as on the other two launchers.
+_LOG_N: tuple[int, int] = _native.transport_log_n_range()
 
 
 def _int_between(lo: int, hi: int) -> Callable[[str], int]:
@@ -1276,9 +1275,7 @@ def _build_parser() -> argparse.ArgumentParser:
     pl.add_argument("input")
     pl.add_argument("output")
     pl.add_argument("--level", type=_int_between(*_ZSTD_LEVELS), default=9)
-    pl.add_argument(
-        "--log-n", dest="log_n", type=_int_between(*_LOG_N_PARSE), default=None
-    )
+    pl.add_argument("--log-n", dest="log_n", type=_int_between(*_LOG_N), default=None)
     pl.add_argument("--password-file", dest="password_file")
 
     pul = sub.add_parser("unlock", add_help=False, parents=[gp])

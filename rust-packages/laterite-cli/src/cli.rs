@@ -113,20 +113,31 @@ pub struct PackArgs {
         long,
         default_value_t = 9,
         allow_negative_numbers = true,
-        value_parser = clap::value_parser!(i32).range(ZSTD_LEVELS)
+        value_parser = clap::value_parser!(i32).range(zstd_levels())
     )]
     pub level: i32,
 }
 
 /// The `--level` values `pack` and `lock` accept: every level zstd itself does,
 /// its negative (fast) levels and 0 (its default) included.
-// Written out because this crate reaches zstd only through `laterite-transport`,
-// which does not re-export the range. That crate's
-// `the_level_range_the_launchers_hold_is_zstds_own` test pins these two numbers
-// to `zstd::compression_level_range()`; the Node and Python launchers carry the
-// same pair.
+// Asked of the transport crate, which asks zstd, so this parser and the library
+// call behind it cannot disagree about what a level is. `i64` because that is
+// what clap's ranged parser compares in.
 #[cfg(feature = "transport")]
-const ZSTD_LEVELS: std::ops::RangeInclusive<i64> = -131_072..=22;
+fn zstd_levels() -> std::ops::RangeInclusive<i64> {
+    let levels = laterite_ags4_core::transport::level_range();
+    i64::from(*levels.start())..=i64::from(*levels.end())
+}
+
+/// The `--log-n` values `lock` accepts: the work factors the library will use.
+// The library refuses the rest too, but as a schema error (exit 6). Refusing
+// them here makes every bad `--log-n` the same invalid value (exit 5), where a
+// `u8` alone let 0 and 21 to 255 through to the other exit code.
+#[cfg(feature = "transport")]
+fn log_n_values() -> std::ops::RangeInclusive<i64> {
+    let factors = laterite_ags4_core::transport::LOG_N_RANGE;
+    i64::from(*factors.start())..=i64::from(*factors.end())
+}
 
 #[cfg(feature = "transport")]
 #[derive(Args)]
@@ -150,12 +161,16 @@ pub struct LockArgs {
         long,
         default_value_t = 9,
         allow_negative_numbers = true,
-        value_parser = clap::value_parser!(i32).range(ZSTD_LEVELS)
+        value_parser = clap::value_parser!(i32).range(zstd_levels())
     )]
     pub level: i32,
-    /// scrypt work factor `log2(N)` for the passphrase KDF (default 18 — the
-    /// interop-pinned value the browser + library use).
-    #[arg(long, value_name = "N")]
+    /// scrypt work factor `log2(N)` for the passphrase KDF, 1 – 20 (default
+    /// 18 — the interop-pinned value the browser + library use).
+    #[arg(
+        long,
+        value_name = "N",
+        value_parser = clap::value_parser!(u8).range(log_n_values())
+    )]
     pub log_n: Option<u8>,
     #[command(flatten)]
     pub password: PasswordArgs,

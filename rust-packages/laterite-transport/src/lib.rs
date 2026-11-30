@@ -15,6 +15,7 @@
 
 use std::fs;
 use std::io::{Cursor, Read, Write};
+use std::ops::RangeInclusive;
 use std::path::Path;
 use std::time::Instant;
 
@@ -68,12 +69,34 @@ fn write_out(dest: &Path, bytes: &[u8]) -> Result<(), TransportError> {
     fs::write(dest, bytes).map_err(|e| TransportError::Write(e.to_string()))
 }
 
+/// Every compression level zstd itself accepts, its negative (fast) levels and
+/// `0` (its own default) included. A level outside it is refused by
+/// [`pack_bytes`] and everything built on it.
+///
+/// A function, not a constant, because the range is zstd's to state: this asks
+/// the linked library, so a zstd upgrade that moves it moves every surface that
+/// reads it from here (the `lat` launchers' `--level` among them) at once.
+#[must_use]
+pub fn level_range() -> RangeInclusive<i32> {
+    zstd::compression_level_range()
+}
+
 /// zstd-compress `data` in memory. `level` is 1-22 (9 is the empirical sweet
 /// spot on AGS data); `0` is zstd's own default and a negative level is faster
 /// and compresses less. The filesystem-free core of [`pack`] — same output bytes
 /// for the same input, so a `pack_bytes` blob opens with `unpack` / `unpack_bytes`
 /// / stock `zstd` interchangeably.
+///
+/// Rejects a `level` outside [`level_range`] with [`TransportError::Zstd`]. zstd
+/// would clamp it and succeed, at a level the caller did not ask for.
 pub fn pack_bytes(data: &[u8], level: i32) -> Result<Vec<u8>, TransportError> {
+    let levels = level_range();
+    if !levels.contains(&level) {
+        return Err(TransportError::Zstd {
+            op: "level",
+            detail: format!("must be {}..={}, got {level}", levels.start(), levels.end()),
+        });
+    }
     zstd::encode_all(Cursor::new(data), level).map_err(|e| TransportError::Zstd {
         op: "encode",
         detail: e.to_string(),
@@ -190,20 +213,31 @@ pub fn unlock_bytes(data: &[u8], password: &str) -> Result<Vec<u8>, TransportErr
 /// trades KDF strength for speed (tests use it to avoid a slow scrypt per case).
 pub const SCRYPT_LOG_N: u8 = 18;
 
+/// The scrypt work factors (`log2(N)`) a lock accepts. `0` is not a work factor,
+/// and above the top a file stops opening in the browser `age-encryption`
+/// decoder (breaking the "openable everywhere" guarantee [`SCRYPT_LOG_N`]
+/// documents). The one statement of the range: [`encrypt_with_passphrase`]
+/// enforces it, the decrypt cap is its top, and the `lat` launchers' `--log-n`
+/// reads it from here.
+pub const LOG_N_RANGE: RangeInclusive<u8> = 1..=20;
+
 /// Encrypt `plaintext` with `passphrase` via age 0.11's scrypt passphrase
 /// recipient at work factor `log_n` (`log2(N)`). Pass [`SCRYPT_LOG_N`] for the
-/// default; a lower value is cheaper. Rejects `log_n` outside `1..=20` — `0` is
-/// invalid and `> 20` yields a file the browser `age-encryption` decoder refuses
-/// (breaking the "openable everywhere" guarantee [`SCRYPT_LOG_N`] documents).
+/// default; a lower value is cheaper. Rejects `log_n` outside [`LOG_N_RANGE`]
+/// with [`TransportError::Age`].
 pub fn encrypt_with_passphrase(
     plaintext: &[u8],
     passphrase: &str,
     log_n: u8,
 ) -> Result<Vec<u8>, TransportError> {
-    if !(1..=20).contains(&log_n) {
+    if !LOG_N_RANGE.contains(&log_n) {
         return Err(TransportError::Age {
             op: "work_factor",
-            detail: format!("scrypt log_n must be 1..=20, got {log_n}"),
+            detail: format!(
+                "scrypt log_n must be {}..={}, got {log_n}",
+                LOG_N_RANGE.start(),
+                LOG_N_RANGE.end()
+            ),
         });
     }
     let secret = SecretString::new(passphrase.to_owned().into_boxed_str());
@@ -259,7 +293,7 @@ pub fn decrypt_with_passphrase(
     // work parameter". Pin it to the encrypt cap (20) so decrypt accepts anything we
     // can produce, machine-independently — the "accepts any factor the file declares"
     // contract this module documents.
-    identity.set_max_work_factor(20);
+    identity.set_max_work_factor(*LOG_N_RANGE.end());
     let mut reader = decryptor
         .decrypt(std::iter::once(&identity as &dyn age::Identity))
         .map_err(|e| TransportError::Age {
@@ -295,15 +329,70 @@ mod tests {
     const TEST_LOG_N: u8 = 10;
 
     #[test]
-    fn the_level_range_the_launchers_hold_is_zstds_own() {
-        // The three `lat` launchers refuse a `--level` outside this range, and
-        // none of them can ask zstd for it: the binary reaches zstd only through
-        // this crate, and the Node and Python launchers not at all. So each
-        // carries the two numbers, and this is the one place that can see them
-        // go stale. If a zstd upgrade moves the range, change it here and in
-        // `laterite-cli/src/cli.rs` (`ZSTD_LEVELS`), `laterite-node/ts/cli.ts`
-        // and `packages/laterite/python/laterite/_cli.py` together.
-        assert_eq!(zstd::compression_level_range(), -131_072..=22);
+    fn the_level_range_the_guide_states_is_zstds_own() {
+        // No code carries these two numbers any more: the library and the three
+        // `lat` launchers all read `level_range()`. Prose still does. The CLI
+        // guide, the changelog and every surface's doc comment say levels run to
+        // 22, and prose cannot ask zstd. This is the one place that can see it go
+        // stale: if a zstd upgrade moves the range, this fails and names the
+        // words to change (grep `1–22` / `1-22`).
+        assert_eq!(level_range(), -131_072..=22);
+    }
+
+    #[test]
+    fn a_work_factor_outside_the_stated_range_is_refused() {
+        // `LOG_N_RANGE` is what the launchers refuse `--log-n` against, so it
+        // has to be exactly what the library enforces: one step outside either
+        // end fails, the bottom end works. (The top end works too, but costs a
+        // gigabyte of scrypt to show.)
+        let (lo, hi) = LOG_N_RANGE.into_inner();
+        for log_n in [lo - 1, hi + 1, u8::MAX] {
+            let err = encrypt_with_passphrase(b"x", "pw", log_n).unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    TransportError::Age {
+                        op: "work_factor",
+                        ..
+                    }
+                ),
+                "{log_n}: {err}"
+            );
+        }
+        let sealed = encrypt_with_passphrase(b"x", "pw", lo).unwrap();
+        assert_eq!(decrypt_with_passphrase(&sealed, "pw").unwrap(), b"x");
+    }
+
+    #[test]
+    fn a_level_zstd_does_not_have_is_refused_not_clamped() {
+        // zstd clamps a level outside its range, so 999 used to pack at 22 and
+        // return Ok: the caller got a level they did not ask for and no way to
+        // tell. Every surface reaches zstd through these four calls.
+        let payload = b"\"GROUP\",\"PROJ\"\r\nrepetitive AGS-ish content ".repeat(80);
+        let (lo, hi) = zstd::compression_level_range().into_inner();
+        let (src, dest) = (tmp("lv.src"), tmp("lv.out"));
+        fs::write(&src, &payload).unwrap();
+        for level in [hi + 1, 999, lo - 1, i32::MAX, i32::MIN] {
+            let is_level_error = |e: TransportError| {
+                assert!(e.to_string().contains(&level.to_string()), "{e}");
+                matches!(e, TransportError::Zstd { op: "level", .. })
+            };
+            assert!(is_level_error(pack_bytes(&payload, level).unwrap_err()));
+            assert!(is_level_error(
+                lock_bytes(&payload, "pw", level, TEST_LOG_N).unwrap_err()
+            ));
+            assert!(is_level_error(pack(&src, &dest, level).unwrap_err()));
+            assert!(is_level_error(
+                lock(&src, &dest, "pw", level, TEST_LOG_N).unwrap_err()
+            ));
+            assert!(!dest.exists(), "level {level} wrote a file");
+        }
+        // Both ends, 0 (zstd's own default) and a negative (fast) level stay valid.
+        for level in [lo, -1, 0, 1, hi] {
+            let packed = pack_bytes(&payload, level).unwrap();
+            assert_eq!(unpack_bytes(&packed).unwrap(), payload, "level {level}");
+        }
+        let _ = fs::remove_file(src);
     }
 
     #[test]

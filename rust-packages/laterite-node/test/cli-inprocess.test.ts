@@ -1174,7 +1174,31 @@ describe("cli (in-process): transport", () => {
     expect(runCli(["pack", CLEAN, out, "--level=-131072"]).code).toBe(0);
   });
 
-  it.each(["abc", "1.5", "-1", "300", ""])(
+  // A whole number scrypt cannot use reached the library and exited 6, where
+  // any other bad `--log-n` exited 5. A passphrase IS supplied here, so the
+  // exit code can only come from the flag.
+  it.each(["0", "21", "255"])(
+    "lock --log-n %s is outside the usable range → exit 5, not 6",
+    (logN) => {
+      const dir = tmp();
+      const pw = join(dir, "pw.txt");
+      writeFileSync(pw, "hunter2\n");
+      const out = join(dir, "l.age");
+      const { code, stderr } = runCli([
+        "lock",
+        CLEAN,
+        out,
+        "--password-file",
+        pw,
+        `--log-n=${logN}`,
+      ]);
+      expect(code).toBe(5);
+      expect(stderr).toContain("--log-n");
+      expect(existsSync(out)).toBe(false);
+    },
+  );
+
+  it.each(["abc", "1.5", "-1", "300", "", "0", "21"])(
     "lock --log-n %j is refused → exit 5, before a passphrase is asked for",
     (logN) => {
       // No passphrase is supplied at all: a bad value must be refused first, as

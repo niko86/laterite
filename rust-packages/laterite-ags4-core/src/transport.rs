@@ -14,7 +14,7 @@ use std::path::Path;
 use crate::error::CliError;
 // Re-export the stat shapes so `core::transport::PackStats` still resolves for
 // existing callers (laterite-py reads the fields directly).
-pub use laterite_transport::{PackStats, SCRYPT_LOG_N, UnpackStats};
+pub use laterite_transport::{LOG_N_RANGE, PackStats, SCRYPT_LOG_N, UnpackStats, level_range};
 
 /// `FileNotFound` keeps its dedicated variant (exit code 3); every other
 /// transport failure is a schema-level error whose Display is already the
@@ -106,6 +106,21 @@ mod tests {
         let sealed = lock_bytes(PAYLOAD, "hunter2", 9, 10).unwrap();
         assert_ne!(sealed, PAYLOAD, "sealing changed the bytes");
         assert_eq!(unlock_bytes(&sealed, "hunter2").unwrap(), PAYLOAD);
+    }
+
+    #[test]
+    fn a_level_or_work_factor_out_of_range_is_a_schema_error() {
+        // The leaf refuses both; this face is what laterite-py and the binary
+        // see, so pin how the refusal arrives: a schema error (exit 6) whose
+        // message carries the value, not a clamped success.
+        let level = pack_bytes(PAYLOAD, level_range().end() + 1).unwrap_err();
+        assert!(matches!(level, CliError::Schema(_)), "got {level:?}");
+        assert_eq!(level.exit_code(), 6);
+        assert!(level.to_string().contains("zstd level"), "{level}");
+
+        let log_n = lock_bytes(PAYLOAD, "pw", 9, LOG_N_RANGE.end() + 1).unwrap_err();
+        assert!(matches!(log_n, CliError::Schema(_)), "got {log_n:?}");
+        assert!(log_n.to_string().contains("log_n"), "{log_n}");
     }
 
     #[test]

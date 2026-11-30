@@ -1,5 +1,11 @@
 // P3 — laterite.transport: zstd pack/unpack + age lock/unlock round-trips.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -151,5 +157,33 @@ describe("lockBytes / unlockBytes (zstd + age passphrase, in-memory)", () => {
     // once in Rust (encrypt_with_passphrase), inherited by both surfaces.
     expect(() => transport.lockBytes(BYTES, "pw", undefined, 25)).toThrow();
     expect(() => transport.lockBytes(BYTES, "pw", undefined, 0)).toThrow();
+  });
+
+  it.each([23, 999, -131073])(
+    "rejects level %d, which zstd does not have",
+    (level) => {
+      // zstd clamps a level outside its range, so 999 packed at 22 and returned
+      // normally. Guard lives once in Rust (pack_bytes); all four calls with a
+      // `level` inherit it.
+      const src = p(`level-${level}.ags`);
+      writeFileSync(src, PAYLOAD);
+      const out = p(`never-${level}`);
+      expect(() => transport.packBytes(BYTES, level)).toThrow(
+        new RegExp(`zstd level: .*got ${level}`),
+      );
+      expect(() => transport.lockBytes(BYTES, "pw", level, TEST_LOG_N)).toThrow(
+        /zstd level/,
+      );
+      expect(() => transport.pack(src, out, level)).toThrow(/zstd level/);
+      expect(() => transport.lock(src, out, "pw", level, TEST_LOG_N)).toThrow(
+        /zstd level/,
+      );
+      expect(existsSync(out)).toBe(false);
+    },
+  );
+
+  it.each([22, 0, -1, -131072])("level %d still packs", (level) => {
+    const packed = transport.packBytes(BYTES, level);
+    expect(Buffer.from(transport.unpackBytes(packed)).equals(BYTES)).toBe(true);
   });
 });

@@ -160,7 +160,8 @@ pub fn pack(src: impl AsRef<Path>, dest: impl AsRef<Path>) -> Pack {
 
 impl Pack {
     /// Compress at this zstd level (1–22) instead of [`DEFAULT_LEVEL`]. `0` is
-    /// zstd's own default; a negative level is faster and compresses less.
+    /// zstd's own default; a negative level is faster and compresses less. A
+    /// level zstd does not have is refused when the operation runs.
     #[must_use]
     pub fn level(mut self, level: i32) -> Pack {
         self.level = level;
@@ -171,7 +172,8 @@ impl Pack {
     ///
     /// # Errors
     /// [`ErrorKind::Io`] if the source is missing; [`ErrorKind::Other`] if the
-    /// write or the compression itself fails.
+    /// level is one zstd does not have, or the write or the compression itself
+    /// fails.
     pub fn run(self) -> Result<Packed, Error> {
         engine::pack(&self.src, &self.dest, self.level)
             .map(|s| Packed {
@@ -201,7 +203,8 @@ pub fn pack_bytes(data: impl Into<Vec<u8>>) -> PackBytes {
 
 impl PackBytes {
     /// Compress at this zstd level (1–22) instead of [`DEFAULT_LEVEL`]. `0` is
-    /// zstd's own default; a negative level is faster and compresses less.
+    /// zstd's own default; a negative level is faster and compresses less. A
+    /// level zstd does not have is refused when the operation runs.
     #[must_use]
     pub fn level(mut self, level: i32) -> PackBytes {
         self.level = level;
@@ -211,7 +214,8 @@ impl PackBytes {
     /// Compress, returning the sealed bytes.
     ///
     /// # Errors
-    /// [`ErrorKind::Other`] if compression fails.
+    /// [`ErrorKind::Other`] if the level is one zstd does not have, or
+    /// compression fails.
     pub fn run(self) -> Result<Vec<u8>, Error> {
         engine::pack_bytes(&self.data, self.level)
             .map_err(|e| map(&e, &format!("cannot pack {} bytes", self.data.len())))
@@ -271,7 +275,8 @@ pub fn lock(src: impl AsRef<Path>, dest: impl AsRef<Path>, password: impl Into<S
 
 impl Lock {
     /// Compress at this zstd level (1–22) instead of [`DEFAULT_LEVEL`]. `0` is
-    /// zstd's own default; a negative level is faster and compresses less.
+    /// zstd's own default; a negative level is faster and compresses less. A
+    /// level zstd does not have is refused when the operation runs.
     #[must_use]
     pub fn level(mut self, level: i32) -> Lock {
         self.level = level;
@@ -280,9 +285,11 @@ impl Lock {
 
     /// Use this scrypt work factor instead of [`DEFAULT_WORK_FACTOR`].
     ///
-    /// Raising it slows an attacker and slows the legitimate opener equally;
-    /// past about 20, conservative age decoders refuse the file outright rather
-    /// than spend the memory. Leave it alone unless you control both ends.
+    /// Raising it slows an attacker and slows the legitimate opener equally.
+    /// It must be 1 to 20: past 20, conservative age decoders refuse the file
+    /// outright rather than spend the memory, so a factor outside that range is
+    /// refused when the operation runs. Leave it alone unless you control both
+    /// ends.
     #[must_use]
     pub fn work_factor(mut self, log_n: u8) -> Lock {
         self.log_n = log_n;
@@ -293,7 +300,8 @@ impl Lock {
     ///
     /// # Errors
     /// [`ErrorKind::Io`] if the source is missing; [`ErrorKind::Other`] if the
-    /// write, the compression or the encryption fails.
+    /// level or the work factor is out of range, or the write, the compression
+    /// or the encryption fails.
     pub fn run(self) -> Result<Packed, Error> {
         engine::lock(
             &self.src,
@@ -336,14 +344,16 @@ pub fn lock_bytes(data: impl Into<Vec<u8>>, password: impl Into<String>) -> Lock
 
 impl LockBytes {
     /// Compress at this zstd level (1–22) instead of [`DEFAULT_LEVEL`]. `0` is
-    /// zstd's own default; a negative level is faster and compresses less.
+    /// zstd's own default; a negative level is faster and compresses less. A
+    /// level zstd does not have is refused when the operation runs.
     #[must_use]
     pub fn level(mut self, level: i32) -> LockBytes {
         self.level = level;
         self
     }
 
-    /// Use this scrypt work factor instead of [`DEFAULT_WORK_FACTOR`].
+    /// Use this scrypt work factor instead of [`DEFAULT_WORK_FACTOR`]. 1 to 20,
+    /// as for [`Lock::work_factor`].
     #[must_use]
     pub fn work_factor(mut self, log_n: u8) -> LockBytes {
         self.log_n = log_n;
@@ -353,7 +363,8 @@ impl LockBytes {
     /// Compress, encrypt, and return the sealed bytes.
     ///
     /// # Errors
-    /// [`ErrorKind::Other`] if compression or encryption fails.
+    /// [`ErrorKind::Other`] if the level or the work factor is out of range, or
+    /// compression or encryption fails.
     pub fn run(self) -> Result<Vec<u8>, Error> {
         engine::lock_bytes(&self.data, &self.password, self.level, self.log_n)
             .map_err(|e| map(&e, &format!("cannot lock {} bytes", self.data.len())))

@@ -168,7 +168,26 @@ fn transport_unlock_bytes<'py>(
     Ok(PyBytes::new(py, &out))
 }
 
+/// The lowest and highest zstd level the transport calls accept, as `(lo, hi)`.
+///
+/// Exposed so `_cli.py`'s `--level` asks the same crate that refuses the level,
+/// as its `--dict-version` choices ask the registry. The launcher carried the
+/// two numbers by hand before, pinned only by a test in another crate.
+#[pyfunction]
+fn transport_level_range() -> (i32, i32) {
+    transport::level_range().into_inner()
+}
+
+/// The lowest and highest scrypt work factor a lock accepts, as `(lo, hi)`.
+/// For `--log-n`, for the same reason as [`transport_level_range`].
+#[pyfunction]
+fn transport_log_n_range() -> (u8, u8) {
+    transport::LOG_N_RANGE.into_inner()
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(transport_level_range, m)?)?;
+    m.add_function(wrap_pyfunction!(transport_log_n_range, m)?)?;
     m.add_function(wrap_pyfunction!(transport_pack, m)?)?;
     m.add_function(wrap_pyfunction!(transport_unpack, m)?)?;
     m.add_function(wrap_pyfunction!(transport_lock, m)?)?;

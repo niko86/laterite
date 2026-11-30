@@ -38,6 +38,8 @@ import {
   rowOrderModes,
   codeCaseModes,
   dateMismatchModes,
+  transportLevelRange,
+  transportLogNRange,
 } from "./native";
 import type { SkippedRewrite } from "./native";
 
@@ -1184,13 +1186,14 @@ function runTransport(verb: string, p: Parsed): number {
   // the `try` below: the binary's argument parser refuses a bad one before it
   // opens anything, and that `catch` would re-map the exit 5 to a 6.
   // zstd's own range, its negative (fast) levels and 0 (its default) included.
-  // Written out because nothing here can ask zstd for it; `laterite-transport`'s
-  // `the_level_range_the_launchers_hold_is_zstds_own` test pins the same pair.
-  const level = intFlag(p, "level", -131072, 22);
-  // 0 to 255 is the binary's own bound (a `u8`), not the usable scrypt range:
-  // the library refuses a work factor it cannot use, identically on every
-  // launcher, as a schema error.
-  const logN = intFlag(p, "log-n", 0, 255);
+  // Asked of the transport crate, which asks zstd and is what refuses a level
+  // in the library call, so the flag and the call cannot disagree.
+  const levels = transportLevelRange();
+  const level = intFlag(p, "level", levels.lo, levels.hi);
+  // The usable scrypt range, from the same crate. The library refuses the rest
+  // too, but that `catch` makes it a 6; here every bad `--log-n` is a 5.
+  const factors = transportLogNRange();
+  const logN = intFlag(p, "log-n", factors.lo, factors.hi);
   if (!existsSync(input)) fail(`${input}: not found`, 3);
   try {
     if (verb === "pack") {
