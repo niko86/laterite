@@ -188,7 +188,7 @@ nav:
       - Reading & typing:
           - Get one group as a typed frame: cookbook/get-typed-frame.md
           - Read a group at the shell: cookbook/read-a-group.md
-          - Read XN columns as numeric: cookbook/read-xn-numeric.md
+          - Read XN and U columns as numeric: cookbook/read-xn-numeric.md
           - Explore the registry & KEY chain: cookbook/explore-registry.md
       - Validating:
           - Validate a delivery: cookbook/validate-a-delivery.md

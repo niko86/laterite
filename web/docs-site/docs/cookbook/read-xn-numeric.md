@@ -1,4 +1,4 @@
-# Read XN columns as numeric
+# Read XN and U columns as numeric
 
 **Available in:** Python (the `xn=` and `u=` knobs are frame-materialisation
 options; on other surfaces `XN` and `U` columns read as text and cast in SQL)

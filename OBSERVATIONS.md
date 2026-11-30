@@ -1059,7 +1059,8 @@ O-N below is an internal decision or behavioural note, not for external circulat
   label is the one [[O-59]] introduced, so `laterite.compat` withholds it
   and dual validation sees no new label; the parity classifier reads
   labels and not messages, so it files a rust-only `FYI (Related to Rule
-  8)` under [[O-59]] whichever of the two raised it.
+  8)` as `O-59/O-62`, naming both records because it cannot tell which
+  of the two raised it.
 - **The repairs follow the same reading** (#1241): `fix` rewrites a
   uniform column in one fix, all or nothing, safe when every value reads
   with certainty and risky (reading each day-first) when any does not. A

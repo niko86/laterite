@@ -23,7 +23,7 @@ the file says. An `XN` column may carry a token that is not a number (`NP`,
 `<5`). A `U` column is always a number, but its written form states its accuracy:
 `12.50` and `12.5` are different readings. Each has an opt-in on `read()` for
 when you want the number, `xn="numeric"` and `u="numeric"`, and neither changes
-what is written back. See [Read XN columns as numeric](../cookbook/read-xn-numeric.md).
+what is written back. See [Read XN and U columns as numeric](../cookbook/read-xn-numeric.md).
 
 !!! note "Why it matters"
     A born-typed frame means arithmetic, sorting, and joins just work: add a
