@@ -32,6 +32,7 @@ import {
   diff,
   fix,
   read,
+  validate,
 } from "../ts/index";
 import { AgsGroup } from "../ts/typed-graph";
 
@@ -82,6 +83,44 @@ describe("a path that is not there", () => {
     const handle = read(CLEAN);
     expect(() => diff(handle, handle)).not.toThrow();
   });
+});
+
+describe("an `index` certificate that cannot be used", () => {
+  // Both doors loaded the certificate with a bare `readFileSync` + parse, so
+  // these escaped as Node's ENOENT and a plain Error (#1275) — the two failures
+  // a caller naming `index` should most expect, and the two an
+  // `instanceof Ags4Error` guard missed.
+  const doors: [string, (index: string) => unknown][] = [
+    ["read", (index) => read(CLEAN_PATH, { index })],
+    ["validate", (index) => validate(CLEAN_PATH, { index })],
+  ];
+
+  it.each(doors)("%s: a missing one is FileNotFoundError", (_door, call) => {
+    const missing = join(tmp(), "no-such.ags.idx");
+    const e = thrownBy(() => call(missing));
+    expect(e).toBeInstanceOf(FileNotFoundError);
+    expect((e as FileNotFoundError).exitCode).toBe(3);
+    // Two paths are in play (the file and its certificate), so say which.
+    expect((e as FileNotFoundError).message).toContain(
+      `cannot read certificate ${missing}`,
+    );
+  });
+
+  it.each(doors)(
+    "%s: a file that is not one is an Ags4Error naming it",
+    (_door, call) => {
+      const bogus = join(tmp(), "bogus.ags.idx");
+      writeFileSync(bogus, "not a certificate\n");
+      const e = thrownBy(() => call(bogus));
+      expect(e).toBeInstanceOf(Ags4Error);
+      // Present, but not a certificate: not the "check the path" class.
+      expect(e).not.toBeInstanceOf(FileNotFoundError);
+      expect((e as Ags4Error).exitCode).toBe(6);
+      expect((e as Ags4Error).message).toContain(
+        `${bogus} is not a valid .ags.idx certificate`,
+      );
+    },
+  );
 });
 
 describe("buildAgs4 refuses a typed-graph node it cannot place", () => {

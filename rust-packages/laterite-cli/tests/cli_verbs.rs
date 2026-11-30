@@ -1207,6 +1207,55 @@ fn pack_then_unpack_round_trips() {
 }
 
 #[test]
+fn pack_and_lock_refuse_a_level_outside_the_documented_range() {
+    // zstd clamps a level above its maximum and reads 0 as "its own default", so
+    // an out-of-range `--level` used to exit 0 at a level nobody asked for. It is
+    // an invalid value like any other: exit 5, and nothing is written.
+    let dir = scratch();
+    let src = fixture("clean_minimal.ags");
+    let pw = pw_file(&dir, "pw.txt", "hunter2");
+    for level in ["0", "23", "999", "-1"] {
+        let flag = format!("--level={level}");
+        let packed = dir.join(format!("pack-{level}.zst"));
+        let p = lat([
+            "pack",
+            src.to_str().unwrap(),
+            packed.to_str().unwrap(),
+            flag.as_str(),
+        ]);
+        assert_eq!(p.status.code(), Some(5), "pack {flag}: {}", stderr(&p));
+        assert!(stderr(&p).contains("--level"), "{}", stderr(&p));
+        assert!(!packed.exists(), "pack {flag} wrote a file");
+
+        let locked = dir.join(format!("lock-{level}.age"));
+        let l = lat([
+            "lock",
+            src.to_str().unwrap(),
+            locked.to_str().unwrap(),
+            "--password-file",
+            pw.to_str().unwrap(),
+            "--log-n",
+            "2",
+            flag.as_str(),
+        ]);
+        assert_eq!(l.status.code(), Some(5), "lock {flag}: {}", stderr(&l));
+        assert!(!locked.exists(), "lock {flag} wrote a file");
+    }
+    // The two ends of the range are inside it.
+    for level in ["1", "22"] {
+        let packed = dir.join(format!("edge-{level}.zst"));
+        let p = lat([
+            "pack",
+            src.to_str().unwrap(),
+            packed.to_str().unwrap(),
+            "--level",
+            level,
+        ]);
+        assert_eq!(p.status.code(), Some(0), "--level {level}: {}", stderr(&p));
+    }
+}
+
+#[test]
 fn lock_then_unlock_round_trips_with_a_passphrase() {
     // The age passphrase envelope: unlock(lock(x, pw), pw) == x. --log-n 2 keeps
     // the scrypt KDF fast for the test (18 is the shipped default).

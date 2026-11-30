@@ -104,9 +104,15 @@ pub struct PackArgs {
     /// The `.zst` output path.
     pub output: PathBuf,
     /// zstd level: 1 (fastest) – 22 (highest ratio). 9 is the AGS sweet spot.
-    #[arg(long, default_value_t = 9)]
+    // The range is enforced, not just documented: zstd clamps a level above its
+    // maximum, so `--level 999` used to succeed at a level nobody asked for.
+    #[arg(long, default_value_t = 9, value_parser = clap::value_parser!(i32).range(ZSTD_LEVELS))]
     pub level: i32,
 }
+
+/// The `--level` values `pack` and `lock` accept — the range the guide states.
+#[cfg(feature = "transport")]
+const ZSTD_LEVELS: std::ops::RangeInclusive<i64> = 1..=22;
 
 #[cfg(feature = "transport")]
 #[derive(Args)]
@@ -125,7 +131,7 @@ pub struct LockArgs {
     /// The `.age` output path.
     pub output: PathBuf,
     /// zstd level applied before encryption: 1 – 22 (default 9).
-    #[arg(long, default_value_t = 9)]
+    #[arg(long, default_value_t = 9, value_parser = clap::value_parser!(i32).range(ZSTD_LEVELS))]
     pub level: i32,
     /// scrypt work factor `log2(N)` for the passphrase KDF (default 18 — the
     /// interop-pinned value the browser + library use).
