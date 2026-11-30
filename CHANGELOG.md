@@ -21,7 +21,6 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 | [Unreleased](#unreleased) | `on_type_clash` has five values, and the Rust engine's types say so. |
 | [Unreleased](#unreleased) | `merge` writes a value it could not pad exactly as written. |
 | [Unreleased](#unreleased) | `lat pack` and `lat lock` refuse a `--level` zstd does not have. |
-| [Unreleased](#unreleased) | Python `read(index=)` and `validate(index=)` raise `Ags4Error` for a file that is not a certificate. |
 | [0.17.0](#0170--2026-11-16) | the `arrow` feature moves to arrow 60. |
 | [0.16.0](#0160--2026-10-23) | `laterite-ags4-validator` 0.21 caps findings in the engine (#1089). |
 | [0.16.0](#0160--2026-10-23) | the browser package's `maxPerRule` option is gone (#1089). |
@@ -74,7 +73,6 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **`merge`'s `promote_value_kept_verbatim` message names the column**, as `LOCA.LOCA_GL`, like the other merge warnings `lat merge` prints by kind and message alone. The `group` and `heading` fields are unchanged (#1276).
 - **Python `read(u="numeric")` gives null for a `U` cell that is not a finite number.** `nan`, `inf`, `infinity` and a literal too large to hold (`1e999`) read as null, as any other cell that is not a number already did. They used to read as a float NaN or infinity. This matches Rule 8, which reports each of those cells. `save()` still writes the cell as the file had it.
 - **Breaking:** `lat pack` and `lat lock` refuse a `--level` zstd does not have. A level above 22 went to zstd, which packed at 22 and exited 0, so `--level 999` succeeded at a level you did not ask for. Both verbs now exit 5 with an invalid-value message and write nothing, on the Rust binary, the wheel's `lat` and the Node `lat`. Every level zstd has still works: 1 to 22, `0` for zstd's own default, and a negative level, which is faster and compresses less. The guide now says so, and the Rust binary takes `--level -1` written with a space as the other two do. A script that passes a level above 22 needs one inside the range (#1275, #1283).
-- **Breaking:** Python `read(index=)` and `validate(index=)` raise `Ags4Error` for a file that is not a certificate. It was a bare `ValueError`, the one failure of `index=` that `except Ags4Error` missed. Code that caught `ValueError` for this case needs to catch `Ags4Error`, whose exit code is 6. A certificate that cannot be read is still the builtin `FileNotFoundError`, and its message now says it was the certificate and names the path (#1283).
 
 ### Fixed
 
@@ -90,6 +88,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **Node `lat pack --level` and `lat lock --log-n` refuse a value that is not a whole number.** `--level abc` packed at the default level and exited 0, `--level 1.5` exited 0 too, and `--log-n abc` exited 6 with an scrypt message. Each now exits 5 with a message naming the flag, as on the Rust binary (#1275).
 - **The wheel's `lat validate --index` runs the full check when the certificate cannot be used.** A certificate path that does not exist, or a file that is not a certificate, ended in a Python traceback and exit 1. Both now print a `note: --index not used` line to stderr and validate the file, so the exit code is the file's own, as on the Rust binary and the Node `lat`. A missing file given together with `--index` was a traceback too and now exits 3 (#1283).
 - **The wheel's `lat lock --log-n` refuses a value outside 0 to 255 with exit 5.** `--log-n 300` and `--log-n -1` exited 6 with a conversion message. They now exit 5 with a message naming the flag, as on the other two launchers. A work factor that parses but scrypt cannot use still exits 6 (#1283).
+- **Python `read(index=)` and `validate(index=)` raise an `Ags4Error` for a file that is not a certificate.** It was a bare `ValueError`, the one failure of `index=` that `except Ags4Error` missed. The error is still a `ValueError` too, so code that caught that keeps working, and its exit code is 6. A certificate that cannot be read is still the builtin `FileNotFoundError`, and its message now says it was the certificate and names the path (#1283).
 
 ## [0.17.1] — 2026-11-25
 

@@ -90,10 +90,6 @@
       {
         "text": "**Breaking:** `lat pack` and `lat lock` refuse a `--level` zstd does not have. A level above 22 went to zstd, which packed at 22 and exited 0, so `--level 999` succeeded at a level you did not ask for. Both verbs now exit 5 with an invalid-value message and write nothing, on the Rust binary, the wheel's `lat` and the Node `lat`. Every level zstd has still works: 1 to 22, `0` for zstd's own default, and a negative level, which is faster and compresses less. The guide now says so, and the Rust binary takes `--level -1` written with a space as the other two do. A script that passes a level above 22 needs one inside the range (#1275, #1283).",
         "breaking": true
-      },
-      {
-        "text": "**Breaking:** Python `read(index=)` and `validate(index=)` raise `Ags4Error` for a file that is not a certificate. It was a bare `ValueError`, the one failure of `index=` that `except Ags4Error` missed. Code that caught `ValueError` for this case needs to catch `Ags4Error`, whose exit code is 6. A certificate that cannot be read is still the builtin `FileNotFoundError`, and its message now says it was the certificate and names the path (#1283).",
-        "breaking": true
       }
     ],
     "deprecated": [],
@@ -134,6 +130,9 @@
       },
       {
         "text": "**The wheel's `lat lock --log-n` refuses a value outside 0 to 255 with exit 5.** `--log-n 300` and `--log-n -1` exited 6 with a conversion message. They now exit 5 with a message naming the flag, as on the other two launchers. A work factor that parses but scrypt cannot use still exits 6 (#1283)."
+      },
+      {
+        "text": "**Python `read(index=)` and `validate(index=)` raise an `Ags4Error` for a file that is not a certificate.** It was a bare `ValueError`, the one failure of `index=` that `except Ags4Error` missed. The error is still a `ValueError` too, so code that caught that keeps working, and its exit code is 6. A certificate that cannot be read is still the builtin `FileNotFoundError`, and its message now says it was the certificate and names the path (#1283)."
       }
     ],
     "security": []

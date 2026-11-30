@@ -37,6 +37,7 @@ from ._errors import (
     StaleCertError,
     UnsupportedEditionError,
     WorldCheckRequiresSourceError,
+    _NotACertError,
     raise_for,
 )
 from ._frames import ArrowStream, frame_from_arrow, materialize
@@ -2090,7 +2091,8 @@ def _load_cert(index: str | os.PathLike[str]) -> _native.Sidecar:
     Raises:
         FileNotFoundError: The certificate could not be read. The builtin, as for a
             missing source on this surface.
-        Ags4Error: The file is not a certificate (``exit_code`` 6).
+        Ags4Error: The file is not a certificate (``exit_code`` 6). Also a
+            ``ValueError``, which is what this case used to raise.
     """
     name = os.fspath(index)
     try:
@@ -2102,9 +2104,7 @@ def _load_cert(index: str | os.PathLike[str]) -> _native.Sidecar:
     try:
         return _native.Sidecar.from_json(data)
     except ValueError as e:
-        raise Ags4Error(
-            f"{name} is not a valid .ags.idx certificate: {e}", exit_code=6
-        ) from e
+        raise _NotACertError(f"{name} is not a valid .ags.idx certificate: {e}") from e
 
 
 def validate(
