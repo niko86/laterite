@@ -803,6 +803,15 @@ class Ags4File:
             seen.add(heading)
         return None
 
+    def _file_refusal(self) -> Ags4Error | None:
+        """The refusal of the first group that cannot be a table, for a caller
+        that reads the whole file at once (``to_excel``)."""
+        for code in self.groups:
+            refusal = self._refusal(code)
+            if refusal is not None:
+                return refusal
+        return None
+
     def _parent_of(self, code: str) -> str | None:
         if self._parents is None:
             self._parents = self._p["_handle"].parents()
@@ -1472,7 +1481,17 @@ class Ags4File:
         TYPE / DATA layout. ``groups`` optionally fixes the sheet order (a subset or
         re-ordering of [`groups`][laterite.Ags4File.groups]); default is source order. The workbook is
         written from this handle's spec-correct [`bytes`][laterite.Ags4File.bytes], so it round-trips
-        through [`from_excel`][laterite.from_excel] regardless of how the handle was read."""
+        through [`from_excel`][laterite.from_excel] regardless of how the handle was read.
+
+        A file holding a group that cannot be a table (a HEADING row naming one
+        heading twice) is not written: this raises the [`Ags4Error`][laterite.Ags4Error]
+        [`table`][laterite.Ags4File.table] raises for that group, whichever
+        ``groups`` are asked for. ``fix(risky=True)`` renames the repeat."""
+        # The converter reads the whole file and refuses a repeated heading in
+        # words of its own, naming a recovery mode this method does not offer.
+        refusal = self._file_refusal()
+        if refusal is not None:
+            raise refusal
         # One FS-free pass over the spec-correct bytes — no temp file either way.
         xlsx, stats = _native.ags4_bytes_to_xlsx(self.bytes, groups)
         if path is None:
@@ -2498,15 +2517,33 @@ def to_excel(
     never enter the dep graph. ``source`` is anything [`read`][laterite.read] accepts (a path /
     file-like / bytes / AGS4 text) or an already-[`read`][laterite.read] [`Ags4File`][laterite.Ags4File];
     ``groups`` optionally fixes the sheet order (a subset or re-ordering of the
-    file's groups); default is source order."""
+    file's groups); default is source order.
+
+    A file holding a group whose HEADING row names one heading twice is not
+    written: this raises the [`Ags4Error`][laterite.Ags4Error] that
+    [`Ags4File.table`][laterite.Ags4File.table] raises for that group."""
     if isinstance(source, Ags4File):
         return source.to_excel(output, groups=groups)
     p, txt, raw = _resolve_source(source, path=path, text=text, data=data)
     if output is not None and p is not None:
         # A real on-disk AGS4 file → one Rust pass straight to XLSX (no re-emit).
-        return _excel_convert(
-            _native.ags4_to_excel, os.fspath(p), os.fspath(output), groups
-        )
+        try:
+            return _excel_convert(
+                _native.ags4_to_excel, os.fspath(p), os.fspath(output), groups
+            )
+        except RuntimeError:
+            # This pass refuses a repeated heading in the converter's words,
+            # not the handle's. A file that failed to convert is read once
+            # more to see whether it holds one, so the group is named as
+            # every other accessor names it.
+            try:
+                refusal = read(path=p)._file_refusal()
+            except (Ags4Error, OSError):
+                # Not a file this surface reads at all: the first error stands.
+                refusal = None
+            if refusal is not None:
+                raise refusal from None
+            raise
     # bytes-out (output None) or a text/bytes source → go through a handle, whose
     # to_excel writes the spec-correct re-emit or returns the workbook bytes.
     return read(path=p, text=txt, data=raw).to_excel(output, groups=groups)

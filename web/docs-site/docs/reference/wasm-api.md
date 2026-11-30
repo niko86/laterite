@@ -146,6 +146,13 @@ does that for you where `Symbol.dispose` is supported.
 the same cast the Python wheel and the DuckDB extension apply: a `2DP` heading
 is a JSON number, a `DT` a `"yyyy-mm-dd hh:mm:ss"` string, a blank cell `null`.
 
+A group whose `HEADING` row names one heading twice cannot be a table: two
+columns would share one name. `rows_json()` throws for that group, naming it and
+the heading, as `arrow_ipc()` does and as the Python and Node tables do.
+`read()` still opens the file, `group_codes()` and `meta()` still describe the
+group, and the other groups read as usual. `compute_fixes()` offers the rename
+as a risky fix; apply it and the group reads.
+
 ### Arrow IPC, and why it isn't in the package
 
 There is a second read door, `arrow_ipc()`, that frames a group as an Arrow IPC

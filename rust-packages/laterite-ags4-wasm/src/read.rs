@@ -105,6 +105,10 @@ impl ParsedDataset {
     /// custom/passthrough group still gets a usable `_content_hash` even
     /// without an `_id`. (#448)
     ///
+    /// A group whose HEADING row names one heading twice cannot be a table, so
+    /// this throws naming the group and the heading. The risky fix from
+    /// `compute_fixes` renames the repeat; the file's other groups read as usual.
+    ///
     /// Behind the `arrow` feature (#330). The Arrow machinery exists to feed
     /// duckdb-wasm; a caller without it wants [`Self::rows_json`], which is
     /// always present.
@@ -148,6 +152,10 @@ impl ParsedDataset {
     ///
     /// Rows are positional against [`Self::meta`]'s `headings`, and padded to
     /// its length with `null` when a DATA row is short — so the two zip.
+    ///
+    /// A group whose HEADING row names one heading twice cannot be a table, so
+    /// this throws naming the group and the heading. The risky fix from
+    /// `compute_fixes` renames the repeat; the file's other groups read as usual.
     pub fn rows_json(&self, code: &str) -> Result<String, JsError> {
         self.rows_json_core(code).map_err(|m| JsError::new(&m))
     }
@@ -211,6 +219,9 @@ impl ParsedDataset {
             .groups
             .get(code)
             .ok_or_else(|| format!("group {code:?} not in dataset"))?;
+        if let Some(heading) = repeated_heading(&group.headings) {
+            return Err(repeated_heading_refusal(code, heading));
+        }
         let cols = group.headings.len();
         let rows: Vec<serde_json::Value> = (0..group.rows.len())
             .map(|row| {
@@ -245,6 +256,9 @@ impl ParsedDataset {
             .groups
             .get(code)
             .ok_or_else(|| format!("group {code:?} not in dataset"))?;
+        if let Some(heading) = repeated_heading(&group.headings) {
+            return Err(repeated_heading_refusal(code, heading));
+        }
 
         // Typed columns + IPC framing both come from laterite-ags4-types now
         // (`ipc::build_group_ipc_synth` = the shared `arrow_cols` cast + StreamWriter,
@@ -306,6 +320,32 @@ impl ParsedDataset {
         .map_err(|e| format!("arrow ipc for {code}: {e}"))?;
         Ok(buf)
     }
+}
+
+/// The heading a HEADING row names a second time, if it names one twice.
+///
+/// Such a group cannot be a table (AGS4 Rule 7): two columns would share one
+/// name. The Arrow door framed both under it, and the JSON door's rows, zipped
+/// against `meta().headings` as they are meant to be, kept one value of the
+/// two. Both row doors ask here, so the group is refused alike by each, as
+/// Python and Node refuse it. The file still opens, and its other groups read.
+fn repeated_heading(headings: &[String]) -> Option<&str> {
+    headings
+        .iter()
+        .enumerate()
+        .find(|(i, heading)| headings[..*i].contains(heading))
+        .map(|(_, heading)| heading.as_str())
+}
+
+/// The refusal for a group that repeats `heading`: Python's and Node's words,
+/// but for the fix, which this surface spells as a pair of calls.
+pub(crate) fn repeated_heading_refusal(code: &str, heading: &str) -> String {
+    format!(
+        "group '{code}' repeats the heading '{heading}' (AGS4 Rule 7), so it \
+         cannot be read as a table: two columns would share one name. Applying \
+         the risky fix from compute_fixes() renames the repeat; the other groups \
+         in this file read as usual."
+    )
 }
 
 /// Parse AGS4 bytes into a typed dataset for the explorer. Validation is
@@ -852,5 +892,74 @@ mod tests {
         );
         assert!(names(&keyed).contains(&"_id".to_string()));
         assert!(names(&hashed).contains(&"_content_hash".to_string()));
+    }
+
+    // A sound group either side of one whose HEADING row names LOCA_ID twice.
+    const TWICE: &[u8] = b"\"GROUP\",\"PROJ\"\r\n\
+\"HEADING\",\"PROJ_ID\",\"PROJ_NAME\"\r\n\
+\"UNIT\",\"\",\"\"\r\n\
+\"TYPE\",\"ID\",\"X\"\r\n\
+\"DATA\",\"P1\",\"Demo\"\r\n\
+\r\n\
+\"GROUP\",\"LOCA\"\r\n\
+\"HEADING\",\"LOCA_ID\",\"LOCA_ID\",\"LOCA_FDEP\"\r\n\
+\"UNIT\",\"\",\"\",\"m\"\r\n\
+\"TYPE\",\"ID\",\"ID\",\"2DP\"\r\n\
+\"DATA\",\"BH01\",\"BH02\",\"1.00\"\r\n\
+\r\n\
+\"GROUP\",\"TRAN\"\r\n\
+\"HEADING\",\"TRAN_ISNO\",\"PROJ_ID\"\r\n\
+\"UNIT\",\"\",\"\"\r\n\
+\"TYPE\",\"X\",\"ID\"\r\n\
+\"DATA\",\"1\",\"P1\"\r\n";
+
+    // Python's and Node's words, but for the spelling of the fix.
+    const REFUSAL: &str = "group 'LOCA' repeats the heading 'LOCA_ID' (AGS4 Rule 7), so it \
+         cannot be read as a table: two columns would share one name. Applying \
+         the risky fix from compute_fixes() renames the repeat; the other groups \
+         in this file read as usual.";
+
+    #[test]
+    fn rows_json_refuses_a_group_that_repeats_a_heading() {
+        let ds = read_core(TWICE, None).expect("the file still opens");
+        assert_eq!(err(ds.rows_json_core("LOCA")), REFUSAL);
+    }
+
+    #[cfg(feature = "arrow")]
+    #[test]
+    fn arrow_ipc_refuses_a_group_that_repeats_a_heading_in_the_same_words() {
+        let ds = read_core(TWICE, None).expect("the file still opens");
+        for (keys, content_hash) in [(false, false), (true, false), (false, true)] {
+            assert_eq!(err(ds.arrow_ipc_core("LOCA", keys, content_hash)), REFUSAL);
+        }
+    }
+
+    #[test]
+    fn a_file_with_a_repeated_heading_still_lists_and_reads_its_other_groups() {
+        let ds = read_core(TWICE, None).expect("the file still opens");
+        assert_eq!(ds.group_codes(), ["PROJ", "LOCA", "TRAN"]);
+        // The schema is what the file wrote, repeat included: it is how a
+        // caller sees what the refusal is about.
+        let meta = ds.meta_core("LOCA").expect("LOCA is present");
+        assert_eq!(meta.headings, ["LOCA_ID", "LOCA_ID", "LOCA_FDEP"]);
+        for code in ["PROJ", "TRAN"] {
+            ds.rows_json_core(code).expect("a sound group reads");
+            #[cfg(feature = "arrow")]
+            ds.arrow_ipc_core(code, true, true)
+                .expect("a sound group reads");
+        }
+        // A refusal leaves the handle as it was.
+        assert_eq!(err(ds.rows_json_core("LOCA")), REFUSAL);
+        ds.rows_json_core("PROJ").expect("still reads");
+    }
+
+    #[test]
+    fn the_heading_named_is_the_first_one_repeated() {
+        let h = |names: &[&str]| names.iter().map(|n| (*n).to_string()).collect::<Vec<_>>();
+        assert_eq!(repeated_heading(&h(&["A", "B", "C"])), None);
+        assert_eq!(repeated_heading(&h(&[])), None);
+        assert_eq!(repeated_heading(&h(&["A", "B", "B", "A"])), Some("B"));
+        // Case is the file's: two spellings are two headings.
+        assert_eq!(repeated_heading(&h(&["A", "a"])), None);
     }
 }

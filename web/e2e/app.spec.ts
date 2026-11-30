@@ -121,6 +121,37 @@ test("explore ingests a file into DuckDB-wasm", async ({ page }) => {
   await enterExplore(page);
 });
 
+test("Explore loads a file's other groups when one repeats a heading", async ({
+  page,
+}) => {
+  // repeated_heading.ags = PROJ, and a LOCA whose HEADING row names LOCA_ID
+  // twice. The engine refuses LOCA as a table (#1286); that must cost Explore
+  // the one group and say why, not fail the tab.
+  await ready(page);
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles(fixture("repeated_heading.ags"));
+  await enterExplore(page);
+  // The install toast is a status too, so the notice is picked by its words.
+  await expect(
+    page.getByRole("status").filter({
+      hasText:
+        /LOCA is not shown: its HEADING row names LOCA_ID twice \(AGS4 Rule 7\)/,
+    }),
+  ).toBeVisible();
+  // PROJ is a table; LOCA is not offered as one.
+  const groups = page.locator("aside");
+  await expect(groups.getByRole("button", { name: /PROJ/ })).toBeVisible();
+  await expect(groups.getByRole("button", { name: /LOCA/ })).toHaveCount(0);
+  await groups.getByRole("button", { name: /PROJ/ }).click();
+  await expect(page.getByText("Demo")).toBeVisible();
+  // What the notice points at is there.
+  await tab(page, "Fix").click();
+  await expect(
+    page.getByText(/Rename duplicate heading/).first(),
+  ).toBeVisible();
+});
+
 test("Explore chart builder renders a chart, and the SQL builder composes a query", async ({
   page,
 }) => {

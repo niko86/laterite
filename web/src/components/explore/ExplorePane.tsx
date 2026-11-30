@@ -38,6 +38,19 @@ interface GroupInfo {
   rows: number;
 }
 
+/** What a load leaves behind: the groups that became tables, and a line for
+ *  each group that could not. */
+interface Loaded {
+  groups: GroupInfo[];
+  skipped: string[];
+}
+
+/** The heading a HEADING row names a second time, if it names one twice. The
+ *  engine refuses such a group (two columns would share one name), and that
+ *  must cost this tab the one group, not the file. */
+const repeatedHeading = (headings: string[]): string | undefined =>
+  headings.find((h, i) => headings.indexOf(h) < i);
+
 // The Explore tab: parse the loaded file into typed DuckDB tables (Rust wasm
 // → Arrow IPC → DuckDB-wasm), then browse them. A left sidebar lists the
 // groups (with row counts); the main panel shows either the per-file
@@ -103,8 +116,8 @@ export const ExplorePane: Component = () => {
       // cached group info untouched: NO wasm re-parse, NO per-group count(*)
       // re-run. On a big file that re-derivation was multi-second pure waste.
       if (isLoaded(bytes)) {
-        const cachedGroups = getLoadedGroups() as GroupInfo[] | null;
-        if (cachedGroups) return cachedGroups;
+        const cached = getLoadedGroups() as Loaded | null;
+        if (cached) return cached;
       }
       // A new file: reset, ingest each group, count, and cache the result.
       await resetDuck();
@@ -117,10 +130,21 @@ export const ExplorePane: Component = () => {
       const groups = await parseDataset(bytes, "utf-8");
       if (stale()) return null;
       const out: GroupInfo[] = [];
+      const skipped: string[] = [];
       for (const g of groups) {
         setStage(
-          `Loading tables… ${out.length + 1}/${groups.length} (${g.code})`,
+          `Loading tables… ${out.length + skipped.length + 1}/${groups.length} (${g.code})`,
         );
+        // Asked of the schema rather than read off the engine's refusal: an
+        // op-level failure crosses the worker as a bare message, and matching
+        // on its words would be the only way to tell this one from the rest.
+        const repeat = repeatedHeading(g.headings);
+        if (repeat !== undefined) {
+          skipped.push(
+            `${g.code} is not shown: its HEADING row names ${repeat} twice (AGS4 Rule 7), so it cannot be read as a table. The Fix tab offers a rename as a risky fix. The other groups are loaded as usual.`,
+          );
+          continue;
+        }
         // keys=true: ingest the content-addressed _id/_parent_id columns into
         // duckdb-wasm so the SQL console's cross-group joins resolve; the group
         // grid (DataTable) strips them from display. (#303) contentHash=true:
@@ -140,8 +164,9 @@ export const ExplorePane: Component = () => {
         out.push({ meta: g, rows: Number(countRow.n) });
       }
       if (stale()) return null;
-      markLoaded(bytes, out);
-      return out;
+      const loaded: Loaded = { groups: out, skipped };
+      markLoaded(bytes, loaded);
+      return loaded;
     },
   );
 
@@ -154,7 +179,8 @@ export const ExplorePane: Component = () => {
   // reached from the one place a fallback cannot guard (#357; the same trap the
   // warning box in ags-wiki/design/dec-engine-tiering.md records one layer up,
   // and verified here by an e2e that hung until this existed).
-  const parsed = () => (dataset.error ? undefined : dataset());
+  const parsed = () => (dataset.error ? undefined : dataset()?.groups);
+  const skipped = () => (dataset.error ? [] : (dataset()?.skipped ?? []));
 
   // Seed the SQL editor once the first dataset lands (the console is now
   // controlled by ExplorePane, so the default query is set here).
@@ -274,6 +300,13 @@ export const ExplorePane: Component = () => {
             }
           >
             <div class="flex min-w-0 flex-col gap-4">
+              <For each={skipped()}>
+                {(line) => (
+                  <p role="status" class="max-w-prose text-sm text-warn">
+                    {line}
+                  </p>
+                )}
+              </For>
               {/* Browse | SQL view toggle */}
               <div class="flex items-center gap-1 text-sm">
                 <PillToggle

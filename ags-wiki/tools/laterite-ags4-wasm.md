@@ -118,6 +118,12 @@ none. [[tech-stack-wasm]] carries the split and the measurements:
   `arrow_ipc` frames a group as Arrow IPC for duckdb-wasm, `rows_json` returns
   the same values as JSON, both through the same
   `laterite_ags4_types::parse_value` cast. A slim build has only the second.
+  Both refuse a group whose HEADING row names one heading twice, in one
+  sentence naming the group and the heading (#1286), as the Python and Node
+  tables do; `ags4_to_xlsx` words its own refusal of such a file the same way.
+  The check is local to this crate (`read.rs`), the file still opens, and the
+  app's Explore tab leaves that one group out with a notice rather than
+  failing the tab.
 - `diff(a, b, { encoding, maxRowsPerGroup })` → a `RevisionDelta` (the
   **Tools → Revision diff**). Parses both files, matches rows by each
   group's *dictionary* KEY headings (order-independent), and compares

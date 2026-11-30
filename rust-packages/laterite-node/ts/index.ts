@@ -1268,6 +1268,11 @@ function excelStatsOf(r: ExcelBytesResult): ExcelStats {
  * are returned; omit `xlsxPath` to get the `.xlsx` **bytes** back (the FS-free
  * form — an uploaded/in-memory AGS4 needn't hit disk). Bytes both ways drive the
  * same core the browser Excel tools use.
+ *
+ * A file holding a group whose HEADING row names one heading twice is not
+ * written: this throws the `Ags4Error` {@link Ags4File.table} throws for that
+ * group, whichever groups are asked for. `fix({ risky: true })` renames the
+ * repeat.
  */
 export function toExcel(
   source: string | Uint8Array,
@@ -1284,15 +1289,40 @@ export function toExcel(
   xlsxPath?: string,
   opts: { groups?: string[] } = {},
 ): ExcelStats | Buffer {
-  // Fast path: a real AGS4 file → an `.xlsx` file, straight through the path core.
-  if (typeof source === "string" && xlsxPath !== undefined) {
-    return ags4ToExcel(source, xlsxPath, opts.groups);
+  try {
+    // Fast path: a real AGS4 file → an `.xlsx` file, straight through the path core.
+    if (typeof source === "string" && xlsxPath !== undefined) {
+      return ags4ToExcel(source, xlsxPath, opts.groups);
+    }
+    const agsBytes = typeof source === "string" ? readFileSync(source) : source;
+    const r = ags4BytesToXlsx(agsBytes, opts.groups);
+    if (xlsxPath === undefined) return r.bytes; // bytes-out
+    writeFileSync(xlsxPath, r.bytes); // bytes-in → file
+    return excelStatsOf(r);
+  } catch (e) {
+    throw exportError(source, e);
   }
-  const agsBytes = typeof source === "string" ? readFileSync(source) : source;
-  const r = ags4BytesToXlsx(agsBytes, opts.groups);
-  if (xlsxPath === undefined) return r.bytes; // bytes-out
-  writeFileSync(xlsxPath, r.bytes); // bytes-in → file
-  return excelStatsOf(r);
+}
+
+/** What a failed {@link toExcel} throws. The engine's read codec refuses a
+ * repeated heading in words of its own, as a plain `Error`, and points at a
+ * recovery mode `toExcel` does not offer. The caller is owed the refusal
+ * every other accessor gives for that group, so a file that failed to convert
+ * is read once more to see whether it holds one. Any other failure is thrown
+ * as it came. */
+function exportError(source: string | Uint8Array, e: unknown): unknown {
+  let file: Ags4File;
+  try {
+    file = read(source);
+  } catch {
+    // Not a file this surface reads at all, so there is no group to name.
+    return e;
+  }
+  try {
+    return file._refusal() ?? e;
+  } finally {
+    file.close();
+  }
 }
 
 /**

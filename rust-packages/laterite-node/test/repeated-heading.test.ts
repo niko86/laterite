@@ -9,11 +9,11 @@
 // The file still opens, its other groups read, and nothing that works on the
 // file's text (validate, fix, save) is touched.
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type Ags4File, Ags4Error, read } from "../ts/index";
+import { type Ags4File, Ags4Error, read, toExcel } from "../ts/index";
 
 const q = (...cells: string[]) => cells.map((c) => `"${c}"`).join(",");
 
@@ -170,6 +170,63 @@ describe("a group that repeats a heading", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  // The workbook is written by the engine's read codec, which refused the
+  // file in words of its own, as a plain Error, and pointed at a recovery
+  // mode toExcel() does not offer (#1286).
+  const EXCEL: Record<string, (path: string, dir: string) => unknown> = {
+    "Ags4File.toExcel()": () => read(undefined, { text: TWICE }).toExcel(),
+    "Ags4File.toExcel(path)": (_, dir) =>
+      read(undefined, { text: TWICE }).toExcel(join(dir, "out.xlsx")),
+    "Ags4File.toExcel(), a sound group asked for": () =>
+      read(undefined, { text: TWICE }).toExcel(undefined, { groups: ["PROJ"] }),
+    "a handle read from a path": (path) => read(path).toExcel(),
+    "toExcel(path)": (path) => toExcel(path),
+    "toExcel(path, xlsxPath)": (path, dir) =>
+      toExcel(path, join(dir, "out.xlsx")),
+    "toExcel(bytes)": () => toExcel(Buffer.from(TWICE, "utf8")),
+    "toExcel(bytes, xlsxPath)": (_, dir) =>
+      toExcel(Buffer.from(TWICE, "utf8"), join(dir, "out.xlsx")),
+  };
+
+  it.each(Object.keys(EXCEL))(
+    "%s refuses the file in the same words",
+    async (door) => {
+      const dir = mkdtempSync(join(tmpdir(), "lat-twice-"));
+      try {
+        const path = join(dir, "twice.ags");
+        writeFileSync(path, TWICE);
+        const error = await refusal(() => EXCEL[door]!(path, dir));
+        expect(error).toBeInstanceOf(Ags4Error);
+        expect((error as Ags4Error).name).toBe("Ags4Error");
+        expect((error as Ags4Error).cause).toBeUndefined();
+        expect((error as Ags4Error).message).toBe(REFUSAL);
+        expect((error as Ags4Error).exitCode).toBe(6);
+        // Refused before anything is written.
+        expect(existsSync(join(dir, "out.xlsx"))).toBe(false);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("toExcel() leaves the converter's other errors as they were", () => {
+    const missing = join(tmpdir(), "lat-twice-no-such-file.ags");
+    let thrown: unknown;
+    try {
+      toExcel(missing, join(tmpdir(), "lat-twice-never.xlsx"));
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    expect(thrown).not.toBeInstanceOf(Ags4Error);
+  });
+
+  it("the risky fix makes the file a workbook", () => {
+    using ags = read(undefined, { text: TWICE });
+    using fixed = ags.fix({ risky: true });
+    expect(fixed.toExcel().subarray(0, 2).toString("latin1")).toBe("PK");
   });
 
   it("validates and re-emits the file as written", () => {

@@ -177,6 +177,13 @@ building a boxed value per cell across the wasm boundary.
 memory is a single group rather than the whole file. The dataset is a handle into
 wasm memory: hold it while you pull, and `free()` it before the next parse.
 
+A group whose `HEADING` row names one heading twice cannot be a table: two
+columns would share one name. `rows_json` throws for that group, naming it and
+the heading (as `arrow_ipc` does, where it is built). `read` still opens the
+file, `group_codes` and `meta` still describe the group, and the other groups
+read as usual. `compute_fixes` offers the rename as a risky fix; apply it and
+the group reads.
+
 ### Round-tripping into `build_ags4`
 
 `meta` and `rows_json` together are exactly `build_ags4`'s input shape, so
