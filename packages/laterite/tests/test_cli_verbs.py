@@ -358,6 +358,63 @@ def test_pack_missing_file_exits_3(capsys: Any, tmp_path: Any) -> None:
     assert code == 3
 
 
+# --- `--level` / `--log-n` values (#1283) ----------------------------------
+# argparse's `type=int` refused a non-number but passed any integer on, so a level
+# zstd does not have was clamped and packed at a level nobody asked for, exit 0.
+
+
+@pytest.mark.parametrize("level", ["23", "999", "-131073", "abc", "1.5", ""])
+def test_pack_refuses_a_level_zstd_does_not_have(
+    capsys: Any, tmp_path: Any, level: str
+) -> None:
+    out = tmp_path / "o.zst"
+    code, _, err = _run(capsys, "pack", str(_CLEAN), str(out), f"--level={level}")
+    assert code == 5
+    assert "--level" in err
+    assert not out.exists()
+
+
+@pytest.mark.parametrize(
+    "flag", [["--level=22"], ["--level=0"], ["--level=-1"], ["--level", "-1"]]
+)
+def test_pack_accepts_every_level_zstd_has(
+    capsys: Any, tmp_path: Any, flag: list[str]
+) -> None:
+    """Both ends of zstd's range, 0 (its own default) and a negative (fast) level."""
+    packed, back = tmp_path / "o.zst", tmp_path / "back.ags"
+    assert _run(capsys, "pack", str(_CLEAN), str(packed), *flag)[0] == 0
+    assert _run(capsys, "unpack", str(packed), str(back))[0] == 0
+    assert back.read_bytes() == _CLEAN.read_bytes()
+
+
+def test_pack_accepts_zstds_minimum_level(capsys: Any, tmp_path: Any) -> None:
+    out = tmp_path / "o.zst"
+    assert _run(capsys, "pack", str(_CLEAN), str(out), "--level=-131072")[0] == 0
+
+
+def test_lock_refuses_a_level_zstd_does_not_have(capsys: Any, tmp_path: Any) -> None:
+    out = tmp_path / "o.age"
+    code, _, err = _run(capsys, "lock", str(_CLEAN), str(out), "--level", "999")
+    assert code == 5
+    assert "--level" in err
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("log_n", ["abc", "1.5", "-1", "256", "300", ""])
+def test_lock_refuses_a_log_n_the_binary_cannot_parse(
+    capsys: Any, tmp_path: Any, monkeypatch: Any, log_n: str
+) -> None:
+    """Refused as an argument (exit 5), before a passphrase is asked for — the binary
+    holds `--log-n` in a byte. A work factor that parses and scrypt cannot use is the
+    library's to refuse, as a schema error, identically on every launcher."""
+    monkeypatch.delenv("LAT_TRANSPORT_PASSWORD", raising=False)
+    out = tmp_path / "o.age"
+    code, _, err = _run(capsys, "lock", str(_CLEAN), str(out), f"--log-n={log_n}")
+    assert code == 5
+    assert "--log-n" in err
+    assert not out.exists()
+
+
 # --- lock / unlock round-trip ---------------------------------------------
 
 

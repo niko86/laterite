@@ -1207,6 +1207,61 @@ fn pack_then_unpack_round_trips() {
 }
 
 #[test]
+fn pack_and_lock_refuse_a_level_zstd_does_not_have() {
+    // zstd clamps a level outside its range, so `--level 999` used to exit 0 at
+    // a level nobody asked for. It is an invalid value like any other: exit 5,
+    // and nothing is written.
+    let dir = scratch();
+    let src = fixture("clean_minimal.ags");
+    let pw = pw_file(&dir, "pw.txt", "hunter2");
+    for level in ["23", "999", "-131073"] {
+        let flag = format!("--level={level}");
+        let packed = dir.join(format!("pack-{level}.zst"));
+        let p = lat([
+            "pack",
+            src.to_str().unwrap(),
+            packed.to_str().unwrap(),
+            flag.as_str(),
+        ]);
+        assert_eq!(p.status.code(), Some(5), "pack {flag}: {}", stderr(&p));
+        assert!(stderr(&p).contains("--level"), "{}", stderr(&p));
+        assert!(!packed.exists(), "pack {flag} wrote a file");
+
+        let locked = dir.join(format!("lock-{level}.age"));
+        let l = lat([
+            "lock",
+            src.to_str().unwrap(),
+            locked.to_str().unwrap(),
+            "--password-file",
+            pw.to_str().unwrap(),
+            "--log-n",
+            "2",
+            flag.as_str(),
+        ]);
+        assert_eq!(l.status.code(), Some(5), "lock {flag}: {}", stderr(&l));
+        assert!(!locked.exists(), "lock {flag} wrote a file");
+    }
+    // Everything zstd accepts is accepted: both ends of its range, 0 (its own
+    // default) and a negative (fast) level. `=` because clap reads a bare `-1`
+    // as a flag.
+    for level in ["22", "0", "-1", "-131072"] {
+        let flag = format!("--level={level}");
+        let packed = dir.join(format!("ok-{level}.zst"));
+        let out = dir.join(format!("ok-{level}.ags"));
+        let p = lat([
+            "pack",
+            src.to_str().unwrap(),
+            packed.to_str().unwrap(),
+            flag.as_str(),
+        ]);
+        assert_eq!(p.status.code(), Some(0), "{flag}: {}", stderr(&p));
+        let u = lat(["unpack", packed.to_str().unwrap(), out.to_str().unwrap()]);
+        assert_eq!(u.status.code(), Some(0), "{flag}: {}", stderr(&u));
+        assert_eq!(std::fs::read(&src).unwrap(), std::fs::read(&out).unwrap());
+    }
+}
+
+#[test]
 fn lock_then_unlock_round_trips_with_a_passphrase() {
     // The age passphrase envelope: unlock(lock(x, pw), pw) == x. --log-n 2 keeps
     // the scrypt KDF fast for the test (18 is the shipped default).

@@ -29,6 +29,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from laterite import Edition
 
     from . import TranStamp
@@ -231,6 +233,36 @@ def _non_negative_int(v: str) -> int:
     return n
 
 
+#: Every `--level` zstd itself accepts: its negative (fast) levels and 0 (its own
+#: default) included. Written out because nothing here can ask zstd for it; the
+#: binary and the Node launcher carry the same pair, and `laterite-transport`'s
+#: `the_level_range_the_launchers_hold_is_zstds_own` test pins it to zstd.
+_ZSTD_LEVELS = (-131072, 22)
+
+#: What the binary can PARSE as `--log-n` (it holds a byte), not the usable scrypt
+#: range: a work factor scrypt cannot use is the library's to refuse, as a schema
+#: error, identically on every launcher.
+_LOG_N_PARSE = (0, 255)
+
+
+def _int_between(lo: int, hi: int) -> Callable[[str], int]:
+    """An argparse `type=` for a whole number in `lo..=hi`.
+
+    `type=int` passed any integer on, so `--level 999` reached zstd, was clamped, and
+    packed at a level nobody asked for with exit 0. It also took what the other two
+    launchers refuse (`1_0`, ` 5 `), hence the explicit shape.
+    """
+
+    def parse(v: str) -> int:
+        if not re.fullmatch(r"-?[0-9]+", v) or not lo <= int(v) <= hi:
+            raise argparse.ArgumentTypeError(
+                f"expected an integer from {lo} to {hi}, not {v}"
+            )
+        return int(v)
+
+    return parse
+
+
 def _plain(
     file: str,
     findings: list[dict],
@@ -329,7 +361,7 @@ def _with_cert(args: argparse.Namespace) -> dict:
     polars + duckdb in would tax every `lat validate` for a flag almost nobody
     passes.
     """
-    from . import Ags4Error, StaleCertError, validate
+    from . import Ags4Error, StaleCertError, _load_cert, validate
 
     try:
         report = validate(
@@ -348,10 +380,27 @@ def _with_cert(args: argparse.Namespace) -> dict:
     except StaleCertError as e:
         print(f"note: --index not used ({e}); running the full check", file=sys.stderr)
         return _engine(args)
-    except Ags4Error as e:
+    except (FileNotFoundError, Ags4Error) as e:
+        # Whose failure was it? The class cannot say: a missing certificate and a
+        # missing source are both FileNotFoundError. So ask the certificate alone,
+        # and only now — a certificate that cannot be loaded costs a validation,
+        # never the run, while a failure in the FILE must not be blamed on it.
+        if not Path(args.file).exists():
+            # The binary opens the file before it looks at the certificate, so a
+            # missing file is the only thing it reports, whatever the cert is.
+            return _engine(args)
+        try:
+            _load_cert(args.index)
+        except (FileNotFoundError, Ags4Error) as why:
+            print(
+                f"note: --index not used ({why}); running the full check",
+                file=sys.stderr,
+            )
+            return _engine(args)
         # Un-validatable input (missing, not AGS4, bad edition, bad --dict) — the
         # same `{ok: False}` shape `run_check` returns, so the caller is none the wiser.
-        return {"ok": False, "error": str(e), "exit_code": e.exit_code}
+        code = e.exit_code if isinstance(e, Ags4Error) else 3
+        return {"ok": False, "error": str(e), "exit_code": code}
 
     if report.certified:
         # "rule engine skipped", not "file not checked": a world check (Rule 20's on-disk
@@ -1217,7 +1266,7 @@ def _build_parser() -> argparse.ArgumentParser:
     pk = sub.add_parser("pack", add_help=False, parents=[gp])
     pk.add_argument("input")
     pk.add_argument("output")
-    pk.add_argument("--level", type=int, default=9)
+    pk.add_argument("--level", type=_int_between(*_ZSTD_LEVELS), default=9)
 
     pup = sub.add_parser("unpack", add_help=False, parents=[gp])
     pup.add_argument("input")
@@ -1226,8 +1275,10 @@ def _build_parser() -> argparse.ArgumentParser:
     pl = sub.add_parser("lock", add_help=False, parents=[gp])
     pl.add_argument("input")
     pl.add_argument("output")
-    pl.add_argument("--level", type=int, default=9)
-    pl.add_argument("--log-n", dest="log_n", type=int, default=None)
+    pl.add_argument("--level", type=_int_between(*_ZSTD_LEVELS), default=9)
+    pl.add_argument(
+        "--log-n", dest="log_n", type=_int_between(*_LOG_N_PARSE), default=None
+    )
     pl.add_argument("--password-file", dest="password_file")
 
     pul = sub.add_parser("unlock", add_help=False, parents=[gp])

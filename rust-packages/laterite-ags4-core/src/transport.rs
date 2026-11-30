@@ -29,7 +29,8 @@ impl From<laterite_transport::TransportError> for CliError {
 }
 
 /// zstd-compress `src` → `dest`. `level` is 1-22 (9 is the empirical
-/// sweet spot on AGS data — see `commands/pack.rs` docstring).
+/// sweet spot on AGS data — see `commands/pack.rs` docstring); `0` is zstd's
+/// own default and a negative level is faster and compresses less.
 pub fn pack(src: &Path, dest: &Path, level: i32) -> Result<PackStats, CliError> {
     Ok(laterite_transport::pack(src, dest, level)?)
 }

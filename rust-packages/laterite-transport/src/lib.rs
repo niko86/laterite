@@ -69,7 +69,8 @@ fn write_out(dest: &Path, bytes: &[u8]) -> Result<(), TransportError> {
 }
 
 /// zstd-compress `data` in memory. `level` is 1-22 (9 is the empirical sweet
-/// spot on AGS data). The filesystem-free core of [`pack`] — same output bytes
+/// spot on AGS data); `0` is zstd's own default and a negative level is faster
+/// and compresses less. The filesystem-free core of [`pack`] — same output bytes
 /// for the same input, so a `pack_bytes` blob opens with `unpack` / `unpack_bytes`
 /// / stock `zstd` interchangeably.
 pub fn pack_bytes(data: &[u8], level: i32) -> Result<Vec<u8>, TransportError> {
@@ -88,7 +89,7 @@ pub fn unpack_bytes(data: &[u8]) -> Result<Vec<u8>, TransportError> {
 }
 
 /// zstd-compress `src` → `dest`. `level` is 1-22 (9 is the empirical
-/// sweet spot on AGS data).
+/// sweet spot on AGS data); `0` and negative levels as for [`pack_bytes`].
 pub fn pack(src: &Path, dest: &Path, level: i32) -> Result<PackStats, TransportError> {
     let t0 = Instant::now();
     let src_bytes = read_existing(src)?;
@@ -292,6 +293,18 @@ mod tests {
     /// round trip, this crate being the constant's owner) is factor-independent:
     /// the envelope carries its factor in the header.
     const TEST_LOG_N: u8 = 10;
+
+    #[test]
+    fn the_level_range_the_launchers_hold_is_zstds_own() {
+        // The three `lat` launchers refuse a `--level` outside this range, and
+        // none of them can ask zstd for it: the binary reaches zstd only through
+        // this crate, and the Node and Python launchers not at all. So each
+        // carries the two numbers, and this is the one place that can see them
+        // go stale. If a zstd upgrade moves the range, change it here and in
+        // `laterite-cli/src/cli.rs` (`ZSTD_LEVELS`), `laterite-node/ts/cli.ts`
+        // and `packages/laterite/python/laterite/_cli.py` together.
+        assert_eq!(zstd::compression_level_range(), -131_072..=22);
+    }
 
     #[test]
     fn pack_then_unpack_round_trips() {

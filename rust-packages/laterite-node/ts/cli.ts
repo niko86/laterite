@@ -19,6 +19,7 @@ import {
   transport,
   validate,
 } from "./index";
+import { loadCert } from "./cert";
 import { StaleCertError } from "./errors";
 import { FixResult } from "./fix-result";
 import {
@@ -604,10 +605,45 @@ function validateWithCert(
   try {
     return validate(file, { ...opts, index });
   } catch (e) {
-    if (!(e instanceof StaleCertError)) throw e;
-    note(`note: --index not used (${e.message}); running the full check`);
+    const why = e instanceof StaleCertError ? e : unusableCert(index);
+    if (why === undefined) throw e;
+    note(`note: --index not used (${why.message}); running the full check`);
     return validate(file, opts);
   }
+}
+
+/** Why the certificate at `index` cannot be loaded, or `undefined` if it can.
+ *
+ * Asked only AFTER `validate` has thrown, and of the certificate alone, because
+ * the error's class cannot say whose fault it was: a missing certificate and a
+ * missing source are both `FileNotFoundError`. Blaming the certificate for a
+ * failure in the file would print a note and then fail anyway on the re-run. */
+function unusableCert(index: string): Error | undefined {
+  try {
+    loadCert(index);
+  } catch (e) {
+    return e as Error;
+  }
+  return undefined;
+}
+
+/** `--level N` / `--log-n N`: a whole number in `lo..=hi`, refused (exit 5, as
+ *  clap's parse error maps) otherwise. These went through `Number(...)`
+ *  unchecked, so `--level abc` packed at the default and exited 0. */
+function intFlag(
+  p: Parsed,
+  name: string,
+  lo: number,
+  hi: number,
+): number | undefined {
+  const v = p.flags[name];
+  if (v === undefined) return undefined;
+  const n = typeof v === "string" && /^-?\d+$/.test(v) ? Number(v) : NaN;
+  if (!(n >= lo && n <= hi)) {
+    const got = typeof v === "string" ? `, not ${v}` : "";
+    fail(`--${name} expects an integer from ${lo} to ${hi}${got}`, 5);
+  }
+  return n;
 }
 
 /** `--max-findings-per-rule N`: a count, refused (exit 5, as clap's parse error
@@ -1144,15 +1180,24 @@ function resolvePassword(p: Parsed, prompt: string): string {
 function runTransport(verb: string, p: Parsed): number {
   const [input, output] = p.positionals;
   if (!input || !output) fail(`${verb} needs <in> <out>`, 5);
+  // Both values are settled here, ahead of the missing-input check and outside
+  // the `try` below: the binary's argument parser refuses a bad one before it
+  // opens anything, and that `catch` would re-map the exit 5 to a 6.
+  // zstd's own range, its negative (fast) levels and 0 (its default) included.
+  // Written out because nothing here can ask zstd for it; `laterite-transport`'s
+  // `the_level_range_the_launchers_hold_is_zstds_own` test pins the same pair.
+  const level = intFlag(p, "level", -131072, 22);
+  // 0 to 255 is the binary's own bound (a `u8`), not the usable scrypt range:
+  // the library refuses a work factor it cannot use, identically on every
+  // launcher, as a schema error.
+  const logN = intFlag(p, "log-n", 0, 255);
   if (!existsSync(input)) fail(`${input}: not found`, 3);
-  const level = p.flags["level"] ? Number(p.flags["level"]) : undefined;
   try {
     if (verb === "pack") {
       transport.pack(input, output, level);
     } else if (verb === "unpack") {
       transport.unpack(input, output);
     } else if (verb === "lock") {
-      const logN = p.flags["log-n"] ? Number(p.flags["log-n"]) : undefined;
       transport.lock(
         input,
         output,

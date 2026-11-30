@@ -23,6 +23,7 @@ import json
 from pathlib import Path
 
 import laterite
+import pytest
 from laterite import _cli
 
 #: The shared hand-authored ERROR-clean fixture (CRLF, pinned by `.gitattributes`) —
@@ -210,3 +211,106 @@ def test_cli_index_json_output_is_unchanged_by_the_cert(tmp_path, capsys):
     assert certified == engine, (
         "a certificate must not change what the verdict LOOKS like"
     )
+
+
+# --- a certificate that cannot be used at all (#1283) ------------------------
+# The two cases below used to end in a traceback and exit 1: the library raised a
+# builtin FileNotFoundError / ValueError for the CERTIFICATE, and `_with_cert` caught
+# only the stale case. The binary notes the certificate and validates the file.
+
+
+def test_cli_index_missing_cert_is_a_note_and_the_full_check_runs(tmp_path, capsys):
+    src = tmp_path / "clean.ags"
+    src.write_bytes(_CLEAN)
+    missing = tmp_path / "no-such.ags.idx"
+
+    code = _cli.main(["validate", str(src), "--index", str(missing), "--no-warnings"])
+    out = capsys.readouterr()
+
+    assert code == 0, out.err
+    assert f"note: --index not used (cannot read certificate {missing}" in out.err
+    assert "running the full check" in out.err
+    assert "clean" in out.out, "the verdict still goes to stdout"
+
+
+def test_cli_index_not_a_cert_is_a_note_and_the_full_check_runs(tmp_path, capsys):
+    src = tmp_path / "clean.ags"
+    src.write_bytes(_CLEAN)
+    bogus = tmp_path / "bogus.ags.idx"
+    bogus.write_text("not a certificate\n", encoding="utf-8")
+
+    code = _cli.main(["validate", str(src), "--index", str(bogus), "--no-warnings"])
+    err = capsys.readouterr().err
+
+    assert code == 0, err
+    assert f"note: --index not used ({bogus} is not a valid .ags.idx certificate" in err
+    assert "running the full check" in err
+
+
+def test_cli_index_unusable_cert_does_not_decide_the_exit_code(tmp_path, capsys):
+    """The note must not become a pass: the verdict is the engine's, on the file."""
+    src = tmp_path / "broken.ags"
+    src.write_bytes(_CLEAN + b'\r\n"GROUP","EXTRA"\r\n')
+
+    code = _cli.main(["validate", str(src), "--index", str(tmp_path / "no.idx")])
+    out = capsys.readouterr()
+
+    assert code == 1
+    assert "--index not used" in out.err
+    assert "finding(s)" in out.out
+
+
+def test_cli_index_missing_source_is_an_error_not_a_note_about_the_cert(
+    tmp_path, capsys
+):
+    """The cert is fine here; the FILE is missing. Blaming the certificate would send
+    the user to rebuild the wrong thing — and this, too, used to be a traceback."""
+    _src, cert = _mint(tmp_path)
+
+    code = _cli.main(["validate", str(tmp_path / "gone.ags"), "--index", str(cert)])
+    err = capsys.readouterr().err
+
+    assert code == 3
+    assert "--index not used" not in err
+
+
+# --- the library doors (#1283) ------------------------------------------------
+
+
+@pytest.mark.parametrize("door", [laterite.read, laterite.validate])
+def test_library_missing_cert_names_the_certificate(tmp_path, door):
+    """A missing file is the builtin FileNotFoundError on this surface (so callers can
+    `except FileNotFoundError`); what was missing is which of the two paths it was."""
+    src = tmp_path / "clean.ags"
+    src.write_bytes(_CLEAN)
+    missing = tmp_path / "no-such.ags.idx"
+
+    with pytest.raises(FileNotFoundError, match="cannot read certificate") as e:
+        door(str(src), index=str(missing))
+    assert str(missing) in str(e.value)
+
+
+@pytest.mark.parametrize("door", [laterite.read, laterite.validate])
+def test_library_not_a_cert_is_an_ags4_error(tmp_path, door):
+    """A file that is not a certificate used to escape as a bare ValueError, so
+    `except laterite.Ags4Error` missed the failure a caller of `index=` should expect."""
+    src = tmp_path / "clean.ags"
+    src.write_bytes(_CLEAN)
+    bogus = tmp_path / "bogus.ags.idx"
+    bogus.write_text("not a certificate\n", encoding="utf-8")
+
+    with pytest.raises(laterite.Ags4Error) as e:
+        door(str(src), index=str(bogus))
+    assert e.value.exit_code == 6
+    assert f"{bogus} is not a valid .ags.idx certificate" in str(e.value)
+
+
+def test_cli_index_missing_source_wins_over_an_unusable_cert(tmp_path, capsys):
+    """Both are wrong: the binary opens the file first, so the file is what it reports."""
+    code = _cli.main(
+        ["validate", str(tmp_path / "gone.ags"), "--index", str(tmp_path / "no.idx")]
+    )
+    err = capsys.readouterr().err
+
+    assert code == 3
+    assert "--index not used" not in err

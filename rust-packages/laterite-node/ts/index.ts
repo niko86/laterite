@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { type Table, tableFromArrays, tableToIPC } from "apache-arrow";
 import { Ags4File } from "./ags4-file";
 import { BuildResult, BuildSaved } from "./build-result";
+import { loadCert } from "./cert";
 import { type DuckdbStats, stripSynthKeys } from "./duckdb";
 import {
   Ags4Error,
@@ -20,7 +21,6 @@ import {
   type ExcelBytesResult,
   type ExcelStats,
   type GroupIpc,
-  Sidecar,
   ags4BytesToXlsx,
   ags4ToExcel,
   emitAgs4FromIpc,
@@ -89,7 +89,11 @@ export interface ReadOptions extends FileOptions {
  * @throws {FileNotFoundError} The path could not be opened.
  * @throws {NotAgs4Error} The input has no GROUP rows / is not decodable as AGS4.
  * @throws {UnsupportedEditionError} A recognised but unsupported edition (e.g. AGS3).
- * @throws {Ags4Error} Any other native parse failure (the fallback mapping).
+ * @throws {StaleCertError} `opts.index` names a cert whose size / SHA-256 do not
+ *   match this file.
+ * @throws {FileNotFoundError} `opts.index` could not be read.
+ * @throws {Ags4Error} `opts.index` names a file that is not a certificate, or
+ *   any other native parse failure (the fallback mapping).
  */
 export function read(
   source?: string | Uint8Array,
@@ -119,7 +123,7 @@ export function read(
     // A fresh cert is carried so a later errors-only `.validate()` skips the rule
     // engine. An explicit `index=` asserts the cert is for THIS file, so a size /
     // SHA-256 mismatch fails fast rather than silently re-validating. (#294 E/#14)
-    const cert = Sidecar.fromJson(readFileSync(opts.index));
+    const cert = loadCert(opts.index);
     const srcBytes =
       data ??
       (path !== undefined
@@ -218,6 +222,8 @@ function splitDict(
  * @throws {BadDictError} an invalid `opts.dictVersion` / unimplemented dictionary.
  * @throws {StaleCertError} `opts.index` names a cert whose size / SHA-256 do not
  *   match this file — thrown before the rule engine runs.
+ * @throws {FileNotFoundError} `opts.index` could not be read.
+ * @throws {Ags4Error} `opts.index` names a file that is not a certificate.
  */
 export function validate(
   source?: string | Uint8Array,
@@ -231,10 +237,7 @@ export function validate(
   // BYTES and the native layer is about to read them anyway — doing it here would
   // read a 25 MB delivery twice to save parsing it once, which is most of the
   // saving this option exists to deliver.
-  const cert =
-    opts.index !== undefined
-      ? Sidecar.fromJson(readFileSync(opts.index))
-      : undefined;
+  const cert = opts.index !== undefined ? loadCert(opts.index) : undefined;
   const r = runCheck(
     path,
     opts.text,

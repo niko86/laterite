@@ -96,7 +96,8 @@ def pack(
         src: Path to the file to compress (``str`` or ``os.PathLike``). An
             ``Ags4File`` is rejected early — call ``.save(path)`` first.
         level: zstd compression level, 1 (fastest) to 22 (highest ratio).
-            Defaults to 9.
+            Defaults to 9. ``0`` is zstd's own default; a negative level is
+            faster and compresses less.
         dest: Output path. Defaults to ``<src>.zst`` (original suffix preserved,
             ``.zst`` appended).
 
@@ -160,7 +161,8 @@ def lock(
         src: Path to the file to compress and encrypt.
         password: The age passphrase. Required — there is no agent-key path.
         level: zstd compression level, 1 (fastest) to 22 (highest ratio).
-            Defaults to 9.
+            Defaults to 9. ``0`` is zstd's own default; a negative level is
+            faster and compresses less.
         log_n: scrypt work factor (``log2(N)``) for the age passphrase KDF.
             ``None`` uses the pinned default (18 — age's standard tier, openable
             everywhere). A lower value is faster but weaker; must be ``1..=20``
@@ -231,6 +233,8 @@ def pack_bytes(data: bytes, *, level: int = 9) -> bytes:
     Args:
         data: The bytes to compress.
         level: zstd level, 1 (fastest) to 22 (highest ratio). Defaults to 9.
+            ``0`` is zstd's own default; a negative level is faster and
+            compresses less.
 
     Returns:
         The compressed bytes.
@@ -272,6 +276,8 @@ def lock_bytes(
         data: The bytes to compress and encrypt.
         password: The age passphrase. Required — there is no agent-key path.
         level: zstd level, 1 (fastest) to 22 (highest ratio). Defaults to 9.
+            ``0`` is zstd's own default; a negative level is faster and
+            compresses less.
         log_n: scrypt work factor (``log2(N)``). ``None`` uses the pinned default
             (18); a lower value is faster but weaker; must be ``1..=20``.
 

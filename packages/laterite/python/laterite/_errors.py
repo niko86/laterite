@@ -22,6 +22,16 @@ class Ags4Error(Exception):
             self.exit_code = exit_code
 
 
+class _NotACertError(Ags4Error, ValueError):
+    """``index=`` names a file that is not an ``.ags.idx`` certificate.
+
+    Private, and a ``ValueError`` as well as an ``Ags4Error``: this case was a
+    bare ``ValueError`` until #1283, so ``except ValueError`` written against
+    that still catches it, and ``except Ags4Error`` now does too."""
+
+    exit_code = 6
+
+
 class NotAgs4Error(Ags4Error):
     """Input has no GROUP rows — not a parseable AGS4 file."""
 

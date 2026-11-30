@@ -481,6 +481,52 @@ describe("cli (in-process): validate --index", () => {
     expect(code).toBe(1); // the engine ran and found the breakage
     expect(stderr).toContain("not used");
   });
+
+  // A certificate that cannot be used costs a validation, never the run (#1275).
+  // Both cases used to exit non-zero on a clean file: 3 with a raw ENOENT, and 6
+  // with a bare sidecar parse error that never named the file it was about.
+  it("a cert path that does not exist is a NOTE, and the full check runs", () => {
+    const missing = join(tmp(), "no-such.ags.idx");
+    const { code, stderr } = runCli(["validate", CLEAN, "--index", missing]);
+    expect(code).toBe(0);
+    expect(stderr).toContain("note: --index not used (cannot read certificate");
+    expect(stderr).toContain(missing);
+    expect(stderr).toContain("running the full check");
+  });
+
+  it("a file that is not a certificate is a NOTE, and the full check runs", () => {
+    const bogus = join(tmp(), "bogus.ags.idx");
+    writeFileSync(bogus, "not a certificate\n");
+    const { code, stderr } = runCli(["validate", CLEAN, "--index", bogus]);
+    expect(code).toBe(0);
+    expect(stderr).toContain(
+      `note: --index not used (${bogus} is not a valid .ags.idx certificate`,
+    );
+    expect(stderr).toContain("running the full check");
+  });
+
+  it("the full check behind an unusable cert still decides the exit code", () => {
+    // The note must not become a pass: the verdict is the engine's, on the file.
+    const missing = join(tmp(), "no-such.ags.idx");
+    const { code, stderr } = runCli(["validate", DIRTY, "--index", missing]);
+    expect(code).toBe(1);
+    expect(stderr).toContain("not used");
+  });
+
+  it("an unusable file is still an error, not a note about the cert", () => {
+    // The cert is fine here; the SOURCE is not AGS4. Blaming the certificate for
+    // a failure it did not cause would send the user to rebuild the wrong thing.
+    const dir = tmp();
+    const src = join(dir, "clean.ags");
+    writeFileSync(src, readFileSync(CLEAN));
+    const cert = mintCert(src);
+    const notAgs = join(dir, "notes.txt");
+    writeFileSync(notAgs, "this is not an AGS4 file at all\n");
+    const { code, stderr } = runCli(["validate", notAgs, "--index", cert]);
+    expect(code).not.toBe(0);
+    expect(stderr).not.toContain("is not a valid .ags.idx certificate");
+    expect(stderr).not.toContain("cannot read certificate");
+  });
 });
 
 // ---- fix -------------------------------------------------------------------
@@ -1094,6 +1140,74 @@ describe("cli (in-process): transport", () => {
     } finally {
       if (prev !== undefined) process.env.LAT_TRANSPORT_PASSWORD = prev;
     }
+  });
+
+  // `--level` and `--log-n` went through `Number(...)` unchecked (#1275): a typo
+  // packed at the default and exited 0, so the caller believed the level took.
+  it.each(["abc", "1.5", "-1.5", "23", "999", "-131073", ""])(
+    "pack --level %j is refused → exit 5, and nothing is written",
+    (level) => {
+      const out = join(tmp(), "p.zst");
+      const { code, stderr } = runCli(["pack", CLEAN, out, `--level=${level}`]);
+      expect(code).toBe(5);
+      expect(stderr).toContain("--level");
+      expect(existsSync(out)).toBe(false);
+    },
+  );
+
+  // Every level zstd has is accepted: both ends of its range, 0 (its own
+  // default) and a negative (fast) level, in either spelling of the flag.
+  it.each(["--level=22", "--level=0", "--level=-1", "--level -1"])(
+    "pack %s is a level zstd has → 0, and it unpacks",
+    (flag) => {
+      const dir = tmp();
+      const packed = join(dir, "p.zst");
+      const back = join(dir, "back.ags");
+      expect(runCli(["pack", CLEAN, packed, ...flag.split(" ")]).code).toBe(0);
+      expect(runCli(["unpack", packed, back]).code).toBe(0);
+      expect(readFileSync(back)).toEqual(readFileSync(CLEAN));
+    },
+  );
+
+  it("pack --level at zstd's minimum is accepted", () => {
+    const out = join(tmp(), "p.zst");
+    expect(runCli(["pack", CLEAN, out, "--level=-131072"]).code).toBe(0);
+  });
+
+  it.each(["abc", "1.5", "-1", "300", ""])(
+    "lock --log-n %j is refused → exit 5, before a passphrase is asked for",
+    (logN) => {
+      // No passphrase is supplied at all: a bad value must be refused first, as
+      // the binary's argument parser refuses it before it resolves one.
+      const prev = process.env.LAT_TRANSPORT_PASSWORD;
+      delete process.env.LAT_TRANSPORT_PASSWORD;
+      try {
+        const out = join(tmp(), "l.age");
+        const { code, stderr } = runCli([
+          "lock",
+          CLEAN,
+          out,
+          `--log-n=${logN}`,
+        ]);
+        expect(code).toBe(5);
+        expect(stderr).toContain("--log-n");
+        expect(existsSync(out)).toBe(false);
+      } finally {
+        if (prev !== undefined) process.env.LAT_TRANSPORT_PASSWORD = prev;
+      }
+    },
+  );
+
+  it("lock --level out of range is refused → exit 5", () => {
+    const { code, stderr } = runCli([
+      "lock",
+      CLEAN,
+      join(tmp(), "l.age"),
+      "--level",
+      "999",
+    ]);
+    expect(code).toBe(5);
+    expect(stderr).toContain("--level");
   });
 
   it("pack with a missing operand → exit 5", () => {
