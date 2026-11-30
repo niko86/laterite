@@ -60,7 +60,7 @@ One door per task:
 | `read(path, backend="polars"\|"pandas")` | `Ags4File` | the door; engine is lazy |
 | `ags["LOCA"]` / `ags.table("LOCA")` | eager **polars** (default) / **pandas** frame | born-typed; pyarrow-free |
 | `ags.sql("SELECT … WHERE …")` | a **DuckDB relation** | cross-group joins + filter pushdown; finish with `.df()` / `pl.DataFrame(rel)` or chain SQL |
-| `ags.at("LOCA", ids)` / `ags.query("SELECT …")` | an `AgsQuery` (lazy) | fan-out: `sub[code]` / `.frames()` / `.groups`; single-result: `.filter(sql)` / `.select()` → `.frame()` / `.to_polars()` / `.to_pandas()` / `.relation()` |
+| `ags.at("LOCA", ids)` / `ags.query("SELECT …")` | an `AgsQuery` (frames are built only when asked for; `.at()` reads the key column up front to check the requested values) | fan-out: `sub[code]` / `.frames()` / `.groups`; single-result: `.filter(sql)` / `.select()` → `.frame()` / `.to_polars()` / `.to_pandas()` / `.relation()` |
 | `ags.connection` | the raw `duckdb` connection | every engine feature (parquet, Arrow via `.arrow()`, …) |
 | `ags.register(name, frame)` | — | join your own frames in `sql()` |
 | `ags.headings/units/types/line_numbers(code)` | metadata | no engine spin-up |

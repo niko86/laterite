@@ -206,12 +206,18 @@ export class Ags4File {
   #keylessTable(code: string): Table {
     const cached = this.#framesKeyless.get(code);
     if (cached !== undefined) return cached;
-    const ipc = this.#reading.tableIpc(code, this.#contentHash, false);
-    if (ipc === null)
-      throw new Error(`group ${JSON.stringify(code)} not in file`);
-    const table = tableFromIPC(ipc);
+    const table = this.#buildKeyless(code, this.#contentHash);
     this.#framesKeyless.set(code, table);
     return table;
+  }
+
+  /** One keys-less Table, built and not cached — `#keylessTable` caches it,
+   * `_cells` reads one column and lets it go. */
+  #buildKeyless(code: string, contentHash: boolean): Table {
+    const ipc = this.#reading.tableIpc(code, contentHash, false);
+    if (ipc === null)
+      throw new Error(`group ${JSON.stringify(code)} not in file`);
+    return tableFromIPC(ipc);
   }
 
   /** One group as a born-typed arrow-js `Table` (a 2DP heading is Float64, an ID
@@ -571,6 +577,16 @@ export class Ags4File {
    * (`GEOL` has none), so a loop over files checks `has(group)` first. A `null`
    * value warns: a blank ID reads as null, which matches no row.
    *
+   * A value is **not found** when no group carrying the key column has a row
+   * with it: a mistyped, wrong-case or padded ID. It selects nothing, so it
+   * warns (`process.emitWarning`), naming the values not found (the first few,
+   * then a count of the rest), and the result is what it would have been;
+   * `{ strict: true }` throws instead. An empty `values` asks for nothing and
+   * stays silent, and a `null` is left out of this check (it has the warning
+   * above). This is the one read `at()` makes before `table()`: the key
+   * column of the group named, then of the other groups carrying it only while
+   * a value is still unaccounted for.
+   *
    * `{ by: "_id" }` keys on row identity instead, for a group whose `{group}_ID`
    * is optional or absent: `ags.at("SAMP", ids, { by: "_id" })` keeps the SAMP
    * rows whose `_id` is in `ids` and the rows of SAMP's **direct** children whose
@@ -580,16 +596,19 @@ export class Ags4File {
    *
    * @param group The parent group whose `{group}_ID` key drives the filter.
    * @param values The id values to keep (empty matches nothing).
-   * @param opts `{ by: "_id" }` filters the synthetic row identity.
+   * @param opts `{ by: "_id" }` filters the synthetic row identity, checked the
+   *   same way against `group`'s `_id` and its direct children's `_parent_id`;
+   *   `{ strict: true }` throws for a value not found.
    * @returns An `AgsSubset` view; further `.at()` calls accumulate filters.
    * @throws {Ags4Error} No group in the file carries `{group}_ID`; with
-   *   `{ by: "_id" }`, neither `group` nor a direct child of it is in the file. */
+   *   `{ by: "_id" }`, neither `group` nor a direct child of it is in the file;
+   *   with `{ strict: true }`, a value in `values` was not found. */
   at(
     group: string,
     values: Iterable<unknown>,
     opts: AtOptions = {},
   ): AgsSubset {
-    return new AgsSubset(this, [atFilter(this, group, values, opts.by)]);
+    return new AgsSubset(this, [atFilter(this, group, values, opts)]);
   }
 
   /** @internal — the group `code`'s `_parent_id` hashes into, if any. */
@@ -602,6 +621,23 @@ export class Ags4File {
    * synthetic `_id`/`_parent_id`, which a keyless group lacks. */
   _columns(code: string): Set<string> {
     return new Set(this.#rawTable(code).schema.fields.map((f) => f.name));
+  }
+
+  /** @internal — the cells of one column of `code`, for `at()`'s not-found
+   * check; none where the group has no such column (a keyless group's ids).
+   *
+   * A heading is read off a table built without the row identities — keying
+   * is the dominant cost of a group's table and the check never reads an id —
+   * and that table is not cached, so a walk over every group carrying a key
+   * holds one at a time. The ids exist only on the keyed table, which
+   * `table()` builds for the same group anyway, so that one is cached. */
+  _cells(code: string, column: string, keyed: boolean): Iterable<unknown> {
+    const table = keyed
+      ? this.#rawTable(code)
+      : (this.#framesKeyless.get(code) ??
+        this.#tables.get(code) ??
+        this.#buildKeyless(code, false));
+    return table.getChild(column) ?? [];
   }
 
   /** The raw `@duckdb/node-api` connection — every engine feature — seeded with

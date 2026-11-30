@@ -107,6 +107,30 @@ _BACKENDS = ("polars", "pandas")
 # bidirectional/typed XN treatment is future work (see issue tracker).
 _XN_MODES = ("string", "numeric")
 
+# How many not-found values an `.at()` warning names before it counts the rest:
+# which ids are wrong is the point of the message, and a list of thousands is
+# not a message.
+_AT_NAMES_SHOWN = 10
+
+
+def _absent(cells: pl.Series, wanted: list) -> list:
+    """Those of ``wanted`` that no cell of ``cells`` equals, in order."""
+    try:
+        present = set(cells.filter(cells.is_in(wanted)).unique().to_list())
+    except (TypeError, pl.exceptions.PolarsError):
+        # Values polars will not compare with this column in one pass (a number
+        # against text, a mixed list): compare them one at a time instead.
+        present = set(cells.unique().to_list())
+
+    def found(value: object) -> bool:
+        try:
+            return value in present
+        except TypeError:  # unhashable, so equal to no cell
+            return False
+
+    return [v for v in wanted if not found(v)]
+
+
 #: Frame backend for `read(..., backend=)` — the dataframe library `ags[code]`
 #: returns. Both are pyarrow-free. Gated against `_BACKENDS` in tests.
 Backend = Literal["polars", "pandas"]
@@ -885,7 +909,12 @@ class Ags4File:
         return self._engine().sql(query)
 
     def at(
-        self, group: str, values: Iterable[object], *, by: Literal["_id"] | None = None
+        self,
+        group: str,
+        values: Iterable[object],
+        *,
+        by: Literal["_id"] | None = None,
+        strict: bool = False,
     ) -> AgsQuery:
         """Filter to a parent entity's records — ``ags.at("LOCA", ["BH01", "BH02"])``
         returns an [`AgsQuery`][laterite.AgsQuery] whose ``sub[code]`` yields only the rows of each
@@ -900,8 +929,13 @@ class Ags4File:
         ``by="_id"`` keys on row identity instead, for a group whose ``{group}_ID``
         is optional or absent: ``ags.at("SAMP", ids, by="_id")`` keeps the SAMP rows
         whose ``_id`` is in ``ids`` and the rows of SAMP's **direct** children whose
-        ``_parent_id`` is. For a richer predicate, ``.query("SELECT …").filter("…")``."""
-        return AgsQuery(self)._add_at(group, values, by)
+        ``_parent_id`` is. For a richer predicate, ``.query("SELECT …").filter("…")``.
+
+        A value that no group carrying the key column has a row for selects
+        nothing, so it warns (``UserWarning``) naming the values not found;
+        ``strict=True`` raises ``ValueError`` instead. See
+        [`AgsQuery.at`][laterite.AgsQuery.at]."""
+        return AgsQuery(self)._add_at(group, values, by, strict)
 
     def query(self, sql: str) -> AgsQuery:
         """Start a lazy, chainable query over the file's groups by clean name — the
@@ -1480,7 +1514,12 @@ class AgsQuery:
         return AgsQuery(self._parent, **state)
 
     def at(
-        self, group: str, values: Iterable[object], *, by: Literal["_id"] | None = None
+        self,
+        group: str,
+        values: Iterable[object],
+        *,
+        by: Literal["_id"] | None = None,
+        strict: bool = False,
     ) -> AgsQuery:
         """Add a parent-entity key filter — ``.at("LOCA", ["BH01", "BH02"])`` keeps only
         rows whose ``{group}_ID`` (e.g. ``LOCA_ID``) is in ``values``. Filters accumulate
@@ -1501,6 +1540,19 @@ class AgsQuery:
         reads as null, which ``IN`` never matches, so the rows it stands for can only
         be reached with ``by="_id"``.
 
+        A value is **not found** when no group carrying the key column has a row
+        with it: a mistyped, wrong-case or padded ID. It selects nothing, so it
+        warns, naming the values not found (the first few, then a count of the
+        rest), and the result is what it would have been. The check reads the
+        file, not the query so far, so a value an earlier ``.at()`` already
+        filtered out is still found. ``by="_id"`` is checked the same way, against
+        ``group``'s ``_id`` and its direct children's ``_parent_id``. An empty
+        ``values`` asks for nothing and stays silent, and a ``None`` is left out
+        of this check (it has the warning above). This is the one read
+        ``.at()`` makes before a terminal: the key column of the group named, then
+        of the other groups carrying it only while a value is still unaccounted
+        for.
+
         Args:
             group: The parent group code whose ``{group}_ID`` key column is filtered
                 (e.g. ``"LOCA"``).
@@ -1509,6 +1561,9 @@ class AgsQuery:
             by: ``None`` (the default) filters ``{group}_ID``; ``"_id"`` filters the
                 synthetic row identity, for a group whose ``{group}_ID`` is optional
                 (``SAMP_ID``) or absent (``GEOL``).
+            strict: ``True`` raises ``ValueError`` for a value not found, instead
+                of warning — for a script that must not carry on past a missing
+                hole.
 
         Returns:
             AgsQuery: A new query with the added filter (the builder is immutable).
@@ -1517,16 +1572,21 @@ class AgsQuery:
             ValueError: No group in the file carries ``{group}_ID`` — the filter would
                 narrow nothing, and used to hand back every row unremarked (#1093). With
                 ``by="_id"``: neither ``group`` nor any direct child of it is in the file.
+                With ``strict=True``: a value in ``values`` was not found.
         """
-        return self._add_at(group, values, by)
+        return self._add_at(group, values, by, strict)
 
-    def _add_at(self, group: str, values: Iterable[object], by: str | None) -> AgsQuery:
+    def _add_at(
+        self, group: str, values: Iterable[object], by: str | None, strict: bool
+    ) -> AgsQuery:
         # Both public `.at()`s call this directly, so one `stacklevel` lands the
-        # warning on the caller's line from either.
+        # warnings on the caller's line from either.
         values = list(values)
         p = self._parent
         if by is None:
             key = f"{group}_ID"
+            call = f".at({group!r}, …)"
+            where = f"in any group carrying {key}"
             if not any(key in p.headings(g) for g in p.groups):
                 raise ValueError(
                     f"no group in this file carries {key}, so .at({group!r}, …) would "
@@ -1542,14 +1602,99 @@ class AgsQuery:
                     stacklevel=3,
                 )
         elif by == "_id":
+            call = f'.at({group!r}, …, by="_id")'
+            where = f"of {group} or of a direct child of it"
             if not any(g == group or p._parent_of(g) == group for g in p.groups):
                 raise ValueError(
                     f"neither {group} nor any direct child of it is in this file, so "
-                    f'.at({group!r}, …, by="_id") would filter nothing'
+                    f"{call} would filter nothing"
                 )
         else:
             raise ValueError(f'.at() by= takes "_id" or None (got {by!r})')
+        # A value nothing in the file carries selects nothing and, unreported,
+        # reads as an empty result rather than a mistyped ID (#1246).
+        asked, missing = self._not_found(group, by, values)
+        if missing:
+            named = ", ".join(repr(v) for v in missing[:_AT_NAMES_SHOWN])
+            if len(missing) > _AT_NAMES_SHOWN:
+                named += f", and {len(missing) - _AT_NAMES_SHOWN} more"
+            message = (
+                f"{call}: {len(missing)} of {asked} values matched no row {where}: "
+                f"{named}"
+            )
+            if strict:
+                raise ValueError(message)
+            _warnings.warn(message, UserWarning, stacklevel=3)
         return self._with(filters=[*self._filters, (group, by, values)])
+
+    def _not_found(self, group: str, by: str | None, values: list) -> tuple[int, list]:
+        """How many distinct ``values`` were asked for, and those of them no row
+        carries in any column a ``.at(group, …, by=by)`` filter narrows on, in the
+        order given. It reads the parent file, never this query's filters, so a
+        chained call is judged on what the file holds. A ``None`` is neither
+        counted nor reported: under the default ``by`` it has its own warning,
+        which says why it matches nothing, and a second one would only repeat it.
+
+        One column of one group is read at a time, the group named first, and the
+        walk stops once every value is accounted for — so a list of valid ids
+        costs a single read, and only a value that is missing reaches every group
+        carrying the key."""
+        p = self._parent
+        left = [v for v in values if v is not None]
+        try:
+            left = list(dict.fromkeys(left))
+        except TypeError:
+            left = list(left)  # an unhashable value: it can equal no cell
+        asked = len(left)
+        if by is None:
+            key = f"{group}_ID"
+            sources = [(g, key) for g in p.groups if key in p.headings(g)]
+            sources.sort(key=lambda source: source[0] != group)
+        else:
+            sources = [(group, "_id")] if group in p else []
+            sources += [(g, "_parent_id") for g in p.groups if p._parent_of(g) == group]
+        for code, column in sources:
+            if not left:
+                break
+            cells = (
+                self._heading_cells(code, column)
+                if by is None
+                else self._identity_cells(code, column)
+            )
+            if cells is not None:
+                left = _absent(cells, left)
+        return asked, left
+
+    def _heading_cells(self, code: str, heading: str) -> pl.Series:
+        # Built without the row identities and without the engine: keying is the
+        # dominant cost of a group's table and this check never reads an id, and
+        # a table registered here would stay for the handle's life (#1091).
+        p = self._parent
+        table = p._p["_handle"].table_for(code, False, False)
+        try:
+            return frame_from_arrow(table).get_column(heading)
+        except pl.exceptions.DuplicateError:
+            # A group that repeats a heading makes no polars frame. The engine
+            # takes it, keeping the first under its own name, and that is the
+            # column the filter will run on, so read the same one.
+            con = p._engine()
+            tmp = f"__at_{code}"
+            con.register(tmp, table)
+            try:
+                rel = con.sql(f'SELECT "{heading}" FROM "{tmp}"')
+                return frame_from_arrow(rel).get_column(heading)
+            finally:
+                con.unregister(tmp)
+
+    def _identity_cells(self, code: str, column: str) -> pl.Series | None:
+        # Through the engine, unlike a heading: the ids exist only on the keyed
+        # table, which the terminal registers for this same group anyway, so
+        # the keying is brought forward rather than paid twice. A keyless group
+        # has no such column, and so no row a value could match.
+        if column not in self._columns(code):
+            return None
+        rel = self._parent._engine().sql(f'SELECT DISTINCT "{column}" FROM "{code}"')
+        return frame_from_arrow(rel).get_column(column)
 
     def filter(self, predicate: str) -> AgsQuery:
         """Add a SQL ``WHERE`` fragment to the single-result relation (e.g.

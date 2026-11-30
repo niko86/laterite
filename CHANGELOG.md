@@ -39,6 +39,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 
 - **laterite.dev has a page announcing the beta, at `/beta/`.** It says what laterite is, how it compares with python-ags4, what beta means and where to send feedback, and it wears the same chrome and theme as the landing page.
 - **`fix` removes a DATA row that repeats an earlier row of its group exactly.** Every field has to match, so rows that share a KEY but differ anywhere else are still left for you to settle. It is a safe fix under Rule 10a, which joins the rules `only` and `exclude` accept; each removal is reported as `remove_duplicate_row` and names the line it duplicates.
+- **`.at()` warns when an ID you asked for is not in the file.** `ags.at("LOCA", ["BH01", "BH99"])` used to return the `BH01` rows and say nothing about `BH99`, so a mistyped hole ID came back as empty frames. It now warns naming the values that no group carrying the key column has a row for, and `strict=True` (`{ strict: true }` in Node) raises instead; `by="_id"` is checked the same way.
 
 ### Changed
 

@@ -1,8 +1,10 @@
 # Chaining
 
 laterite reads like a sentence. You `read` a file, then keep `.validate()`-ing
-and `.query()`-ing and `.at()`-ing off the same handle, and nothing executes
-until you ask for a frame. The handle stays the handle; the lazy parts stay lazy.
+and `.query()`-ing and `.at()`-ing off the same handle, and no frame is built
+until you ask for one; `.at()` reads the key column up front, to check that
+the IDs you asked for are in the file. The handle stays the handle; the lazy
+parts stay lazy.
 
 ```text
 laterite.read(path|text=|data=) ──► Ags4File ─────────────────────────────────┐
