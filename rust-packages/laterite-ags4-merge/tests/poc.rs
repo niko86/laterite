@@ -232,6 +232,36 @@ fn typed_vs_x_warns_once_under_promote_and_under_widen() {
     }
 }
 
+// `lat merge` prints a warning as its kind and message alone, so a message that
+// leaves the column out tells a terminal reader a type changed without saying
+// where.
+#[test]
+fn promoted_and_widened_messages_name_the_column() {
+    for (mode, kind) in [
+        (TypeClashMode::Promote, "type_promoted"),
+        (TypeClashMode::Widen, "type_widened"),
+    ] {
+        let files = [
+            one_hole("BH01", "12.50", "2DP"),
+            one_hole("BH02", "8.5", "1DP"),
+        ];
+        let res = merge_parsed(
+            &files,
+            &MergeOpts {
+                on_type_clash: mode,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let w = res
+            .warnings
+            .iter()
+            .find(|w| w.kind == kind)
+            .unwrap_or_else(|| panic!("no {kind}: {:?}", res.warnings));
+        assert!(w.message.contains("LOCA.LOCA_FDEP"), "{}", w.message);
+    }
+}
+
 #[test]
 fn the_other_type_outcomes_keep_their_kinds() {
     let a = || one_hole("BH01", "12.50", "2DP");

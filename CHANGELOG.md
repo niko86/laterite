@@ -44,6 +44,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 
 ### Changed
 
+- **`merge`'s `type_promoted` and `type_widened` messages name the column.** `lat merge` prints a warning as its kind and message, so these two said a type had changed without saying where. The message now includes the group and heading, as `LOCA.LOCA_FDEP`. The `group` and `heading` fields are unchanged; code that compares the whole message text will see the difference.
 - **laterite.dev no longer opens with an error count in its top bar.** On a tall screen the demo's first table is already visible under the headline, so the masthead showed the demo file's error count before the reader had done anything. The count now appears there once the reader has scrolled into the demo; until then it stays on the file card beside the headline.
 - **Small web app tidy-ups.** Charts opens on the first group with a number to plot instead of an empty plot of the project row, the Export tab's dropdowns and buttons match the rest of the app, and a one-row group reads "1 row".
 - **The web app's column option sits beside the findings it changes.** "Aligned columns" was in the settings above the editor and looked as if it should reformat the editor. It is now above the findings list, labelled "Line up columns in the excerpts (display only)".

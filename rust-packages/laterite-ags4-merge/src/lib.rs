@@ -844,7 +844,7 @@ fn merged_type(
                     group: Some(code.to_string()),
                     heading: Some(heading.to_string()),
                     message: format!(
-                        "files disagree on TYPE {distinct:?}; promoted to {ty} (the greatest \
+                        "files disagree on TYPE {distinct:?} for {code}.{heading}; promoted to {ty} (the greatest \
                              precision declared) and zero-padded the lower-precision values — no \
                              digit is changed, but the merged file asserts {n} decimal places"
                     ),
@@ -881,7 +881,8 @@ fn merged_type(
                     group: Some(code.to_string()),
                     heading: Some(heading.to_string()),
                     message: format!(
-                        "files disagree on TYPE {distinct:?}; widened to X (values kept as raw text)"
+                        "files disagree on TYPE {distinct:?} for {code}.{heading}; widened to X \
+                         (values kept as raw text)"
                     ),
                     case: None,
                 });
