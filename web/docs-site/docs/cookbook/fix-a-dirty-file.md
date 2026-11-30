@@ -70,5 +70,7 @@ fresh handle.
 These are _safe_ repairs: width/whitespace/structural defects that have one
 unambiguous correction. Anything judgemental (a wrong value, a missing KEY) is
 left for you; fix will not invent data.
+[Edit one group and write the file back](./edit-one-group.md) shows how to make
+that kind of change yourself.
 
 See also: [CLI reference](../reference/cli.md) · [Validate a delivery](./validate-a-delivery.md)

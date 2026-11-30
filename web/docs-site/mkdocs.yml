@@ -203,6 +203,7 @@ nav:
           - Build from a typed graph: cookbook/build-from-typed-graph.md
       - Repairing & comparing:
           - Fix a dirty file: cookbook/fix-a-dirty-file.md
+          - Edit one group and write the file back: cookbook/edit-one-group.md
           - Diff two revisions: cookbook/diff-revisions.md
           - Merge two deliveries: cookbook/merge-deliveries.md
           - Certify a clean file: cookbook/certify.md

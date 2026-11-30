@@ -1,0 +1,9 @@
+fixed: ['pad_short_row']
+still to do: ['AGS Format Rule 10a', 'AGS Format Rule 7']
+ABBR rows: 3 -> 2
+LOCA headings: ['LOCA_ID', 'LOCA_TYPE', 'LOCA_NATE', 'LOCA_NATN', 'LOCA_GL']
+LOCA types: ['ID', 'PA', '1DP', '1DP', '1DP']
+ISPT units: ['', 'm', 'mm', '']
+after rebuild: AGS Format Rule 15 | Unit "mm" (first used in the UNIT row of ISPT) is not defined in the UNIT group.
+with types=: "DATA","BH01","CP","451105.8","161993.3","23.7"
+without: "DATA","BH01","CP","451105.80","161993.30","23.70"
