@@ -96,9 +96,20 @@ deprecated alias.
   automatic resolution must be opted into.
 - `widen` — fall back to `X` (text, the top of the AGS type lattice — lossless
   at the byte level, every raw value kept). This is exactly the old `lenient`.
-  Typed-vs-`X` widens silently (`X` trivially absorbs anything); two
-  *different* non-`X` types warn (`type_widened`) even under `widen` — that's
-  a genuine disagreement, not just a widen.
+  Two *different* non-`X` types warn as `type_widened` — a genuine
+  disagreement. One non-`X` type meeting `X` warns under its own kind,
+  `type_absorbed_by_x`, once per heading, under `widen` and `promote` alike.
+  That case was originally silent, on the reasoning that merge chose nothing
+  (`X` trivially absorbs anything, and no mode can reach past it). #1249
+  reversed it: the bytes are untouched but the file that declared the type
+  stops *reading* as that type, which is the same loss whichever code the
+  other file used, and a `promote` caller who saw no type warning would
+  wrongly conclude every numeric column survived. The separate kind keeps
+  the milder case distinguishable, so it cannot drown the notes that record
+  a disagreement between typed files. With three or more files the kind
+  follows the count of distinct non-`X` codes: one is absorbed, two or more
+  is a `type_widened` whose message lists the `X` as well — never both for
+  one heading.
 - `promote` (new) — keep the column *numeric* where that's possible without
   losing a digit: when **every** clashing code is in the `nDP` family, join to
   **max(n)** and zero-pad the coarser files' cells (`2DP` + `5DP` → `5DP`;

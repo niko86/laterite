@@ -42,8 +42,9 @@ export interface ExcelConversion {
   rows: number;
 }
 
-/** One advisory note from a merge (a recency contradiction, a non-X type widen,
- *  a missing merge-TRAN stamp). Mirrors the wire shape the engine serialises. */
+/** One advisory note from a merge (a recency contradiction, a type widened or
+ *  absorbed by X, a missing merge-TRAN stamp). Mirrors the wire shape the engine
+ *  serialises. */
 export interface MergeWarning {
   kind: string;
   group: string | null;

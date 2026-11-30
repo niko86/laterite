@@ -14,6 +14,9 @@
       },
       {
         "text": "**`.at()` warns when an ID you asked for is not in the file.** `ags.at(\"LOCA\", [\"BH01\", \"BH99\"])` used to return the `BH01` rows and say nothing about `BH99`, so a mistyped hole ID came back as empty frames. It now warns naming the values that no group carrying the key column has a row for, and `strict=True` (`{ strict: true }` in Node) raises instead; `by=\"_id\"` is checked the same way."
+      },
+      {
+        "text": "**`merge` warns when a typed column becomes `X` because another file declared it `X`.** Under `on_type_clash=\"promote\"` or `\"widen\"`, a heading one file typed `2DP` and another typed `X` merged to `X` and the result said nothing, so a caller who asked for `promote` and saw no type warning could wrongly assume every numeric column survived. The result now carries one `type_absorbed_by_x` warning per such heading, naming the group, the heading and the types. The merged file is unchanged, and `type_promoted` and `type_widened` mean what they did. If your code matches on warning kinds or asserts that `warnings` is empty, it will see the new one, on every surface including `lat merge --json`."
       }
     ],
     "changed": [

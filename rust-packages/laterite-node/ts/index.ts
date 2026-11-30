@@ -1001,8 +1001,11 @@ export interface CodeCaseSet {
 }
 
 /** One advisory note from a merge — something reconciled without failing (a
- * recency contradiction, a non-`X` type widen, a missing merge-TRAN stamp, ABBR
- * codes differing only by letter case). Snake_case fields mirror the wire
+ * recency contradiction, a settled TYPE clash, a missing merge-TRAN stamp, ABBR
+ * codes differing only by letter case). A settled TYPE clash is one warning per
+ * heading, of kind `type_promoted`, `type_widened` (two different non-`X`
+ * types, now `X`) or `type_absorbed_by_x` (one typed column met a file declaring
+ * it `X`, so it is now `X`, under `"promote"` as well). Snake_case fields mirror the wire
  * shape, identical to Python's dict; `case` is present only on an
  * `abbr_code_case` warning. */
 export interface MergeWarning {

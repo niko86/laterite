@@ -245,6 +245,28 @@ describe("merge onTypeClash", () => {
     );
   });
 
+  // A caller who passes `promote` and sees no type warning concludes every
+  // numeric column survived. One file declaring the heading `X` makes that
+  // false in every mode, so merge says so under its own kind.
+  it.each(["promote", "widen"] as const)(
+    "reports a typed column meeting X as type_absorbed_by_x under %s",
+    (onTypeClash) => {
+      const asText = DP2.replace(
+        '"TYPE","ID","2DP"',
+        '"TYPE","ID","X"',
+      ).replace('"DATA","BH01","10.00"', '"DATA","BH03","about 9"');
+      const res = merge([Buffer.from(DP2), Buffer.from(asText)], {
+        onTypeClash,
+      });
+      expect(res.text).toContain('"TYPE","ID","X"');
+      const typeNotes = res.warnings.filter((w) => w.kind.startsWith("type_"));
+      expect(typeNotes.map((w) => w.kind)).toEqual(["type_absorbed_by_x"]);
+      expect(typeNotes[0]?.group).toBe("LOCA");
+      expect(typeNotes[0]?.heading).toBe("LOCA_GL");
+      expect(typeNotes[0]?.message).toContain("2DP");
+    },
+  );
+
   it("rejects an unknown mode, listing the ones it accepts", () => {
     expect(() =>
       // deliberately off-contract: the native layer is the gate, not just the types
