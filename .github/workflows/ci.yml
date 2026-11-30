@@ -238,6 +238,10 @@ jobs:
               - '.github/workflows/ci.yml'
               - '.github/actions/build-accel/**'
               - 'web/docs-site/examples/node/**'  # docs Node snippets — test/docs-examples.test.ts executes these in vitest
+              # The `.at()` case table both suites read. It lives with the Python
+              # tests, so without this an edit to it would re-run one half of a
+              # two-surface agreement and skip the other.
+              - 'packages/laterite/tests/fixtures/at_cases.json'
               # The node job runs `gen_doc_outputs.py --check --surface node`,
               # and nothing declared it: an edit to the generator re-ran the
               # PYTHON surface's drift gate and not this one. A live #207, found
