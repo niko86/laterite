@@ -122,26 +122,22 @@ def test_at_on_a_heading_some_group_carries_still_filters():
     assert q["LLPL"].height == 0
 
 
-def test_at_a_none_value_warns_toward_by_id(recwarn):
+def test_at_a_none_value_warns_toward_by_id():
     # A blank ID reads as null, which IN never matches: the rows exist, the
     # filter cannot reach them.
-    lat.read(text=AGS).at("SAMP", [None])
-    why, not_found = (str(w.message) for w in recwarn)
-    assert 'by="_id"' in why
-    # ...and it is a value not found like any other, so that is reported too.
-    assert not_found.endswith("SAMP_ID: None")
+    with pytest.warns(UserWarning, match='by="_id"'):
+        lat.read(text=AGS).at("SAMP", [None])
 
 
-@pytest.mark.filterwarnings("ignore:.at.'SAMP', ….. 1 of 1 values:UserWarning")
 def test_at_a_none_value_warns_from_a_chain_too():
     with pytest.warns(UserWarning, match='by="_id"'):
         lat.read(text=AGS).at("LOCA", ["BH01"]).at("SAMP", [None])
 
 
-def test_at_without_a_none_value_does_not_warn_toward_by_id(recwarn):
-    lat.read(text=AGS).at("SAMP", ["S1"])
+def test_at_without_a_none_value_does_not_warn(recwarn):
+    lat.read(text=AGS).at("LOCA", ["BH01"])
     lat.read(text=AGS).at("SAMP", [None], by="_id")
-    assert not [w for w in recwarn if "a None in" in str(w.message)]
+    assert not [w for w in recwarn if issubclass(w.category, UserWarning)]
 
 
 # --- by="_id": the group's own rows, then its direct children --------------
@@ -383,10 +379,21 @@ def test_at_a_value_of_another_type_is_not_found():
         lat.read(text=AGS).at("LOCA", ["BH01", 5])
 
 
+def test_at_a_none_value_warns_once_and_is_left_out_of_the_check(recwarn):
+    # The None warning already says it matches no row; naming it again as a
+    # value not found would be the same news twice.
+    lat.read(text=AGS).at("SAMP", [None])
+    (only,) = _user_warnings(recwarn)
+    assert only.startswith("a None in")
+
+
 @pytest.mark.filterwarnings("ignore:a None in:UserWarning")
-def test_at_a_none_value_is_not_found_either():
-    with pytest.raises(ValueError, match="None"):
-        lat.read(text=AGS).at("SAMP", [None], strict=True)
+def test_at_strict_does_not_raise_for_a_none_and_names_only_the_rest():
+    h = lat.read(text=AGS)
+    h.at("LOCA", [None], strict=True)
+    h.at("SAMP", [None], by="_id", strict=True)
+    with pytest.raises(ValueError, match=r"1 of 1 values.*: 'BH99'$"):
+        h.at("LOCA", [None, "BH99"], strict=True)
 
 
 def test_at_the_not_found_warning_points_at_the_caller():
@@ -516,8 +523,3 @@ def test_by_id_chained_checks_the_file_not_the_filtered_result(recwarn):
     q = h.at("LOCA", ["BH01"]).at("SAMP", [bh02], by="_id", strict=True)
     assert q["SAMP"].height == 0
     assert not _user_warnings(recwarn)
-
-
-def test_by_id_a_none_value_is_not_found():
-    with pytest.warns(UserWarning, match="None"):
-        lat.read(text=AGS).at("SAMP", [None], by="_id")

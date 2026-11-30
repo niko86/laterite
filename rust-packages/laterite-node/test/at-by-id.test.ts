@@ -211,19 +211,16 @@ describe("at() — the default by: {group}_ID", () => {
     const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
     ags.at("SAMP", [null]);
     ags.at("LOCA", ["BH01"]).at("SAMP", [undefined]);
-    const toward = warned(warn).filter((m) => m.startsWith("a null in"));
-    expect(toward).toHaveLength(2);
-    expect(toward[0]).toMatch(/by: "_id"/);
-    // ...and it is a value not found like any other, so that is reported too.
-    expect(warned(warn)[1]).toMatch(/SAMP_ID: null$/);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(String(warn.mock.calls[0]![0])).toMatch(/by: "_id"/);
   });
 
-  it("does not warn toward by: _id without a null value, or under it", () => {
+  it("does not warn without a null value, or under by: _id", () => {
     using ags = read(undefined, { text: AGS });
     const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
-    ags.at("SAMP", ["S1"]);
+    ags.at("LOCA", ["BH01"]);
     ags.at("SAMP", [null], { by: "_id" });
-    expect(warned(warn).filter((m) => m.startsWith("a null in"))).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("passes unreached groups through when only heading filters are present", async () => {
@@ -437,10 +434,18 @@ describe("at() — a value no group carrying the key has a row for (#1246)", () 
     ]);
   });
 
-  it("does not find a null either", () => {
+  it("does not throw under strict for a null, and names only the rest", () => {
+    // The null warning already says it matches no row; naming it again as a
+    // value not found would be the same news twice.
     using ags = read(undefined, { text: AGS });
-    spyOnWarnings();
-    expect(() => ags.at("SAMP", [null], { strict: true })).toThrow(/: null$/);
+    const warn = spyOnWarnings();
+    ags.at("LOCA", [null], { strict: true });
+    ags.at("LOCA", [undefined], { strict: true });
+    ags.at("SAMP", [null], { by: "_id", strict: true });
+    expect(warned(warn).every((m) => m.startsWith("a null in"))).toBe(true);
+    expect(() => ags.at("LOCA", [null, "BH99"], { strict: true })).toThrow(
+      /1 of 1 values.*: "BH99"$/,
+    );
   });
 
   it("checks a group that repeats the key heading on the first of the two", () => {
@@ -556,12 +561,5 @@ describe("at(…, { by: '_id' }) — the same check on row identity", () => {
       .at("SAMP", [bh02], { by: "_id", strict: true });
     expect(await sub.table("SAMP")).toEqual([]);
     expect(warn).not.toHaveBeenCalled();
-  });
-
-  it("does not find a null", () => {
-    using ags = read(undefined, { text: AGS });
-    const warn = spyOnWarnings();
-    ags.at("SAMP", [null], { by: "_id" });
-    expect(warned(warn)).toEqual([expect.stringMatching(/: null$/)]);
   });
 });

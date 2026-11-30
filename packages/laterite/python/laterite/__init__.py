@@ -114,14 +114,9 @@ _AT_NAMES_SHOWN = 10
 
 
 def _absent(cells: pl.Series, wanted: list) -> list:
-    """Those of ``wanted`` that no cell of ``cells`` equals, in order. ``None``
-    is always among them: a null equals nothing, as in the SQL ``IN`` the filter
-    itself runs."""
-    probe = [v for v in wanted if v is not None]
-    if not probe:
-        return wanted
+    """Those of ``wanted`` that no cell of ``cells`` equals, in order."""
     try:
-        present = set(cells.filter(cells.is_in(probe)).unique().to_list())
+        present = set(cells.filter(cells.is_in(wanted)).unique().to_list())
     except (TypeError, pl.exceptions.PolarsError):
         # Values polars will not compare with this column in one pass (a number
         # against text, a mixed list): compare them one at a time instead.
@@ -129,7 +124,7 @@ def _absent(cells: pl.Series, wanted: list) -> list:
 
     def found(value: object) -> bool:
         try:
-            return value is not None and value in present
+            return value in present
         except TypeError:  # unhashable, so equal to no cell
             return False
 
@@ -1552,7 +1547,8 @@ class AgsQuery:
         file, not the query so far, so a value an earlier ``.at()`` already
         filtered out is still found. ``by="_id"`` is checked the same way, against
         ``group``'s ``_id`` and its direct children's ``_parent_id``. An empty
-        ``values`` asks for nothing and stays silent. This is the one read
+        ``values`` asks for nothing and stays silent, and a ``None`` is left out
+        of this check (it has the warning above). This is the one read
         ``.at()`` makes before a terminal: the key column of the group named, then
         of the other groups carrying it only while a value is still unaccounted
         for.
@@ -1635,17 +1631,20 @@ class AgsQuery:
         """How many distinct ``values`` were asked for, and those of them no row
         carries in any column a ``.at(group, …, by=by)`` filter narrows on, in the
         order given. It reads the parent file, never this query's filters, so a
-        chained call is judged on what the file holds.
+        chained call is judged on what the file holds. A ``None`` is neither
+        counted nor reported: under the default ``by`` it has its own warning,
+        which says why it matches nothing, and a second one would only repeat it.
 
         One column of one group is read at a time, the group named first, and the
         walk stops once every value is accounted for — so a list of valid ids
         costs a single read, and only a value that is missing reaches every group
         carrying the key."""
         p = self._parent
+        left = [v for v in values if v is not None]
         try:
-            left = list(dict.fromkeys(values))
+            left = list(dict.fromkeys(left))
         except TypeError:
-            left = values  # an unhashable value: it can equal no cell
+            left = list(left)  # an unhashable value: it can equal no cell
         asked = len(left)
         if by is None:
             key = f"{group}_ID"

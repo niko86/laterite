@@ -34,7 +34,9 @@ const show = (value: unknown): string =>
 /** The distinct `vals` no row carries in any column an `at(group, …, { by })`
  * filter narrows on, in the order given, and how many distinct values were
  * asked for. It reads the file, never a subset's filters, so a chained call is
- * judged on what the file holds.
+ * judged on what the file holds. A null is neither counted nor reported: under
+ * the default `by` it has its own warning, which says why it matches nothing,
+ * and a second one would only repeat it.
  *
  * One column of one group is read at a time, the group named first, and the
  * walk stops once every value is accounted for — so a list of valid ids costs
@@ -46,12 +48,10 @@ function notFound(
   by: AtBy | undefined,
   vals: unknown[],
 ): { asked: number; missing: unknown[] } {
-  const distinct = [...new Set(vals)];
-  // A null equals no cell, as in the SQL `IN` the filter itself runs, so it
-  // is never looked for and never found.
-  const open = new Set<unknown>(
-    distinct.filter((v) => v !== null && v !== undefined),
-  );
+  const distinct = [
+    ...new Set<unknown>(vals.filter((v) => v !== null && v !== undefined)),
+  ];
+  const open = new Set(distinct);
   let sources: [code: string, column: string][];
   if (by === undefined) {
     const key = `${group}_ID`;
@@ -78,9 +78,7 @@ function notFound(
   }
   return {
     asked: distinct.length,
-    missing: distinct.filter(
-      (v) => v === null || v === undefined || open.has(v),
-    ),
+    missing: distinct.filter((v) => open.has(v)),
   };
 }
 

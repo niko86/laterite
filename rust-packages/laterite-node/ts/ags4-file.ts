@@ -582,7 +582,8 @@ export class Ags4File {
    * warns (`process.emitWarning`), naming the values not found (the first few,
    * then a count of the rest), and the result is what it would have been;
    * `{ strict: true }` throws instead. An empty `values` asks for nothing and
-   * stays silent. This is the one read `at()` makes before `table()`: the key
+   * stays silent, and a `null` is left out of this check (it has the warning
+   * above). This is the one read `at()` makes before `table()`: the key
    * column of the group named, then of the other groups carrying it only while
    * a value is still unaccounted for.
    *
