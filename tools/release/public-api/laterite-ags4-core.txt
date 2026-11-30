@@ -487,9 +487,11 @@ pub fn laterite_ags4_core::read_render::render_rows_json(&[alloc::string::String
 pub mod laterite_ags4_core::registry
 pub use laterite_ags4_core::registry::<<laterite_ags4_reference::union::*>>
 pub mod laterite_ags4_core::transport
+pub use laterite_ags4_core::transport::LOG_N_RANGE
 pub use laterite_ags4_core::transport::PackStats
 pub use laterite_ags4_core::transport::SCRYPT_LOG_N
 pub use laterite_ags4_core::transport::UnpackStats
+pub use laterite_ags4_core::transport::level_range
 pub fn laterite_ags4_core::transport::lock(&std::path::Path, &std::path::Path, &str, i32, u8) -> core::result::Result<laterite_transport::PackStats, laterite_ags4_core::error::CliError>
 pub fn laterite_ags4_core::transport::lock_bytes(&[u8], &str, i32, u8) -> core::result::Result<alloc::vec::Vec<u8>, laterite_ags4_core::error::CliError>
 pub fn laterite_ags4_core::transport::pack(&std::path::Path, &std::path::Path, i32) -> core::result::Result<laterite_transport::PackStats, laterite_ags4_core::error::CliError>

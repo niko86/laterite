@@ -2191,7 +2191,7 @@ dependencies = [
 
 [[package]]
 name = "laterite-ags4-core"
-version = "0.17.5"
+version = "0.18.0"
 dependencies = [
  "criterion",
  "laterite-ags4-parse",
@@ -2259,7 +2259,7 @@ dependencies = [
 
 [[package]]
 name = "laterite-ags4-excel"
-version = "0.15.4"
+version = "0.16.0"
 dependencies = [
  "calamine",
  "laterite-ags4-core",
@@ -2357,7 +2357,7 @@ dependencies = [
 
 [[package]]
 name = "laterite-ags4-trust"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "criterion",
  "laterite-ags4-core",
@@ -2530,7 +2530,7 @@ dependencies = [
 
 [[package]]
 name = "laterite-transport"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "age",
  "thiserror 2.0.21",

@@ -97,6 +97,10 @@
       },
       {
         "text": "**Python `read(xn=\"numeric\")` gives null for an `XN` cell that is not a finite number.** `nan`, `inf`, `infinity` and a literal too large to hold read as null, like `NP` or any other text in the cell, and as `u=\"numeric\"` now reads them. They used to read as a float NaN or infinity. `save()` still writes the cell as the file had it."
+      },
+      {
+        "text": "**Breaking:** the library refuses a zstd level zstd does not have. `pack`, `pack_bytes`, `lock` and `lock_bytes` given a level above 22 used to pack at 22 and return normally, in Python (`laterite.transport`), Node (`transport`) and Rust (`laterite::transport` and the `laterite-transport` crate). They now fail and write nothing, with the error each surface already gave for a `log_n` out of range: a `RuntimeError` in Python, an `Error` in Node, `ErrorKind::Other` in `laterite::transport` and `TransportError::Zstd` in `laterite-transport`. Every level zstd has still works: 1 to 22, `0` for zstd's own default, and a negative level. `laterite-transport` adds `level_range()` and `LOG_N_RANGE`, and the three `lat` launchers read their `--level` and `--log-n` ranges from them instead of each carrying a copy. Code that passes a level above 22 needs one inside the range (#1287).",
+        "breaking": true
       }
     ],
     "deprecated": [],
@@ -136,10 +140,13 @@
         "text": "**The wheel's `lat validate --index` runs the full check when the certificate cannot be used.** A certificate path that does not exist, or a file that is not a certificate, ended in a Python traceback and exit 1. Both now print a `note: --index not used` line to stderr and validate the file, so the exit code is the file's own, as on the Rust binary and the Node `lat`. A missing file given together with `--index` was a traceback too and now exits 3 (#1283)."
       },
       {
-        "text": "**The wheel's `lat lock --log-n` refuses a value outside 0 to 255 with exit 5.** `--log-n 300` and `--log-n -1` exited 6 with a conversion message. They now exit 5 with a message naming the flag, as on the other two launchers. A work factor that parses but scrypt cannot use still exits 6 (#1283)."
+        "text": "**The wheel's `lat lock --log-n 300` and `--log-n -1` exit 5.** They exited 6 with a conversion message. They now exit 5 with a message naming the flag, as on the other two launchers (#1283)."
       },
       {
         "text": "**Python `read(index=)` and `validate(index=)` raise an `Ags4Error` for a file that is not a certificate.** It was a bare `ValueError`, the one failure of `index=` that `except Ags4Error` missed. The error is still a `ValueError` too, so code that caught that keeps working, and its exit code is 6. A certificate that cannot be read is still the builtin `FileNotFoundError`, and its message now says it was the certificate and names the path (#1283)."
+      },
+      {
+        "text": "**`lat lock --log-n` exits 5 for any value outside 1 to 20.** `--log-n 0` and `--log-n 21` to `255` exited 6 with an scrypt message, while `256` and above exited 5. Every value outside the usable range now exits 5 with a message naming the flag, before a passphrase is asked for, on the Rust binary, the wheel's `lat` and the Node `lat`. The guide states the range (#1287)."
       }
     ],
     "security": []

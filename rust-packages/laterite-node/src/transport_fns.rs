@@ -45,8 +45,41 @@ fn napi_err(e: &TransportError) -> Error {
     Error::from_reason(e.to_string())
 }
 
+/// The lowest and highest value a transport argument takes, both inclusive.
+#[allow(dead_code)]
+#[napi(object)]
+pub struct TransportRange {
+    pub lo: i32,
+    pub hi: i32,
+}
+
+/// The zstd levels the transport calls accept. Exposed so the launcher's
+/// `--level` asks the crate that refuses the level rather than carry the two
+/// numbers by hand, as `typeClashModes` does for its flag.
+#[allow(dead_code)]
+#[napi]
+#[must_use]
+pub fn transport_level_range() -> TransportRange {
+    let (lo, hi) = laterite_transport::level_range().into_inner();
+    TransportRange { lo, hi }
+}
+
+/// The scrypt work factors a lock accepts. For the launcher's `--log-n`, for
+/// the same reason as `transportLevelRange`.
+#[allow(dead_code)]
+#[napi]
+#[must_use]
+pub fn transport_log_n_range() -> TransportRange {
+    let (lo, hi) = laterite_transport::LOG_N_RANGE.into_inner();
+    TransportRange {
+        lo: i32::from(lo),
+        hi: i32::from(hi),
+    }
+}
+
 /// zstd-compress `src` → `dest`. `level` is 1–22 (default 9, the AGS sweet spot);
-/// `0` is zstd's own default, a negative level is faster and compresses less.
+/// `0` is zstd's own default, a negative level is faster and compresses less. A
+/// level zstd does not have is an error.
 #[allow(dead_code)]
 #[napi]
 #[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
@@ -75,6 +108,7 @@ pub fn transport_unpack(src: String, dest: String) -> Result<UnpackStats> {
 
 /// zstd-compress, then age-encrypt with `password` → `dest`. Compress-then-
 /// encrypt is load-bearing: zstd needs low-entropy input; ciphertext is random.
+/// `level` as for `transport_pack`; `log_n` must be 1–20.
 #[allow(dead_code)]
 #[napi]
 #[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
@@ -123,8 +157,8 @@ pub fn transport_unlock(src: String, dest: String, password: String) -> Result<U
 // the file API and `pyrage`/the browser. `Uint8Array` in, `Buffer` out (the
 // napi bytes-in/bytes-out convention used across this crate).
 
-/// zstd-compress `data` in memory → bytes. `level` is 1–22 (default 9); `0` and
-/// negative levels as for `transport_pack`.
+/// zstd-compress `data` in memory → bytes. `level` is 1–22 (default 9); `0`,
+/// negative and out-of-range levels as for `transport_pack`.
 #[allow(dead_code)]
 #[napi]
 #[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
@@ -144,8 +178,8 @@ pub fn transport_unpack_bytes(data: Uint8Array) -> Result<Buffer> {
 }
 
 /// zstd-compress, then age-encrypt `data` with `password` in memory → bytes —
-/// no plaintext on disk. `level` is 1–22 (default 9); `0` and negative levels as
-/// for `transport_pack`.
+/// no plaintext on disk. `level` is 1–22 (default 9); `0`, negative and
+/// out-of-range levels as for `transport_pack`. `log_n` must be 1–20.
 #[allow(dead_code)]
 #[napi]
 #[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input

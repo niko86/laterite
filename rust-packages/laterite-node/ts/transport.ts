@@ -27,6 +27,7 @@ export type { PackStats, UnpackStats };
  * data — higher levels buy minutes, not bytes). `0` is zstd's own default; a
  * negative level is faster and compresses less.
  * @returns The output size, compression ratio vs source, and elapsed seconds.
+ * @throws If `level` is one zstd does not have.
  */
 export function pack(src: string, dest: string, level?: number): PackStats {
   return transportPack(src, dest, level);
@@ -57,6 +58,7 @@ export function unpack(src: string, dest: string): UnpackStats {
  * @param logN - scrypt work factor (`log2(N)`); omit for the pinned default (18,
  *   openable everywhere). Lower is faster but weaker; must be `1..=20`.
  * @returns The output size, compression ratio vs source, and elapsed seconds.
+ * @throws If `level` is one zstd does not have, or `logN` is out of range.
  */
 export function lock(
   src: string,
@@ -104,6 +106,7 @@ export function unlock(
  * @param level - zstd level 1–22 (default 9); `0` and negative levels as for
  *   {@link pack}.
  * @returns The compressed bytes.
+ * @throws If `level` is one zstd does not have.
  */
 export function packBytes(data: Uint8Array, level?: number): Buffer {
   return transportPackBytes(data, level);
@@ -134,6 +137,7 @@ export function unpackBytes(data: Uint8Array): Buffer {
  * @param logN - scrypt work factor (`log2(N)`); omit for the pinned default (18).
  *   Lower is faster but weaker; must be `1..=20`.
  * @returns The sealed bytes.
+ * @throws If `level` is one zstd does not have, or `logN` is out of range.
  */
 export function lockBytes(
   data: Uint8Array,

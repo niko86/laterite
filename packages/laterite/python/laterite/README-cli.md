@@ -235,7 +235,8 @@ report (certify / pack / unpack / lock / unlock / excel) reject them.
                                           and compresses less
     unpack <in> <out>
     lock <in> <out> [--level N] [--log-n N] [--password-file <path>]
-                     scrypt work factor log2(N) default 18 (the interop tier)
+                     scrypt work factor log2(N), 1–20, default 18 (the
+                     interop tier)
     unlock <in> <out> [--password-file <path>]
 
 ## excel <in> <out>

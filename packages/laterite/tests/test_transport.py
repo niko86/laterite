@@ -133,6 +133,30 @@ def test_lock_rejects_out_of_range_log_n(bad: int) -> None:
         transport.lock_bytes(_AGS, password="pw", log_n=bad)
 
 
+@pytest.mark.parametrize("bad", [23, 999, -131073])
+def test_a_level_zstd_does_not_have_is_refused(
+    bad: int, ags_file: Path, tmp_path: Path
+) -> None:
+    # zstd clamps a level outside its range, so `level=999` packed at 22 and
+    # returned normally. The guard lives once in Rust (pack_bytes), so all four
+    # calls with a `level` inherit it, and it is the error class `log_n` uses.
+    out = tmp_path / "never"
+    with pytest.raises(RuntimeError, match=f"zstd level: .*got {bad}"):
+        transport.pack_bytes(_AGS, level=bad)
+    with pytest.raises(RuntimeError, match="zstd level"):
+        transport.lock_bytes(_AGS, password="pw", level=bad, log_n=_TEST_LOG_N)
+    with pytest.raises(RuntimeError, match="zstd level"):
+        transport.pack(ags_file, level=bad, dest=out)
+    with pytest.raises(RuntimeError, match="zstd level"):
+        transport.lock(ags_file, password="pw", level=bad, log_n=_TEST_LOG_N, dest=out)
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("level", [22, 0, -1, -131072])
+def test_every_level_zstd_has_still_packs(level: int) -> None:
+    assert transport.unpack_bytes(transport.pack_bytes(_AGS, level=level)) == _AGS
+
+
 # --- in-memory (bytes) forms ------------------------------------------------
 
 

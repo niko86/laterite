@@ -1262,6 +1262,44 @@ fn pack_and_lock_refuse_a_level_zstd_does_not_have() {
 }
 
 #[test]
+fn lock_refuses_a_log_n_scrypt_cannot_use_as_an_invalid_value() {
+    // 0 and 21 to 255 fit the byte `--log-n` is held in, so they parsed and the
+    // library refused them as a schema error (exit 6), while 256 was an invalid
+    // value (exit 5): one bad flag, two exit codes. Every value outside the
+    // usable range is an invalid value now, and nothing is written.
+    let dir = scratch();
+    let src = fixture("clean_minimal.ags");
+    let pw = pw_file(&dir, "pw.txt", "hunter2");
+    for log_n in ["0", "21", "255", "256", "-1", "abc"] {
+        let flag = format!("--log-n={log_n}");
+        let locked = dir.join(format!("bad-{log_n}.age"));
+        let l = lat([
+            "lock",
+            src.to_str().unwrap(),
+            locked.to_str().unwrap(),
+            "--password-file",
+            pw.to_str().unwrap(),
+            flag.as_str(),
+        ]);
+        assert_eq!(l.status.code(), Some(5), "lock {flag}: {}", stderr(&l));
+        assert!(stderr(&l).contains("--log-n"), "{}", stderr(&l));
+        assert!(!locked.exists(), "lock {flag} wrote a file");
+    }
+    // The bottom of the range is a work factor. (So is the top, at a cost in
+    // memory no test should pay.)
+    let locked = dir.join("ok-1.age");
+    let l = lat([
+        "lock",
+        src.to_str().unwrap(),
+        locked.to_str().unwrap(),
+        "--password-file",
+        pw.to_str().unwrap(),
+        "--log-n=1",
+    ]);
+    assert_eq!(l.status.code(), Some(0), "stderr: {}", stderr(&l));
+}
+
+#[test]
 fn lock_then_unlock_round_trips_with_a_passphrase() {
     // The age passphrase envelope: unlock(lock(x, pw), pw) == x. --log-n 2 keeps
     // the scrypt KDF fast for the test (18 is the shipped default).

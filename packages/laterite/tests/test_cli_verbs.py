@@ -400,13 +400,15 @@ def test_lock_refuses_a_level_zstd_does_not_have(capsys: Any, tmp_path: Any) -> 
     assert not out.exists()
 
 
-@pytest.mark.parametrize("log_n", ["abc", "1.5", "-1", "256", "300", ""])
-def test_lock_refuses_a_log_n_the_binary_cannot_parse(
+@pytest.mark.parametrize(
+    "log_n", ["abc", "1.5", "-1", "256", "300", "", "0", "21", "255"]
+)
+def test_lock_refuses_a_log_n_outside_the_usable_range(
     capsys: Any, tmp_path: Any, monkeypatch: Any, log_n: str
 ) -> None:
-    """Refused as an argument (exit 5), before a passphrase is asked for — the binary
-    holds `--log-n` in a byte. A work factor that parses and scrypt cannot use is the
-    library's to refuse, as a schema error, identically on every launcher."""
+    """Refused as an argument (exit 5), before a passphrase is asked for. That
+    includes a whole number scrypt cannot use (0, 21 to 255): those reached the
+    library and exited 6, so one bad flag had two exit codes."""
     monkeypatch.delenv("LAT_TRANSPORT_PASSWORD", raising=False)
     out = tmp_path / "o.age"
     code, _, err = _run(capsys, "lock", str(_CLEAN), str(out), f"--log-n={log_n}")

@@ -106,7 +106,8 @@ def pack(
 
     Raises:
         TypeError: If ``src`` is not a path-like (e.g. an ``Ags4File``).
-        RuntimeError: If the underlying zstd operation fails.
+        RuntimeError: If ``level`` is one zstd does not have, or the underlying
+            zstd operation fails.
     """
     src_path = _src_path(src, fn="pack")
     out = Path(dest) if dest is not None else _default_pack_out(src_path)
@@ -175,8 +176,8 @@ def lock(
 
     Raises:
         TypeError: If ``src`` is not a path-like.
-        RuntimeError: If the underlying zstd or age operation fails, or ``log_n``
-            is outside ``1..=20``.
+        RuntimeError: If the underlying zstd or age operation fails, ``level``
+            is one zstd does not have, or ``log_n`` is outside ``1..=20``.
     """
     src_path = _src_path(src, fn="lock")
     out = Path(dest) if dest is not None else _default_lock_out(src_path)
@@ -240,7 +241,8 @@ def pack_bytes(data: bytes, *, level: int = 9) -> bytes:
         The compressed bytes.
 
     Raises:
-        RuntimeError: If the underlying zstd operation fails.
+        RuntimeError: If ``level`` is one zstd does not have, or the underlying
+            zstd operation fails.
     """
     return _native.transport_pack_bytes(data, level)
 
@@ -285,8 +287,8 @@ def lock_bytes(
         The sealed bytes.
 
     Raises:
-        RuntimeError: If the underlying zstd or age operation fails, or ``log_n``
-            is outside ``1..=20``.
+        RuntimeError: If the underlying zstd or age operation fails, ``level``
+            is one zstd does not have, or ``log_n`` is outside ``1..=20``.
     """
     return _native.transport_lock_bytes(data, password, level, log_n)
 

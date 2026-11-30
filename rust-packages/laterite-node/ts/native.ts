@@ -46,6 +46,8 @@ export {
   transportUnpackBytes,
   transportLockBytes,
   transportUnlockBytes,
+  transportLevelRange,
+  transportLogNRange,
   ags4ToExcel,
   excelToAgs4,
   ags4BytesToXlsx,

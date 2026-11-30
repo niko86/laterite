@@ -586,29 +586,50 @@ export interface TranInput {
 }
 
 /**
+ * The zstd levels the transport calls accept. Exposed so the launcher's
+ * `--level` asks the crate that refuses the level rather than carry the two
+ * numbers by hand, as `typeClashModes` does for its flag.
+ */
+export declare function transportLevelRange(): TransportRange
+
+/**
  * zstd-compress, then age-encrypt with `password` → `dest`. Compress-then-
  * encrypt is load-bearing: zstd needs low-entropy input; ciphertext is random.
+ * `level` as for `transport_pack`; `log_n` must be 1–20.
  */
 export declare function transportLock(src: string, dest: string, password: string, level?: number | undefined | null, logN?: number | undefined | null): PackStats
 
 /**
  * zstd-compress, then age-encrypt `data` with `password` in memory → bytes —
- * no plaintext on disk. `level` is 1–22 (default 9); `0` and negative levels as
- * for `transport_pack`.
+ * no plaintext on disk. `level` is 1–22 (default 9); `0`, negative and
+ * out-of-range levels as for `transport_pack`. `log_n` must be 1–20.
  */
 export declare function transportLockBytes(data: Uint8Array, password: string, level?: number | undefined | null, logN?: number | undefined | null): Buffer
 
 /**
+ * The scrypt work factors a lock accepts. For the launcher's `--log-n`, for
+ * the same reason as `transportLevelRange`.
+ */
+export declare function transportLogNRange(): TransportRange
+
+/**
  * zstd-compress `src` → `dest`. `level` is 1–22 (default 9, the AGS sweet spot);
- * `0` is zstd's own default, a negative level is faster and compresses less.
+ * `0` is zstd's own default, a negative level is faster and compresses less. A
+ * level zstd does not have is an error.
  */
 export declare function transportPack(src: string, dest: string, level?: number | undefined | null): PackStats
 
 /**
- * zstd-compress `data` in memory → bytes. `level` is 1–22 (default 9); `0` and
- * negative levels as for `transport_pack`.
+ * zstd-compress `data` in memory → bytes. `level` is 1–22 (default 9); `0`,
+ * negative and out-of-range levels as for `transport_pack`.
  */
 export declare function transportPackBytes(data: Uint8Array, level?: number | undefined | null): Buffer
+
+/** The lowest and highest value a transport argument takes, both inclusive. */
+export interface TransportRange {
+  lo: number
+  hi: number
+}
 
 /**
  * age-decrypt with `password`, then zstd-decompress → `dest`. Wrong passphrase

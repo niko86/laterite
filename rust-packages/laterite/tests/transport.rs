@@ -273,6 +273,45 @@ fn the_level_knob_changes_the_output() {
 }
 
 #[test]
+fn a_level_zstd_does_not_have_is_an_error_not_a_clamped_success() {
+    // 999 used to pack at zstd's highest level and return Ok. Every builder with
+    // a `level` knob refuses it now, and says which value it was given.
+    let src = tmp("level.ags");
+    let dest = tmp("level.out");
+    fs::write(&src, payload()).unwrap();
+
+    let errs = [
+        transport::pack(&src, &dest).level(999).run().unwrap_err(),
+        transport::pack_bytes(payload())
+            .level(999)
+            .run()
+            .unwrap_err(),
+        transport::lock(&src, &dest, "pw")
+            .level(999)
+            .work_factor(FAST)
+            .run()
+            .unwrap_err(),
+        transport::lock_bytes(payload(), "pw")
+            .level(999)
+            .work_factor(FAST)
+            .run()
+            .unwrap_err(),
+    ];
+    for err in errs {
+        assert_eq!(err.kind_str(), "error");
+        // `{:#}` appends the engine's own words, which carry the value.
+        assert!(format!("{err:#}").contains("999"), "{err:#}");
+    }
+    assert!(!dest.exists(), "a refused level wrote a file");
+
+    // zstd's own default and its fast levels are levels it has.
+    for level in [0, -1] {
+        let packed = transport::pack_bytes(payload()).level(level).run().unwrap();
+        assert_eq!(transport::unpack_bytes(&packed).unwrap(), payload());
+    }
+}
+
+#[test]
 fn a_passphrase_never_appears_in_a_debug_rendering() {
     // The failure this prevents is a leaked credential in a log line, which no
     // round-trip test would ever notice. Both password-carrying builders, and
