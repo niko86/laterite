@@ -163,7 +163,10 @@ def test_each_note_appears_once_per_column_and_never_on_a_clean_one():
     assert notes(["2009-02-18", "", "2010-12-25"]) == []
     (a,) = notes(["18/02/2009", "25/12/2010"])
     assert a.startswith("LOCA.LOCA_STAR: all 2 values are written as dd/mm/yyyy")
-    assert 'on_date_mismatch="unit"' in a
+    # In words, not one surface's spelling: Node, the CLI and the browser show
+    # this text too.
+    assert 'the date-mismatch option set to "unit"' in a
+    assert "on_date_mismatch" not in a
     (b,) = notes(["05/06/2009", "18/02/2010"])
     assert "day and month cannot be told apart in 1 of them" in b
     (c,) = notes(["2009-02-18", "18/02/2009", "2009-18-02"])
