@@ -1,0 +1,82 @@
+# Known differences between surfaces
+
+The surfaces report the same findings, and the three `lat` launchers share their
+verbs, flags, exit codes and machine output. See [Cross-surface
+parity](../concepts/cross-surface-parity.md) for how that is checked.
+
+A few things still differ. They are listed here, each with an example and what to
+do instead.
+
+## At the shell
+
+The three launchers are the native binary, the Python `lat` and the Node `lat`.
+See [CLI: one tool, three launchers](../surfaces/cli.md).
+
+### An unknown flag or a missing operand is worded three ways
+
+Every `lat` refuses the command line and exits `5`. Each prints its own message.
+
+Example: `lat validate delivery.ags --bogus`
+
+| Launcher | Message                                        |
+| -------- | ---------------------------------------------- |
+| Binary   | `error: unexpected argument '--bogus' found`   |
+| Python   | `error: unexpected argument '--bogus'`         |
+| Node     | ``error: `validate` does not accept --bogus`` |
+
+A missing operand is the same. `lat pack delivery.ags` exits `5` on all three, in
+three sets of words.
+
+**Do this instead:** test the exit code, not the text. `5` always means bad
+arguments.
+
+A refused flag *value* is not on this list. A value that is not a number, is out
+of range, is not one of the modes a flag takes, or is missing or empty gets the
+same message from every launcher.
+
+### Two mistakes in one command line
+
+Each `lat` reports one mistake and stops. With two mistakes, it may not be the
+same one. The exit code is `5` either way.
+
+Example: `lat merge a.ags b.ags --out m.ags --dict-version 9.9 --on-type-clash bogus`
+
+The binary reports the `--on-type-clash` value. The Python `lat` and the Node `lat`
+report the `--dict-version` value.
+
+**Do this instead:** fix the mistake that is reported and run the command again.
+
+### A certificate that is there but cannot be read
+
+`lat validate --index` takes a certificate. When the path exists but cannot be
+read, every `lat` prints a note and runs the full check. The exit code is the
+file's own. The reason inside the note is the operating system's text, and each
+launcher passes it on in its own form.
+
+Example: `lat validate delivery.ags --index certs/`, where `certs/` is a directory.
+
+| Launcher | Reason in the note                              |
+| -------- | ----------------------------------------------- |
+| Binary   | `Is a directory (os error 21)`                  |
+| Python   | `Is a directory`                                |
+| Node     | `EISDIR: illegal operation on a directory, read` |
+
+A file you have no permission to read differs in the same way.
+
+**Do this instead:** match on the start of the line, `note: --index not used`. Do
+not match on the reason.
+
+A certificate that does not exist reads `not found` on all three.
+
+## In code
+
+### Several SQL statements in one `sql()` call
+
+Python and Node both run every statement. Python returns the result of the last
+one. Node returns the result of the first.
+
+Example: `ags.sql("SELECT 1 AS a; SELECT 2 AS b")` gives `2` in Python and `1` in
+Node.
+
+**Do this instead:** send one statement per call. The result is then the same on
+both. See [SQL across groups](../cookbook/sql-across-groups.md).

@@ -1629,6 +1629,70 @@ fn a_refused_flag_value_reads_as_the_other_two_launchers_print_it() {
     );
 }
 
+#[test]
+fn a_mode_outside_its_set_and_an_empty_value_read_as_the_other_two_print_them() {
+    // The same reference, for the refusals the wheel's `lat` and the Node `lat`
+    // took up next: a value outside a closed set, clap's suggestion for a near
+    // miss, and the empty value clap counts as none supplied. Empty text is a
+    // value to clap, so `--dict-version=` runs.
+    let dir = scratch();
+    let src = fixture("clean_minimal.ags");
+    let out = dir.join("never.ags");
+    let tip = "\n\nFor more information, try '--help'.\n";
+    let merge = |flag: &str| {
+        lat([
+            "merge",
+            src.to_str().unwrap(),
+            src.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            flag,
+        ])
+    };
+    for (flag, text) in [
+        (
+            "--on-type-clash=bogus",
+            "error: invalid value 'bogus' for '--on-type-clash <MODE>'\n  \
+             [possible values: error, promote, coerce, widen, round]",
+        ),
+        (
+            "--on-type-clash=erro",
+            "error: invalid value 'erro' for '--on-type-clash <MODE>'\n  \
+             [possible values: error, promote, coerce, widen, round]\n\n  \
+             tip: a similar value exists: 'error'",
+        ),
+        (
+            "--row-order=",
+            "error: a value is required for '--row-order <ORDER>' but none was supplied\n  \
+             [possible values: input, key]",
+        ),
+        (
+            "--recode=",
+            "error: a value is required for '--recode <PATH>' but none was supplied",
+        ),
+    ] {
+        let o = merge(flag);
+        assert_eq!(o.status.code(), Some(5), "{flag}: {}", stderr(&o));
+        assert_eq!(stderr(&o), format!("{text}{tip}"), "{flag}");
+        assert!(!out.exists(), "{flag}: nothing is written");
+    }
+    let o = lat(["validate", src.to_str().unwrap(), "--index="]);
+    assert_eq!(o.status.code(), Some(5), "{}", stderr(&o));
+    assert_eq!(
+        stderr(&o),
+        format!("error: a value is required for '--index <PATH>' but none was supplied{tip}")
+    );
+    let o = lat(["validate", src.to_str().unwrap(), "--dict-version="]);
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    let o = lat(["validate", src.to_str().unwrap(), "--dict-version=bogus"]);
+    assert_eq!(o.status.code(), Some(5), "{}", stderr(&o));
+    assert!(
+        stderr(&o).starts_with("error: --dict-version: unknown edition \"bogus\"; expected auto|"),
+        "{}",
+        stderr(&o)
+    );
+}
+
 // --- dict / encoding (shared flag folding: commands/common.rs) ---------------
 
 /// The `--dict` overlay changes the verdict, and a forced base (`--dict-version`)

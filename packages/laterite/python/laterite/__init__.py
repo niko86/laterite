@@ -1045,9 +1045,10 @@ class Ags4File:
         statement's result depends on this narrowing.
 
         Every group that can be a table, that is. One that cannot (see
-        ``_arrow_table``) must not stop a statement that never names it, so
-        that fallback leaves it out; ``_sql`` answers a statement that does
-        name it. A group named outright is refused here, by ``_register``."""
+        ``_arrow_table``) is left out either way, named or not: it must not
+        stop a statement that never names it, and naming it is not yet reading
+        it (``CREATE TABLE LOCA AS …`` makes a table of the caller's own under
+        the free name). ``_sql`` answers a statement that does read it."""
         import duckdb
 
         try:
@@ -1055,12 +1056,9 @@ class Ags4File:
         except duckdb.Error:
             names = set()
         codes = [c for c in self._p["group_order"] if c.casefold() in names]
-        if not codes:
-            for code in self._p["group_order"]:
-                if self._refusal(code) is None:
-                    self._register(code)
-        for code in codes:
-            self._register(code)
+        for code in codes or self._p["group_order"]:
+            if self._refusal(code) is None:
+                self._register(code)
 
     def _sql(self, query: str, params: list | None = None) -> duckdb.DuckDBPyRelation:
         """``query`` on the engine, for a statement ``_register_referenced``
@@ -1175,9 +1173,11 @@ class Ags4File:
         every group).
 
         A group that cannot be a table (see [`table`][laterite.Ags4File.table])
-        is never loaded: a statement naming it raises
+        is never loaded: a statement reading it raises
         [`Ags4Error`][laterite.Ags4Error], and a statement naming only the
-        other groups runs."""
+        other groups runs. Its name is free in the engine, so
+        ``CREATE TABLE LOCA AS …`` makes a table of your own that later
+        statements read."""
         self._register_referenced(query)
         return self._sql(query)
 
@@ -2675,7 +2675,9 @@ def to_excel(
 
     A file holding a group whose HEADING row names one heading twice is not
     written: this raises the [`Ags4Error`][laterite.Ags4Error] that
-    [`Ags4File.table`][laterite.Ags4File.table] raises for that group."""
+    [`Ags4File.table`][laterite.Ags4File.table] raises for that group. A path
+    that cannot be opened raises the ``FileNotFoundError``
+    [`read`][laterite.read] raises for it, and nothing is written."""
     if isinstance(source, Ags4File):
         return source.to_excel(output, groups=groups)
     p, txt, raw = _resolve_source(source, path=path, text=text, data=data)
@@ -2692,7 +2694,11 @@ def to_excel(
             # every other accessor names it.
             try:
                 refusal = read(path=p)._file_refusal()
-            except (Ags4Error, OSError):
+            except OSError as unreadable:
+                # A path that cannot be opened is what `read` says it is, not
+                # the converter's "schema error … No such file".
+                raise unreadable from None
+            except Ags4Error:
                 # Not a file this surface reads at all: the first error stands.
                 refusal = None
             if refusal is not None:
@@ -2752,7 +2758,10 @@ def from_excel(
     ``output=None`` (default), returns a parsed [`Ags4File`][laterite.Ags4File] read straight from
     the conversion. ``format_numeric_columns`` (default ``True``) re-formats DATA
     cells to their column's TYPE precision so floats from XLSX keep trailing zeros;
-    ``backend`` / ``xn`` / ``u`` apply only to the returned-handle form."""
+    ``backend`` / ``xn`` / ``u`` apply only to the returned-handle form.
+
+    A workbook path that cannot be opened raises the ``FileNotFoundError``
+    [`read`][laterite.read] raises for such a path, and nothing is written."""
     fmt = bool(format_numeric_columns)
     if isinstance(source, (bytes, bytearray, memoryview)):
         # XLSX bytes → AGS4 bytes, in memory (no temp file at either end).
@@ -2764,14 +2773,27 @@ def from_excel(
             return stats
         return read(data=ags, backend=backend, xn=xn, u=u)
     src = os.fspath(source)
-    if output is not None:
-        return _excel_convert(_native.excel_to_ags4, src, os.fspath(output), fmt)
     import tempfile
 
-    with tempfile.TemporaryDirectory() as d:
-        tmp = Path(d) / "_from_excel.ags"
-        _excel_convert(_native.excel_to_ags4, src, str(tmp), fmt)
-        raw = tmp.read_bytes()
+    try:
+        if output is not None:
+            return _excel_convert(_native.excel_to_ags4, src, os.fspath(output), fmt)
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d) / "_from_excel.ags"
+            _excel_convert(_native.excel_to_ags4, src, str(tmp), fmt)
+            raw = tmp.read_bytes()
+    except RuntimeError:
+        # The converter words a workbook it cannot open as a schema error. Asked
+        # of `read`, the same path is the error `read` raises for one it cannot
+        # open; a workbook that is there is no AGS4 file, and the first error
+        # stands.
+        try:
+            read(path=src)
+        except OSError as unreadable:
+            raise unreadable from None
+        except (Ags4Error, ValueError):
+            pass
+        raise
     # Read from bytes (not the now-deleted temp path) so the handle is self-contained
     # — its `.validate()` / `.certify()` don't depend on a vanished file.
     return read(data=raw, backend=backend, xn=xn, u=u)

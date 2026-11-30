@@ -16,6 +16,7 @@ import {
   copyFileSync,
   existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
@@ -705,6 +706,181 @@ describe("cli (in-process): a refused flag value, in the binary's words", () => 
     expect(runCli(["validate", "--dict-version"]).stderr).toBe(
       `error: a value is required for '--dict-version <V>' but none was supplied${TIP}`,
     );
+  });
+
+  // ---- a value outside a closed set, and an empty value (#1296) -------------
+  // Exit 5 on all three already, in three sets of words; an empty value was
+  // worse, read as the flag being absent.
+
+  // Every flag with a closed set, and the set in the order the binary lists it.
+  const CLOSED_SETS: [string, string, string][] = [
+    ["fix", "--on-code-case", "keep, standard"],
+    ["fix", "--on-date-mismatch", "values, unit"],
+    ["merge", "--dict-rows", "keep, prune"],
+    ["merge", "--on-code-case", "keep, standard"],
+    ["merge", "--on-missing-tran", "reconcile, error"],
+    ["merge", "--on-type-clash", "error, promote, coerce, widen, round"],
+    ["merge", "--row-order", "input, key"],
+  ];
+  const listedFor = (verb: string, flag: string): string | undefined =>
+    CLOSED_SETS.find(([v, f]) => v === verb && f === flag)?.[2];
+
+  /** A command line for `verb` that would run, writing only `never`. */
+  const runnable = (verb: string, never: string): string[] =>
+    verb === "fix"
+      ? ["fix", CLEAN, "--fix-out", never]
+      : ["merge", CLEAN, CLEAN, "--out", never];
+
+  it("every closed-set flag is pinned", () => {
+    // A mode flag added to the table without a row above would go unpinned.
+    // `--dict-version` carries no set there: it is text to clap.
+    const withSet = (
+      census() as {
+        verbs: { verb: string; args: { name: string; values: string[] }[] }[];
+      }
+    ).verbs.flatMap((v) =>
+      v.args.filter((a) => a.values.length > 0).map((a) => [v.verb, a.name]),
+    );
+    expect(withSet.sort()).toEqual(
+      CLOSED_SETS.map(([verb, flag]) => [verb, flag]).sort(),
+    );
+  });
+
+  describe.each(["bogus", "a b", "KEEP"])("the value %j", (value) => {
+    it.each(CLOSED_SETS)("%s %s", (verb, flag, listed) => {
+      const never = join(tmp(), "never.ags");
+      const { code, stdout, stderr } = runCli([
+        ...runnable(verb, never),
+        flag,
+        value,
+      ]);
+      expect(code).toBe(5);
+      expect(stderr).toBe(
+        `error: invalid value '${value}' for '${flag} <${VALUE_NAMES[flag]}>'\n  [possible values: ${listed}]${TIP}`,
+      );
+      expect(stdout).toBe("");
+      expect(existsSync(never)).toBe(false);
+    });
+  });
+
+  // clap names the closest mode when one is close enough. The measure is its
+  // own (Jaro similarity above 0.7), so the tip appears for the same values.
+  it.each([
+    ["merge", "--on-type-clash", "erro", "error"],
+    ["merge", "--on-type-clash", "promot", "promote"],
+    ["merge", "--on-type-clash", "rond", "round"],
+    ["merge", "--on-type-clash", "coerse", "coerce"],
+    ["merge", "--on-missing-tran", "reconcil", "reconcile"],
+    ["merge", "--row-order", "keys", "key"],
+    ["merge", "--dict-rows", "prun", "prune"],
+    ["fix", "--on-code-case", "standrad", "standard"],
+    ["fix", "--on-date-mismatch", "value", "values"],
+    ["fix", "--on-date-mismatch", "units", "unit"],
+  ])(
+    "a near miss gets the binary's tip: %s %s %s",
+    (verb, flag, value, similar) => {
+      const { code, stderr } = runCli([
+        ...runnable(verb, join(tmp(), "never.ags")),
+        flag,
+        value,
+      ]);
+      expect(code).toBe(5);
+      expect(stderr).toBe(
+        `error: invalid value '${value}' for '${flag} <${VALUE_NAMES[flag]}>'\n  [possible values: ${listedFor(verb, flag)}]\n\n  tip: a similar value exists: '${similar}'${TIP}`,
+      );
+    },
+  );
+
+  // `--out=` and `--out ''`. clap refuses an empty path and an empty mode as a
+  // value not supplied, and an empty number as not a number. It takes empty
+  // text (`--encoding=`, `--tran-status=`), so those are not refused here.
+  const INTEGER_FLAGS = new Set([
+    "--level",
+    "--log-n",
+    "--max-findings-per-rule",
+  ]);
+  /** The line clap refuses an empty value of `flag` with, or `undefined`
+   *  where it takes one. */
+  const emptyRefusal = (verb: string, flag: string): string | undefined => {
+    const name = VALUE_NAMES[flag];
+    if (INTEGER_FLAGS.has(flag))
+      return `invalid value '' for '${flag} <${name}>': cannot parse integer from empty string`;
+    if (name === "PATH" || listedFor(verb, flag) !== undefined)
+      return `a value is required for '${flag} <${name}>' but none was supplied`;
+    return undefined;
+  };
+  const refusedEmpty = valueFlags.filter(
+    ([verb, flag]) => emptyRefusal(verb, flag) !== undefined,
+  );
+  const takenEmpty = valueFlags.filter(
+    ([verb, flag]) => emptyRefusal(verb, flag) === undefined,
+  );
+  describe.each([
+    ["--flag=", (flag: string) => [`${flag}=`]],
+    ["--flag ''", (flag: string) => [flag, ""]],
+  ])("an empty value, as %s", (_form, argvFor) => {
+    it.each(refusedEmpty)("%s %s is refused", (verb, flag) => {
+      // A number is read by the verb, after its operands, so it is given them.
+      const operands = INTEGER_FLAGS.has(flag)
+        ? [CLEAN, join(tmp(), "never")].slice(0, OPERANDS[verb])
+        : [];
+      const { code, stdout, stderr } = runCli([
+        verb,
+        ...operands,
+        ...argvFor(flag),
+      ]);
+      const listed = listedFor(verb, flag);
+      expect(code).toBe(5);
+      expect(stderr).toBe(
+        `error: ${emptyRefusal(verb, flag)}${listed === undefined ? "" : `\n  [possible values: ${listed}]`}${TIP}`,
+      );
+      expect(stdout).toBe("");
+    });
+
+    it.each(takenEmpty)("%s %s is a value", (verb, flag) => {
+      const { stderr } = runCli([verb, ...argvFor(flag)]);
+      expect(stderr).not.toContain("a value is required for '--");
+    });
+  });
+
+  it("an empty path is refused before the verb runs", () => {
+    // Each of these ran as if the flag were absent, or failed on the empty
+    // path it was handed.
+    const dir = tmp();
+    const src = join(dir, "clean.ags");
+    copyFileSync(CLEAN, src);
+    for (const argv of [
+      ["validate", src, "--index="],
+      ["validate", src, "--out", ""],
+      ["certify", src, "--out="],
+      ["fix", src, "--fix-out="],
+      ["read", src, "--out="],
+    ]) {
+      const { code, stdout } = runCli(argv);
+      expect([argv, code, stdout]).toEqual([argv, 5, ""]);
+    }
+    expect(readdirSync(dir)).toEqual(["clean.ags"]);
+  });
+
+  it.each(["--dict-version=", "--encoding="])(
+    "empty text is a value, as on the binary: %s",
+    (flag) => {
+      expect(runCli(["validate", CLEAN, flag]).code).toBe(0);
+    },
+  );
+
+  it("an edition is refused in the engine's words, with the flag's name in front", () => {
+    // Text to clap, so the engine refuses a bad one. `certify` exited 6 for it.
+    const editions = (census() as { editions: string[] }).editions.join("|");
+    for (const verb of ["validate", "certify", "fix"]) {
+      const { code, stderr } = runCli([verb, CLEAN, "--dict-version", "bogus"]);
+      expect(code).toBe(5);
+      expect(stderr).toBe(
+        `error: --dict-version: unknown edition "bogus"; expected auto|${editions}\n`,
+      );
+    }
+    // The engine trims, so ` 4.1 ` is an edition.
+    expect(runCli(["validate", CLEAN, "--dict-version", " 4.1 "]).code).toBe(0);
   });
 
   // Rust's integer parse takes a leading `+` and leading zeros, so the binary

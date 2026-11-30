@@ -79,6 +79,13 @@ ACCESSORS = {
     "sql, JOIN USING beside sound groups": lambda h, _: h.sql(
         "SELECT * FROM TRAN JOIN PROJ USING (PROJ_ID) JOIN LOCA ON TRUE"
     ),
+    "sql, quoted": lambda h, _: h.sql('SELECT * FROM "LOCA"'),
+    "sql, DESCRIBE": lambda h, _: h.sql("DESCRIBE LOCA"),
+    "sql, SUMMARIZE": lambda h, _: h.sql("SUMMARIZE LOCA"),
+    "sql, INSERT": lambda h, _: h.sql("INSERT INTO LOCA VALUES (1)"),
+    "sql, a table made from it": lambda h, _: h.sql(
+        "CREATE TABLE COPY AS SELECT * FROM LOCA"
+    ),
     "sql, a later statement": lambda h, _: h.sql("SELECT 1; SELECT * FROM LOCA"),
     "sql, an earlier statement": lambda h, _: h.sql("SELECT * FROM LOCA; SELECT 1"),
     "connection": lambda h, _: h.connection,
@@ -179,6 +186,31 @@ def test_a_refusal_does_not_spoil_the_handle():
         h.sql("SELECT * FROM LOCA")
 
 
+@pytest.mark.parametrize("read_options", [{}, {"xn": "numeric"}, {"u": "numeric"}])
+def test_a_table_the_caller_makes_under_the_groups_name_is_the_callers(
+    read_options, tmp_path
+):
+    """The group is not in the engine, so its name is free there, as on Node.
+    sql() refused the statement up front because it named the group, where Node
+    ran it (#1296). Only a statement the engine cannot find a table for is
+    refused."""
+    h = lat.read(text=TWICE, **read_options)
+    h.sql("CREATE TABLE LOCA AS SELECT 1 AS x")
+    assert h.sql("SELECT * FROM LOCA").fetchall() == [(1,)]
+    assert h.sql("select x from loca").fetchall() == [(1,)]
+    assert h.query("SELECT * FROM LOCA").frame().rows() == [(1,)]
+    h.sql("CREATE OR REPLACE TABLE LOCA AS SELECT 3 AS z")
+    assert h.sql("SELECT * FROM LOCA").fetchall() == [(3,)]
+    # The doors that read the group's own rows still refuse it.
+    for door in ("ags[code]", "arrow", "at", "connection", "to_duckdb"):
+        with pytest.raises(lat.Ags4Error, match=REFUSAL):
+            ACCESSORS[door](h, tmp_path)
+    h.sql("DROP TABLE LOCA")
+    # Gone from the engine, so the statement is refused again.
+    with pytest.raises(lat.Ags4Error, match=REFUSAL):
+        h.sql("SELECT * FROM LOCA")
+
+
 def test_the_engine_keeps_its_other_errors():
     """Only a table the engine lacks because the group was refused is
     laterite's to explain."""
@@ -241,9 +273,16 @@ def test_to_excel_refuses_the_file_in_the_same_words(door, tmp_path):
 
 
 def test_to_excel_keeps_the_converters_other_errors(tmp_path):
-    with pytest.raises(RuntimeError, match="laterite error") as missing:
-        lat.to_excel(tmp_path / "no-such-file.ags", tmp_path / "out.xlsx")
-    assert not isinstance(missing.value, lat.Ags4Error)
+    """A file `read()` opens and the converter refuses for another reason: a
+    DATA row with more fields than its group has headings."""
+    wide = tmp_path / "wide.ags"
+    wide.write_bytes(
+        b'"GROUP","PROJ"\r\n"HEADING","PROJ_ID"\r\n"UNIT",""\r\n"TYPE","ID"\r\n'
+        b'"DATA","P1","extra"\r\n'
+    )
+    with pytest.raises(RuntimeError, match="laterite error") as refused:
+        lat.to_excel(wide, tmp_path / "out.xlsx")
+    assert not isinstance(refused.value, lat.Ags4Error)
 
 
 def test_the_risky_fix_makes_the_file_a_workbook():

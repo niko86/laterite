@@ -118,8 +118,9 @@ one before to keep the column a number:
   column: `X` is read as "the producer did not say". The target is what
   `promote` gives the typed files, so `2DP` + `1DP` + `X` is `2DP` and
   `2DP` + `3SF` + `X` stops. Values are zero-padded, never rounded. A value
-  the pad refuses (real text, or more places than the target) is handed on as
-  written and counted in one `coerce_value_kept_verbatim` warning per column;
+  the pad refuses (real text, more places than the target, or a number not
+  written as plain digits with an optional minus sign: `+1`, `.5`, `1e3`) is
+  handed on as written and counted in one `coerce_value_kept_verbatim` warning per column;
   Rule 8 then reports it on the merged file. `U` + `X` becomes `U` with
   no cell rewritten (values that are not finite numbers are counted the same
   way). `nSF`/`nSCI` + `X` stops, for the reason `promote` never pads them.
@@ -177,13 +178,19 @@ rounding.** (A requested ABBR code rewrite, below, is merge's other rewrite.)
 f64 round-and-render (right for a Rule 8 *fix*, where rounding is the intent;
 wrong for a *widen*, and an f64 round-trip silently perturbs a value past
 2^53). `pad_decimals` returns `None` — "keep the producer's bytes verbatim" —
-for anything it cannot pad losslessly (more places than the target, or not a
-number); merge then hands that cell on byte-for-byte and raises a
+for anything it cannot pad losslessly (more places than the target, or
+anything outside its `-?\d+(\.\d*)?` grammar, which is text and also a number
+written another way: `+1`, `.5`, `1e3`); merge then hands that cell on
+byte-for-byte and raises a
 `promote_value_kept_verbatim` / `coerce_value_kept_verbatim` warning rather
 than rounding it. `round` is decimal text arithmetic in the merge crate for
 the same reason: `2.675` is not representable in binary and a float rounds it
-to `2.67`. A cell it cannot read as a decimal is kept and counted in
-`round_value_kept_verbatim`.
+to `2.67`. A cell outside the same grammar is kept and counted in
+`round_value_kept_verbatim`. The coerce and round messages say what merge
+rewrites and that everything else is kept, rather than what the kept value is:
+"not a number, or has more than 2 decimal places" was true of neither `+1` nor
+`1e3` (#1296). The promote message needed no change, since a value the pad
+refuses there was already invalid for the `nDP` its own file declared.
 
 **A kept value is written exactly as it was, whatever the emit mode (#1278).**
 Merge emits under `EmitMode::AutoFix` by default, and `AutoFix`'s Rule 8 repair

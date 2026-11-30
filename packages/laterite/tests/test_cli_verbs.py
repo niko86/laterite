@@ -597,6 +597,157 @@ def test_a_mode_flag_given_no_value_lists_its_modes_and_an_edition_does_not(
     )
 
 
+# --- a value outside a flag's closed set, and an empty value (#1296) ---------
+# Exit 5 on all three already, in three sets of words; an empty value was worse,
+# read as the flag being absent. The text is the Rust binary's, pinned in its
+# own `cli_verbs.rs` and in the Node suite too.
+
+#: Every flag with a closed set, and the set in the order the binary lists it.
+_CLOSED_SETS = [
+    ("fix", "--on-code-case", "keep, standard"),
+    ("fix", "--on-date-mismatch", "values, unit"),
+    ("merge", "--dict-rows", "keep, prune"),
+    ("merge", "--on-code-case", "keep, standard"),
+    ("merge", "--on-missing-tran", "reconcile, error"),
+    ("merge", "--on-type-clash", "error, promote, coerce, widen, round"),
+    ("merge", "--row-order", "input, key"),
+]
+
+
+def _runnable(verb: str, tmp_path: Any) -> list[str]:
+    """A command line for `verb` that would run, writing only under `tmp_path`."""
+    if verb == "fix":
+        return ["fix", str(_CLEAN), "--fix-out", str(tmp_path / "never.ags")]
+    return ["merge", str(_CLEAN), str(_CLEAN), "--out", str(tmp_path / "never.ags")]
+
+
+def test_every_closed_set_flag_is_pinned() -> None:
+    """A mode flag added to the parser without a row above would go unpinned.
+    `--dict-version` is not one: it is text to clap, refused by the engine."""
+    assert sorted((verb, flag) for verb, flag, _ in _CLOSED_SETS) == sorted(
+        (v["verb"], a["name"])
+        for v in _cli.census()["verbs"]
+        for a in v["args"]
+        if a["values"] and a["name"] != "--dict-version"
+    )
+
+
+@pytest.mark.parametrize(("verb", "flag", "listed"), _CLOSED_SETS)
+@pytest.mark.parametrize("value", ["bogus", "a b", "KEEP"])
+def test_a_value_outside_the_set_is_refused_in_the_binarys_words(
+    capsys: Any, tmp_path: Any, verb: str, flag: str, listed: str, value: str
+) -> None:
+    code, out, err = _run(capsys, *_runnable(verb, tmp_path), flag, value)
+    assert code == 5
+    assert err == (
+        f"error: invalid value '{value}' for '{flag} <{_VALUE_NAMES[flag]}>'\n"
+        f"  [possible values: {listed}]{_TIP}"
+    )
+    assert out == ""
+    assert not (tmp_path / "never.ags").exists()
+
+
+@pytest.mark.parametrize(
+    ("verb", "flag", "value", "similar"),
+    [
+        ("merge", "--on-type-clash", "erro", "error"),
+        ("merge", "--on-type-clash", "promot", "promote"),
+        ("merge", "--on-type-clash", "rond", "round"),
+        ("merge", "--on-type-clash", "coerse", "coerce"),
+        ("merge", "--on-missing-tran", "reconcil", "reconcile"),
+        ("merge", "--row-order", "keys", "key"),
+        ("merge", "--dict-rows", "prun", "prune"),
+        ("fix", "--on-code-case", "standrad", "standard"),
+        ("fix", "--on-date-mismatch", "value", "values"),
+        ("fix", "--on-date-mismatch", "units", "unit"),
+    ],
+)
+def test_a_near_miss_gets_the_binarys_tip(
+    capsys: Any, tmp_path: Any, verb: str, flag: str, value: str, similar: str
+) -> None:
+    """clap names the closest mode when one is close enough. The measure is its
+    own (Jaro similarity above 0.7), so the tip appears for the same values."""
+    listed = next(ls for v, f, ls in _CLOSED_SETS if (v, f) == (verb, flag))
+    code, _, err = _run(capsys, *_runnable(verb, tmp_path), flag, value)
+    assert code == 5
+    assert err == (
+        f"error: invalid value '{value}' for '{flag} <{_VALUE_NAMES[flag]}>'\n"
+        f"  [possible values: {listed}]\n\n"
+        f"  tip: a similar value exists: '{similar}'{_TIP}"
+    )
+
+
+_INTEGER_FLAGS = {"--level", "--log-n", "--max-findings-per-rule"}
+
+
+@pytest.mark.parametrize(("verb", "flag"), _value_flags())
+@pytest.mark.parametrize("form", ["=", " "], ids=["equals", "separate"])
+def test_an_empty_value_is_refused_where_the_binary_refuses_it(
+    capsys: Any, verb: str, flag: str, form: str
+) -> None:
+    """`--out=` and `--out ''`. clap refuses an empty path and an empty mode as a
+    value not supplied, and an empty number as not a number. It takes empty
+    text (`--encoding=`, `--tran-status=`), so those are not refused here."""
+    argv = [f"{flag}="] if form == "=" else [flag, ""]
+    code, out, err = _run(capsys, verb, *argv)
+    name = _VALUE_NAMES[flag]
+    listed = next((ls for v, f, ls in _CLOSED_SETS if (v, f) == (verb, flag)), None)
+    if flag in _INTEGER_FLAGS:
+        first = (
+            f"invalid value '' for '{flag} <{name}>': "
+            "cannot parse integer from empty string"
+        )
+    elif name == "PATH" or listed:
+        first = f"a value is required for '{flag} <{name}>' but none was supplied"
+    else:
+        assert "a value is required for '--" not in err
+        return
+    assert code == 5
+    assert err == (
+        f"error: {first}"
+        + (f"\n  [possible values: {listed}]" if listed else "")
+        + _TIP
+    )
+    assert out == ""
+
+
+def test_an_empty_path_is_refused_before_the_verb_runs(
+    capsys: Any, tmp_path: Any
+) -> None:
+    """Each of these ran as if the flag were absent and exited 0."""
+    src = tmp_path / "clean.ags"
+    shutil.copyfile(_CLEAN, src)
+    for argv in (
+        ["validate", str(src), "--index="],
+        ["validate", str(src), "--out", ""],
+        ["certify", str(src), "--out="],
+        ["fix", str(src), "--fix-out="],
+        ["read", str(src), "--out="],
+    ):
+        code, out, _ = _run(capsys, *argv)
+        assert (code, out) == (5, ""), argv
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["clean.ags"]
+
+
+@pytest.mark.parametrize("flag", ["--dict-version=", "--encoding="])
+def test_empty_text_is_a_value_as_on_the_binary(capsys: Any, flag: str) -> None:
+    """clap takes these as text and the engine reads an empty one as not given.
+    `--dict-version=` was refused here as an invalid choice."""
+    assert _run(capsys, "validate", str(_CLEAN), flag)[0] == 0
+
+
+def test_an_edition_is_read_as_the_engine_reads_it(capsys: Any) -> None:
+    """Text to clap, so the engine refuses a bad one, in its words and with the
+    flag's name in front. It also trims, so ` 4.1 ` is an edition."""
+    code, _, err = _run(capsys, "validate", str(_CLEAN), "--dict-version", "bogus")
+    assert code == 5
+    editions = "|".join(_cli.census()["editions"])
+    assert err == (
+        f'error: --dict-version: unknown edition "bogus"; expected auto|{editions}\n'
+    )
+    assert _run(capsys, "validate", str(_CLEAN), "--dict-version", " 4.1 ")[0] == 0
+
+
 @pytest.mark.parametrize("flag", ["--level=+5", "--level=007"])
 def test_pack_reads_a_level_as_the_binary_does(
     capsys: Any, tmp_path: Any, flag: str

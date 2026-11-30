@@ -1273,6 +1273,9 @@ function excelStatsOf(r: ExcelBytesResult): ExcelStats {
  * written: this throws the `Ags4Error` {@link Ags4File.table} throws for that
  * group, whichever groups are asked for. `fix({ risky: true })` renames the
  * repeat.
+ *
+ * @throws {FileNotFoundError} `source` is a path that could not be opened: the
+ *   error {@link read} throws for it. Nothing is written.
  */
 export function toExcel(
   source: string | Uint8Array,
@@ -1314,9 +1317,12 @@ function exportError(source: string | Uint8Array, e: unknown): unknown {
   let file: Ags4File;
   try {
     file = read(source);
-  } catch {
-    // Not a file this surface reads at all, so there is no group to name.
-    return e;
+  } catch (unread) {
+    // A path that cannot be opened is what `read` says it is, not the
+    // converter's "schema error … No such file" or Node's own `ENOENT`. Any
+    // other is not a file this surface reads at all, so there is no group to
+    // name.
+    return unread instanceof FileNotFoundError ? unread : e;
   }
   try {
     return file._refusal() ?? e;
@@ -1359,6 +1365,9 @@ export async function toDuckdb(
  * With `agsPath` given the AGS4 is written there and the conversion stats are
  * returned; omit `agsPath` to get the AGS4 **bytes** back — so an uploaded `.xlsx`
  * never has to touch disk.
+ *
+ * @throws {FileNotFoundError} `source` is a path that could not be opened: the
+ *   error {@link read} throws for such a path. Nothing is written.
  */
 export function fromExcel(
   source: string | Uint8Array,
@@ -1375,14 +1384,29 @@ export function fromExcel(
   agsPath?: string,
   opts: { formatNumericColumns?: boolean } = {},
 ): ExcelStats | Buffer {
-  if (typeof source === "string" && agsPath !== undefined) {
-    return excelToAgs4(source, agsPath, opts.formatNumericColumns);
+  try {
+    if (typeof source === "string" && agsPath !== undefined) {
+      return excelToAgs4(source, agsPath, opts.formatNumericColumns);
+    }
+    const xlsxBytes =
+      typeof source === "string" ? readFileSync(source) : source;
+    const r = xlsxBytesToAgs4(xlsxBytes, opts.formatNumericColumns);
+    if (agsPath === undefined) return r.bytes; // bytes-out
+    writeFileSync(agsPath, r.bytes); // bytes-in → file
+    return excelStatsOf(r);
+  } catch (e) {
+    // A workbook path that cannot be opened is the error `read` throws for
+    // such a path. Asked of `read` itself, so the two cannot come to differ; a
+    // workbook that is there is no AGS4 file, and the first error stands.
+    if (typeof source === "string") {
+      try {
+        read(source).close();
+      } catch (unread) {
+        if (unread instanceof FileNotFoundError) throw unread;
+      }
+    }
+    throw e;
   }
-  const xlsxBytes = typeof source === "string" ? readFileSync(source) : source;
-  const r = xlsxBytesToAgs4(xlsxBytes, opts.formatNumericColumns);
-  if (agsPath === undefined) return r.bytes; // bytes-out
-  writeFileSync(agsPath, r.bytes); // bytes-in → file
-  return excelStatsOf(r);
 }
 
 export { Ags4File } from "./ags4-file";

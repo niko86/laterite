@@ -19,6 +19,7 @@ every cross-surface gate still green — they all compared one hand-list to anot
 from __future__ import annotations
 
 import argparse
+import functools
 import io
 import json
 import os
@@ -224,18 +225,21 @@ def _box_table(headings: list[str], rows: list[list[str]], *, colour: bool) -> s
     return "\n".join(out) + "\n"
 
 
-def _usage_error(first_line: str, values: Iterable[str] = ()) -> NoReturn:
+def _usage_error(
+    first_line: str, values: Iterable[str] = (), similar: str | None = None
+) -> NoReturn:
     """Refuse the command line in the Rust binary's words.
 
     The three launchers agreed these cases are exit 5 and each said so in its own
     parser's voice (#1288). clap is the reference, so its line, the closed set it
-    lists under a mode flag and its closing tip are written out here. `main` turns
-    the exit into 5.
+    lists under a mode flag, the near miss it suggests and its closing tip are
+    written out here. `main` turns the exit into 5.
     """
     possible = ", ".join(values)
     print(
         f"error: {first_line}"
         + (f"\n  [possible values: {possible}]" if possible else "")
+        + (f"\n\n  tip: a similar value exists: '{similar}'" if similar else "")
         + "\n\nFor more information, try '--help'.",
         file=sys.stderr,
     )
@@ -247,12 +251,96 @@ def _shown(action: argparse.Action) -> str:
     return f"{action.option_strings[-1]} <{action.metavar or action.dest.upper()}>"
 
 
+def _jaro(a: str, b: str) -> float:
+    """Jaro similarity, computed as the `strsim` crate computes it.
+
+    clap suggests a mode by this measure, so the tip has to appear for exactly
+    the values it appears for on the binary. The arithmetic is kept in strsim's
+    order for that reason: a value sitting on the threshold must land on the
+    same side of it.
+    """
+    if not a or not b:
+        return float(not a and not b)
+    reach = max(max(len(a), len(b)) // 2 - 1, 0)
+    a_hit, b_hit = [False] * len(a), [False] * len(b)
+    matches = 0
+    for i, ch in enumerate(a):
+        for j in range(max(i - reach, 0), min(len(b), i + reach + 1)):
+            if b[j] == ch and not b_hit[j]:
+                a_hit[i] = b_hit[j] = True
+                matches += 1
+                break
+    if not matches:
+        return 0.0
+    matched_b = (ch for ch, hit in zip(b, b_hit, strict=True) if hit)
+    moved = sum(ch != next(matched_b) for ch, hit in zip(a, a_hit, strict=True) if hit)
+    return (
+        matches / len(a) + matches / len(b) + (matches - moved // 2) / matches
+    ) / 3.0
+
+
+def _similar(value: str, modes: Iterable[str]) -> str | None:
+    """The mode clap would suggest for `value`: the most similar one above its
+    threshold, the later of two equally similar."""
+    best, found = 0.7, None
+    for mode in modes:
+        score = _jaro(value, mode)
+        if score > 0.7 and score >= best:
+            best, found = score, mode
+    return found
+
+
+def _flag_value(action: argparse.Action, v: str) -> str:
+    """One flag's value as clap takes it, or its refusal in clap's words.
+
+    Three things argparse does differently. It words a value outside a closed
+    set its own way. It hands an empty value on, where clap refuses an empty
+    path or mode as a value not supplied, so `--index=` ran the verb as if the
+    flag were absent (#1296). And it holds `--dict-version` to its choices,
+    where clap takes text and the engine reads it: trimmed, empty meaning not
+    given, refused in the engine's words.
+    """
+    if action.dest == "dict_version":
+        label = v.strip()
+        if label in _DICT_CHOICES:
+            return label
+        if not label:
+            return "auto"
+        try:
+            # Asked for nothing but its refusal, which is the engine's sentence.
+            _native.registry_dictionary_json(v)
+        except ValueError as why:
+            print(f"error: --dict-version: {why}", file=sys.stderr)
+            raise SystemExit(5) from None
+        return label
+    modes = tuple(action.choices or ())
+    if not v and (modes or action.metavar == "PATH"):
+        _usage_error(
+            f"a value is required for '{_shown(action)}' but none was supplied", modes
+        )
+    if modes and v not in modes:
+        _usage_error(
+            f"invalid value '{v}' for '{_shown(action)}'", modes, _similar(v, modes)
+        )
+    return v
+
+
 class _Parser(argparse.ArgumentParser):
-    """argparse, refusing a value flag given no value as clap does.
+    """argparse, refusing a flag's value as clap does.
 
     argparse's own refusal is a usage block and `lat <verb>: error: argument
-    --out: expected one argument`. Every other refusal is still argparse's.
+    --out: expected one argument`. A refusal clap has no words for (an unknown
+    flag, a missing operand) is still argparse's.
     """
+
+    def add_argument(self, *args: Any, **kwargs: Any) -> argparse.Action:
+        action = super().add_argument(*args, **kwargs)
+        # Every text-valued flag, so one added later is read this way too. A
+        # whole-number flag is an `_Int`, which refuses in clap's words itself.
+        takes_text = action.nargs is None and not isinstance(action, _Int)
+        if action.option_strings and takes_text and action.type is None:
+            action.type = functools.partial(_flag_value, action)
+        return action
 
     def error(self, message: str) -> NoReturn:
         flag, _, why = message.removeprefix("argument ").partition(": ")

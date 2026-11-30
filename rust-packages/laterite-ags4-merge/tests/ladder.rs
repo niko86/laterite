@@ -814,6 +814,59 @@ fn a_kept_value_the_repair_could_read_is_left_alone_on_every_rung() {
     }
 }
 
+/// A kept-value message has to be true of every value it counts. `+1`, `-.5`
+/// and `1e3` are numbers with no more places than the target, so "not a
+/// number, or has more than 2 decimal places" described none of them, and "not
+/// decimal numbers" did not describe the first two. The messages say what
+/// merge rewrites instead, and that everything else is kept. What is kept and
+/// what is written are as they were.
+#[test]
+fn a_kept_value_message_is_true_of_a_number_written_another_way() {
+    for wrote in ["+1", "-.5", "1e3", "about 9", "8.555"] {
+        let r = autofix(
+            &[gl("2DP", "BH01", "12.50"), gl("X", "BH02", wrote)],
+            TypeClashMode::Coerce,
+        );
+        assert_eq!(column(&r, "LOCA_GL").1, ["12.50", wrote]);
+        assert_eq!(rule_8(&r).len(), 1, "{wrote}");
+        let w = r
+            .warnings
+            .iter()
+            .find(|w| w.kind == "coerce_value_kept_verbatim")
+            .unwrap_or_else(|| panic!("{wrote}: counted as kept"));
+        assert_eq!(
+            w.message,
+            "1 value(s) in LOCA.LOCA_GL were kept as written under the coerced TYPE 2DP. \
+             merge zero-pads a value written as plain digits, with an optional minus sign \
+             and up to 2 decimal places, and never rounds. Anything else is kept: text, more \
+             decimal places, or a number written another way, such as +1, .5 or 1e3. Rule 8 \
+             reports them on the merged file",
+            "{wrote}"
+        );
+    }
+    for wrote in ["+1.55", "-.55", "1e3", "N/A"] {
+        let r = autofix(
+            &[gl("1DP", "BH01", "12.5"), gl("2DP", "BH02", wrote)],
+            TypeClashMode::Round,
+        );
+        assert_eq!(column(&r, "LOCA_GL").1, ["12.5", wrote]);
+        assert_eq!(rule_8(&r).len(), 1, "{wrote}");
+        let w = r
+            .warnings
+            .iter()
+            .find(|w| w.kind == "round_value_kept_verbatim")
+            .unwrap_or_else(|| panic!("{wrote}: counted as kept"));
+        assert_eq!(
+            w.message,
+            "1 value(s) in LOCA.LOCA_GL could not be rounded to 1DP and were kept as written. \
+             merge rounds a value written as plain digits, with an optional minus sign and \
+             decimal places. Anything else is kept: text, or a number written another way, \
+             such as +1, .5 or 1e3. Rule 8 reports them on the merged file",
+            "{wrote}"
+        );
+    }
+}
+
 /// Only the flagged cells are spared. A second column of the same merge that
 /// nobody spoke for is still repaired, on the same row as a kept value and
 /// holding the same text.

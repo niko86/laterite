@@ -32,6 +32,7 @@ import {
   renderReadCsv,
   renderReadJson,
   resolveEncodingLabel,
+  registryDictionaryJson,
   typeClashModes,
   missingTranModes,
   dictRowsModes,
@@ -508,6 +509,97 @@ function rejectMissingValues(p: Parsed, spec: Spec): void {
   }
 }
 
+/** Jaro similarity, computed as the `strsim` crate computes it.
+ *
+ *  clap suggests a mode by this measure, so the tip has to appear for exactly
+ *  the values it appears for on the binary. The arithmetic is kept in strsim's
+ *  order for that reason: a value sitting on the threshold must land on the
+ *  same side of it. */
+function jaro(left: string, right: string): number {
+  // By code point, as Rust's `chars()` walks a string.
+  const a = Array.from(left);
+  const b = Array.from(right);
+  if (a.length === 0 || b.length === 0) return a.length === b.length ? 1 : 0;
+  const reach = Math.max(Math.floor(Math.max(a.length, b.length) / 2) - 1, 0);
+  const aHit = a.map(() => false);
+  const bHit = b.map(() => false);
+  let matches = 0;
+  for (let i = 0; i < a.length; i++) {
+    const end = Math.min(b.length, i + reach + 1);
+    for (let j = Math.max(i - reach, 0); j < end; j++) {
+      if (b[j] === a[i] && !bHit[j]) {
+        aHit[i] = bHit[j] = true;
+        matches++;
+        break;
+      }
+    }
+  }
+  if (matches === 0) return 0;
+  const matchedB = b.filter((_, j) => bHit[j]);
+  const moved = a
+    .filter((_, i) => aHit[i])
+    .filter((ch, k) => ch !== matchedB[k]).length;
+  return (
+    (matches / a.length +
+      matches / b.length +
+      (matches - Math.floor(moved / 2)) / matches) /
+    3
+  );
+}
+
+/** The mode clap would suggest for `value`: the most similar one above its
+ *  threshold, the later of two equally similar. */
+function similar(value: string, modes: readonly string[]): string | undefined {
+  let best = 0.7;
+  let found: string | undefined;
+  for (const mode of modes) {
+    const score = jaro(value, mode);
+    if (score > 0.7 && score >= best) [best, found] = [score, mode];
+  }
+  return found;
+}
+
+/** A flag's value is refused where clap refuses it, in clap's words (#1296).
+ *
+ *  Each verb used to check its own mode flags and word the refusal itself
+ *  (`--on-type-clash: unknown mode 'x'`). And an empty value went through
+ *  `str` as a string like any other, where clap refuses an empty path or mode
+ *  as a value not supplied: `--index=` ran the full check, `--out=` printed to
+ *  stdout. In the order the flags were written, as clap reads them. */
+function rejectRefusedValues(p: Parsed): void {
+  const sets = flagValueSets();
+  for (const [name, v] of Object.entries(p.flags)) {
+    if (typeof v !== "string") continue;
+    const set = sets[name];
+    const possible = set ? `\n  [possible values: ${set.join(", ")}]` : "";
+    if (v === "" && (set || VALUE_NAMES[name] === "PATH")) {
+      usageError(
+        `a value is required for '${shown(name)}' but none was supplied${possible}`,
+      );
+    }
+    if (set && !set.includes(v)) {
+      const near = similar(v, set);
+      const tip = near ? `\n\n  tip: a similar value exists: '${near}'` : "";
+      usageError(`invalid value '${v}' for '${shown(name)}'${possible}${tip}`);
+    }
+    // `--dict-version` is text to clap and the engine refuses one it does not
+    // know. Asked here so every verb names the flag and exits 5 for it, as the
+    // binary does: `certify` let the engine's error through as a 6.
+    const label = v.trim();
+    if (
+      name === "dict-version" &&
+      !["", "auto", ...nativeEditions()].includes(label)
+    ) {
+      try {
+        // Asked for nothing but its refusal, which is the engine's sentence.
+        registryDictionaryJson(v);
+      } catch (e) {
+        fail(`--dict-version: ${(e as Error).message}`, 5);
+      }
+    }
+  }
+}
+
 const note = (msg: string): void => void process.stderr.write(`${msg}\n`);
 const str = (v: string | boolean | undefined): string | undefined =>
   typeof v === "string" ? v : undefined;
@@ -818,19 +910,12 @@ function siblingFixedPath(file: string): string {
   return join(dirname(file), ext ? `${stem}.fixed${ext}` : `${stem}.fixed`);
 }
 
-// `--on-code-case`, checked against the engine's own modes (#1010). Shared by
-// `merge` and `fix` (#1024), so the two refuse a bad mode in the same words.
-function codeCaseFlag(p: Parsed): NonNullable<MergeOptions["onCodeCase"]> {
-  const caseMode = str(p.flags["on-code-case"]) ?? "keep";
-  const caseModes = codeCaseModes();
-  if (!caseModes.includes(caseMode)) {
-    fail(
-      `--on-code-case: unknown mode '${caseMode}' (${caseModes.join(", ")})`,
-      5,
-    );
-  }
-  return caseMode as NonNullable<MergeOptions["onCodeCase"]>;
-}
+/** A mode flag's value, or its default. `rejectRefusedValues` has already
+ *  checked it against the engine's own modes, which is what makes the cast to
+ *  the option's literal union true: a list from the native binding cannot
+ *  narrow a string the way a chain of literals did. */
+const mode = <T extends string>(p: Parsed, name: string, absent: T): T =>
+  (str(p.flags[name]) ?? absent) as T;
 
 // `--recode` is a JSON file, as `--dict` is: codes may hold any character,
 // so a file beats a flag syntax that would need escaping of its own. Shared by
@@ -881,18 +966,13 @@ function runFix(p: Parsed, json: boolean): number {
   const file = p.positionals[0];
   if (!file) fail("fix needs a file", 5);
   if (!existsSync(file)) fail(`${file}: not found`, 3);
-  const onCodeCase = codeCaseFlag(p);
+  const onCodeCase = mode<Required<MergeOptions>["onCodeCase"]>(
+    p,
+    "on-code-case",
+    "keep",
+  );
   const recode = readRecode(p);
-  // `--on-date-mismatch`, checked against the engine's own modes (#1241), as
-  // `--on-code-case` is.
-  const dateSide = str(p.flags["on-date-mismatch"]) ?? "values";
-  const dateSides = dateMismatchModes();
-  if (!dateSides.includes(dateSide)) {
-    fail(
-      `--on-date-mismatch: unknown mode '${dateSide}' (${dateSides.join(", ")})`,
-      5,
-    );
-  }
+  const dateSide = mode<string>(p, "on-date-mismatch", "values");
   // Native `fixFile` directly (not the library `fix()`): the `--dict` custom overlay
   // (laterite-dev#568) is a CLI flag, not a public `FixOptions` knob — mirrors the uvx launcher,
   // which likewise reaches `_native.fix_file(dict_path=…)` past the library `fix()`.
@@ -1060,53 +1140,21 @@ function runMerge(p: Parsed, json: boolean): number {
   const out = str(p.flags["out"]);
   if (!out) fail("merge needs --out <path>", 5);
 
-  const clash = str(p.flags["on-type-clash"]) ?? "error";
-  // Reject an unknown mode instead of letting it fall through as `undefined` (which
-  // would silently mean "error" — a typo'd `--on-type-clash promot` would then refuse
-  // the merge and look like a real type clash). The accepted set and the message are
-  // BOTH the engine's `TypeClashMode::ALL` (laterite-dev#555) — this was two hand-typed copies of
-  // the modes, which a fourth mode would have reached through neither.
-  const modes = typeClashModes();
-  if (!modes.includes(clash)) {
-    fail(`--on-type-clash: unknown mode '${clash}' (${modes.join(", ")})`, 5);
-  }
-  // `modes` is `string[]` (from the native binding), so `.includes()` cannot
-  // narrow `clash` to the option's literal union the way the old literal `!==`
-  // chain did. The `fail` above returns `never` for anything outside the set, so
-  // by here `clash` IS one of the modes. Cast via the EXISTING option type rather
-  // than re-typing the literal triple here — that would just re-add the hand-copy
-  // this change removes.
-  const onTypeClash = clash as NonNullable<MergeOptions["onTypeClash"]>;
-
-  // Same shape, same authority, for the same reason — see the note above.
-  const missing = str(p.flags["on-missing-tran"]) ?? "reconcile";
-  const missingModes = missingTranModes();
-  if (!missingModes.includes(missing)) {
-    fail(
-      `--on-missing-tran: unknown mode '${missing}' (${missingModes.join(", ")})`,
-      5,
-    );
-  }
-  const onMissingTran = missing as NonNullable<MergeOptions["onMissingTran"]>;
-
-  // Same shape, same authority, for `--dict-rows` (#1011).
-  const rows = str(p.flags["dict-rows"]) ?? "keep";
-  const rowsModes = dictRowsModes();
-  if (!rowsModes.includes(rows)) {
-    fail(`--dict-rows: unknown mode '${rows}' (${rowsModes.join(", ")})`, 5);
-  }
-  const dictRows = rows as NonNullable<MergeOptions["dictRows"]>;
-
-  // And for `--row-order` (#1008).
-  const order = str(p.flags["row-order"]) ?? "input";
-  const orderModes = rowOrderModes();
-  if (!orderModes.includes(order)) {
-    fail(`--row-order: unknown mode '${order}' (${orderModes.join(", ")})`, 5);
-  }
-  const rowOrder = order as NonNullable<MergeOptions["rowOrder"]>;
-
-  // And for `--on-code-case` (#1010).
-  const onCodeCase = codeCaseFlag(p);
+  // An unknown mode never reaches here as `undefined`, which would silently
+  // mean the default: a typo'd `--on-type-clash promot` would then refuse the
+  // merge and look like a real type clash. `rejectRefusedValues` refuses it
+  // against the engine's own sets (`TypeClashMode::ALL` and its siblings), so
+  // there is no copy of the modes here for a new one to miss.
+  type Modes = Required<MergeOptions>;
+  const onTypeClash = mode<Modes["onTypeClash"]>(p, "on-type-clash", "error");
+  const onMissingTran = mode<Modes["onMissingTran"]>(
+    p,
+    "on-missing-tran",
+    "reconcile",
+  );
+  const dictRows = mode<Modes["dictRows"]>(p, "dict-rows", "keep");
+  const rowOrder = mode<Modes["rowOrder"]>(p, "row-order", "input");
+  const onCodeCase = mode<Modes["onCodeCase"]>(p, "on-code-case", "keep");
   const recode = readRecode(p);
 
   let res;
@@ -1432,6 +1480,7 @@ export function main(argv: string[] = process.argv.slice(2)): number {
   if (json && ndjson) fail("--json and --ndjson are mutually exclusive", 5);
   rejectUnknownFlags(p, verb, spec);
   rejectMissingValues(p, spec);
+  rejectRefusedValues(p);
 
   if (p.positionals.length === 0 && verb === "validate" && argv.length === 0) {
     fail("a subcommand or input file is required", 5);

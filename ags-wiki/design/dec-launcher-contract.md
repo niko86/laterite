@@ -136,8 +136,28 @@ number or is out of range, and for a value flag given no value; a missing
 certificate is "not found" on all three rather than each runtime's OS error text.
 The content gate compares that first `error:` / `note:` line. The lines under it
 are layout. Not converged: a refusal clap words that the other two parsers word
-themselves (an unknown flag, a missing operand, an unknown mode), and the OS text
-for a certificate that is there but unreadable.
+themselves (an unknown flag, a missing operand), and the OS text for a
+certificate that is there but unreadable.
+
+**A value outside a closed set, and an empty value, joined them (#1296).** An
+unknown mode was the third unconverged refusal above. The wheel's `lat` and the
+Node `lat` now print clap's whole text for it: the line, the `[possible values:
+…]` list (each launcher's own list, already asked of the engine) and the
+`tip: a similar value exists` suggestion. The suggestion is clap's own measure
+(Jaro similarity above 0.7, as the `strsim` crate computes it), ported into both
+launchers so the tip appears for the same values; the content gate now compares
+the list and the tip as well as the first line, because that line is the same
+with or without them. An empty value (`--index=`, `--out ''`) is "none supplied"
+to clap for a path or a mode, and was read as the flag being absent by the other
+two, so the verb ran. Both now refuse it. Empty TEXT is a value to clap
+(`--dict-version=`, `--encoding=`, `--tran-status=`), so those run on all three;
+`--dict-version` is text to clap too, and its refusal is the engine's sentence
+behind the flag's name on every launcher. The two refusals left unconverged are
+accepted, and are written down for readers in
+`web/docs-site/docs/reference/surface-differences.md`, with one this change
+exposed: a command line with two mistakes reports whichever its parser meets
+first, so the three can name different ones. Not examined: a flag given twice,
+which clap refuses and the other two resolve to the last.
 
 ## Related
 

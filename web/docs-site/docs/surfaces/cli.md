@@ -26,6 +26,10 @@ So a table you read on this site may have different rules and spacing than the o
 `npx laterite` prints, and the columns may be ordered differently. It will not tell
 you less. Scriptable output is the part you can diff.
 
+A refused flag value is worded the same on all three. An unknown flag or a missing
+operand is not: see [Known differences between
+surfaces](../reference/surface-differences.md#at-the-shell).
+
 ## The verbs
 
 | Verb                  | What it does                                                                                                 |

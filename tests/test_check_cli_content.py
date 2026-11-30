@@ -176,17 +176,81 @@ BINARY_NOTE = (
 )
 
 
+#: A value outside a closed set: the set and the near miss are content too.
+BINARY_MODE_REFUSAL = (
+    "error: invalid value 'erro' for '--on-type-clash <MODE>'\n"
+    "  [possible values: error, promote, coerce, widen, round]\n"
+    "\n"
+    "  tip: a similar value exists: 'error'\n"
+    "\n"
+    "For more information, try '--help'.\n"
+)
+#: The wheel and npx BEFORE #1296. npx named the modes on its one line, in
+#: words of its own; neither suggested the near miss.
+UVX_MODE_REFUSAL_PRE_1296 = (
+    "usage: lat merge [--quiet] --out PATH [--on-type-clash MODE] files [files ...]\n"
+    "lat merge: error: argument --on-type-clash: invalid choice: 'erro' "
+    "(choose from error, promote, coerce, widen, round)\n"
+)
+NPX_MODE_REFUSAL_PRE_1296 = "error: --on-type-clash: unknown mode 'erro' (error, promote, coerce, widen, round)\n"
+#: `--index=`: the binary refuses it; npx BEFORE #1296 ran the full check under
+#: a note, and the wheel printed nothing and ran it too.
+BINARY_EMPTY_VALUE = (
+    "error: a value is required for '--index <PATH>' but none was supplied\n"
+    "\n"
+    "For more information, try '--help'.\n"
+)
+NPX_EMPTY_VALUE_PRE_1296 = (
+    "note: --index not used (cannot read certificate : not found); "
+    "running the full check\n"
+)
+
+
 def test_refusal_is_the_whole_first_error_or_note_line():
     assert refusal_facts(BINARY_REFUSAL) == {
         "line": "error: invalid value 'abc' for '--level <LEVEL>': "
-        "invalid digit found in string"
+        "invalid digit found in string",
+        "possible": None,
+        "similar": None,
     }
     assert refusal_facts(BINARY_NOTE)["line"].endswith("running the full check")
+
+
+def test_refusal_carries_the_closed_set_and_the_near_miss():
+    assert refusal_facts(BINARY_MODE_REFUSAL) == {
+        "line": "error: invalid value 'erro' for '--on-type-clash <MODE>'",
+        "possible": "[possible values: error, promote, coerce, widen, round]",
+        "similar": "tip: a similar value exists: 'error'",
+    }
 
 
 def test_refusal_pre_fix_outputs_disagree_not_agree():
     """Each launcher's own words extract to a different line, and a launcher that
     printed no such line at all extracts to None, the gate's no-facts arm."""
+    nothing = {"line": None, "possible": None, "similar": None}
     assert refusal_facts(NPX_REFUSAL_PRE_1288) != refusal_facts(BINARY_REFUSAL)
-    assert refusal_facts(UVX_REFUSAL_PRE_1288) == {"line": None}
-    assert refusal_facts("") == {"line": None}
+    assert refusal_facts(UVX_REFUSAL_PRE_1288) == nothing
+    assert refusal_facts("") == nothing
+    # #1296: a mode outside its set, and an empty value.
+    binary = refusal_facts(BINARY_MODE_REFUSAL)
+    assert refusal_facts(NPX_MODE_REFUSAL_PRE_1296) != binary
+    assert refusal_facts(UVX_MODE_REFUSAL_PRE_1296) == nothing
+    assert refusal_facts(NPX_EMPTY_VALUE_PRE_1296) != refusal_facts(BINARY_EMPTY_VALUE)
+
+
+def test_a_first_line_alone_does_not_agree_when_the_set_or_the_tip_differ():
+    """The first line of a mode refusal is the same whether or not the modes and
+    the suggestion follow, so the line alone would tick green over a launcher
+    that dropped either."""
+    binary = refusal_facts(BINARY_MODE_REFUSAL)
+    lines = BINARY_MODE_REFUSAL.splitlines(keepends=True)
+    no_tip = "".join(ln for ln in lines if "tip:" not in ln)
+    no_set = "".join(ln for ln in lines if "possible values" not in ln)
+    assert refusal_facts(no_tip)["line"] == binary["line"]
+    assert refusal_facts(no_tip) != binary
+    assert refusal_facts(no_set) != binary
+
+
+def test_the_gate_runs_a_mode_refusal_and_an_empty_value():
+    ids = {check_id for check_id, _, _ in _mod.CHECKS}
+    assert {"refusal.outside_the_set", "refusal.empty_value"} <= ids

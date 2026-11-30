@@ -212,15 +212,33 @@ describe("a group that repeats a heading", () => {
   );
 
   it("toExcel() leaves the converter's other errors as they were", () => {
-    const missing = join(tmpdir(), "lat-twice-no-such-file.ags");
-    let thrown: unknown;
+    // A file read() opens and the converter refuses for another reason: a
+    // DATA row with more fields than its group has headings.
+    const dir = mkdtempSync(join(tmpdir(), "lat-twice-"));
     try {
-      toExcel(missing, join(tmpdir(), "lat-twice-never.xlsx"));
-    } catch (error) {
-      thrown = error;
+      const wide = join(dir, "wide.ags");
+      writeFileSync(
+        wide,
+        [
+          q("GROUP", "PROJ"),
+          q("HEADING", "PROJ_ID"),
+          q("UNIT", ""),
+          q("TYPE", "ID"),
+          q("DATA", "P1", "extra"),
+          "",
+        ].join("\r\n"),
+      );
+      let thrown: unknown;
+      try {
+        toExcel(wide, join(dir, "never.xlsx"));
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      expect(thrown).not.toBeInstanceOf(Ags4Error);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
-    expect(thrown).toBeInstanceOf(Error);
-    expect(thrown).not.toBeInstanceOf(Ags4Error);
   });
 
   it("the risky fix makes the file a workbook", () => {
