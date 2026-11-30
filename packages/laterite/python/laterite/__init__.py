@@ -74,6 +74,7 @@ __all__ = [
     "Report",
     "StaleCertError",
     "TranStamp",
+    "UMode",
     "UnsupportedEditionError",
     "WorldCheckRequiresSourceError",
     "XnMode",
@@ -107,6 +108,13 @@ _BACKENDS = ("polars", "pandas")
 # bidirectional/typed XN treatment is future work (see issue tracker).
 _XN_MODES = ("string", "numeric")
 
+# U read modes for `read(..., u=)`. AGS U ("value with a variable format") is
+# always a number, but its written form is the statement of its accuracy:
+# `12.50` and `12.5` are different readings that one Float64 cannot tell apart.
+# So the default keeps the text, for the same byte-faithful reason XN does, and
+# "numeric" is the caller saying the value matters more than its precision.
+_U_MODES = ("string", "numeric")
+
 # How many not-found values an `.at()` warning names before it counts the rest:
 # which ids are wrong is the point of the message, and a list of thousands is
 # not a message.
@@ -138,6 +146,11 @@ Backend = Literal["polars", "pandas"]
 #: XN-column read mode for `read(..., xn=)`: byte-faithful `"string"` (default) or
 #: a `"numeric"` Float64 view (qualifiers → null). Gated against `_XN_MODES`.
 XnMode = Literal["string", "numeric"]
+
+#: U-column read mode for `read(..., u=)`: `"string"` (default, the written form
+#: and so the stated accuracy is kept) or a `"numeric"` Float64 view (a value that
+#: does not parse → null). Gated against `_U_MODES`.
+UMode = Literal["string", "numeric"]
 
 #: How [`build_ags4`][laterite.build_ags4] handles findings on the emitted bytes:
 #: `"autofix"` (default — apply safe fixes), `"report"` (emit unchanged + return
@@ -555,7 +568,8 @@ class Ags4File:
     - ``ags["LOCA"]`` → one group materialised to the handle's backend
       (**polars** by default, **pandas** if ``read(..., backend="pandas")``);
       both pyarrow-free, built straight from Arrow (the engine only steps in
-      under ``xn="numeric"``). Groups load into the engine on first query.
+      under ``xn="numeric"`` / ``u="numeric"``). Groups load into the engine on
+      first query.
     - ``ags.sql("SELECT … WHERE …")`` → a **DuckDB relation** — cross-group
       joins + filter pushdown; finish with ``.df()`` / ``pl.DataFrame(rel)``.
     - ``ags.connection`` → the raw duckdb connection (every engine feature).
@@ -582,6 +596,7 @@ class Ags4File:
         "_report",
         "_src",
         "_text",
+        "_u",
         "_xn",
     )
 
@@ -591,6 +606,7 @@ class Ags4File:
         backend: Backend = "polars",
         *,
         xn: XnMode = "string",
+        u: UMode = "string",
         keys: bool = False,
         content_hash: bool = False,
         _src: tuple[str | None, str | None, builtins.bytes | None] | None = None,
@@ -615,12 +631,19 @@ class Ags4File:
             )
         if xn not in _XN_MODES:
             raise ValueError(f"xn must be one of {_XN_MODES} (got {xn!r})")
+        if u not in _U_MODES:
+            raise ValueError(f"u must be one of {_U_MODES} (got {u!r})")
         self._p = parsed
         self._backend: Backend = backend
         # XN-column read mode: "string" (byte-faithful, default) or "numeric"
         # (XN-typed columns cast to Float64 in the engine; non-numeric tokens →
         # null). Read-side only — write-back stays byte-faithful from the parse.
         self._xn: XnMode = xn
+        # U-column read mode, on the same terms: "string" (default) keeps the
+        # written form, "numeric" casts U-typed columns to Float64 in the engine
+        # (a value that does not parse → null). Read-side only — write-back
+        # still comes from the parse, so `12.50` is emitted as `12.50`.
+        self._u: UMode = u
         # Whether the frame accessor (`ags[code]` / `.table()`) INCLUDES the two
         # content-addressed key columns `_id`/`_parent_id`. Default False → they're
         # stripped from frames (but the relational `.sql()` layer always carries
@@ -754,8 +777,8 @@ class Ags4File:
 
     def _create_table(self, con: duckdb.DuckDBPyConnection, code: str) -> None:
         """CTAS group ``code`` into ``con`` as a native table from its keyed Arrow
-        table, with the ``xn`` projection applied. The Arrow table lives only for
-        this call, so a caller looping over groups holds one at a time."""
+        table, with the ``xn`` / ``u`` projections applied. The Arrow table lives
+        only for this call, so a caller looping over groups holds one at a time."""
         table = self._p["_handle"].table_for(code, self._content_hash)
         if table is None:
             raise KeyError(f"group {code!r} not in file")
@@ -763,11 +786,18 @@ class Ags4File:
         con.register(tmp, table)  # the arro3 table's Arrow capsule (pyarrow-free)
         try:
             select = "*" if self._xn == "string" else self._xn_select(con, tmp, code)
+            source = f'"{tmp}"'
+            if self._u == "numeric":
+                # Layered over the XN projection rather than merged into it: the
+                # two options are independent, and a subquery lets each keep its
+                # own `* REPLACE` whichever of them is on.
+                source = f"(SELECT {select} FROM {source})"
+                select = self._u_select(code)
             # Drained, not left pending: duckdb 2.0 refuses any further work on a
             # connection while an execute() result is unread (#1139). fetchall()
             # is the spelling both 1.x and 2.0 accept; 2.0's complete() isn't in 1.x.
             con.execute(
-                f'CREATE TABLE "{code}" AS SELECT {select} FROM "{tmp}"'
+                f'CREATE TABLE "{code}" AS SELECT {select} FROM {source}'
             ).fetchall()
         finally:
             con.unregister(tmp)
@@ -788,6 +818,30 @@ class Ags4File:
             row[0] for row in con.execute(f'DESCRIBE SELECT * FROM "{tmp}"').fetchall()
         }
         cols = [c for c in present if c in xn_headings]
+        if not cols:
+            return "*"
+        replace = ", ".join(f'TRY_CAST("{c}" AS DOUBLE) AS "{c}"' for c in cols)
+        return f"* REPLACE ({replace})"
+
+    def _u_select(self, code: str) -> str:
+        """The projection for ``u="numeric"``: ``* REPLACE (...)`` casting this
+        group's U-typed columns to DOUBLE — a value that does not parse becomes
+        null via ``TRY_CAST``. Driven by the file's own TYPE row, not the
+        dictionary: that row is what made the column text in the first place
+        (a file may declare ``U`` where the dictionary says ``2DP``), and it
+        covers a group or heading the dictionary has never heard of. A no-op
+        (``*``) for a group that declares no ``U`` column."""
+        g = self._g(code)
+        cols: list[str] = []
+        seen: set[str] = set()
+        for heading, ags_type in zip(g["headings"], g["types"], strict=False):
+            # A repeated heading reaches the engine under its own name once,
+            # as its first occurrence, so that is the only one REPLACE can name.
+            if heading in seen:
+                continue
+            seen.add(heading)
+            if ags_type.strip() == "U":
+                cols.append(heading)
         if not cols:
             return "*"
         replace = ", ".join(f'TRY_CAST("{c}" AS DOUBLE) AS "{c}"' for c in cols)
@@ -844,16 +898,18 @@ class Ags4File:
         ``keys=True`` (or ``read(..., keys=True)`` for the handle default) to keep
         them. The relational ``.sql()`` layer carries them regardless."""
         want = self._keys if keys is None else keys
-        # Fast frame path: a frame in the default xn="string" mode needs no SQL
-        # engine. Build the typed Arrow — keyed only when the frame shows the keys
+        # Fast frame path: a frame in the default xn="string" / u="string" mode
+        # needs no SQL engine. Build the typed Arrow — keyed only when the frame
+        # shows the keys
         # (`with_keys=False` skips the dominant `group_row_ids` keying) — and go
         # straight Arrow → frame, skipping the per-group DuckDB CTAS, which would
         # otherwise hold a copy of every group fetched for the handle's life
         # (#1091). The shared SQL `_con` is deliberately NOT touched here, so a
         # later `.sql()` still registers correctly-keyed tables — no un-keyed
-        # table can leak into a JOIN. xn="numeric" (rare, non-default) needs the
-        # engine's TRY_CAST, so it falls through to the engine path below.
-        if self._xn == "string":
+        # table can leak into a JOIN. xn="numeric" / u="numeric" (rare,
+        # non-default) need the engine's TRY_CAST, so they fall through to the
+        # engine path below.
+        if self._xn == "string" and self._u == "string":
             table = self._p["_handle"].table_for(code, self._content_hash, want)
             if table is None:
                 raise KeyError(f"group {code!r} not in file")
@@ -1406,7 +1462,7 @@ class Ags4File:
         Non-destructive — the source on disk is untouched; persist the repaired handle
         with [`save`][laterite.Ags4File.save]. The [`FixResult`][laterite.FixResult] — what was applied and the residual
         findings — rides on the returned handle's [`fix_report`][laterite.Ags4File.fix_report]. The new handle
-        inherits this one's ``backend`` / ``xn``. For the report itself (and the
+        inherits this one's ``backend`` / ``xn`` / ``u``. For the report itself (and the
         ``in_place=`` / ``out=`` write options) instead of a handle, call the free
         [`fix`][laterite.fix]."""
         if self._src is not None:
@@ -1426,7 +1482,9 @@ class Ags4File:
             recode=recode,
             on_code_case=on_code_case,
         )
-        repaired = read(data=report.bytes, backend=self._backend, xn=self._xn)
+        repaired = read(
+            data=report.bytes, backend=self._backend, xn=self._xn, u=self._u
+        )
         repaired._fix_report = report
         return repaired
 
@@ -2130,6 +2188,7 @@ def read(
     encoding: str | None = None,
     backend: Backend = "polars",
     xn: XnMode = "string",
+    u: UMode = "string",
     keys: bool = False,
     content_hash: bool = False,
 ) -> Ags4File:
@@ -2155,6 +2214,15 @@ def read(
     tokens becoming null. This is read-side only — [`Ags4File.save`][laterite.Ags4File.save] and the
     ``.text`` / ``.bytes`` doors stay byte-faithful regardless of the setting.
     (A fuller bidirectional XN treatment is future work.)
+
+    ``u`` does the same for AGS ``U``-typed columns (a value with a variable
+    format). A ``U`` value is always a number, but how it is written states its
+    accuracy — ``12.50`` and ``12.5`` are different readings that a float cannot
+    tell apart — so ``"string"`` (default) keeps the text. ``"numeric"`` casts
+    every column the file's TYPE row declares ``U`` to ``Float64`` across the
+    whole handle, a value that does not parse becoming null. It is independent
+    of ``xn``, and read-side only on the same terms: [`Ags4File.save`][laterite.Ags4File.save]
+    still writes each cell as the source had it.
 
     ``content_hash`` adds a ``_content_hash`` column: a **typed, blank-insensitive
     fingerprint of a row's whole value**, as against ``_id``, which fingerprints its
@@ -2199,6 +2267,9 @@ def read(
         xn: Read-side handling of ``XN`` columns — ``"string"`` (default,
             byte-faithful) or ``"numeric"`` (cast to ``Float64``, non-numeric
             tokens to null) (keyword-only).
+        u: Read-side handling of ``U`` columns — ``"string"`` (default, the
+            written form kept) or ``"numeric"`` (cast to ``Float64``, a value
+            that does not parse to null) (keyword-only).
         keys: Whether ``ags[code]`` / ``ags.table(code)`` frames INCLUDE the two
             synthetic content-addressed key columns ``_id`` / ``_parent_id``
             (keyword-only). Default ``False`` — frames carry AGS columns only. The
@@ -2221,6 +2292,7 @@ def read(
         raise_for(res),
         backend=backend,
         xn=xn,
+        u=u,
         keys=keys,
         content_hash=content_hash,
         _src=(p, txt, raw),
@@ -2340,6 +2412,7 @@ def from_excel(
     format_numeric_columns: bool = True,
     backend: Backend = "polars",
     xn: XnMode = "string",
+    u: UMode = "string",
 ) -> dict | Ags4File:
     """Convert an AGS4-shaped XLSX workbook to AGS4.
 
@@ -2351,7 +2424,7 @@ def from_excel(
     ``output=None`` (default), returns a parsed [`Ags4File`][laterite.Ags4File] read straight from
     the conversion. ``format_numeric_columns`` (default ``True``) re-formats DATA
     cells to their column's TYPE precision so floats from XLSX keep trailing zeros;
-    ``backend`` / ``xn`` apply only to the returned-handle form."""
+    ``backend`` / ``xn`` / ``u`` apply only to the returned-handle form."""
     fmt = bool(format_numeric_columns)
     if isinstance(source, (bytes, bytearray, memoryview)):
         # XLSX bytes → AGS4 bytes, in memory (no temp file at either end).
@@ -2361,7 +2434,7 @@ def from_excel(
         if output is not None:
             Path(output).write_bytes(ags)
             return stats
-        return read(data=ags, backend=backend, xn=xn)
+        return read(data=ags, backend=backend, xn=xn, u=u)
     src = os.fspath(source)
     if output is not None:
         return _excel_convert(_native.excel_to_ags4, src, os.fspath(output), fmt)
@@ -2373,7 +2446,7 @@ def from_excel(
         raw = tmp.read_bytes()
     # Read from bytes (not the now-deleted temp path) so the handle is self-contained
     # — its `.validate()` / `.certify()` don't depend on a vanished file.
-    return read(data=raw, backend=backend, xn=xn)
+    return read(data=raw, backend=backend, xn=xn, u=u)
 
 
 def dict_for(source: Any = None, *, text: str | None = None) -> tuple[str, str]:

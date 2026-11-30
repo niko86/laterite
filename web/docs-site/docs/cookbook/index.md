@@ -10,7 +10,7 @@ _"how do I…?"_.
 
 - [**Get one group as a typed frame**](get-typed-frame.md): `read(...)["LOCA"]`, born-typed.
 - [**Read a group at the shell**](read-a-group.md): `lat read` → table, CSV or JSON, no import.
-- [**Read XN columns as numeric**](read-xn-numeric.md): opt-in `xn="numeric"` for the AGS numeric-or-text type.
+- [**Read XN columns as numeric**](read-xn-numeric.md): opt-in `xn="numeric"` for the AGS numeric-or-text type, and `u="numeric"` for `U`.
 - [**Explore the registry & KEY chain**](explore-registry.md): `child_groups` / `inherited_key_names`.
 
 ## Validating

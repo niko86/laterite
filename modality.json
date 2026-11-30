@@ -2921,7 +2921,7 @@
     },
     {
       "capability": "read-output-view",
-      "summary": "Output-shaping of a read (xn numeric coercion).",
+      "summary": "Output-shaping of a read (xn / u numeric coercion).",
       "cells": [
         {
           "surface": "python",
@@ -2929,6 +2929,15 @@
           "verbs": [
             {
               "name": "read(xn='numeric')",
+              "in_forms": [
+                "path"
+              ],
+              "out_forms": [
+                "table"
+              ]
+            },
+            {
+              "name": "read(u='numeric')",
               "in_forms": [
                 "path"
               ],
@@ -2948,10 +2957,10 @@
               "direction": "out",
               "form": "table",
               "verdict": "gap",
-              "reason": "read(xn=) casts XN columns to Float64 — a Python-only output-shaping view with no sibling and (unlike keys/backend) no knob-parity gate. An open port-or-document decision, so it is a P3 gap/divergence, not a settled by-design.",
+              "reason": "read(xn=) casts XN columns to Float64, and read(u=) does the same for U columns (#1245) — a Python-only output-shaping view with no sibling and (unlike keys/backend) no knob-parity gate. An open port-or-document decision, so it is a P3 gap/divergence, not a settled by-design.",
               "priority": "P3",
               "related": "xn-numeric-view",
-              "shape_note": "present-but-Python-only: no other surface offers an xn numeric coercion of the table output."
+              "shape_note": "present-but-Python-only: no other surface offers an xn or u numeric coercion of the table output (#1255 tracks both for Node, wasm and the DuckDB extension)."
             }
           ]
         },

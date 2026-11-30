@@ -80,4 +80,6 @@ test suite against its source of truth.
 
 ::: laterite.XnMode
 
+::: laterite.UMode
+
 ::: laterite.BuildMode

@@ -18,6 +18,13 @@ column (`LOCA_ID`) stays `String`. The mapping follows the `TYPE` row: a `DT`
 heading like `TRAN_DATE` reads as `Datetime(time_unit='us')` (this file's `LOCA`
 carries no `DT` column, so it doesn't appear here).
 
+Two types that hold numbers stay `String`, because a float would lose something
+the file says. An `XN` column may carry a token that is not a number (`NP`,
+`<5`). A `U` column is always a number, but its written form states its accuracy:
+`12.50` and `12.5` are different readings. Each has an opt-in on `read()` for
+when you want the number, `xn="numeric"` and `u="numeric"`, and neither changes
+what is written back. See [Read XN columns as numeric](../cookbook/read-xn-numeric.md).
+
 !!! note "Why it matters"
     A born-typed frame means arithmetic, sorting, and joins just work: add a
     depth to a ground level, sort boreholes by easting, join `SAMP` to `LOCA` on

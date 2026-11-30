@@ -1,0 +1,7 @@
+default: String
+sorted:  ['12.5', '12.50', '9.25']
+numeric: Float64
+sorted:  [9.25, 12.5, 12.5]
+deeper than 10 m: ['BH1', 'BH3']
+"DATA","BH1","12.5","20.00"
+"DATA","BH3","12.50","19.75"

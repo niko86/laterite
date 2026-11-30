@@ -35,6 +35,11 @@ def test_xnmode_literal_matches_the_runtime_set():
     assert set(typing.get_args(L.XnMode)) == set(L._XN_MODES)
 
 
+def test_umode_literal_matches_the_runtime_set():
+    """`UMode` == the tuple `read(u=)` validates against."""
+    assert set(typing.get_args(L.UMode)) == set(L._U_MODES)
+
+
 def test_edition_literal_matches_the_dictionary_editions():
     """`Edition` (the `dict_version=` values) == the bundled dictionary's own
     `editions` list — so a newly bundled edition forces the type to update."""
