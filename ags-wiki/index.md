@@ -1,6 +1,6 @@
 ---
 type: index
-generated: 2026-10-21
+generated: 2026-11-29
 counts: {rules: 28, groups: 177, types: 17, observations: 61, tools: 30, concepts: 30, editions: 5, comparisons: 1, sources: 13, insights: 18, strategies: 9, design: 38}
 ---
 # AGS Wiki — Content Catalog
@@ -531,7 +531,7 @@ counts: {rules: 28, groups: 177, types: 17, observations: 61, tools: 30, concept
 
 - Content pages still `stub` (await later Ingest phases): **13**.
 - Insights with `proposes_observation: true` await user ratification before any `OBSERVATIONS.md` change (AGS-WIKI §12.5).
-- See `.bootstrap/INGEST-PLAN.md` (dev-satellite material, not in this repo) for phase status; `log.md` for activity.
+- See `.bootstrap/INGEST-PLAN.md` (dev-satellite material, not in this repo) for phase status.
 
 ## Related
-[[start-here]] · [[log]] · [[AGS-WIKI]]
+[[start-here]] · [[AGS-WIKI]]

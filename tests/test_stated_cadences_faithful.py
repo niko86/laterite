@@ -133,8 +133,7 @@ _SUFFIXES = {".md", ".rs", ".py", ".yml", ".yaml"}
 #: page would mean exempting its grammar section line by line, and an exemption
 #: block that large is indistinguishable from switching the gate off.
 #:
-#: The last three are append-only HISTORY. `check_ext_drift.py` already carved
-#: `log.md` out on exactly this argument — an entry narrating a past drift spells
+#: The last two are append-only HISTORY: an entry narrating a past drift spells
 #: out the very claim it reports dead, so scanning it re-flags that drift forever.
 #: A changelog entry describing #311 is a record of the correction, not a
 #: restatement of the error.
@@ -146,7 +145,6 @@ _NOT_SCANNED = frozenset(
         "ags-wiki/tools/stated-cadences-faithful.md",
         "CHANGELOG.md",
         "changelog.json",
-        "ags-wiki/log.md",
     }
 )
 

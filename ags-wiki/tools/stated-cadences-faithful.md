@@ -145,7 +145,7 @@ a silent permanent skip is how it stays that way.
 - **The gate's own four files are not scanned — including this page.** They carry
   the grammar's examples, and a scanner parsing its own documentation would
   report on prose that is *about* markers. `lint.py` skips `.bootstrap/` and
-  `templates/` on the same argument; `check_ext_drift.py` skips `log.md` on it.
+  `templates/` on the same argument.
   This one costs something real: the terminology table above states **both**
   cadences, and nothing holds it to them. Carrying this page would mean exempting
   the grammar section line by line, and an exemption block that large is

@@ -28,7 +28,7 @@ them from a benchmark's machine description is not a pattern a scanner can
 hold.
 
 Skipped: fenced code (captured output is the tool's, not the author's),
-`CHANGELOG.md` and `ags-wiki/log.md` (history), and any paragraph carrying
+`CHANGELOG.md` (history), and any paragraph carrying
 `<!-- historical -->`, which is lint.py's A11 marker for a series that
 already happened.
 
@@ -50,7 +50,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RELEASE = ROOT / ".github" / "workflows" / "release.yml"
 NODE_PKG = ROOT / "rust-packages" / "laterite-node" / "package.json"
 JOBS = ("build-wheels", "build-binaries", "build-node")
-SKIP_FILES = {"CHANGELOG.md", "ags-wiki/log.md"}
+SKIP_FILES = {"CHANGELOG.md"}
 
 #: napi-rs's own name for each Rust triple: `@laterite/native-<name>` is the
 #: package it publishes. A target added to `napi.targets` that is missing here
