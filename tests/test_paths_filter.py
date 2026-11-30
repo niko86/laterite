@@ -113,6 +113,14 @@ only thing that shows the claim is not stale:
                           #786 way: a planted `_matches` inversion on `.rs`
                           paths produced 12993 mismatches. `dot: true`, as
                           above.
+  #1297 (.at() table)   1930 paths x 62 patterns = 119660 pairs, exact agreement
+                        — `packages/laterite/tests/fixtures/at_cases.json`
+                          joined the `node` filter: the case table both the
+                          Python and Node suites read lives with the Python
+                          tests, so an edit to it woke one half of the
+                          agreement. Falsified first the #786 way: a planted
+                          `_matches` inversion on `.rs` paths produced 13330
+                          mismatches. `dot: true`, as above.
 
 Only the PATTERN COUNT in the newest entry is gated, by
 `test_cross_check_series_is_current`. The path count and the pair total are
