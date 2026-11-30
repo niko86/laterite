@@ -41,6 +41,10 @@
         "breaking": true
       },
       {
+        "text": "**Breaking:** Python refuses a group that names one heading twice, the same way from every accessor. A HEADING row such as `LOCA_ID, LOCA_ID, LOCA_FDEP` gives two columns one name, so the group cannot be a table. What happened used to depend on how you read it: `ags[\"LOCA\"]` and `.table()` raised a polars `DuplicateError`, `.arrow()` returned both columns under the one name, and `.sql()`, `.query()`, `.at()`, `.to_duckdb()` and any read under `xn=\"numeric\"` or `u=\"numeric\"` returned rows with the second column renamed `LOCA_ID_1`, a heading the file never wrote. All of them now raise `Ags4Error` naming the group and the heading. `fix(risky=True)` renames the repeat, and the result reads normally. `read()` still opens the file, its other groups still read, and `validate()`, `fix()`, `save()`, `.text` and `.bytes` are unchanged. A `.sql()` statement that names only sound groups still runs; one that has to load every group (`JOIN … USING`, a catalog query, `.connection`) is refused. Node is unchanged.",
+        "breaking": true
+      },
+      {
         "text": "**`merge`'s `type_promoted` and `type_widened` messages name the column.** `lat merge` prints a warning as its kind and message, so these two said a type had changed without saying where. The message now includes the group and heading, as `LOCA.LOCA_FDEP`. The `group` and `heading` fields are unchanged; code that compares the whole message text will see the difference."
       },
       {
@@ -73,6 +77,9 @@
       },
       {
         "text": "**Python `read(..., xn=\"numeric\")` casts every column the file declares `XN`.** The option chose its columns from the bundled dictionary alone, so a heading the file's TYPE row declares `XN` where the dictionary says otherwise (`LOCA_FDEP`, `2DP` in the dictionary) stayed text, and so did any `XN` column in a user-defined group or heading. Those columns are now cast to `Float64` like the rest, a non-numeric token becoming null. A heading the dictionary types `XN` is still cast as before."
+      },
+      {
+        "text": "**Python `.at()` judges a numeric key column on its numbers.** Under `u=\"numeric\"` or `xn=\"numeric\"`, a key column declared `U` or `XN` is filtered as numbers, but the not-found check still compared the text as written. So `ags.at(\"LOCA\", [12.5])` returned the row written `12.50` and warned that `12.5` matched nothing. The check now reads the same column the filter does, and a value given as text (`\"12.5\"`) is read as a number against a numeric column, as the filter reads it. A key column the file types as a number outright, such as `2DP`, gets the same treatment in every mode."
       }
     ],
     "security": []

@@ -439,24 +439,85 @@ def test_at_reads_on_through_the_groups_carrying_the_key_for_a_missing_value():
     assert h._con is None
 
 
-def test_at_checks_a_group_that_repeats_the_key_heading(recwarn):
-    # A repeated heading makes no polars frame, and `.at()` took such a file
-    # before the check existed. The filter runs on the first of the two.
-    twice = "\r\n".join(
+def _numeric_key(ags_type: str) -> str:
+    """A LOCA whose key column is declared ``ags_type`` and written as numbers,
+    with one cell that is not a number."""
+    return "\r\n".join(
         [
             '"GROUP","LOCA"',
-            '"HEADING","LOCA_ID","LOCA_ID"',
-            '"UNIT","",""',
-            '"TYPE","ID","ID"',
-            '"DATA","BH01","BH02"',
+            '"HEADING","LOCA_ID","LOCA_FDEP"',
+            '"UNIT","","m"',
+            f'"TYPE","{ags_type}","2DP"',
+            '"DATA","12.50","1.00"',
+            '"DATA","7","2.00"',
+            '"DATA","NR","3.00"',
             "",
         ]
     )
-    h = lat.read(text=twice)
-    assert h.at("LOCA", ["BH01"], strict=True)["LOCA"].height == 1
+
+
+# The check must judge a value as the filter will. Under `u="numeric"` /
+# `xn="numeric"` the filter runs on the engine's cast column, where the cell
+# written `12.50` is the number 12.5. The check used to read the text cells, so
+# it warned about values the filter went on to match (#1267).
+@pytest.mark.parametrize(
+    ("ags_type", "read_options"),
+    [("U", {"u": "numeric"}), ("XN", {"xn": "numeric"})],
+)
+@pytest.mark.parametrize("value", [12.5, "12.5", "12.50", 7, 7.0, "7"])
+def test_at_a_cast_key_column_is_silent_for_a_value_the_filter_matches(
+    ags_type, read_options, value, recwarn
+):
+    h = lat.read(text=_numeric_key(ags_type), **read_options)
+    assert h.at("LOCA", [value], strict=True)["LOCA"].height == 1
     assert not _user_warnings(recwarn)
-    with pytest.raises(ValueError, match="'BH02'"):
-        h.at("LOCA", ["BH02"], strict=True)
+
+
+@pytest.mark.parametrize(
+    ("ags_type", "read_options"),
+    [("U", {"u": "numeric"}), ("XN", {"xn": "numeric"})],
+)
+@pytest.mark.parametrize("value", [99.0, 99, "99", "12.51"])
+def test_at_a_cast_key_column_warns_for_a_value_matching_no_row(
+    ags_type, read_options, value
+):
+    h = lat.read(text=_numeric_key(ags_type), **read_options)
+    with pytest.warns(UserWarning, match="1 of 1 values matched no row"):
+        q = h.at("LOCA", [value])
+    assert q["LOCA"].height == 0
+
+
+@pytest.mark.parametrize(
+    ("ags_type", "read_options"),
+    [("U", {"u": "numeric"}), ("XN", {"xn": "numeric"})],
+)
+def test_at_a_cast_key_column_does_not_find_a_cell_that_was_not_a_number(
+    ags_type, read_options
+):
+    # `NR` reads as null in the cast column, and `IN` never matches a null.
+    h = lat.read(text=_numeric_key(ags_type), **read_options)
+    with pytest.raises(ValueError, match=r"1 of 1 values.*: 'NR'$"):
+        h.at("LOCA", ["NR"], strict=True)
+
+
+@pytest.mark.parametrize("ags_type", ["U", "XN"])
+def test_at_a_text_key_column_is_judged_on_the_text_as_before(ags_type, recwarn):
+    # Without the option the column is text, the filter compares text, and the
+    # check agrees with it: the written form is found, another spelling is not.
+    h = lat.read(text=_numeric_key(ags_type))
+    assert h.at("LOCA", ["12.50"], strict=True)["LOCA"].height == 1
+    assert not _user_warnings(recwarn)
+    with pytest.warns(UserWarning, match="'12.5'$"):
+        q = h.at("LOCA", ["12.5"])
+    assert q["LOCA"].height == 0
+
+
+def test_at_a_key_column_typed_as_a_number_finds_a_value_given_as_text(recwarn):
+    # A key the file declares `2DP` is a number in every mode, and the filter
+    # reads "12.5" against it as 12.5.
+    h = lat.read(text=_numeric_key("2DP"))
+    assert h.at("LOCA", ["12.5"], strict=True)["LOCA"].height == 1
+    assert not _user_warnings(recwarn)
 
 
 def test_at_an_unhashable_value_is_not_found():

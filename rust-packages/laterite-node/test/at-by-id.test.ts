@@ -450,7 +450,8 @@ describe("at() — a value no group carrying the key has a row for (#1246)", () 
 
   it("checks a group that repeats the key heading on the first of the two", () => {
     // `at()` took such a file before the check existed, so the check must
-    // not be what stops it (the engine refuses the group later, in `table()`).
+    // not be what stops it. Nothing of laterite's refuses the group later
+    // either: see repeated-heading.test.ts for what reading it does.
     const twice = [
       q("GROUP", "LOCA"),
       q("HEADING", "LOCA_ID", "LOCA_ID"),

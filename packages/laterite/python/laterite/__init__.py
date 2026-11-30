@@ -123,14 +123,26 @@ _AT_NAMES_SHOWN = 10
 
 def _absent(cells: pl.Series, wanted: list) -> list:
     """Those of ``wanted`` that no cell of ``cells`` equals, in order."""
-    try:
-        present = set(cells.filter(cells.is_in(wanted)).unique().to_list())
-    except (TypeError, pl.exceptions.PolarsError):
-        # Values polars will not compare with this column in one pass (a number
-        # against text, a mixed list): compare them one at a time instead.
-        present = set(cells.unique().to_list())
+    numeric = cells.dtype.is_numeric()
+    if numeric:
+        # The filter is the engine's `IN`, which reads a text value against a
+        # numeric column as a number, so "12.5" finds the cell 12.5. A null
+        # cell is left out: `IN` never matches one.
+        present = set(cells.drop_nulls().unique().to_list())
+    else:
+        try:
+            present = set(cells.filter(cells.is_in(wanted)).unique().to_list())
+        except (TypeError, pl.exceptions.PolarsError):
+            # Values polars will not compare with this column in one pass (a
+            # number against text, a mixed list): compare them one at a time.
+            present = set(cells.unique().to_list())
 
     def found(value: object) -> bool:
+        if numeric and isinstance(value, str):
+            try:
+                value = float(value)
+            except ValueError:  # not a number, so equal to no numeric cell
+                return False
         try:
             return value in present
         except TypeError:  # unhashable, so equal to no cell
@@ -753,6 +765,28 @@ class Ags4File:
     def __contains__(self, code: str) -> bool:
         return code in self._p["groups"]
 
+    def _arrow_table(self, code: str, content_hash: bool, with_keys: bool) -> Any:
+        """Group ``code``'s typed Arrow table: the one door every accessor reads a
+        group's rows through, so it is where a group that cannot be a table is
+        refused. A HEADING row naming one heading twice (AGS4 Rule 7) gives two
+        columns one name: polars refused that in its own words, and the engine
+        took it by renaming the second column to a name the file never wrote.
+        The file still opens, and its other groups read."""
+        seen: set[str] = set()
+        for heading in self._g(code)["headings"]:
+            if heading in seen:
+                raise Ags4Error(
+                    f"group {code!r} repeats the heading {heading!r} (AGS4 Rule 7), "
+                    "so it cannot be read as a table: two columns would share one "
+                    "name. fix(risky=True) renames the repeat; the other groups in "
+                    "this file read as usual.",
+                    # The class the engine's own read codec gives a duplicate
+                    # heading: the file is structurally unusable as read.
+                    exit_code=6,
+                )
+            seen.add(heading)
+        return self._p["_handle"].table_for(code, content_hash, with_keys)
+
     def _parent_of(self, code: str) -> str | None:
         if self._parents is None:
             self._parents = self._p["_handle"].parents()
@@ -785,9 +819,7 @@ class Ags4File:
         """CTAS group ``code`` into ``con`` as a native table from its keyed Arrow
         table, with the ``xn`` / ``u`` projections applied. The Arrow table lives
         only for this call, so a caller looping over groups holds one at a time."""
-        table = self._p["_handle"].table_for(code, self._content_hash)
-        if table is None:
-            raise KeyError(f"group {code!r} not in file")
+        table = self._arrow_table(code, self._content_hash, True)
         tmp = f"__arrow_{code}"
         con.register(tmp, table)  # the arro3 table's Arrow capsule (pyarrow-free)
         try:
@@ -817,17 +849,12 @@ class Ags4File:
         dictionary has never heard of, as ``_u_select`` does), and the bundled
         dictionary typing a present heading ``XN`` whatever the file declares.
         A no-op (``*``) when neither names one."""
-        cols: list[str] = []
-        seen: set[str] = set()
         fg = self._g(code)
-        for heading, ags_type in zip(fg["headings"], fg["types"], strict=False):
-            # A repeated heading reaches the engine under its own name once,
-            # as its first occurrence, so that is the only one REPLACE can name.
-            if heading in seen:
-                continue
-            seen.add(heading)
-            if ags_type.strip() == "XN":
-                cols.append(heading)
+        cols = [
+            heading
+            for heading, ags_type in zip(fg["headings"], fg["types"], strict=False)
+            if ags_type.strip() == "XN"
+        ]
         g = _GROUPS.get(code)
         xn_headings = (
             {h.name for h in g.headings if h.type == "XN"} if g is not None else set()
@@ -855,16 +882,11 @@ class Ags4File:
         covers a group or heading the dictionary has never heard of. A no-op
         (``*``) for a group that declares no ``U`` column."""
         g = self._g(code)
-        cols: list[str] = []
-        seen: set[str] = set()
-        for heading, ags_type in zip(g["headings"], g["types"], strict=False):
-            # A repeated heading reaches the engine under its own name once,
-            # as its first occurrence, so that is the only one REPLACE can name.
-            if heading in seen:
-                continue
-            seen.add(heading)
-            if ags_type.strip() == "U":
-                cols.append(heading)
+        cols = [
+            heading
+            for heading, ags_type in zip(g["headings"], g["types"], strict=False)
+            if ags_type.strip() == "U"
+        ]
         if not cols:
             return "*"
         replace = ", ".join(f'TRY_CAST("{c}" AS DOUBLE) AS "{c}"' for c in cols)
@@ -919,7 +941,13 @@ class Ags4File:
         """One group, materialised to the handle's backend (born-typed). By
         default the synthetic ``_id``/``_parent_id`` key columns are dropped; pass
         ``keys=True`` (or ``read(..., keys=True)`` for the handle default) to keep
-        them. The relational ``.sql()`` layer carries them regardless."""
+        them. The relational ``.sql()`` layer carries them regardless.
+
+        A group whose HEADING row names one heading twice cannot be a table, so
+        this and every other accessor that reads its rows raise
+        [`Ags4Error`][laterite.Ags4Error] naming the group and the heading;
+        ``fix(risky=True)`` renames the repeat. The file's other groups read as
+        usual."""
         want = self._keys if keys is None else keys
         # Fast frame path: a frame in the default xn="string" / u="string" mode
         # needs no SQL engine. Build the typed Arrow — keyed only when the frame
@@ -933,9 +961,7 @@ class Ags4File:
         # non-default) need the engine's TRY_CAST, so they fall through to the
         # engine path below.
         if self._xn == "string" and self._u == "string":
-            table = self._p["_handle"].table_for(code, self._content_hash, want)
-            if table is None:
-                raise KeyError(f"group {code!r} not in file")
+            table = self._arrow_table(code, self._content_hash, want)
             return materialize(frame_from_arrow(table), self._backend)
         self._register(code)
         select = "*" if want else self._frame_select(code)
@@ -960,10 +986,7 @@ class Ags4File:
         result to anything speaking the Arrow PyCapsule interface (DuckDB,
         polars, pyarrow, ``build_ags4``)."""
         want = self._keys if keys is None else keys
-        table = self._p["_handle"].table_for(code, self._content_hash, want)
-        if table is None:
-            raise KeyError(f"group {code!r} not in file")
-        return table
+        return self._arrow_table(code, self._content_hash, want)
 
     @property
     def connection(self) -> duckdb.DuckDBPyConnection:
@@ -1755,21 +1778,16 @@ class AgsQuery:
         # dominant cost of a group's table and this check never reads an id, and
         # a table registered here would stay for the handle's life (#1091).
         p = self._parent
-        table = p._p["_handle"].table_for(code, False, False)
-        try:
+        if p._xn == "string" and p._u == "string":
+            table = p._arrow_table(code, False, False)
             return frame_from_arrow(table).get_column(heading)
-        except pl.exceptions.DuplicateError:
-            # A group that repeats a heading makes no polars frame. The engine
-            # takes it, keeping the first under its own name, and that is the
-            # column the filter will run on, so read the same one.
-            con = p._engine()
-            tmp = f"__at_{code}"
-            con.register(tmp, table)
-            try:
-                rel = con.sql(f'SELECT "{heading}" FROM "{tmp}"')
-                return frame_from_arrow(rel).get_column(heading)
-            finally:
-                con.unregister(tmp)
+        # xn="numeric" / u="numeric" cast columns in the engine, and the filter
+        # runs on the cast column: a key declared `U` holds 12.5 there, not the
+        # written "12.50". So read the engine's column, which those modes
+        # register for any frame of this group anyway.
+        p._register(code)
+        rel = p._engine().sql(f'SELECT DISTINCT "{heading}" FROM "{code}"')
+        return frame_from_arrow(rel).get_column(heading)
 
     def _identity_cells(self, code: str, column: str) -> pl.Series | None:
         # Through the engine, unlike a heading: the ids exist only on the keyed
