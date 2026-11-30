@@ -24,7 +24,7 @@ use laterite_ags4_parse::builder::ParsedFileBuilder;
 use laterite_ags4_types::{Cell, ags4_str};
 use laterite_ags4_validator::dict::Dictionary;
 use laterite_ags4_validator::effective_dict::EffectiveDict;
-use laterite_ags4_validator::findings::{Findings, Severity};
+use laterite_ags4_validator::findings::{Finding, Findings, Severity, Target};
 use laterite_ags4_validator::fixes::{Fix, FixRisk, apply_fixes, compute_fixes};
 use laterite_ags4_validator::parse::{ParsedFile, parse_bytes};
 use laterite_ags4_validator::{
@@ -393,6 +393,93 @@ pub struct EmitResult {
 
 /// Build valid AGS4 bytes from typed/string group data per `opts`.
 pub fn emit_ags4(groups: &[GroupInput], opts: &EmitOpts) -> Result<EmitResult, EmitError> {
+    emit_ags4_keeping(groups, opts, &KeptCells::default())
+}
+
+/// Cells whose text the caller has promised stays exactly as written, which
+/// [`EmitMode::AutoFix`] therefore must not repair.
+///
+/// Merge is why this exists (#1278). It tells its caller that a value it could
+/// not pad "was kept" and that Rule 8 will report it, then emits under
+/// `AutoFix` — whose Rule 8 repair re-renders a too-precise number through
+/// `f64`, shortening the very value the warning said was kept. `AutoFix` is
+/// right to repair what nobody has spoken for; it is wrong to overrule a
+/// decision the caller already reported.
+///
+/// A cell is named by group, heading and **text**, not by position: emit puts
+/// columns in dictionary order and, under [`RowOrder::Key`], sorts rows, so a
+/// row index the caller computed does not survive to the written file, while a
+/// `Cell::Text` is written verbatim and does. Every cell of that column holding
+/// that text is kept — for a caller that decides per value, as merge's pad
+/// does, that is exactly the cells it flagged.
+///
+/// Nothing else is switched off: a kept cell's finding is still reported, and
+/// every other repair still applies to the same file.
+#[derive(Debug, Clone, Default)]
+pub struct KeptCells(BTreeSet<(String, String, String)>);
+
+impl KeptCells {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Keep every `group`.`heading` cell whose text is exactly `value`.
+    pub fn insert(&mut self, group: &str, heading: &str, value: &str) {
+        self.0
+            .insert((group.to_string(), heading.to_string(), value.to_string()));
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Whether `f` points at a kept cell of the file `parsed` describes.
+    fn holds(&self, parsed: &ParsedFile, f: &Finding) -> bool {
+        let (Target::Cell, Some(line), Some(ci)) =
+            (f.location.target, f.line, f.location.field_index)
+        else {
+            return false;
+        };
+        let ci = ci as usize;
+        let Some(g) = parsed.groups.get(&f.group) else {
+            return false;
+        };
+        let (Some(heading), Ok(ri)) = (
+            g.headings.get(ci),
+            g.rows.binary_search_by_key(&line, |r| r.line),
+        ) else {
+            return false;
+        };
+        g.value_at(&g.rows[ri], ci).is_some_and(|v| {
+            self.0
+                .contains(&(f.group.clone(), heading.clone(), v.to_string()))
+        })
+    }
+
+    /// `found` without the findings on kept cells — what the fix engine is
+    /// shown, so it prices no repair for them. Dropping the finding rather
+    /// than the fix keeps this independent of which rule or fix kind is
+    /// involved: no cell-level repair is ever computed for a kept cell.
+    fn withheld(&self, parsed: &ParsedFile, found: &Findings) -> Findings {
+        let mut shown = found.clone();
+        for items in shown.values_mut() {
+            items.retain(|f| !self.holds(parsed, f));
+        }
+        shown
+    }
+}
+
+/// [`emit_ags4`], leaving the cells in `kept` exactly as written under
+/// [`EmitMode::AutoFix`] — see [`KeptCells`]. With `kept` empty this *is*
+/// `emit_ags4`; under `Strict` and `Report`, which repair nothing, `kept` is
+/// never read.
+pub fn emit_ags4_keeping(
+    groups: &[GroupInput],
+    opts: &EmitOpts,
+    kept: &KeptCells,
+) -> Result<EmitResult, EmitError> {
     let dict = Dictionary::bundled(opts.edition);
     let mut stream = EmitStream::new(opts, &dict);
     look_ahead_cells(&mut stream, groups, &dict);
@@ -402,7 +489,7 @@ pub fn emit_ags4(groups: &[GroupInput], opts: &EmitOpts) -> Result<EmitResult, E
         // (dec-emit-streamed-verdict).
         stream.push(owned_group(g, &dict, stream.declared()))?;
     }
-    stream.finish()
+    stream.finish_keeping(kept)
 }
 
 /// Like [`emit_ags4`], but consuming its input, group by group.
@@ -852,9 +939,14 @@ impl<'a> EmitStream<'a> {
 
     /// Assemble, judge, apply the validity mode.
     pub(crate) fn finish(self) -> Result<EmitResult, EmitError> {
+        self.finish_keeping(&KeptCells::default())
+    }
+
+    /// [`Self::finish`], with `kept` cells left out of `AutoFix`'s repairs.
+    pub(crate) fn finish_keeping(self, kept: &KeptCells) -> Result<EmitResult, EmitError> {
         let opts = self.opts;
         let (parsed, emitted_len) = self.assemble()?;
-        judge(parsed, emitted_len, opts)
+        judge(parsed, emitted_len, opts, kept)
     }
 
     /// Assemble and STOP — the unchecked doors' finisher (#858). The rule
@@ -919,7 +1011,12 @@ pub fn emit_ags4_unchecked(
 /// Step 4, over the CONSTRUCTED verdict: run the rule engine, apply the
 /// validity mode. The happy path never parses — the bytes leave through
 /// [`reclaim_bytes`], zero-copy out of the verdict's buffer.
-fn judge(parsed: ParsedFile, emitted_len: usize, opts: &EmitOpts) -> Result<EmitResult, EmitError> {
+fn judge(
+    parsed: ParsedFile,
+    emitted_len: usize,
+    opts: &EmitOpts,
+    kept: &KeptCells,
+) -> Result<EmitResult, EmitError> {
     let dict = Dictionary::bundled(opts.edition);
     let mut copts = CheckOptions::default();
     copts.dict_version = Some(opts.edition);
@@ -955,7 +1052,12 @@ fn judge(parsed: ParsedFile, emitted_len: usize, opts: &EmitOpts) -> Result<Emit
         EmitMode::AutoFix => {
             // `compute_fixes` reads exactly the inventory the constructed
             // verdict populates (#848), so no parse runs to price the fixes.
-            let safe: Vec<_> = compute_fixes(&parsed, &found, dict)
+            //
+            // A kept cell's finding is hidden from the pricing only: `found`
+            // itself is returned untouched, and the residual pass below
+            // reports the cell again on the fixed bytes.
+            let withheld = (!kept.is_empty()).then(|| kept.withheld(&parsed, &found));
+            let safe: Vec<_> = compute_fixes(&parsed, withheld.as_ref().unwrap_or(&found), dict)
                 .into_iter()
                 .filter(|f| f.risk == FixRisk::Safe)
                 .collect();
@@ -1837,6 +1939,40 @@ mod tests {
             !text.contains("\"12.3\""),
             "the un-padded value should be gone, got:\n{text}"
         );
+    }
+
+    /// A kept cell is spared the repair and still reported; the same text
+    /// under another heading, and another value under the same heading, are
+    /// repaired as ever (#1278).
+    #[test]
+    fn autofix_leaves_a_kept_cell_as_written_and_repairs_the_rest() {
+        let loca = GroupInput {
+            code: "LOCA".into(),
+            headings: vec!["LOCA_ID".into(), "LOCA_GL".into(), "LOCA_NATE".into()],
+            units: None,
+            types: None,
+            rows: vec![
+                vec![c("BH01"), c("8.555"), c("8.555")],
+                vec![c("BH02"), c("12.3"), c("1.00")],
+            ],
+        };
+        let mut kept = KeptCells::new();
+        kept.insert("LOCA", "LOCA_GL", "8.555");
+        let r = emit_ags4_keeping(&[proj(), loca], &EmitOpts::default(), &kept).unwrap();
+        let written = parse_bytes(&r.bytes, encoding_rs::UTF_8).unwrap();
+        let g = &written.groups["LOCA"];
+        let at = |row: usize, h: &str| g.cell(g.col(h).unwrap(), row).unwrap();
+        assert_eq!(at(0, "LOCA_GL"), "8.555", "kept");
+        assert_ne!(at(0, "LOCA_NATE"), "8.555", "same text, not kept");
+        assert_eq!(at(1, "LOCA_GL"), "12.30", "same heading, not kept");
+        assert_eq!(r.fixes_applied, 2, "LOCA_NATE's 8.555 and LOCA_GL's 12.3");
+        let kept_findings: Vec<_> = r
+            .findings
+            .values()
+            .flatten()
+            .filter(|f| f.desc.contains("8.555"))
+            .collect();
+        assert_eq!(kept_findings.len(), 1, "the kept cell is still reported");
     }
 
     #[test]

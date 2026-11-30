@@ -171,6 +171,7 @@ flowchart TD
   laterite_py --> laterite_ags4_types
   laterite_py --> laterite_ags4_validator
   laterite_ags4_excel -.dev.-> laterite_ags4_types
+  laterite_ags4_merge -.dev.-> laterite_ags4_validator
   laterite_ags4_types -.dev.-> laterite_ags4_parse
   laterite_ags4_validator -.dev.-> laterite_ags4_core
 ```

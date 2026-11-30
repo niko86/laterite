@@ -675,3 +675,183 @@ fn an_unknown_value_is_refused_naming_the_five_valid_ones() {
         assert_eq!(mode.as_str().parse::<TypeClashMode>(), Ok(mode));
     }
 }
+
+// ---------------------------------------------------------------------------
+// Kept values under the DEFAULT emit mode (#1278).
+//
+// The tests above reach for Report or Strict, neither of which repairs
+// anything. Every surface merges under `AutoFix`, whose Rule 8 repair
+// re-renders a number through `f64` — and so used to shorten the very value a
+// `*_value_kept_verbatim` warning had just said was kept.
+// ---------------------------------------------------------------------------
+
+fn autofix(files: &[ParsedFile], mode: TypeClashMode) -> MergeResult {
+    merge_as(files, mode, EmitMode::AutoFix).expect("AutoFix always emits")
+}
+
+/// The Rule 8 findings on the merged file, as their descriptions.
+fn rule_8(r: &MergeResult) -> Vec<String> {
+    use laterite_ags4_validator::{CheckOptions, DictVersion, Dictionary, WorldScope};
+    let dict = Dictionary::bundled(DictVersion::V4_1_1);
+    let mut opts = CheckOptions::default();
+    opts.dict_version = Some(DictVersion::V4_1_1);
+    laterite_ags4_validator::check_parsed(&reparse(r), &dict, &opts, &WorldScope::None)
+        .expect("the merged file parses")
+        .findings
+        .get("AGS Format Rule 8")
+        .map(|found| found.iter().map(|f| f.desc.clone()).collect())
+        .unwrap_or_default()
+}
+
+fn kept_count(r: &MergeResult, kind: &str) -> usize {
+    r.warnings.iter().filter(|w| w.kind == kind).count()
+}
+
+/// The issue's first case, with a value merge DID pad beside it: the padded
+/// one is written padded, the kept one exactly as written, and Rule 8 reports
+/// the kept one and nothing else.
+#[test]
+fn coerce_writes_a_too_precise_number_as_written_under_autofix() {
+    let r = autofix(
+        &[
+            gl("2DP", "BH01", "12.50"),
+            doc(
+                &[("LOCA_GL", "m", "X")],
+                &[&["BH02", "8.5"], &["BH03", "8.555"]],
+            ),
+        ],
+        TypeClashMode::Coerce,
+    );
+    assert_eq!(
+        column(&r, "LOCA_GL"),
+        (
+            "2DP".into(),
+            vec!["12.50".into(), "8.50".into(), "8.555".into()]
+        ),
+        "8.5 is padded by merge; 8.555 is not shortened by the emit after it"
+    );
+    assert_eq!(kept_count(&r, "coerce_value_kept_verbatim"), 1);
+    let found = rule_8(&r);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("8.555"), "{found:?}");
+}
+
+/// The issue's second case: the value was already invalid where it was
+/// written, and promote hands it on rather than rounding it.
+#[test]
+fn promote_writes_a_too_precise_number_as_written_under_autofix() {
+    let r = autofix(
+        &[
+            doc(
+                &[("LOCA_GL", "m", "2DP")],
+                &[&["BH01", "10.0000012"], &["BH02", "8.50"]],
+            ),
+            gl("5DP", "BH03", "20.12345"),
+        ],
+        TypeClashMode::Promote,
+    );
+    assert_eq!(
+        column(&r, "LOCA_GL"),
+        (
+            "5DP".into(),
+            vec!["10.0000012".into(), "8.50000".into(), "20.12345".into()]
+        )
+    );
+    assert_eq!(kept_count(&r, "promote_value_kept_verbatim"), 1);
+    let found = rule_8(&r);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("10.0000012"), "{found:?}");
+}
+
+/// Text was never repaired — the repair only reads numbers — and still is not.
+#[test]
+fn coerce_still_writes_real_text_as_written_under_autofix() {
+    let r = autofix(
+        &[gl("2DP", "BH01", "12.50"), gl("X", "BH02", "about 9")],
+        TypeClashMode::Coerce,
+    );
+    assert_eq!(column(&r, "LOCA_GL").1, ["12.50", "about 9"]);
+    assert_eq!(rule_8(&r).len(), 1);
+}
+
+/// A number the repair can read but merge cannot pad or round (`1e3` is not
+/// decimal text) is a kept value like any other, under every rung that keeps.
+#[test]
+fn a_kept_value_the_repair_could_read_is_left_alone_on_every_rung() {
+    let x = |v| gl("X", "BH02", v);
+    for (mode, files, kind) in [
+        (
+            TypeClashMode::Promote,
+            [gl("2DP", "BH01", "12.50"), gl("1DP", "BH02", "1e3")],
+            "promote_value_kept_verbatim",
+        ),
+        (
+            TypeClashMode::Coerce,
+            [gl("2DP", "BH01", "12.50"), x("1e3")],
+            "coerce_value_kept_verbatim",
+        ),
+        (
+            TypeClashMode::Coerce,
+            [gl("2DP", "BH01", "12.50"), x("nan")],
+            "coerce_value_kept_verbatim",
+        ),
+        (
+            TypeClashMode::Coerce,
+            [gl("U", "BH01", "12.5"), x("inf")],
+            "coerce_value_kept_verbatim",
+        ),
+        (
+            TypeClashMode::Round,
+            [gl("1DP", "BH01", "12.5"), gl("2DP", "BH02", "1e3")],
+            "round_value_kept_verbatim",
+        ),
+    ] {
+        let wrote = files[1].groups["LOCA"].cell(1, 0).unwrap().to_string();
+        let r = autofix(&files, mode);
+        assert_eq!(kept_count(&r, kind), 1, "{mode:?} {wrote}");
+        assert_eq!(column(&r, "LOCA_GL").1[1], wrote, "{mode:?}");
+        assert_eq!(rule_8(&r).len(), 1, "{mode:?} {wrote}");
+    }
+}
+
+/// Only the flagged cells are spared. A second column of the same merge that
+/// nobody spoke for is still repaired, on the same row as a kept value and
+/// holding the same text.
+#[test]
+fn autofix_still_repairs_what_merge_did_not_flag() {
+    let two = |gl_ty: &str, id: &str| {
+        doc(
+            &[("LOCA_GL", "m", gl_ty), ("LOCA_NATE", "m", "2DP")],
+            &[&[id, "8.555", "8.555"]],
+        )
+    };
+    let r = autofix(
+        &[two("2DP", "BH01"), two("X", "BH02")],
+        TypeClashMode::Coerce,
+    );
+    assert_eq!(
+        column(&r, "LOCA_GL").1,
+        ["8.555", "8.555"],
+        "identical text in a kept column is kept wherever it sits"
+    );
+    let nate = column(&r, "LOCA_NATE").1;
+    assert!(
+        nate.iter().all(|v| v != "8.555" && v.len() == 4),
+        "LOCA_NATE was not part of any clash, so its Rule 8 repair still runs: {nate:?}"
+    );
+    assert_eq!(rule_8(&r).len(), 2, "the two kept cells, and only those");
+}
+
+/// A merge that keeps nothing goes through emit exactly as it did before:
+/// same bytes as the entry point that has never heard of kept cells.
+#[test]
+fn a_merge_that_keeps_nothing_is_emitted_exactly_as_before() {
+    let files = [gl("2DP", "BH01", "12.50"), gl("X", "BH02", "8.5")];
+    let r = autofix(&files, TypeClashMode::Coerce);
+    assert!(kinds(&r).iter().all(|k| !k.ends_with("_kept_verbatim")));
+    // Strict repairs nothing, so equal bytes mean AutoFix had nothing to do
+    // and took no other path through the writer.
+    let strict = merge(&files, TypeClashMode::Coerce).expect("valid");
+    assert_eq!(r.bytes, strict.bytes);
+    assert_eq!(column(&r, "LOCA_GL").1, ["12.50", "8.50"]);
+}

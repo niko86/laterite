@@ -51,7 +51,10 @@
 //!
 //!   (Distinct from this: merge emits through [`laterite_ags4_emit`], whose
 //!   default [`EmitMode::AutoFix`] repairs Rule-8-invalid cells exactly as it does
-//!   for every other writer in the toolchain. That is emit's contract, not merge's.)
+//!   for every other writer in the toolchain. That is emit's contract, not merge's
+//!   — with one exception merge asks for: a value a `*_value_kept_verbatim`
+//!   warning reports as kept is named to emit and left exactly as written, so
+//!   Rule 8 reports it on the merged file, as the warning says (#1278).)
 //!
 //! Row identity comes from the ONE shared definition
 //! ([`laterite_ags4_reference::keychain::key_heading_names`]) that
@@ -62,7 +65,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use laterite_ags4_emit::Cell;
-use laterite_ags4_emit::{EmitMode, EmitOpts, GroupInput, emit_ags4};
+use laterite_ags4_emit::{EmitMode, EmitOpts, GroupInput, KeptCells, emit_ags4_keeping};
 use laterite_ags4_parse::{ParsedFile, ParsedGroup};
 use laterite_ags4_reference::dict::{DictVersion, Dictionary};
 use laterite_ags4_reference::keychain::key_heading_names;
@@ -105,11 +108,11 @@ pub enum TypeClashMode {
     /// `X` joins the typed column: the result is what `Promote` gives the typed
     /// files (their greatest `nDP` precision, or `U` when the only typed code is
     /// `U`). Numeric values are zero-padded, never rounded. A value that cannot
-    /// be padded — real text, or more decimal places than the target — is handed
-    /// to emit byte for byte and counted in one warning per column; Rule 8 then
-    /// reports it on the merged file, unless [`MergeOpts::emit_mode`] repairs it
-    /// first (the module note on `AutoFix`). Stops like `Promote` when the typed
-    /// files themselves cannot be joined.
+    /// be padded — real text, or more decimal places than the target — is
+    /// written byte for byte and counted in one warning per column; Rule 8 then
+    /// reports it on the merged file, whatever [`MergeOpts::emit_mode`] is (the
+    /// module note on `AutoFix`). Stops like `Promote` when the typed files
+    /// themselves cannot be joined.
     Coerce,
     /// Always finishes, going up only as far as it must: `U` when every clashing
     /// code is a number type (`nDP`, `nSF`, `nSCI`, `U`), `X` otherwise. It
@@ -549,6 +552,7 @@ pub fn merge_parsed(files: &[ParsedFile], opts: &MergeOpts) -> Result<MergeResul
     // --- reconcile each group into a GroupInput --------------------------------
     let mut inputs: Vec<GroupInput> = Vec::with_capacity(ordered.len());
     let mut unsettled: Vec<UnsettledColumn> = Vec::new();
+    let mut kept_cells = KeptCells::new();
     for code in ordered {
         // TRAN is special: the merged file is a NEW transmission, so synthesise
         // its TRAN rather than reconcile the inputs' (see module note). With no
@@ -589,6 +593,7 @@ pub fn merge_parsed(files: &[ParsedFile], opts: &MergeOpts) -> Result<MergeResul
             &mut warnings,
             &mut revisions,
             &mut unsettled,
+            &mut kept_cells,
         )?);
     }
 
@@ -671,7 +676,10 @@ pub fn merge_parsed(files: &[ParsedFile], opts: &MergeOpts) -> Result<MergeResul
         row_order: opts.row_order,
         ..EmitOpts::default()
     };
-    let out = emit_ags4(&inputs, &emit_opts).map_err(|e| MergeError::Emit(e.to_string()))?;
+    // `emit_mode` still repairs everything nobody spoke for — but not the cells
+    // a `*_value_kept_verbatim` warning has just told the caller were kept.
+    let out = emit_ags4_keeping(&inputs, &emit_opts, &kept_cells)
+        .map_err(|e| MergeError::Emit(e.to_string()))?;
     Ok(MergeResult {
         bytes: out.bytes,
         warnings,
@@ -1234,7 +1242,9 @@ fn round_decimals(raw: &str, n: usize) -> Option<(String, bool)> {
 }
 
 /// Reconcile one group across all files into a single emit-ready `GroupInput`,
-/// appending any per-row revisions to `revisions`.
+/// appending any per-row revisions to `revisions` and every cell a rewrite
+/// could not apply to — and so kept as written — to `kept_cells`.
+#[allow(clippy::too_many_arguments)]
 fn reconcile_group(
     code: &str,
     files: &[ParsedFile],
@@ -1243,6 +1253,7 @@ fn reconcile_group(
     warnings: &mut Vec<MergeWarning>,
     revisions: &mut Vec<RevisionNote>,
     unsettled: &mut Vec<UnsettledColumn>,
+    kept_cells: &mut KeptCells,
 ) -> Result<GroupInput, MergeError> {
     // The files that carry this group, paired with their argument index.
     let present: Vec<(usize, &ParsedGroup)> = files
@@ -1328,6 +1339,7 @@ fn reconcile_group(
         edits,
         warnings,
         revisions,
+        kept_cells,
     );
 
     Ok(GroupInput {
@@ -1365,6 +1377,7 @@ fn reconcile_rows(
     edits: Option<GroupEdits<'_>>,
     warnings: &mut Vec<MergeWarning>,
     revisions: &mut Vec<RevisionNote>,
+    kept_cells: &mut KeptCells,
 ) -> Vec<Vec<Cell>> {
     let mut order: Vec<Vec<Option<MCell>>> = Vec::new();
     let mut created_by: Vec<usize> = Vec::new();
@@ -1478,6 +1491,10 @@ fn reconcile_rows(
     //   rounded to n places. A cell from a file already at n is left alone even
     //   if it is invalid there — that file did not clash with the target.
     // - COERCED TO `U` (`Finite`): nothing is rewritten; only counted.
+    //
+    // Every cell counted in `kept` is also named in `kept_cells`, so the emit
+    // this merge ends in leaves it alone: the warning below says the value was
+    // kept, and a repair applied afterwards would make that false (#1278).
     let mut kept: Vec<usize> = vec![0; union_h.len()];
     let mut lost_digits: Vec<usize> = vec![0; union_h.len()];
     let rows: Vec<Vec<Cell>> = order
@@ -1499,6 +1516,7 @@ fn reconcile_rows(
                                 Cell::Text(padded)
                             } else {
                                 kept[ui] += 1;
+                                kept_cells.insert(code, &union_h[ui], &m.value);
                                 Cell::Text(m.value)
                             }
                         }
@@ -1507,6 +1525,7 @@ fn reconcile_rows(
                             // `nan` and `inf`, which no field can hold.
                             if !m.value.trim().parse::<f64>().is_ok_and(f64::is_finite) {
                                 kept[ui] += 1;
+                                kept_cells.insert(code, &union_h[ui], &m.value);
                             }
                             Cell::Text(m.value)
                         }
@@ -1518,6 +1537,7 @@ fn reconcile_rows(
                                 Cell::Text(rounded)
                             } else {
                                 kept[ui] += 1;
+                                kept_cells.insert(code, &union_h[ui], &m.value);
                                 Cell::Text(m.value)
                             }
                         }
@@ -1572,7 +1592,7 @@ fn reconcile_rows(
                     "{count} value(s) in {code}.{h} could not be zero-padded to the coerced TYPE \
                      {places}DP and were left as written by merge, which never rounds: each is \
                      not a number, or has more than {places} decimal places. Rule 8 reports \
-                     them on the merged file unless the emit step repairs them"
+                     them on the merged file"
                 ),
             ),
             CellRule::Finite if count > 0 => warn(

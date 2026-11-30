@@ -120,7 +120,7 @@ one before to keep the column a number:
   `2DP` + `3SF` + `X` stops. Values are zero-padded, never rounded. A value
   the pad refuses (real text, or more places than the target) is handed on as
   written and counted in one `coerce_value_kept_verbatim` warning per column;
-  Rule 8 then reports the text on the merged file. `U` + `X` becomes `U` with
+  Rule 8 then reports it on the merged file. `U` + `X` becomes `U` with
   no cell rewritten (values that are not finite numbers are counted the same
   way). `nSF`/`nSCI` + `X` stops, for the reason `promote` never pads them.
 - `widen` — always finishes, going up only as far as it must: `U` when every
@@ -184,6 +184,19 @@ than rounding it. `round` is decimal text arithmetic in the merge crate for
 the same reason: `2.675` is not representable in binary and a float rounds it
 to `2.67`. A cell it cannot read as a decimal is kept and counted in
 `round_value_kept_verbatim`.
+
+**A kept value is written exactly as it was, whatever the emit mode (#1278).**
+Merge emits under `EmitMode::AutoFix` by default, and `AutoFix`'s Rule 8 repair
+is the f64 round-and-render above: until #1278 it shortened a too-precise
+number (`8.555` under `2DP`, `10.0000012` under `5DP`) straight after the
+warning had said the value was kept and that Rule 8 would report it. Text
+survived only because that repair reads numbers. Merge now names every cell
+counted in a `*_value_kept_verbatim` warning to emit
+(`emit_ags4_keeping`, [[laterite-ags4-emit]]), which computes no repair for
+them; every other `AutoFix` repair still runs, including Rule 8's on a column
+that was not part of a clash. The merged file therefore carries a Rule 8 error
+for each kept value. That is the price of the warning being true: the value was
+already wrong where it was written, and the fix belongs at source.
 
 **Two rule interactions, verified against the shipped validator (`promote.rs`
 emits every fixture under `EmitMode::Strict`, which refuses to write a file
