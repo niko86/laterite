@@ -42,9 +42,10 @@ export interface ExcelConversion {
   rows: number;
 }
 
-/** One advisory note from a merge (a recency contradiction, a type widened or
- *  absorbed by X, a missing merge-TRAN stamp). Mirrors the wire shape the engine
- *  serialises. */
+/** One advisory note from a merge: something it settled without failing.
+ *  Mirrors the wire shape the engine serialises. The kinds are not listed here
+ *  because the tool prints `kind` and `message` as given, so a list would only
+ *  be a second copy to keep in step with the engine. */
 export interface MergeWarning {
   kind: string;
   group: string | null;

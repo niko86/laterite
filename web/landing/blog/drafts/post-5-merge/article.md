@@ -141,8 +141,9 @@ print(types_changed(phase_1, laterite.read(quiet.bytes)))
 # ['LOCA_FDEP: 2DP -> X']
 ```
 
-I have raised the missing warning as an issue on laterite. Until it is
-settled, the check is yours to make.
+The missing warning is fixed in laterite's next release: the warnings list
+will then name the column, as `type_absorbed_by_x`. On the released wheel the
+check is yours to make.
 
 A disagreement about a **unit** is different: merge always stops, whatever
 you pass. Metres in one file and feet in another cannot be settled by

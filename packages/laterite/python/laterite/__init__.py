@@ -3527,13 +3527,23 @@ class MergeResult:
 
     The two report sides make the merge auditable rather than a black box.
     `warnings` is the advisory ledger — each a ``{kind, group, heading, message}``
-    record for something merge resolved without failing: a recency contradiction
-    (a file stamped older carried the winning row), a column whose TYPE two files
-    disagreed on (``type_promoted``, ``type_widened``, or ``type_absorbed_by_x``
-    when one typed column met ``X`` and so became ``X``), a
-    missing merge-TRAN stamp, or ABBR codes differing only by letter case (an
-    ``abbr_code_case`` record, which also carries a ``case`` field — see
-    [`merge`][laterite.merge]'s ``on_code_case``). `revisions` is the per-row change log — each a
+    record for something merge resolved without failing. Its ``kind`` is one of:
+
+    - ``recency_contradiction`` — a file stamped older carried the winning row.
+    - ``type_promoted``, ``type_widened``, ``type_absorbed_by_x`` — a column
+      whose TYPE two files disagreed on (the last when one typed column met
+      ``X`` and so became ``X``).
+    - ``promote_value_kept_verbatim`` — a promoted column holds values that
+      could not be zero-padded and were kept as written.
+    - ``duplicate_key_in_file`` — one input has two rows with the same KEY.
+    - ``parent_revised_check_children`` — a parent group's row was revised and
+      its child groups are present; merge does not check they still agree.
+    - ``tran_not_stamped`` — no merge-TRAN stamp was supplied.
+    - ``abbr_code_case`` — ABBR codes differing only by letter case. This one
+      also carries a ``case`` field — see [`merge`][laterite.merge]'s
+      ``on_code_case``.
+
+    `revisions` is the per-row change log — each a
     ``{group, key, changed, winner_file}`` record naming a KEY-matched row whose
     values a later file changed (compared through the typed value, so a
     formatting-only edit is not reported) and which input (`winner_file`, an
@@ -3543,9 +3553,7 @@ class MergeResult:
     Attributes:
         bytes (bytes): The merged AGS4 document, spec-correct UTF-8 with no BOM.
         warnings (list[dict]): Advisory notes, each ``{kind, group, heading,
-            message}`` — recency contradictions, settled TYPE clashes
-            (``type_promoted``, ``type_widened``, ``type_absorbed_by_x``), a
-            missing merge-TRAN stamp.
+            message}``; the kinds are listed above.
         revisions (list[dict]): Per-row content revisions, each ``{group, key,
             changed, winner_file}`` — a later file changed a KEY-matched row.
         text (str): The merged bytes decoded as UTF-8.
