@@ -45,6 +45,11 @@ impl ExcelResult {
 
 /// AGS4 bytes → an `.xlsx` workbook (one sheet per group, python-ags4's
 /// layout). `JsError` if the input carries no valid AGS4 groups.
+///
+/// A group whose HEADING row names one heading twice is refused in the words
+/// `rows_json` refuses it in, naming the group and the heading. The risky fix
+/// from `compute_fixes` renames the repeat; `recover_duplicate_headings`
+/// writes the workbook as it stands, the repeat suffixed `__2`.
 #[cfg(feature = "excel")]
 #[wasm_bindgen]
 pub fn ags4_to_xlsx(
@@ -69,12 +74,21 @@ fn ags4_to_xlsx_core(
     truncate_excess_fields: bool,
 ) -> Result<ExcelResult, String> {
     use laterite_ags4_core::ags4_codec::ReadOptions;
+    use laterite_ags4_core::error::CliError;
     // Both leniencies are off by default here as on every read surface; the
     // browser caller opts into the suffixed recovery read, or into discarding
     // fields that bind to no heading.
     let opts = ReadOptions::from_flags(recover_duplicate_headings, truncate_excess_fields);
-    let (bytes, stats) = laterite_ags4_excel::ags4_bytes_to_xlsx_with(data, None, opts)
-        .map_err(|e| e.to_string())?;
+    let (bytes, stats) =
+        laterite_ags4_excel::ags4_bytes_to_xlsx_with(data, None, opts).map_err(|e| match e {
+            // The codec's own words for this differ from the ones the row
+            // doors refuse the same group in, so a caller would meet two
+            // accounts of one fault.
+            CliError::DuplicateHeading { group, heading } => {
+                crate::read::repeated_heading_refusal(&group, &heading)
+            }
+            e => e.to_string(),
+        })?;
     Ok(ExcelResult {
         bytes,
         warnings: stats.warnings,
@@ -140,8 +154,10 @@ mod tests {
 \"UNIT\",\"\",\"\"\r\n\
 \"TYPE\",\"ID\",\"ID\"\r\n\
 \"DATA\",\"BH01\",\"BH01\"\r\n";
-        assert!(
-            ags4_to_xlsx_core(dup, false, false).is_err(),
+        // In the words the row doors refuse the group in, not the codec's.
+        assert_eq!(
+            crate::testdata::err(ags4_to_xlsx_core(dup, false, false)),
+            crate::read::repeated_heading_refusal("LOCA", "LOCA_ID"),
             "duplicate headings must be fatal by default"
         );
         assert!(

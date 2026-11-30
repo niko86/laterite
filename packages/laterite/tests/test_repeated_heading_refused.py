@@ -201,6 +201,55 @@ def test_to_duckdb_writes_the_groups_asked_for(tmp_path):
     assert out["tables_written"] == 1
 
 
+# The workbook is written by the engine's read codec, which refused the file
+# in words of its own, as a RuntimeError, and pointed at a recovery mode
+# to_excel() does not offer (#1286). Each takes the file's path and a
+# directory to write in.
+EXCEL = {
+    "Ags4File.to_excel()": lambda _, __: lat.read(text=TWICE).to_excel(),
+    "Ags4File.to_excel(path)": lambda _, tmp: lat.read(text=TWICE).to_excel(
+        tmp / "out.xlsx"
+    ),
+    "Ags4File.to_excel(), a sound group asked for": lambda _, __: lat.read(
+        text=TWICE
+    ).to_excel(groups=["PROJ"]),
+    "a handle read from a path": lambda path, _: lat.read(path).to_excel(),
+    "to_excel(path)": lambda path, _: lat.to_excel(path),
+    "to_excel(path, output)": lambda path, tmp: lat.to_excel(path, tmp / "out.xlsx"),
+    "to_excel(path, output, groups)": lambda path, tmp: lat.to_excel(
+        path, tmp / "out.xlsx", groups=["PROJ"]
+    ),
+    "to_excel(text=)": lambda _, __: lat.to_excel(text=TWICE),
+    "to_excel(data=, output)": lambda _, tmp: lat.to_excel(
+        data=TWICE.encode(), output=tmp / "out.xlsx"
+    ),
+    "to_excel(handle)": lambda _, __: lat.to_excel(lat.read(text=TWICE)),
+}
+
+
+@pytest.mark.parametrize("door", EXCEL)
+def test_to_excel_refuses_the_file_in_the_same_words(door, tmp_path):
+    path = tmp_path / "twice.ags"
+    path.write_bytes(TWICE.encode())
+    with pytest.raises(lat.Ags4Error, match=REFUSAL) as refused:
+        EXCEL[door](path, tmp_path)
+    assert type(refused.value) is lat.Ags4Error
+    assert refused.value.__cause__ is None
+    assert refused.value.exit_code == 6
+    # Refused before anything is written.
+    assert not (tmp_path / "out.xlsx").exists()
+
+
+def test_to_excel_keeps_the_converters_other_errors(tmp_path):
+    with pytest.raises(RuntimeError, match="laterite error") as missing:
+        lat.to_excel(tmp_path / "no-such-file.ags", tmp_path / "out.xlsx")
+    assert not isinstance(missing.value, lat.Ags4Error)
+
+
+def test_the_risky_fix_makes_the_file_a_workbook():
+    assert lat.read(text=TWICE).fix(risky=True).to_excel()[:2] == b"PK"
+
+
 def test_validate_reports_the_repeat_as_before():
     report = lat.read(text=TWICE).validate().report
     assert not report.is_valid

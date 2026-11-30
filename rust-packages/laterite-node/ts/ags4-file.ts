@@ -211,6 +211,16 @@ export class Ags4File {
     return undefined;
   }
 
+  /** @internal — the refusal of the first group that cannot be a table, for a
+   * caller that reads the whole file at once (`toExcel`). */
+  _refusal(): Ags4Error | undefined {
+    for (const code of this.groups) {
+      const refusal = this.#refusal(code);
+      if (refusal !== undefined) return refusal;
+    }
+    return undefined;
+  }
+
   /** The raw KEYED Table straight from IPC — a KNOWN group carries the two
    * content-addressed key columns `_id`/`_parent_id` first (#303). Built only
    * when keys are needed (`table({keys:true})` and the relational `#register`),
@@ -298,7 +308,10 @@ export class Ags4File {
    * from the spec-correct {@link bytes}. With `xlsxPath` given the workbook is
    * written there and the conversion stats returned; omit it to get the `.xlsx`
    * **bytes** back. Mirrors `laterite.Ags4File.to_excel()` and the free
-   * {@link toExcel}. `groups` fixes the worksheet order (default source order). */
+   * {@link toExcel}. `groups` fixes the worksheet order (default source order).
+   *
+   * A file holding a group that cannot be a table (see {@link table}) is not
+   * written: this throws the same `Ags4Error`, whichever groups are asked for. */
   toExcel(xlsxPath: string, opts?: { groups?: string[] }): ExcelStats;
   toExcel(xlsxPath?: undefined, opts?: { groups?: string[] }): Buffer;
   toExcel(
