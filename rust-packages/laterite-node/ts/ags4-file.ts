@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Table, tableFromIPC } from "apache-arrow";
 import {
+  columnSqlType,
   DuckEngine,
   type DuckdbStats,
   type QueryOptions,
@@ -36,6 +37,7 @@ import {
   atFilter,
   type Filter,
   keyColumn,
+  keyTest,
 } from "./subset";
 
 /** DuckDB's error for a statement naming a table it does not hold, capturing
@@ -654,7 +656,11 @@ export class Ags4File {
    * with it: a mistyped, wrong-case or padded ID. It selects nothing, so it
    * warns (`process.emitWarning`), naming the values not found (the first few,
    * then a count of the rest), and the result is what it would have been;
-   * `{ strict: true }` throws instead. An empty `values` asks for nothing and
+   * `{ strict: true }` throws instead. Found is what the filter matches: a
+   * value is compared as the key column's own type, so `101` finds the text
+   * cell `"101"` and `"7"` finds the number `7`, and a value that cannot be
+   * (text that is not a number against a numeric key, an object) matches no
+   * row and is reported the same way. An empty `values` asks for nothing and
    * stays silent, and a `null` is left out of this check (it has the warning
    * above). This is the one read `at()` makes before `table()`: the key
    * column of the group named, then of the other groups carrying it only while
@@ -694,6 +700,12 @@ export class Ags4File {
    * synthetic `_id`/`_parent_id`, which a keyless group lacks. */
   _columns(code: string): Set<string> {
     return new Set(this.#rawTable(code).schema.fields.map((f) => f.name));
+  }
+
+  /** @internal — the engine type of one column of `code`'s relational table,
+   * which decides how an `at()` value is compared with it. */
+  _sqlType(code: string, column: string): string {
+    return columnSqlType(this.#meta(code), column);
   }
 
   /** @internal — the cells of one column of `code`, for `at()`'s not-found
@@ -760,10 +772,9 @@ export class Ags4File {
       if (values.length === 0 || !cols.has(key)) {
         clauses.push("FALSE"); // an empty selection matches nothing
       } else {
-        clauses.push(
-          `${quoteId(key)} IN (${values.map(() => "?").join(", ")})`,
-        );
-        params.push(...values);
+        const test = keyTest(key, this._sqlType(code, key), values);
+        clauses.push(test.sql);
+        params.push(...test.params);
       }
     }
     const where = clauses.length > 0 ? clauses.join(" AND ") : "TRUE";

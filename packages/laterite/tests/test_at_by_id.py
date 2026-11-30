@@ -374,9 +374,13 @@ def test_at_caps_the_values_it_names_and_counts_the_rest():
 
 
 def test_at_a_value_of_another_type_is_not_found():
-    # LOCA_ID reads as text, so no row can equal a number.
+    # LOCA_ID reads as text and no cell of it reads as the number 5. The text
+    # value beside it still selects its rows: the engine used to refuse the
+    # whole filter, because it could not read `BH01` as a number.
     with pytest.warns(UserWarning, match="1 of 2 values.*: 5$"):
-        lat.read(text=AGS).at("LOCA", ["BH01", 5])
+        q = lat.read(text=AGS).at("LOCA", ["BH01", 5])
+    assert q["LOCA"]["LOCA_ID"].to_list() == ["BH01"]
+    assert q["SAMP"].height == 2
 
 
 def test_at_a_none_value_warns_once_and_is_left_out_of_the_check(recwarn):
@@ -522,7 +526,165 @@ def test_at_a_key_column_typed_as_a_number_finds_a_value_given_as_text(recwarn):
 
 def test_at_an_unhashable_value_is_not_found():
     with pytest.warns(UserWarning, match=r"1 of 2 values.*: \['BH01'\]$"):
-        lat.read(text=AGS).at("LOCA", ["BH01", ["BH01"]])
+        q = lat.read(text=AGS).at("LOCA", ["BH01", ["BH01"]])
+    assert q["LOCA"]["LOCA_ID"].to_list() == ["BH01"]
+
+
+# --- the check and the filter are one comparison ---------------------------
+
+
+def _keyed(ags_type: str, *cells: str) -> str:
+    """A LOCA whose key column is declared ``ags_type`` and holds ``cells``."""
+    return "\r\n".join(
+        [
+            '"GROUP","LOCA"',
+            '"HEADING","LOCA_ID","LOCA_FDEP"',
+            '"UNIT","","m"',
+            f'"TYPE","{ags_type}","2DP"',
+            *(f'"DATA","{cell}","{row}.00"' for row, cell in enumerate(cells)),
+            "",
+        ]
+    )
+
+
+# The filter is the engine's `IN`, which reads a text cell as a number when the
+# value given is one. The check compared the text itself, so it reported a
+# value not found while the filter returned its row, and `strict=True` raised
+# for a row that was there.
+@pytest.mark.parametrize("ags_type", ["ID", "U", "XN", "X"])
+@pytest.mark.parametrize(("value", "cell"), [(101, "101"), (12.5, "12.50")])
+def test_at_a_number_the_filter_matches_in_a_text_key_column_is_found(
+    ags_type, value, cell, recwarn
+):
+    h = lat.read(text=_keyed(ags_type, "101", "12.50", "7"))
+    q = h.at("LOCA", [value], strict=True)
+    assert q["LOCA"]["LOCA_ID"].to_list() == [cell]
+    assert not _user_warnings(recwarn)
+
+
+def test_at_a_number_no_cell_of_a_text_key_column_reads_as_is_not_found():
+    h = lat.read(text=_keyed("ID", "101", "12.50", "7"))
+    with pytest.warns(UserWarning, match=r"1 of 2 values.*: 99$"):
+        q = h.at("LOCA", [7, 99])
+    assert q["LOCA"]["LOCA_ID"].to_list() == ["7"]
+
+
+class _Opaque:
+    """A value the engine has no type for."""
+
+    def __repr__(self) -> str:
+        return "<opaque>"
+
+
+# A value the engine cannot compare with the key column matches no row. It used
+# to stop the terminal with the engine's own conversion error instead.
+@pytest.mark.parametrize(
+    ("text", "read_options", "bad", "good", "kept"),
+    [
+        (_keyed("U", "12.50", "7"), {"u": "numeric"}, "abc", "7", [7.0]),
+        (_keyed("XN", "12.50", "7"), {"xn": "numeric"}, "abc", "7", [7.0]),
+        (_keyed("2DP", "12.50", "7.00"), {}, "abc", "7", [7.0]),
+        (_keyed("2DP", "12.50", "7.00"), {}, [7], 7, [7.0]),
+        (_keyed("ID", "BH01", "101"), {}, 5, "BH01", ["BH01"]),
+        (_keyed("ID", "BH01", "101"), {}, True, "101", ["101"]),
+        (_keyed("ID", "BH01", "101"), {}, _Opaque(), "BH01", ["BH01"]),
+        (_keyed("ID", "BH01", "101"), {}, 10**60, "BH01", ["BH01"]),
+    ],
+)
+def test_at_a_value_the_key_column_cannot_be_compared_with_matches_no_row(
+    text, read_options, bad, good, kept
+):
+    h = lat.read(text=text, **read_options)
+    with pytest.warns(UserWarning, match="1 of 1 values matched no row") as caught:
+        alone = h.at("LOCA", [bad])
+    assert str(caught[0].message).endswith(repr(bad))
+    assert alone["LOCA"].height == 0
+    with pytest.raises(ValueError, match="1 of 1 values matched no row"):
+        h.at("LOCA", [bad], strict=True)
+    # It does not take a value beside it down with it.
+    with pytest.warns(UserWarning, match="1 of 2 values matched no row"):
+        both = h.at("LOCA", [good, bad])
+    assert both["LOCA"]["LOCA_ID"].to_list() == kept
+    assert both.frames()["LOCA"].height == 1
+
+
+def test_chained_at_filters_on_one_key_each_compare_on_their_own():
+    # Two filters reading the same column as the same type must not share that
+    # reading outside the guard each has.
+    h = lat.read(text=_keyed("ID", "BH01", "101", "7"))
+    q = h.at("LOCA", [101, 7], strict=True).at("LOCA", [7], strict=True)
+    assert q["LOCA"]["LOCA_ID"].to_list() == ["7"]
+
+
+def test_by_id_a_value_that_is_not_text_matches_no_row():
+    h = lat.read(text=AGS)
+    sid = _samp_id(h, "BH01", 1.0)
+    with pytest.warns(UserWarning, match=r"1 of 2 values.*: 5$"):
+        q = h.at("SAMP", [sid, 5], by="_id")
+    assert q["SAMP"].height == 1
+    assert q["LLPL"].height == 2
+
+
+def test_at_a_value_that_cannot_be_compared_does_not_stop_a_single_result_query():
+    h = lat.read(text=_keyed("2DP", "12.50", "7.00"))
+    with pytest.warns(UserWarning, match="'abc'"):
+        q = h.query("SELECT * FROM LOCA").at("LOCA", ["7", "abc"])
+    assert q.to_polars()["LOCA_ID"].to_list() == [7.0]
+
+
+# One statement of the rule for every read mode: a value is reported not found
+# exactly when a filter on that value alone selects no row, and a list selects
+# what its values select one by one.
+_MIXED_VALUES = [
+    "101",
+    101,
+    "12.5",
+    "12.50",
+    12.5,
+    13,
+    "7",
+    7,
+    " 7",
+    "BH01",
+    "NR",
+    "abc",
+    99,
+    True,
+    b"7",
+    ["7"],
+]
+
+
+@pytest.mark.parametrize(
+    ("ags_type", "read_options"),
+    [
+        ("ID", {}),
+        ("U", {}),
+        ("U", {"u": "numeric"}),
+        ("XN", {}),
+        ("XN", {"xn": "numeric"}),
+        ("2DP", {}),
+        ("0DP", {}),
+    ],
+)
+@pytest.mark.parametrize("cells", [("101", "12.50", "7"), ("101", "BH01", "NR")])
+def test_at_reports_not_found_exactly_the_values_that_select_no_row(
+    ags_type, read_options, cells, recwarn
+):
+    h = lat.read(text=_keyed(ags_type, *cells), **read_options)
+    rows: set[float] = set()
+    missing = 0
+    for value in _MIXED_VALUES:
+        recwarn.clear()
+        selected = h.at("LOCA", [value])["LOCA"]["LOCA_FDEP"].to_list()
+        assert bool(_user_warnings(recwarn)) == (not selected), repr(value)
+        rows.update(selected)
+        missing += not selected
+    recwarn.clear()
+    whole = h.at("LOCA", _MIXED_VALUES)
+    (message,) = _user_warnings(recwarn)
+    assert f": {missing} of {len(_MIXED_VALUES)} values matched no row" in message
+    assert set(whole["LOCA"]["LOCA_FDEP"].to_list()) == rows
 
 
 # --- the same check under by="_id" ----------------------------------------

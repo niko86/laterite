@@ -13,7 +13,7 @@
         "text": "**`fix` removes a DATA row that repeats an earlier row of its group exactly.** Every field has to match, so rows that share a KEY but differ anywhere else are still left for you to settle. It is a safe fix under Rule 10a, which joins the rules `only` and `exclude` accept; each removal is reported as `remove_duplicate_row` and names the line it duplicates."
       },
       {
-        "text": "**`.at()` warns when an ID you asked for is not in the file.** `ags.at(\"LOCA\", [\"BH01\", \"BH99\"])` used to return the `BH01` rows and say nothing about `BH99`, so a mistyped hole ID came back as empty frames. It now warns naming the values that no group carrying the key column has a row for, and `strict=True` (`{ strict: true }` in Node) raises instead; `by=\"_id\"` is checked the same way."
+        "text": "**`.at()` warns when an ID you asked for is not in the file.** `ags.at(\"LOCA\", [\"BH01\", \"BH99\"])` used to return the `BH01` rows and say nothing about `BH99`, so a mistyped hole ID came back as empty frames. It now warns naming the values that no group carrying the key column has a row for, and `strict=True` (`{ strict: true }` in Node) raises instead; `by=\"_id\"` is checked the same way. A value is found when the filter selects a row for it, so the number `101` finds an ID written `101` and does not warn."
       },
       {
         "text": "**`merge` warns when a typed column becomes `X` because another file declared it `X`.** Under `on_type_clash=\"widen\"`, a heading one file typed `2DP` and another typed `X` merged to `X` and the result said nothing. The result now carries one `type_absorbed_by_x` warning per such heading, naming the group, the heading and the types. The merged file is unchanged, and `type_promoted` and `type_widened` mean what they did. If your code matches on warning kinds or asserts that `warnings` is empty, it will see the new one, on every surface including `lat merge --json`."
@@ -63,7 +63,7 @@
         "breaking": true
       },
       {
-        "text": "**Breaking:** `merge` with `on_type_clash=\"promote\"` stops when it cannot promote. `promote` joins `nDP` types only. For any other clash (`nSF`, `nSCI`, `U`, `X`, or a type that is not a number) it used to fall back to `X` and report `type_widened` or `type_absorbed_by_x`, so a caller who asked for numbers got a text column. It now raises `MergeConflictError` (exit `6` from `lat merge`) with one message naming every column it could not settle, and writes nothing. Pass `\"widen\"` to get a result whatever the types, or `\"coerce\"` when the other file declared the column `X`. An all-`nDP` clash promotes as before (#1276).",
+        "text": "**Breaking:** `merge` with `on_type_clash=\"promote\"` stops when it cannot promote. `promote` joins `nDP` types only. For any other clash (`nSF`, `nSCI`, `U`, `X`, or a type that is not a number) it used to fall back to `X`, so a caller who asked for numbers got a text column. It reported `type_widened` where two typed columns clashed, and nothing where one file declared the column `X`. It now raises `MergeConflictError` (exit `6` from `lat merge`) with one message naming every column it could not settle, and writes nothing. Pass `\"widen\"` to get a result whatever the types, or `\"coerce\"` when the other file declared the column `X`. An all-`nDP` clash promotes as before (#1276).",
         "breaking": true
       },
       {
@@ -157,7 +157,7 @@
         "text": "**`lat lock --log-n` exits 5 for any value outside 1 to 20.** `--log-n 0` and `--log-n 21` to `255` exited 6 with an scrypt message, while `256` and above exited 5. Every value outside the usable range now exits 5 with a message naming the flag, before a passphrase is asked for, on the Rust binary, the wheel's `lat` and the Node `lat`. The guide states the range (#1287)."
       },
       {
-        "text": "**The three `lat` programs refuse a flag value in the same words.** A `--level`, `--log-n` or `--max-findings-per-rule` that is not a whole number or is out of range exited 5 on all three, with three different messages. The wheel's `lat` and the Node `lat` now print the Rust binary's line, such as `error: invalid value 'abc' for '--level <LEVEL>': invalid digit found in string`, followed by its `--help` tip. The wheel's `lat` no longer prints a usage block above it. Both also take a leading `+` (`--level +5`), as the Rust binary does. A `--max-findings-per-rule` too large to hold exited 1 with a traceback on the wheel's `lat` and 6 on the Node `lat`; both now exit 5 (#1288)."
+        "text": "**The three `lat` programs refuse a flag value in the same words.** A `--level`, `--log-n` or `--max-findings-per-rule` that is not a whole number or is out of range exited 5 on all three, with three different messages. The wheel's `lat` and the Node `lat` now print the Rust binary's line, such as `error: invalid value 'abc' for '--level <LEVEL>': invalid digit found in string`, followed by its `--help` tip. The wheel's `lat` no longer prints a usage block above it. Both also take a leading `+` (`--level +5`), as the Rust binary does. The Rust binary now reads a negative number after a space as the flag's value, as the other two do: `--log-n -1` and `--max-findings-per-rule -1` got `error: unexpected argument '-1' found`, and now get the invalid-value line. A `--max-findings-per-rule` too large to hold exited 1 with a traceback on the wheel's `lat` and 6 on the Node `lat`; both now exit 5 (#1288)."
       },
       {
         "text": "**Node `lat` refuses a value flag given no value.** `--out`, `--index`, `--dict`, `--max-findings-per-rule` and every other value flag except `--level` and `--log-n` were ignored when nothing followed them, so the command ran as if the flag were absent and could exit 0. Each now exits 5 and does nothing, with the Rust binary's message: `error: a value is required for '--out <PATH>' but none was supplied`. The wheel's `lat` already exited 5 and now prints the same message (#1288)."
@@ -167,6 +167,12 @@
       },
       {
         "text": "**Python `read(index=)` and `validate(index=)` raise an `Ags4Error` for a certificate that cannot be read.** It was the builtin `FileNotFoundError`, which `except Ags4Error` missed and Node's caught. The error is still a `FileNotFoundError`, so code that caught that keeps working, and its exit code is 3 (#1288)."
+      },
+      {
+        "text": "**`.at()` selects nothing for a value the key column cannot be compared with.** `ags.at(\"LOCA\", [\"BH01\", 5])` on a text `LOCA_ID`, or `ags.at(\"LOCA\", [\"abc\"])` on a key the file types as a number, failed with DuckDB's own conversion error when a frame was read. Such a value now matches no row and is named in the not-found warning (`strict` raises for it), and the other values in the list still select their rows. Python and Node both. In Node a value is now compared as the key column's own type, so a whole number no longer selects a text cell that only rounds to it: `13` used to select a cell written `12.50`."
+      },
+      {
+        "text": "**Node `transport` refuses a level or `logN` that is not a whole number.** `transport.pack(src, dest, 1.5)` packed at level 1 and `NaN` at level 0, and `lock(…, 9, 1.5)` used a work factor of 1; a level past 32 bits wrapped round to one zstd has. `pack`, `packBytes`, `lock` and `lockBytes` now throw and write nothing, with the `Error` they give for a value out of range. A `logN` below 0 or above 255 is refused in the same words as any other out of range. Python already raised `TypeError` for a float."
       }
     ],
     "security": []

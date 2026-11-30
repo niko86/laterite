@@ -48,7 +48,7 @@ from .registry import child_groups as _child_groups
 
 if TYPE_CHECKING:
     import builtins
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Container, Iterable
 
     import duckdb
 
@@ -128,34 +128,56 @@ _AT_NAMES_SHOWN = 10
 _MISSING_TABLE = re.compile(r"Catalog Error: Table with name (.+) does not exist!")
 
 
-def _absent(cells: pl.Series, wanted: list) -> list:
-    """Those of ``wanted`` that no cell of ``cells`` equals, in order."""
-    numeric = cells.dtype.is_numeric()
-    if numeric:
-        # The filter is the engine's `IN`, which reads a text value against a
-        # numeric column as a number, so "12.5" finds the cell 12.5. A null
-        # cell is left out: `IN` never matches one.
-        present = set(cells.drop_nulls().unique().to_list())
-    else:
-        try:
-            present = set(cells.filter(cells.is_in(wanted)).unique().to_list())
-        except (TypeError, pl.exceptions.PolarsError):
-            # Values polars will not compare with this column in one pass (a
-            # number against text, a mixed list): compare them one at a time.
-            present = set(cells.unique().to_list())
+def _any_of(tests: list[str]) -> str:
+    """``tests`` OR-ed. Nested as a balanced tree, not a chain, so a long value
+    list stays inside the engine's limit on how deep an expression may go."""
+    if len(tests) < 2:
+        return tests[0] if tests else "FALSE"
+    half = len(tests) // 2
+    return f"({_any_of(tests[:half])} OR {_any_of(tests[half:])})"
 
-    def found(value: object) -> bool:
-        if numeric and isinstance(value, str):
-            try:
-                value = float(value)
-            except ValueError:  # not a number, so equal to no numeric cell
-                return False
-        try:
-            return value in present
-        except TypeError:  # unhashable, so equal to no cell
-            return False
 
-    return [v for v in wanted if not found(v)]
+def _at_test(key: str, text: bool, values: list) -> tuple[str, list]:
+    """The SQL test an ``.at()`` narrows column ``key`` to ``values`` with, and
+    its parameters. ``text`` says the column holds text.
+
+    This is the one statement of what a value matches: the filter runs it over
+    the rows, and the not-found check asks the engine the same test of one
+    value at a time (#1267). The comparison itself is the engine's ``IN``, with
+    whatever reading of a text cell as a number, or of text given as a number,
+    that makes.
+
+    ``TRY`` is what keeps a value the engine cannot compare from being an
+    error. Reading a cell or a value as another type can fail, and unguarded
+    that stopped the whole statement: for the row whose cell would not read,
+    or for every row where it was the value that would not. A failed
+    comparison is no match, so it is null here.
+
+    Values go to the engine together only where one failing cannot take the
+    others with it. Numbers of one Python type can: it is the cell that is
+    read as their type, row by row. So can text against a text column, which
+    is the one comparison with nothing to convert, and so the one left bare.
+    Anything else is tested on its own."""
+    together: dict[type, list] = {}
+    alone: list = []
+    for value in values:
+        if value is None:
+            continue  # `IN` never matches a null
+        kind = type(value)
+        if kind in (int, float) or (kind is str and text):
+            together.setdefault(kind, []).append(value)
+        else:
+            alone.append(value)
+    tests: list[str] = []
+    params: list = []
+    for kind, same in together.items():
+        test = f'"{key}" IN ({", ".join("?" * len(same))})'
+        tests.append(test if kind is str else f"TRY({test})")
+        params.extend(same)
+    for value in alone:
+        tests.append(f'TRY("{key}" IN (?))')
+        params.append(value)
+    return _any_of(tests), params
 
 
 #: Frame backend for `read(..., backend=)` — the dataframe library `ags[code]`
@@ -1735,7 +1757,11 @@ class AgsQuery:
         A value is **not found** when no group carrying the key column has a row
         with it: a mistyped, wrong-case or padded ID. It selects nothing, so it
         warns, naming the values not found (the first few, then a count of the
-        rest), and the result is what it would have been. The check reads the
+        rest), and the result is what it would have been. Found is what the
+        filter matches: a number finds the text cell that reads as it (``101``
+        finds ``"101"``), and a value the key column cannot be compared with
+        (text that is not a number, against a numeric key) matches no row and
+        is reported the same way. The check reads the
         file, not the query so far, so a value an earlier ``.at()`` already
         filtered out is still found. ``by="_id"`` is checked the same way, against
         ``group``'s ``_id`` and its direct children's ``_parent_id``. An empty
@@ -1803,9 +1829,13 @@ class AgsQuery:
                 )
         else:
             raise ValueError(f'.at() by= takes "_id" or None (got {by!r})')
+        # A value the engine has no type for cannot be handed to it as a
+        # parameter at all. It matches no row, so it is reported with the
+        # values not found and left out of the filter.
+        unbound = {id(v) for v in self._unbindable(values)}
         # A value nothing in the file carries selects nothing and, unreported,
         # reads as an empty result rather than a mistyped ID (#1246).
-        asked, missing = self._not_found(group, by, values)
+        asked, missing = self._not_found(group, by, values, unbound)
         if missing:
             named = ", ".join(repr(v) for v in missing[:_AT_NAMES_SHOWN])
             if len(missing) > _AT_NAMES_SHOWN:
@@ -1817,9 +1847,40 @@ class AgsQuery:
             if strict:
                 raise ValueError(message)
             _warnings.warn(message, UserWarning, stacklevel=3)
+        if unbound:
+            values = [v for v in values if id(v) not in unbound]
         return self._with(filters=[*self._filters, (group, by, values)])
 
-    def _not_found(self, group: str, by: str | None, values: list) -> tuple[int, list]:
+    def _unbindable(self, values: list) -> list:
+        """Those of ``values`` the engine cannot take as a parameter: an object
+        it has no type for, an integer wider than its widest. Text, floats,
+        booleans and ordinary integers always bind, so only a list holding
+        something else asks the engine, and a list of ids never starts it."""
+        odd = [
+            v
+            for v in values
+            if not isinstance(v, (str, float, bool, type(None)))
+            and not (type(v) is int and v.bit_length() < 64)
+        ]
+        if not odd:
+            return []
+        import duckdb
+
+        engine = self._parent._engine()
+
+        def binds(some: list) -> bool:
+            try:
+                engine.sql(f"SELECT {', '.join('?' * len(some))}", params=some)
+            except (duckdb.Error, TypeError, ValueError, OverflowError):
+                return False
+            return True
+
+        # One statement settles the usual case, where they all bind.
+        return [] if binds(odd) else [v for v in odd if not binds([v])]
+
+    def _not_found(
+        self, group: str, by: str | None, values: list, unbound: set[int]
+    ) -> tuple[int, list]:
         """How many distinct ``values`` were asked for, and those of them no row
         carries in any column a ``.at(group, …, by=by)`` filter narrows on, in the
         order given. It reads the parent file, never this query's filters, so a
@@ -1830,7 +1891,10 @@ class AgsQuery:
         One column of one group is read at a time, the group named first, and the
         walk stops once every value is accounted for — so a list of valid ids
         costs a single read, and only a value that is missing reaches every group
-        carrying the key."""
+        carrying the key.
+
+        ``unbound`` is the ``id`` of each value the engine cannot take: counted
+        and reported, never looked for."""
         p = self._parent
         left = [v for v in values if v is not None]
         try:
@@ -1845,8 +1909,9 @@ class AgsQuery:
         else:
             sources = [(group, "_id")] if group in p else []
             sources += [(g, "_parent_id") for g in p.groups if p._parent_of(g) == group]
+        pending = [v for v in left if id(v) not in unbound]
         for code, column in sources:
-            if not left:
+            if not pending:
                 break
             cells = (
                 self._heading_cells(code, column)
@@ -1854,8 +1919,45 @@ class AgsQuery:
                 else self._identity_cells(code, column)
             )
             if cells is not None:
-                left = _absent(cells, left)
-        return asked, left
+                pending = self._unmatched(code, column, cells, pending)
+        still = unbound | {id(v) for v in pending}
+        return asked, [v for v in left if id(v) in still]
+
+    def _unmatched(
+        self, code: str, column: str, cells: pl.Series, wanted: list
+    ) -> list:
+        """Those of ``wanted`` the filter's test matches no cell of ``cells``
+        with, in order. ``cells`` is ``column`` of group ``code``."""
+        text = cells.dtype == pl.String
+        matched: dict[int, bool] = {}
+        # Text against a text column is plain equality, on the cells already
+        # read: the engine is not needed to say what it would match, and for a
+        # list of ids it is not started.
+        strings = [v for v in wanted if type(v) is str] if text else []
+        if strings:
+            present = set(cells.filter(cells.is_in(strings)).to_list())
+            matched.update((id(v), v in present) for v in strings)
+        # Every other pairing has a conversion in it, and which way it goes and
+        # what it accepts is the engine's to say. So the engine is asked, with
+        # the filter's own test, one value at a time.
+        rest = [v for v in wanted if id(v) not in matched]
+        if rest:
+            p = self._parent
+            p._register(code)
+            asks: list[str] = []
+            params: list = []
+            for value in rest:
+                test, bound = _at_test(column, text, [value])
+                # A subquery each, not one SELECT list over the table: there
+                # the engine computes a conversion two tests share once,
+                # outside both their `TRY`s, and its failure is an error again.
+                asks.append(f'(SELECT coalesce(bool_or({test}), FALSE) FROM "{code}")')
+                params.extend(bound)
+            (flags,) = (
+                p._engine().sql(f"SELECT {', '.join(asks)}", params=params).fetchall()
+            )
+            matched.update(zip(map(id, rest), flags, strict=True))
+        return [v for v in wanted if not matched[id(v)]]
 
     def _heading_cells(self, code: str, heading: str) -> pl.Series:
         # Built without the row identities and without the engine: keying is the
@@ -1925,7 +2027,7 @@ class AgsQuery:
             )
 
     def _key_column(
-        self, group: str, by: str | None, code: str | None, cols: set[str]
+        self, group: str, by: str | None, code: str | None, cols: Container[str]
     ) -> str | None:
         """The column one ``.at()`` filter narrows ``code`` on, or ``None`` where it
         passes through. A ``by="_id"`` filter reaches ``code`` by parentage, not by
@@ -1940,7 +2042,7 @@ class AgsQuery:
             return "_parent_id"
         return None
 
-    def _key_where(self, code: str | None, cols: set[str]) -> tuple[str, list]:
+    def _key_where(self, code: str | None, cols: dict[str, str]) -> tuple[str, list]:
         """The accumulated ``.at()`` filters on ``code`` as a WHERE clause + params,
         keeping only those that reach it (others pass through)."""
         clauses: list[str] = []
@@ -1952,16 +2054,19 @@ class AgsQuery:
             if not values or key not in cols:
                 clauses.append("FALSE")  # an empty selection matches nothing
             else:
-                clauses.append(f'"{key}" IN ({", ".join("?" * len(values))})')
-                params.extend(values)
+                test, bound = _at_test(key, cols[key] == "VARCHAR", values)
+                clauses.append(test)
+                params.extend(bound)
         return (" AND ".join(clauses) if clauses else "TRUE"), params
 
-    def _columns(self, code: str) -> set[str]:
+    def _columns(self, code: str) -> dict[str, str]:
         # The table's own columns, not the headings: `by="_id"` filters the
-        # synthetic `_id`/`_parent_id`, which a keyless group lacks.
+        # synthetic `_id`/`_parent_id`, which a keyless group lacks. Each with
+        # its engine type, which decides how a value is compared with it.
         p = self._parent
         p._register(code)
-        return set(p._engine().table(code).columns)
+        table = p._engine().table(code)
+        return dict(zip(table.columns, map(str, table.types), strict=True))
 
     @property
     def groups(self) -> list[str]:
@@ -2048,7 +2153,8 @@ class AgsQuery:
         p._register_referenced(
             f"SELECT * FROM ({self._base}) AS _q WHERE {' AND '.join(preds) or 'TRUE'}"
         )
-        cols = set(p._sql(self._base).columns)  # schema only — doesn't execute
+        base = p._sql(self._base)  # schema only — doesn't execute
+        cols = dict(zip(base.columns, map(str, base.types), strict=True))
         key_where, params = self._key_where(None, cols)
         clauses = [key_where] if key_where != "TRUE" else []
         clauses.extend(preds)

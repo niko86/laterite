@@ -87,6 +87,16 @@ export function quoteId(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
 }
 
+/** The engine type column `name` of a group is created with: `VARCHAR` for a
+ * `_`-prefixed synthetic column, the dictionary's `sqlType` for a heading.
+ * One function because `at()` must compare a value as the column `register`
+ * built, and a second copy of this rule could come to disagree with it. */
+export function columnSqlType(meta: GroupMeta, name: string): string {
+  return name.startsWith("_")
+    ? "VARCHAR"
+    : (meta.sqlTypes[meta.headings.indexOf(name)] ?? "VARCHAR");
+}
+
 /** Drop the synthetic `_id`/`_parent_id` content-addressed key columns from an
  * arrow-js `Table` — for a FRAME (the accessor) or for EMIT (`buildAgs4`, which
  * is byte-faithful to the DATA and must never write a synthetic column). Only
@@ -164,9 +174,7 @@ export class DuckEngine {
     if (this.registered.has(code)) return;
     const cols = table.schema.fields.map((f) => ({
       name: f.name,
-      sqlType: f.name.startsWith("_")
-        ? "VARCHAR"
-        : (meta.sqlTypes[meta.headings.indexOf(f.name)] ?? "VARCHAR"),
+      sqlType: columnSqlType(meta, f.name),
     }));
     const colsSql = cols
       .map((c) => `${quoteId(c.name)} ${c.sqlType}`)

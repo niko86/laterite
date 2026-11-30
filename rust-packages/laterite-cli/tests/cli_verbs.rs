@@ -1591,16 +1591,33 @@ fn a_refused_flag_value_reads_as_the_other_two_launchers_print_it() {
             vec!["pack", "--level"],
             "error: a value is required for '--level <LEVEL>' but none was supplied",
         ),
+        // A negative number after a space is the flag's value, not another
+        // flag: the other two launchers read it so, and clap must be told to.
+        (
+            vec!["lock", "--log-n", "-1"],
+            "error: invalid value '-1' for '--log-n <N>': -1 is not in 1..=20",
+        ),
     ] {
-        let o = lat([
-            args[0],
-            src.to_str().unwrap(),
-            out.to_str().unwrap(),
-            args[1],
-        ]);
+        let o = lat([args[0], src.to_str().unwrap(), out.to_str().unwrap()]
+            .into_iter()
+            .chain(args[1..].iter().copied()));
         assert_eq!(o.status.code(), Some(5), "{args:?}: {}", stderr(&o));
         assert_eq!(stderr(&o), format!("{first}{tip}"), "{args:?}");
     }
+    let o = lat([
+        "validate",
+        src.to_str().unwrap(),
+        "--max-findings-per-rule",
+        "-1",
+    ]);
+    assert_eq!(o.status.code(), Some(5), "{}", stderr(&o));
+    assert_eq!(
+        stderr(&o),
+        format!(
+            "error: invalid value '-1' for '--max-findings-per-rule <N>': \
+             invalid digit found in string{tip}"
+        )
+    );
     // A flag with a closed set lists it under the same first line.
     let o = lat(["fix", src.to_str().unwrap(), "--on-code-case"]);
     assert_eq!(o.status.code(), Some(5), "{}", stderr(&o));

@@ -41,7 +41,10 @@ single borehole's whole story, not one group at a time.
     count of the rest. `ags.at("LOCA", ["BH01", "BH99"])` on a file without
     `BH99` warns about `BH99` and still returns the `BH01` rows. A value counts
     as found when any group carrying the key column has a row with it, so a
-    hole missing from `LOCA` but present in `SAMP` does not warn. Each call in
+    hole missing from `LOCA` but present in `SAMP` does not warn. Found means
+    what the filter matches: the number `101` finds a `LOCA_ID` written `101`.
+    A value the key column cannot be compared with (`"abc"` against a numeric
+    key) matches no row, and is named with the values not found. Each call in
     a chain is checked against the file, not against what the earlier calls
     kept, and `by="_id"` is checked the same way. Pass `strict=True` to raise
     `ValueError` instead, for a script that must not carry on past a missing
@@ -89,7 +92,9 @@ single borehole's whole story, not one group at a time.
 
     An ID that is not in the file warns here too, through
     `process.emitWarning`, with the same message naming the values not found.
-    `at("LOCA", ids, { strict: true })` throws `Ags4Error` instead.
+    `at("LOCA", ids, { strict: true })` throws `Ags4Error` instead. A value is
+    compared as the key column's own type, so `101` finds a `LOCA_ID` written
+    `101`, and a value that cannot be compared with the column matches no row.
 
 === "DuckDB"
 
