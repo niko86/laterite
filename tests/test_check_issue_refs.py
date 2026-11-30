@@ -91,14 +91,19 @@ def _exemplars() -> list[int]:
     every number in it is one this repo's numbering eventually climbs past, and
     when the last one is released there is no satellite canary until the next
     citation of a higher one lands. That is the set working, not a fault — so
-    the exemplars shrink to the third-party numbers, which no watermark can
-    ever release, and the test keeps its teeth. Asserting a satellite canary
-    exists would turn this repo's own numbering into a red build.
+    the exemplars shrink to the third-party numbers, and the test keeps its
+    teeth. Asserting a satellite canary exists would turn this repo's own
+    numbering into a red build.
+
+    The third-party half reads through the watermark too. The gate releases
+    those the same way, and the lowest of them was released the day this repo
+    issued its own #1287: `min()` over the raw file then named a number the
+    gate no longer held, and this test went red on every branch.
     """
     doc = json.loads(DATA.read_text(encoding="utf-8"))
     held, _ = gate.load_expected(gate.resolve_watermark()[0])
     satellite = [n for n in doc["satellite"]["numbers"] if n in held]
-    foreign = [int(n) for n in doc["foreign"]]
+    foreign = [int(n) for n in doc["foreign"] if int(n) in held]
     assert foreign, "the third-party numbers are the exemplar of last resort"
     return ([min(satellite)] if satellite else []) + [min(foreign)]
 
