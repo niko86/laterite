@@ -845,7 +845,7 @@ class Ags4File:
     def _xn_select(self, con: duckdb.DuckDBPyConnection, tmp: str, code: str) -> str:
         """The projection for ``xn="numeric"``: ``* REPLACE (...)`` casting this
         group's XN-typed columns to DOUBLE — non-numeric AGS qualifiers (NP, <5,
-        >100, …) become null via ``TRY_CAST``. Two sources name a column, and
+        >100, …) become null, and so does ``nan`` or ``inf``. Two sources name a column, and
         either is enough: the file's own TYPE row declaring it ``XN`` (which
         reaches a heading the dictionary types differently and a group the
         dictionary has never heard of, as ``_u_select`` does), and the bundled
@@ -872,7 +872,13 @@ class Ags4File:
             cols += sorted(c for c in present & xn_headings if c not in cols)
         if not cols:
             return "*"
-        replace = ", ".join(f'TRY_CAST("{c}" AS DOUBLE) AS "{c}"' for c in cols)
+        # `nan` and `inf` in an XN cell are text, like any other qualifier,
+        # though a float cast reads them as numbers: null, as `_u_select` gives.
+        replace = ", ".join(
+            f'CASE WHEN isfinite(TRY_CAST("{c}" AS DOUBLE)) '
+            f'THEN TRY_CAST("{c}" AS DOUBLE) END AS "{c}"'
+            for c in cols
+        )
         return f"* REPLACE ({replace})"
 
     def _u_select(self, code: str) -> str:

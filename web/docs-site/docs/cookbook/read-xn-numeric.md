@@ -26,6 +26,8 @@ a genuine non-numeric token (`NP`, `<5`), `xn="numeric"` turns that cell into a
 null, with no error or warning, so the qualifier is gone. Keep the default
 `String` read for files where those tokens matter.
 
+`nan` and `inf` count as text here too, and read as a null.
+
 ## U columns: `u="numeric"`
 
 `U` is the AGS type for a value with a variable format: always a number, but
