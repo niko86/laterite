@@ -230,7 +230,9 @@ report (certify / pack / unpack / lock / unlock / excel) reject them.
     precedence is `--password-file` → `$LAT_TRANSPORT_PASSWORD` → an interactive
     prompt. On by default; a `--no-default-features` build drops age/zstd entirely.
 
-    pack <in> <out> [--level N]           zstd level 1–22 (default 9)
+    pack <in> <out> [--level N]           zstd level 1–22 (default 9); 0 is zstd's
+                                          own default, a negative level is faster
+                                          and compresses less
     unpack <in> <out>
     lock <in> <out> [--level N] [--log-n N] [--password-file <path>]
                      scrypt work factor log2(N) default 18 (the interop tier)

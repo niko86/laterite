@@ -593,14 +593,21 @@ export declare function transportLock(src: string, dest: string, password: strin
 
 /**
  * zstd-compress, then age-encrypt `data` with `password` in memory → bytes —
- * no plaintext on disk. `level` is 1–22 (default 9).
+ * no plaintext on disk. `level` is 1–22 (default 9); `0` and negative levels as
+ * for `transport_pack`.
  */
 export declare function transportLockBytes(data: Uint8Array, password: string, level?: number | undefined | null, logN?: number | undefined | null): Buffer
 
-/** zstd-compress `src` → `dest`. `level` is 1–22 (default 9, the AGS sweet spot). */
+/**
+ * zstd-compress `src` → `dest`. `level` is 1–22 (default 9, the AGS sweet spot);
+ * `0` is zstd's own default, a negative level is faster and compresses less.
+ */
 export declare function transportPack(src: string, dest: string, level?: number | undefined | null): PackStats
 
-/** zstd-compress `data` in memory → bytes. `level` is 1–22 (default 9). */
+/**
+ * zstd-compress `data` in memory → bytes. `level` is 1–22 (default 9); `0` and
+ * negative levels as for `transport_pack`.
+ */
 export declare function transportPackBytes(data: Uint8Array, level?: number | undefined | null): Buffer
 
 /**

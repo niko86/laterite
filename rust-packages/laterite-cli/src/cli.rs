@@ -104,15 +104,29 @@ pub struct PackArgs {
     /// The `.zst` output path.
     pub output: PathBuf,
     /// zstd level: 1 (fastest) – 22 (highest ratio). 9 is the AGS sweet spot.
-    // The range is enforced, not just documented: zstd clamps a level above its
-    // maximum, so `--level 999` used to succeed at a level nobody asked for.
-    #[arg(long, default_value_t = 9, value_parser = clap::value_parser!(i32).range(ZSTD_LEVELS))]
+    /// 0 is zstd's own default; a negative level is faster and compresses less.
+    // The range is enforced, not just documented: zstd clamps a level outside
+    // it, so `--level 999` used to succeed at a level nobody asked for.
+    // `allow_negative_numbers` because `--level -1` is a level, and clap would
+    // otherwise read it as an unknown flag.
+    #[arg(
+        long,
+        default_value_t = 9,
+        allow_negative_numbers = true,
+        value_parser = clap::value_parser!(i32).range(ZSTD_LEVELS)
+    )]
     pub level: i32,
 }
 
-/// The `--level` values `pack` and `lock` accept — the range the guide states.
+/// The `--level` values `pack` and `lock` accept: every level zstd itself does,
+/// its negative (fast) levels and 0 (its default) included.
+// Written out because this crate reaches zstd only through `laterite-transport`,
+// which does not re-export the range. That crate's
+// `the_level_range_the_launchers_hold_is_zstds_own` test pins these two numbers
+// to `zstd::compression_level_range()`; the Node and Python launchers carry the
+// same pair.
 #[cfg(feature = "transport")]
-const ZSTD_LEVELS: std::ops::RangeInclusive<i64> = 1..=22;
+const ZSTD_LEVELS: std::ops::RangeInclusive<i64> = -131_072..=22;
 
 #[cfg(feature = "transport")]
 #[derive(Args)]
@@ -130,8 +144,14 @@ pub struct LockArgs {
     pub input: PathBuf,
     /// The `.age` output path.
     pub output: PathBuf,
-    /// zstd level applied before encryption: 1 – 22 (default 9).
-    #[arg(long, default_value_t = 9, value_parser = clap::value_parser!(i32).range(ZSTD_LEVELS))]
+    /// zstd level applied before encryption: 1 – 22 (default 9); 0 and
+    /// negative levels as for `pack`.
+    #[arg(
+        long,
+        default_value_t = 9,
+        allow_negative_numbers = true,
+        value_parser = clap::value_parser!(i32).range(ZSTD_LEVELS)
+    )]
     pub level: i32,
     /// scrypt work factor `log2(N)` for the passphrase KDF (default 18 — the
     /// interop-pinned value the browser + library use).

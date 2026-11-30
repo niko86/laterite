@@ -638,7 +638,7 @@ function intFlag(
 ): number | undefined {
   const v = p.flags[name];
   if (v === undefined) return undefined;
-  const n = typeof v === "string" && /^\d+$/.test(v) ? Number(v) : NaN;
+  const n = typeof v === "string" && /^-?\d+$/.test(v) ? Number(v) : NaN;
   if (!(n >= lo && n <= hi)) {
     const got = typeof v === "string" ? `, not ${v}` : "";
     fail(`--${name} expects an integer from ${lo} to ${hi}${got}`, 5);
@@ -1183,7 +1183,10 @@ function runTransport(verb: string, p: Parsed): number {
   // Both values are settled here, ahead of the missing-input check and outside
   // the `try` below: the binary's argument parser refuses a bad one before it
   // opens anything, and that `catch` would re-map the exit 5 to a 6.
-  const level = intFlag(p, "level", 1, 22);
+  // zstd's own range, its negative (fast) levels and 0 (its default) included.
+  // Written out because nothing here can ask zstd for it; `laterite-transport`'s
+  // `the_level_range_the_launchers_hold_is_zstds_own` test pins the same pair.
+  const level = intFlag(p, "level", -131072, 22);
   // 0 to 255 is the binary's own bound (a `u8`), not the usable scrypt range:
   // the library refuses a work factor it cannot use, identically on every
   // launcher, as a schema error.

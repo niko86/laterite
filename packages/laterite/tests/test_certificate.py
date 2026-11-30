@@ -546,12 +546,15 @@ def test_stale_cert_for_text_input_raises(tmp_path):
         lat.read(text=CLEAN + "\r\n", index=cert)
 
 
-def test_malformed_cert_raises_value_error(tmp_path):
+def test_malformed_cert_raises_ags4_error(tmp_path):
+    # This pinned a bare ValueError until #1283: the one failure of `index=` that
+    # `except Ags4Error` did not catch. The parse detail is still in the message.
     src = _write(tmp_path)
     bad = tmp_path / "bad.idx"
     bad.write_bytes(b"{not json")
-    with pytest.raises(ValueError, match="sidecar parse"):
+    with pytest.raises(lat.Ags4Error, match="sidecar parse") as e:
         lat.read(src, index=bad)
+    assert not isinstance(e.value, ValueError)
 
 
 # --- the certificate's own surface (provenance + index) --------------------

@@ -159,7 +159,8 @@ pub fn pack(src: impl AsRef<Path>, dest: impl AsRef<Path>) -> Pack {
 }
 
 impl Pack {
-    /// Compress at this zstd level (1–22) instead of [`DEFAULT_LEVEL`].
+    /// Compress at this zstd level (1–22) instead of [`DEFAULT_LEVEL`]. `0` is
+    /// zstd's own default; a negative level is faster and compresses less.
     #[must_use]
     pub fn level(mut self, level: i32) -> Pack {
         self.level = level;
@@ -199,7 +200,8 @@ pub fn pack_bytes(data: impl Into<Vec<u8>>) -> PackBytes {
 }
 
 impl PackBytes {
-    /// Compress at this zstd level (1–22) instead of [`DEFAULT_LEVEL`].
+    /// Compress at this zstd level (1–22) instead of [`DEFAULT_LEVEL`]. `0` is
+    /// zstd's own default; a negative level is faster and compresses less.
     #[must_use]
     pub fn level(mut self, level: i32) -> PackBytes {
         self.level = level;
@@ -268,7 +270,8 @@ pub fn lock(src: impl AsRef<Path>, dest: impl AsRef<Path>, password: impl Into<S
 }
 
 impl Lock {
-    /// Compress at this zstd level (1–22) instead of [`DEFAULT_LEVEL`].
+    /// Compress at this zstd level (1–22) instead of [`DEFAULT_LEVEL`]. `0` is
+    /// zstd's own default; a negative level is faster and compresses less.
     #[must_use]
     pub fn level(mut self, level: i32) -> Lock {
         self.level = level;
@@ -332,7 +335,8 @@ pub fn lock_bytes(data: impl Into<Vec<u8>>, password: impl Into<String>) -> Lock
 }
 
 impl LockBytes {
-    /// Compress at this zstd level (1–22) instead of [`DEFAULT_LEVEL`].
+    /// Compress at this zstd level (1–22) instead of [`DEFAULT_LEVEL`]. `0` is
+    /// zstd's own default; a negative level is faster and compresses less.
     #[must_use]
     pub fn level(mut self, level: i32) -> LockBytes {
         self.level = level;

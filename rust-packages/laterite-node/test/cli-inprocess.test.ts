@@ -1144,7 +1144,7 @@ describe("cli (in-process): transport", () => {
 
   // `--level` and `--log-n` went through `Number(...)` unchecked (#1275): a typo
   // packed at the default and exited 0, so the caller believed the level took.
-  it.each(["abc", "1.5", "-1", "0", "23", "999", ""])(
+  it.each(["abc", "1.5", "-1.5", "23", "999", "-131073", ""])(
     "pack --level %j is refused → exit 5, and nothing is written",
     (level) => {
       const out = join(tmp(), "p.zst");
@@ -1155,10 +1155,23 @@ describe("cli (in-process): transport", () => {
     },
   );
 
-  it.each(["1", "22"])("pack --level %s is the edge of the range → 0", (l) => {
-    expect(
-      runCli(["pack", CLEAN, join(tmp(), "p.zst"), "--level", l]).code,
-    ).toBe(0);
+  // Every level zstd has is accepted: both ends of its range, 0 (its own
+  // default) and a negative (fast) level, in either spelling of the flag.
+  it.each(["--level=22", "--level=0", "--level=-1", "--level -1"])(
+    "pack %s is a level zstd has → 0, and it unpacks",
+    (flag) => {
+      const dir = tmp();
+      const packed = join(dir, "p.zst");
+      const back = join(dir, "back.ags");
+      expect(runCli(["pack", CLEAN, packed, ...flag.split(" ")]).code).toBe(0);
+      expect(runCli(["unpack", packed, back]).code).toBe(0);
+      expect(readFileSync(back)).toEqual(readFileSync(CLEAN));
+    },
+  );
+
+  it("pack --level at zstd's minimum is accepted", () => {
+    const out = join(tmp(), "p.zst");
+    expect(runCli(["pack", CLEAN, out, "--level=-131072"]).code).toBe(0);
   });
 
   it.each(["abc", "1.5", "-1", "300", ""])(

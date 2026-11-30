@@ -24,7 +24,8 @@ export type { PackStats, UnpackStats };
  * @param src - Path to the file to compress.
  * @param dest - Path the compressed output is written to.
  * @param level - zstd level 1–22 (default 9, the empirical sweet spot on AGS
- * data — higher levels buy minutes, not bytes).
+ * data — higher levels buy minutes, not bytes). `0` is zstd's own default; a
+ * negative level is faster and compresses less.
  * @returns The output size, compression ratio vs source, and elapsed seconds.
  */
 export function pack(src: string, dest: string, level?: number): PackStats {
@@ -51,7 +52,8 @@ export function unpack(src: string, dest: string): UnpackStats {
  * @param src - Path to the file to compress and encrypt.
  * @param dest - Path the encrypted output is written to.
  * @param password - Passphrase for the age envelope (scrypt + ChaCha20-Poly1305).
- * @param level - zstd level 1–22 (default 9).
+ * @param level - zstd level 1–22 (default 9); `0` and negative levels as for
+ *   {@link pack}.
  * @param logN - scrypt work factor (`log2(N)`); omit for the pinned default (18,
  *   openable everywhere). Lower is faster but weaker; must be `1..=20`.
  * @returns The output size, compression ratio vs source, and elapsed seconds.
@@ -99,7 +101,8 @@ export function unlock(
  * `zstd`.
  *
  * @param data - The bytes to compress.
- * @param level - zstd level 1–22 (default 9).
+ * @param level - zstd level 1–22 (default 9); `0` and negative levels as for
+ *   {@link pack}.
  * @returns The compressed bytes.
  */
 export function packBytes(data: Uint8Array, level?: number): Buffer {
@@ -126,7 +129,8 @@ export function unpackBytes(data: Uint8Array): Buffer {
  *
  * @param data - The bytes to compress and encrypt.
  * @param password - The age passphrase. Required — there is no agent-key path.
- * @param level - zstd level 1–22 (default 9).
+ * @param level - zstd level 1–22 (default 9); `0` and negative levels as for
+ *   {@link pack}.
  * @param logN - scrypt work factor (`log2(N)`); omit for the pinned default (18).
  *   Lower is faster but weaker; must be `1..=20`.
  * @returns The sealed bytes.

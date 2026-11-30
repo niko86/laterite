@@ -2078,6 +2078,35 @@ def _run_check(
     )
 
 
+def _load_cert(index: str | os.PathLike[str]) -> _native.Sidecar:
+    """Read and parse the ``.ags.idx`` certificate a caller named with ``index=``.
+
+    One loader for both doors that take ``index=`` (and for ``lat validate
+    --index``), because the failure has to be typed the same way from each. They
+    used to read and parse it bare, so a file that was not a certificate escaped as
+    a ``ValueError`` no ``except Ags4Error`` caught, and a missing one as a
+    ``FileNotFoundError`` that did not say which of the two paths was missing.
+
+    Raises:
+        FileNotFoundError: The certificate could not be read. The builtin, as for a
+            missing source on this surface.
+        Ags4Error: The file is not a certificate (``exit_code`` 6).
+    """
+    name = os.fspath(index)
+    try:
+        data = Path(index).read_bytes()
+    except OSError as e:
+        raise FileNotFoundError(
+            f"cannot read certificate {name}: {e.strerror or e}"
+        ) from e
+    try:
+        return _native.Sidecar.from_json(data)
+    except ValueError as e:
+        raise Ags4Error(
+            f"{name} is not a valid .ags.idx certificate: {e}", exit_code=6
+        ) from e
+
+
 def validate(
     source: Any = None,
     *,
@@ -2198,17 +2227,15 @@ def validate(
             match this file. Raised **before** the rule engine runs, because the
             point of naming a cert is to skip that work — finding the mismatch
             afterwards would cost exactly what the caller was trying to save.
+        Ags4Error: ``index=`` names a file that is not a certificate. One that
+            cannot be read at all is a ``FileNotFoundError``, as ``source`` is.
     """
     path, txt, data = _resolve_source(source, text=text)
     # Loaded here, checked in the engine. The freshness comparison needs the
     # source BYTES, and the native layer is about to read them anyway — doing it
     # here would read a 25 MB delivery twice to save parsing it once, which is
     # most of the saving this parameter exists to deliver.
-    cert = (
-        _native.Sidecar.from_json(Path(index).read_bytes())
-        if index is not None
-        else None
-    )
+    cert = _load_cert(index) if index is not None else None
     r = _run_check(
         path,
         txt,
@@ -2340,6 +2367,8 @@ def read(
         StaleCertError: If ``index=`` points at a certificate whose size /
             SHA-256 do not match the bytes just read — the source changed under
             the cert; rebuild it with ``read(...).validate().certify()``.
+        FileNotFoundError: If ``index=`` names a certificate that cannot be read.
+        Ags4Error: If ``index=`` names a file that is not a certificate.
     """
     p, txt, raw = _resolve_source(source, path=path, text=text, data=data)
     res = _native.parse_arrow(path=p, text=txt, data=raw, encoding=encoding)
@@ -2354,7 +2383,7 @@ def read(
     )
     handle._encoding = encoding  # so chained .validate()/.fix()/.diff() stay faithful
     if index is not None:
-        cert = _native.Sidecar.from_json(Path(index).read_bytes())
+        cert = _load_cert(index)
         if not cert.is_fresh_for(handle._source_bytes()):
             raise StaleCertError(
                 f"certificate {os.fspath(index)!r} does not match the file it was "

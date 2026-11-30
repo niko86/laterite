@@ -1207,14 +1207,14 @@ fn pack_then_unpack_round_trips() {
 }
 
 #[test]
-fn pack_and_lock_refuse_a_level_outside_the_documented_range() {
-    // zstd clamps a level above its maximum and reads 0 as "its own default", so
-    // an out-of-range `--level` used to exit 0 at a level nobody asked for. It is
-    // an invalid value like any other: exit 5, and nothing is written.
+fn pack_and_lock_refuse_a_level_zstd_does_not_have() {
+    // zstd clamps a level outside its range, so `--level 999` used to exit 0 at
+    // a level nobody asked for. It is an invalid value like any other: exit 5,
+    // and nothing is written.
     let dir = scratch();
     let src = fixture("clean_minimal.ags");
     let pw = pw_file(&dir, "pw.txt", "hunter2");
-    for level in ["0", "23", "999", "-1"] {
+    for level in ["23", "999", "-131073"] {
         let flag = format!("--level={level}");
         let packed = dir.join(format!("pack-{level}.zst"));
         let p = lat([
@@ -1241,17 +1241,23 @@ fn pack_and_lock_refuse_a_level_outside_the_documented_range() {
         assert_eq!(l.status.code(), Some(5), "lock {flag}: {}", stderr(&l));
         assert!(!locked.exists(), "lock {flag} wrote a file");
     }
-    // The two ends of the range are inside it.
-    for level in ["1", "22"] {
-        let packed = dir.join(format!("edge-{level}.zst"));
+    // Everything zstd accepts is accepted: both ends of its range, 0 (its own
+    // default) and a negative (fast) level. `=` because clap reads a bare `-1`
+    // as a flag.
+    for level in ["22", "0", "-1", "-131072"] {
+        let flag = format!("--level={level}");
+        let packed = dir.join(format!("ok-{level}.zst"));
+        let out = dir.join(format!("ok-{level}.ags"));
         let p = lat([
             "pack",
             src.to_str().unwrap(),
             packed.to_str().unwrap(),
-            "--level",
-            level,
+            flag.as_str(),
         ]);
-        assert_eq!(p.status.code(), Some(0), "--level {level}: {}", stderr(&p));
+        assert_eq!(p.status.code(), Some(0), "{flag}: {}", stderr(&p));
+        let u = lat(["unpack", packed.to_str().unwrap(), out.to_str().unwrap()]);
+        assert_eq!(u.status.code(), Some(0), "{flag}: {}", stderr(&u));
+        assert_eq!(std::fs::read(&src).unwrap(), std::fs::read(&out).unwrap());
     }
 }
 
