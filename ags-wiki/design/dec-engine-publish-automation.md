@@ -317,6 +317,16 @@ equivalent per-stamp PR review.
     shed): the engine-cut job deliberately never syncs the dev environment —
     a sync would build the PyO3 wheel — and the first promoted run would have
     found `--no-sync` pointing at an environment that does not exist there.
+  - **A by-hand bump re-runs the two release gates itself.**
+    `repo:tools/release/bump_crate.py` ends by asking the coherence and stamp
+    readings and printing the next bump they name, exiting non-zero while one
+    is owed. A contributor used to have to remember to re-run both gates
+    after every bump, and a patch that owed a minor reached CI three times
+    before it was right. An unanswered registry concludes nothing and does
+    not fail. The cut passes `--no-check` on every bump it scripts, in the
+    nightly and in `cut-release.sh` alike: the cascade is already the loop
+    that settles the debt, and a per-bump re-run would stop it at the first
+    bump that leaves one owed.
   The nightly cut PR lands only through the owner's merge; with the `crates`
   approval retired (above), that merge is the one human act in an engine
   release.

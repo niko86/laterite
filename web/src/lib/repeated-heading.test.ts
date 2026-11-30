@@ -10,7 +10,9 @@
 //
 // Both wasm dirs are gitignored and built by `npm run build:wasm` /
 // `build:wasm-full`, so each half self-skips where its artifact is absent,
-// as `content-hash.test.ts` does.
+// as `content-hash.test.ts` does. The wasm lane (vitest.wasm.config.ts) runs
+// this file too, after the build, and sets `LATERITE_REQUIRE_BUILT_WASM`:
+// there an absent artifact fails instead.
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
@@ -18,6 +20,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { tableFromIPC } from "apache-arrow";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const wasmRequired = process.env.LATERITE_REQUIRE_BUILT_WASM === "1";
 
 const TWICE =
   '"GROUP","PROJ"\r\n' +
@@ -61,13 +64,20 @@ describe.each(BUILDS)(
     const wasmDir = path.join(here, "..", dir);
     const wasmBinPath = path.join(wasmDir, `${name}_bg.wasm`);
 
-    describe.skipIf(!existsSync(wasmBinPath))("built engine", () => {
+    const hasWasm = existsSync(wasmBinPath);
+
+    describe.skipIf(!hasWasm && !wasmRequired)("built engine", () => {
       // Typed `any`, and a computed specifier, for the reasons
       // content-hash.test.ts gives: the glue is generated and may be absent.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       let glue: any;
 
       beforeAll(async () => {
+        if (!hasWasm) {
+          throw new Error(
+            `${wasmBinPath} is not built, and this lane requires it: run 'npm run build:wasm:all'`,
+          );
+        }
         const specifier = pathToFileURL(path.join(wasmDir, `${name}.js`)).href;
         glue = await import(/* @vite-ignore */ specifier);
         await glue.default({ module_or_path: readFileSync(wasmBinPath) });

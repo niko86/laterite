@@ -128,7 +128,8 @@ fn log_n_arg(log_n: Option<f64>) -> Result<u8> {
     Ok(v as u8)
 }
 
-/// zstd-compress `src` → `dest`. `level` is 1–22 (default 9, the AGS sweet spot);
+/// zstd-compress `src` → `dest`. `level` is any level zstd has (default 9, the
+/// AGS sweet spot);
 /// `0` is zstd's own default, a negative level is faster and compresses less. A
 /// level zstd does not have is an error.
 #[allow(dead_code)]
@@ -159,7 +160,8 @@ pub fn transport_unpack(src: String, dest: String) -> Result<UnpackStats> {
 
 /// zstd-compress, then age-encrypt with `password` → `dest`. Compress-then-
 /// encrypt is load-bearing: zstd needs low-entropy input; ciphertext is random.
-/// `level` as for `transport_pack`; `log_n` must be 1–20.
+/// `level` as for `transport_pack`; `log_n` must be in the range
+/// `transport_log_n_range()` returns.
 #[allow(dead_code)]
 #[napi]
 #[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
@@ -208,8 +210,8 @@ pub fn transport_unlock(src: String, dest: String, password: String) -> Result<U
 // the file API and `pyrage`/the browser. `Uint8Array` in, `Buffer` out (the
 // napi bytes-in/bytes-out convention used across this crate).
 
-/// zstd-compress `data` in memory → bytes. `level` is 1–22 (default 9); `0`,
-/// negative and out-of-range levels as for `transport_pack`.
+/// zstd-compress `data` in memory → bytes. `level` is any level zstd has
+/// (default 9); `0`, negative and out-of-range levels as for `transport_pack`.
 #[allow(dead_code)]
 #[napi]
 #[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
@@ -228,8 +230,9 @@ pub fn transport_unpack_bytes(data: Uint8Array) -> Result<Buffer> {
 }
 
 /// zstd-compress, then age-encrypt `data` with `password` in memory → bytes —
-/// no plaintext on disk. `level` is 1–22 (default 9); `0`, negative and
-/// out-of-range levels as for `transport_pack`. `log_n` must be 1–20.
+/// no plaintext on disk. `level` is any level zstd has (default 9); `0`,
+/// negative and out-of-range levels as for `transport_pack`. `log_n` must be in
+/// the range `transport_log_n_range()` returns.
 #[allow(dead_code)]
 #[napi]
 #[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input

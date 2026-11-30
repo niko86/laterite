@@ -215,6 +215,10 @@ def _bump(crate: str, part: str) -> None:
             str(Path(__file__).with_name("bump_crate.py")),
             crate,
             part,
+            # The cascade IS the loop that settles what a bump leaves owed;
+            # bump_crate.py's own gate re-run would repeat it per bump and
+            # exit non-zero mid-cascade over debt the next round pays.
+            "--no-check",
         ],
         check=True,
     )
@@ -229,13 +233,13 @@ def main() -> int:
         # PR body names the product release it owes (#1073).
         product: list[tuple[str, str]] = []
         # Crates the registry never answered for, in any round.
-        dark = 0
+        unanswered = 0
 
         def stranded() -> list[tuple[str, str]]:
-            nonlocal dark
+            nonlocal unanswered
             reading = rs.coherence_reading(fetch, None)
             product[:] = reading.product
-            dark = max(dark, reading.unreachable)
+            unanswered = max(unanswered, reading.unreachable)
             # Every round, clean or not: a registry that answered for nobody
             # would otherwise read as "nothing stranded" and open the PR.
             print(
@@ -258,7 +262,7 @@ def main() -> int:
         text = render_cascade(applied, product)
         if text:
             print(text)
-        if dark:
+        if unanswered:
             # The scope line above SAYS a crate went unanswered, and saying it
             # was once the whole response: the run still exited 0, so a cut
             # went ahead with one crate un-bumped and another under-bumped, and
@@ -266,7 +270,7 @@ def main() -> int:
             # nobody could ask about may be stranded, so the bumps applied here
             # are not known to be the whole set. Same refusal `--items` makes.
             print(
-                f"cascade: {dark} crate(s) could not be read from the registry, "
+                f"cascade: {unanswered} crate(s) could not be read from the registry, "
                 "so the bumps above may be incomplete — re-run when it answers",
                 file=sys.stderr,
             )

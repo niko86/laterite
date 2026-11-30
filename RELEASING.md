@@ -281,6 +281,19 @@ stale on the registry. `check_semver` is the other half of the discipline: a
 crate LEVEL with the registry has every lint enforced, so a break demands its
 bump before it merges.
 
+A bump is rarely the last one: a moved floor can strand the crates pinning it,
+and a patch can turn out to owe a minor. So `bump_crate.py` finishes by asking
+the two release gates itself (`release_status.py --check-coherence --base
+origin/main`, then `--check-stamps`) and prints the next `bump_crate.py`
+command they name. It exits 2 while one is still owed, so run what it prints
+until it exits 0. If the registry does not answer it concludes nothing, says
+so, prints the two commands to run by hand, and exits 0. It never runs the slow
+third gate, `tools/check_package_contents.py --verify-buildable`, which builds
+every packaged tarball: it prints that as the next step, to run once before
+pushing. `--no-check` applies the bump alone; the nightly cut and
+`cut-release.sh` pass it, because their coherence cascade is the loop that
+settles the debt.
+
 Two automations stand behind the by-hand flow above (#806). The **PR gate**
 (`release_status.py --check-coherence`, in ci.yml's repo-gates): a floor moved
 past a pin some published crate carries fails the PR that moves it and names

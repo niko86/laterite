@@ -24,7 +24,9 @@
 // `npm run build`). The FAST `unit` lane in the same workflow deliberately
 // runs vitest with NO wasm build ("no wasm, no browser" — its own header
 // comment), so this suite self-skips when the artifact is absent — the same
-// guard `coords.test.ts` uses for the optional OSTN15 grid file.
+// guard `coords.test.ts` uses for the optional OSTN15 grid file. The wasm lane
+// (vitest.wasm.config.ts) runs it too, after the build, and sets
+// `LATERITE_REQUIRE_BUILT_WASM`: there an absent artifact fails instead.
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
@@ -35,6 +37,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const wasmDir = path.join(here, "..", "wasm-full");
 const wasmBinPath = path.join(wasmDir, "ags4_wasm_full_bg.wasm");
 const hasWasm = existsSync(wasmBinPath);
+const skip = !hasWasm && process.env.LATERITE_REQUIRE_BUILT_WASM !== "1";
 
 // Two deliveries of one project — identical to p-content-hash.test.ts.
 //   D1: BH01 (GL 10.00), BH02 (GL 12.00).            NO LOCA_REM column at all.
@@ -83,7 +86,7 @@ function cellFor(table: Table, locaId: string, column: string): unknown {
   throw new Error(`${locaId} not found`);
 }
 
-describe.skipIf(!hasWasm)("_content_hash (#448, wasm engine)", () => {
+describe.skipIf(skip)("_content_hash (#448, wasm engine)", () => {
   // Typed `any`: the glue is generated (gitignored) — its `.d.ts` may not
   // exist at TS-analysis time in every context this file is parsed from, and
   // the import path below is deliberately non-literal (see beforeAll) so
@@ -92,6 +95,11 @@ describe.skipIf(!hasWasm)("_content_hash (#448, wasm engine)", () => {
   let glue: any;
 
   beforeAll(async () => {
+    if (!hasWasm) {
+      throw new Error(
+        `${wasmBinPath} is not built, and this lane requires it: run 'npm run build:wasm-full'`,
+      );
+    }
     // A computed specifier (not a string literal) + /* @vite-ignore */: Vite's
     // import-analysis plugin would otherwise try to resolve this dynamic
     // import at TRANSFORM time (independent of describe.skipIf, which only

@@ -44,6 +44,13 @@ Key facts:
   GitHub-hosted (`ubuntu-latest`; public runs are free minutes, and the warm
   self-hosted pool is kept for `ci.yml`'s per-PR builds), and its
   `workflow_dispatch` takes no inputs — there is no runner choice to make.
+- **The `e2e` job is also where the built-engine vitest suites really run.**
+  `web/src/lib/content-hash.test.ts` and `repeated-heading.test.ts` drive the
+  built `.wasm` through Node and self-skip where it is absent, which is every
+  run of the `unit` job. So `repo:web/vitest.wasm.config.ts` (`npm run
+  test:wasm`, run by this job after the wasm build) includes them and sets
+  `LATERITE_REQUIRE_BUILT_WASM`, under which an absent engine fails the suite
+  instead of skipping it.
 - **The sandbox can run it.** `npx playwright install chromium` + headless
   Chromium work on darwin, so the suite is runnable locally before pushing, not
   only in CI.
