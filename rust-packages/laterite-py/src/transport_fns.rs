@@ -13,26 +13,69 @@
 
 use std::path::Path;
 
+use laterite_ags4_core::error::CliError;
 use laterite_ags4_core::transport;
+use pyo3::exceptions::PyOverflowError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyModule};
 use pyo3::wrap_pyfunction;
 
 use crate::map_cli_err;
 
+/// A whole-number argument as the type the leaf takes, or the leaf's own
+/// refusal for an integer that type cannot hold.
+///
+/// PyO3's conversion raises `OverflowError` for such an integer, so
+/// `log_n=256` failed as a different exception from `log_n=21`, which the leaf
+/// refuses, though both are outside the one range. `refusal` words it as the
+/// leaf words a value it is handed; `test_transport.py` holds the two texts
+/// equal. Anything that is not an integer keeps PyO3's `TypeError`.
+fn whole<T>(
+    py: Python<'_>,
+    extracted: PyResult<T>,
+    refusal: impl FnOnce() -> String,
+) -> PyResult<T> {
+    extracted.map_err(|e| {
+        if e.is_instance_of::<PyOverflowError>(py) {
+            map_cli_err(&CliError::Schema(refusal()))
+        } else {
+            e
+        }
+    })
+}
+
+/// The zstd level a caller passed.
+fn level_arg(level: &Bound<'_, PyAny>) -> PyResult<i32> {
+    whole(level.py(), level.extract(), || {
+        let (lo, hi) = transport::level_range().into_inner();
+        format!("zstd level: must be {lo}..={hi}, got {level}")
+    })
+}
+
+/// The scrypt work factor a caller passed, or the default.
+fn log_n_arg(log_n: Option<&Bound<'_, PyAny>>) -> PyResult<u8> {
+    let Some(log_n) = log_n else {
+        return Ok(transport::SCRYPT_LOG_N);
+    };
+    whole(log_n.py(), log_n.extract(), || {
+        let (lo, hi) = transport::LOG_N_RANGE.into_inner();
+        format!("age work_factor: scrypt log_n must be {lo}..={hi}, got {log_n}")
+    })
+}
+
 /// zstd-compress any file to `dest`. Returns `{bytes, ratio, elapsed_s}`.
 #[pyfunction]
-#[pyo3(signature = (src, dest, level = 9))]
+#[pyo3(signature = (src, dest, level))]
 // PyO3 boundary: owns the deserialized input
 #[allow(clippy::needless_pass_by_value)]
-fn transport_pack(
-    py: Python<'_>,
+fn transport_pack<'py>(
+    py: Python<'py>,
     src: String,
     dest: String,
-    level: i32,
-) -> PyResult<Bound<'_, PyDict>> {
-    let stats =
-        transport::pack(Path::new(&src), Path::new(&dest), level).map_err(|e| map_cli_err(&e))?;
+    level: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let stats = transport::pack(Path::new(&src), Path::new(&dest), level_arg(level)?)
+        .map_err(|e| map_cli_err(&e))?;
     let d = PyDict::new(py);
     d.set_item("bytes", stats.bytes)?;
     d.set_item("ratio", stats.ratio)?;
@@ -59,23 +102,23 @@ fn transport_unpack(py: Python<'_>, src: String, dest: String) -> PyResult<Bound
 /// `{bytes, ratio, elapsed_s}`. The age envelope is interoperable
 /// with `pyrage`.
 #[pyfunction]
-#[pyo3(signature = (src, dest, password, level = 9, log_n = None))]
+#[pyo3(signature = (src, dest, password, level, log_n = None))]
 // PyO3 boundary: owns the deserialized input
 #[allow(clippy::needless_pass_by_value)]
-fn transport_lock(
-    py: Python<'_>,
+fn transport_lock<'py>(
+    py: Python<'py>,
     src: String,
     dest: String,
     password: String,
-    level: i32,
-    log_n: Option<u8>,
-) -> PyResult<Bound<'_, PyDict>> {
+    level: &Bound<'py, PyAny>,
+    log_n: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyDict>> {
     let stats = transport::lock(
         Path::new(&src),
         Path::new(&dest),
         &password,
-        level,
-        log_n.unwrap_or(transport::SCRYPT_LOG_N),
+        level_arg(level)?,
+        log_n_arg(log_n)?,
     )
     .map_err(|e| map_cli_err(&e))?;
     let d = PyDict::new(py);
@@ -113,13 +156,13 @@ fn transport_unlock(
 
 /// zstd-compress bytes → bytes.
 #[pyfunction]
-#[pyo3(signature = (data, level = 9))]
+#[pyo3(signature = (data, level))]
 fn transport_pack_bytes<'py>(
     py: Python<'py>,
     data: &[u8],
-    level: i32,
+    level: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyBytes>> {
-    let out = transport::pack_bytes(data, level).map_err(|e| map_cli_err(&e))?;
+    let out = transport::pack_bytes(data, level_arg(level)?).map_err(|e| map_cli_err(&e))?;
     Ok(PyBytes::new(py, &out))
 }
 
@@ -133,23 +176,18 @@ fn transport_unpack_bytes<'py>(py: Python<'py>, data: &[u8]) -> PyResult<Bound<'
 
 /// zstd-compress + age-passphrase-encrypt bytes → bytes.
 #[pyfunction]
-#[pyo3(signature = (data, password, level = 9, log_n = None))]
+#[pyo3(signature = (data, password, level, log_n = None))]
 // PyO3 boundary: owns the deserialized input
 #[allow(clippy::needless_pass_by_value)]
 fn transport_lock_bytes<'py>(
     py: Python<'py>,
     data: &[u8],
     password: String,
-    level: i32,
-    log_n: Option<u8>,
+    level: &Bound<'py, PyAny>,
+    log_n: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyBytes>> {
-    let out = transport::lock_bytes(
-        data,
-        &password,
-        level,
-        log_n.unwrap_or(transport::SCRYPT_LOG_N),
-    )
-    .map_err(|e| map_cli_err(&e))?;
+    let out = transport::lock_bytes(data, &password, level_arg(level)?, log_n_arg(log_n)?)
+        .map_err(|e| map_cli_err(&e))?;
     Ok(PyBytes::new(py, &out))
 }
 

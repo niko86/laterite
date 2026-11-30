@@ -1,10 +1,10 @@
 // laterite-dev#358 — Node Excel I/O. Binds the SAME `laterite-ags4-excel` converter Python's
 // to_excel / from_excel use, so AGS4 ↔ XLSX round-trips through Node.
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fromExcel, read, toExcel } from "../ts/index";
+import { FileNotFoundError, fromExcel, read, toExcel } from "../ts/index";
 
 const AGS =
   [
@@ -99,5 +99,70 @@ describe("Excel bytes forms (#391)", () => {
     expect(read(fromExcel(viaPath)).groups.sort()).toEqual(
       read(fromExcel(viaBytes)).groups.sort(),
     );
+  });
+});
+
+// A path that is not there. `read()` throws `FileNotFoundError` saying so; the
+// Excel doors threw a plain `Error`, in the converter's words ("schema error …
+// No such file") or Node's own `ENOENT` (#1296).
+describe("an Excel door given a path that cannot be opened", () => {
+  const thrownBy = (run: () => unknown): unknown => {
+    try {
+      run();
+    } catch (e) {
+      return e;
+    }
+    throw new Error("expected a throw");
+  };
+
+  const DOORS: Record<string, (src: string, out: string) => unknown> = {
+    "toExcel(path)": (src) => toExcel(src),
+    "toExcel(path, xlsxPath)": (src, out) => toExcel(src, out),
+    "toExcel(path, xlsxPath, groups)": (src, out) =>
+      toExcel(src, out, { groups: ["PROJ"] }),
+    "fromExcel(path)": (src) => fromExcel(src),
+    "fromExcel(path, agsPath)": (src, out) => fromExcel(src, out),
+  };
+
+  it.each(Object.keys(DOORS))("%s throws what read() throws", (door) => {
+    const dir = mkdtempSync(join(tmpdir(), "lat-excel-"));
+    const missing = join(dir, "missing-file");
+    const fromRead = thrownBy(() => read(missing)) as FileNotFoundError;
+    expect(fromRead).toBeInstanceOf(FileNotFoundError);
+
+    const e = thrownBy(() => DOORS[door]!(missing, join(dir, "out")));
+    expect(e).toBeInstanceOf(FileNotFoundError);
+    expect((e as FileNotFoundError).name).toBe("FileNotFoundError");
+    expect((e as FileNotFoundError).message).toBe(fromRead.message);
+    expect((e as FileNotFoundError).message).toBe(`file not found: ${missing}`);
+    expect((e as FileNotFoundError).exitCode).toBe(3);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it("a directory is refused as read() refuses it, by both doors", () => {
+    // Any path read() cannot open, not only a missing one.
+    const dir = mkdtempSync(join(tmpdir(), "lat-excel-"));
+    const fromRead = thrownBy(() => read(dir)) as FileNotFoundError;
+    for (const door of Object.values(DOORS)) {
+      const e = thrownBy(() => door(dir, join(dir, "out")));
+      expect(e).toBeInstanceOf(FileNotFoundError);
+      expect((e as FileNotFoundError).message).toBe(fromRead.message);
+    }
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it("fromExcel keeps the converter's error for a file that is not a workbook", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lat-excel-"));
+    const junk = join(dir, "junk.xlsx");
+    writeFileSync(junk, "not a workbook\n");
+    // As bytes too: there is no path to ask `read` about.
+    for (const source of [junk, Buffer.from("not a workbook\n")]) {
+      for (const out of [undefined, join(dir, "out.ags")]) {
+        const e = thrownBy(() => fromExcel(source, out as string)) as Error;
+        expect(e).not.toBeInstanceOf(FileNotFoundError);
+        expect(e.message).toMatch(/open xlsx/);
+      }
+    }
+    expect(readdirSync(dir)).toEqual(["junk.xlsx"]);
   });
 });

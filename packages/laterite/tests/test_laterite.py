@@ -1467,6 +1467,66 @@ def test_from_excel_handle_is_self_contained(tmp_path):
     assert report is not None
 
 
+# A path that is not there. `read()` raises the builtin FileNotFoundError saying
+# so; the Excel doors that hand a path straight to the converter raised a
+# RuntimeError in the converter's words, "schema error … No such file" (#1296).
+_EXCEL_DOORS_ON_A_MISSING_PATH = {
+    "to_excel(path)": lambda src, _: laterite.to_excel(src),
+    "to_excel(path, output)": lambda src, out: laterite.to_excel(src, out),
+    "to_excel(str, str)": lambda src, out: laterite.to_excel(str(src), str(out)),
+    "to_excel(path, output, groups)": lambda src, out: laterite.to_excel(
+        src, out, groups=["PROJ"]
+    ),
+    "to_excel(path=, output=)": lambda src, out: laterite.to_excel(
+        path=src, output=out
+    ),
+    "from_excel(path)": lambda src, _: laterite.from_excel(src),
+    "from_excel(path, output)": lambda src, out: laterite.from_excel(src, out),
+    "from_excel(str, str)": lambda src, out: laterite.from_excel(str(src), str(out)),
+}
+
+
+@pytest.mark.parametrize("door", _EXCEL_DOORS_ON_A_MISSING_PATH)
+def test_excel_doors_raise_what_read_raises_for_a_missing_path(door, tmp_path):
+    missing = tmp_path / "missing-file"
+    with pytest.raises(FileNotFoundError) as from_read:
+        laterite.read(missing)
+
+    with pytest.raises(FileNotFoundError) as raised:
+        _EXCEL_DOORS_ON_A_MISSING_PATH[door](missing, tmp_path / "out")
+    assert type(raised.value) is type(from_read.value)
+    assert str(raised.value) == str(from_read.value) == f"file not found: {missing}"
+    # Nothing of the converter's chained behind it.
+    assert raised.value.__cause__ is None
+    assert raised.value.__suppress_context__ or raised.value.__context__ is None
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_excel_doors_raise_what_read_raises_for_a_directory(tmp_path):
+    """Any path `read()` cannot open, not only a missing one."""
+    with pytest.raises(FileNotFoundError) as from_read:
+        laterite.read(tmp_path)
+    for door in (laterite.to_excel, laterite.from_excel):
+        with pytest.raises(FileNotFoundError) as raised:
+            door(tmp_path, tmp_path / "out")
+        assert str(raised.value) == str(from_read.value)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_from_excel_keeps_the_converters_error_for_a_file_that_is_not_a_workbook(
+    tmp_path,
+):
+    junk = tmp_path / "junk.xlsx"
+    junk.write_text("not a workbook\n", encoding="utf-8")
+    for call in (
+        lambda: laterite.from_excel(junk),
+        lambda: laterite.from_excel(junk, tmp_path / "out.ags"),
+    ):
+        with pytest.raises(RuntimeError, match="open xlsx"):
+            call()
+    assert not (tmp_path / "out.ags").exists()
+
+
 def test_to_excel_rejects_non_ags_input(tmp_path):
     """A non-AGS source surfaces NotAgs4Error, not a raw RuntimeError."""
     from laterite import NotAgs4Error

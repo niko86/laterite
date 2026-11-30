@@ -192,13 +192,21 @@ def refusal_facts(stderr: str) -> dict:
 
     The whole line, not parts of it, because here the words ARE the content:
     the launchers agreed on the exit code and each said why in its own parser's
-    voice (#1288). The lines after it (clap's tip, a usage block) are layout.
+    voice (#1288). Two lines under it are content as well, where a launcher
+    prints them: the closed set a mode flag takes, and the near miss it
+    suggests. A value outside the set gets the same first line with or without
+    them, so the line alone would agree over a launcher that dropped either
+    (#1296). The rest (clap's closing `--help` tip, a usage block) is layout.
     """
+    lines = [ln.strip() for ln in stderr.splitlines()]
+
+    def first(*starts: str) -> str | None:
+        return next((ln for ln in lines if ln.startswith(starts)), None)
+
     return {
-        "line": next(
-            (ln for ln in stderr.splitlines() if ln.startswith(("error: ", "note: "))),
-            None,
-        )
+        "line": first("error: ", "note: "),
+        "possible": first("[possible values: "),
+        "similar": first("tip: "),
     }
 
 
@@ -273,6 +281,15 @@ CHECKS: list[tuple[str, str, list[str]]] = [
     ),
     ("refusal.no_value", "refusal", ["validate", _CLEAN, "--out"]),
     ("refusal.no_value_mode", "refusal", ["fix", _CLEAN, "--on-code-case"]),
+    # A near miss, so the set and the suggestion are both there to compare.
+    (
+        "refusal.outside_the_set",
+        "refusal",
+        ["merge", _CLEAN, _CLEAN, "--out", "never.ags", "--on-type-clash=erro"],
+    ),
+    # An empty value is none supplied. Read as the flag being absent, this one
+    # ran the full check and exited 0.
+    ("refusal.empty_value", "refusal", ["validate", _CLEAN, "--index="]),
     # A relative path, so the note names the certificate the same way on each.
     (
         "note.index_missing",

@@ -113,6 +113,12 @@ ID/X → Utf8). Engine crates reused unchanged:
   flag given no value still parsed as a bare boolean, which every reader of a
   value then dropped, so `--out` with nothing after it ran as if the flag were
   absent. `rejectMissingValues` refuses it (exit 5) in clap's words (#1288).
+  `rejectRefusedValues` is its sibling for a value that IS there (#1296): one
+  outside a flag's closed set, which each verb used to check and word itself
+  (`--on-type-clash: unknown mode 'x'`), and an empty path or mode, which clap
+  counts as none supplied and this launcher handed on, so `--index=` ran the
+  full check. One pass in `main`, against the engine's own mode lists, so the
+  verbs carry no check of their own; see [[dec-launcher-contract]].
   See [[surface-census]] · [[data-single-source-audit]]
   row 6. **Open, not fixed here:** `--index` now parses identically on all three
   launchers but is *honoured* differently — see [[dec-ags-idx-certificate]] →

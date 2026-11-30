@@ -45,4 +45,5 @@ that way.
 ## Related
 
 [The .ags.idx certificate](certificate-lifecycle.md) · the [capability
-matrix](../surfaces/index.md#what-each-door-can-do)
+matrix](../surfaces/index.md#what-each-door-can-do) · [Known differences between
+surfaces](../reference/surface-differences.md)

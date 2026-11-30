@@ -1582,17 +1582,20 @@ fn reconcile_rows(
             // Under coerce the same refusal is expected rather than a fault at
             // source: a column declared `X` may hold real text, or a number with
             // more places than the typed files use, and neither broke any rule
-            // where it was written.
+            // where it was written. The message says what the pad takes rather
+            // than what the value is: `+1`, `.5` and `1e3` are numbers with few
+            // enough places, and are kept all the same.
             CellRule::Pad {
                 places,
                 coerced: true,
             } if count > 0 => warn(
                 "coerce_value_kept_verbatim",
                 format!(
-                    "{count} value(s) in {code}.{h} could not be zero-padded to the coerced TYPE \
-                     {places}DP and were left as written by merge, which never rounds: each is \
-                     not a number, or has more than {places} decimal places. Rule 8 reports \
-                     them on the merged file"
+                    "{count} value(s) in {code}.{h} were kept as written under the coerced TYPE \
+                     {places}DP. merge zero-pads a value written as plain digits, with an \
+                     optional minus sign and up to {places} decimal places, and never rounds. \
+                     Anything else is kept: text, more decimal places, or a number written \
+                     another way, such as +1, .5 or 1e3. Rule 8 reports them on the merged file"
                 ),
             ),
             CellRule::Finite if count > 0 => warn(
@@ -1620,9 +1623,11 @@ fn reconcile_rows(
                     warn(
                         "round_value_kept_verbatim",
                         format!(
-                            "{count} value(s) in {code}.{h} are not decimal numbers, could not be \
-                             rounded to {places}DP and were kept byte-for-byte. Rule 8 reports \
-                             them on the merged file"
+                            "{count} value(s) in {code}.{h} could not be rounded to {places}DP \
+                             and were kept as written. merge rounds a value written as plain \
+                             digits, with an optional minus sign and decimal places. Anything \
+                             else is kept: text, or a number written another way, such as +1, .5 \
+                             or 1e3. Rule 8 reports them on the merged file"
                         ),
                     );
                 }

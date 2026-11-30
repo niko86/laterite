@@ -7,7 +7,7 @@ They also cover the ``src``/``db`` deprecation shim and the early non-path
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from laterite import transport
@@ -149,6 +149,75 @@ def test_a_level_zstd_does_not_have_is_refused(
         transport.pack(ags_file, level=bad, dest=out)
     with pytest.raises(RuntimeError, match="zstd level"):
         transport.lock(ags_file, password="pw", level=bad, log_n=_TEST_LOG_N, dest=out)
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("bad", [256, 2**40, 2**70, -1, -(2**70)])
+def test_a_log_n_the_binding_cannot_hold_is_refused_as_any_other(
+    bad: int, ags_file: Path, tmp_path: Path
+) -> None:
+    # The binding takes the factor as a byte, so one outside 0..=255 raised
+    # `OverflowError` from the conversion where `log_n=21` raises the transport
+    # error. Both are outside 1..=20, and are now refused in the same words.
+    with pytest.raises(RuntimeError) as in_reach:
+        transport.lock_bytes(_AGS, password="pw", log_n=21)
+    expected = str(in_reach.value).replace("got 21", f"got {bad}")
+    assert expected != str(in_reach.value)
+
+    out = tmp_path / "never"
+    for call in (
+        lambda: transport.lock_bytes(_AGS, password="pw", log_n=bad),
+        lambda: transport.lock(ags_file, password="pw", log_n=bad, dest=out),
+    ):
+        with pytest.raises(RuntimeError) as refused:
+            call()
+        assert type(refused.value) is type(in_reach.value)
+        assert str(refused.value) == expected
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("bad", [2**31, 2**40, 2**70, -(2**31) - 1, -(2**70)])
+def test_a_level_the_binding_cannot_hold_is_refused_as_any_other(
+    bad: int, ags_file: Path, tmp_path: Path
+) -> None:
+    # The same for a level past 32 bits, against `level=23`.
+    with pytest.raises(RuntimeError) as in_reach:
+        transport.pack_bytes(_AGS, level=23)
+    expected = str(in_reach.value).replace("got 23", f"got {bad}")
+    assert expected != str(in_reach.value)
+
+    out = tmp_path / "never"
+    for call in (
+        lambda: transport.pack_bytes(_AGS, level=bad),
+        lambda: transport.pack(ags_file, level=bad, dest=out),
+        lambda: transport.lock_bytes(_AGS, password="pw", level=bad, log_n=_TEST_LOG_N),
+        lambda: transport.lock(
+            ags_file, password="pw", level=bad, log_n=_TEST_LOG_N, dest=out
+        ),
+    ):
+        with pytest.raises(RuntimeError) as refused:
+            call()
+        assert type(refused.value) is type(in_reach.value)
+        assert str(refused.value) == expected
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("bad", [1.5, float("nan"), "5", None])
+def test_a_level_or_log_n_that_is_not_an_integer_is_a_type_error(
+    bad: Any, ags_file: Path, tmp_path: Path
+) -> None:
+    # Unchanged: only an integer out of range is the transport error. `None`
+    # is no level; for `log_n` it means the default factor, so it is left out.
+    out = tmp_path / "never"
+    with pytest.raises(TypeError):
+        transport.pack_bytes(_AGS, level=bad)
+    with pytest.raises(TypeError):
+        transport.pack(ags_file, level=bad, dest=out)
+    if bad is not None:
+        with pytest.raises(TypeError):
+            transport.lock_bytes(_AGS, password="pw", log_n=bad)
+        with pytest.raises(TypeError):
+            transport.lock(ags_file, password="pw", log_n=bad, dest=out)
     assert not out.exists()
 
 

@@ -98,5 +98,9 @@ It keeps you in the typed `AgsQuery` chain and stays lazy until a terminal.
 Reach for `.sql()` only when you need a cross-group join or aggregate. Both
 share the same DuckDB engine, so the type fidelity is identical.
 
+**One statement per call.** Given several statements separated by `;`, Python
+returns the last result and Node the first. See [Known differences between
+surfaces](../reference/surface-differences.md#several-sql-statements-in-one-sql-call).
+
 See also: [Filter & select](./filter-select.md) ·
 [Borehole record set](./borehole-record-set.md)
