@@ -120,7 +120,7 @@ repository = "https://github.com/niko86/laterite"
 # must equal THAT crate's own `version` — per crate, not one shared number.
 # `test_engine_dependency_versions_match_engine` asserts the equality, and
 # `bump_crate.py` rewrites the pair together so it cannot drift by hand.
-laterite-ags4-core = { path = "laterite-ags4-core", version = "0.17.5", default-features = false }
+laterite-ags4-core = { path = "laterite-ags4-core", version = "0.17.6", default-features = false }
 laterite-ags4-diff = { path = "laterite-ags4-diff", version = "0.14.3" }
 laterite-ags4-emit = { path = "laterite-ags4-emit", version = "0.23.0" }
 laterite-ags4-excel = { path = "laterite-ags4-excel", version = "0.15.4" }
@@ -133,7 +133,7 @@ laterite-ags4-trust = { path = "laterite-ags4-trust", version = "0.20.0" }
 laterite-ags4-types = { path = "laterite-ags4-types", version = "0.15.1" }
 laterite-ags4-validator = { path = "laterite-ags4-validator", version = "0.22.0" }
 laterite-cliutil = { path = "laterite-cliutil", version = "0.1.0" }
-laterite-transport = { path = "laterite-transport", version = "0.12.0" }
+laterite-transport = { path = "laterite-transport", version = "0.13.0" }
 
 # Workspace-wide clippy pedantic (lever 6, chore/clippy-pedantic): every member
 # opts in via `[lints] workspace = true` (see each member's Cargo.toml), except
