@@ -151,10 +151,22 @@
         "text": "**The wheel's `lat lock --log-n 300` and `--log-n -1` exit 5.** They exited 6 with a conversion message. They now exit 5 with a message naming the flag, as on the other two launchers (#1283)."
       },
       {
-        "text": "**Python `read(index=)` and `validate(index=)` raise an `Ags4Error` for a file that is not a certificate.** It was a bare `ValueError`, the one failure of `index=` that `except Ags4Error` missed. The error is still a `ValueError` too, so code that caught that keeps working, and its exit code is 6. A certificate that cannot be read is still the builtin `FileNotFoundError`, and its message now says it was the certificate and names the path (#1283)."
+        "text": "**Python `read(index=)` and `validate(index=)` raise an `Ags4Error` for a file that is not a certificate.** It was a bare `ValueError`, the one failure of `index=` that `except Ags4Error` missed. The error is still a `ValueError` too, so code that caught that keeps working, and its exit code is 6. A certificate that cannot be read is still a `FileNotFoundError`, and its message now says it was the certificate and names the path (#1283)."
       },
       {
         "text": "**`lat lock --log-n` exits 5 for any value outside 1 to 20.** `--log-n 0` and `--log-n 21` to `255` exited 6 with an scrypt message, while `256` and above exited 5. Every value outside the usable range now exits 5 with a message naming the flag, before a passphrase is asked for, on the Rust binary, the wheel's `lat` and the Node `lat`. The guide states the range (#1287)."
+      },
+      {
+        "text": "**The three `lat` programs refuse a flag value in the same words.** A `--level`, `--log-n` or `--max-findings-per-rule` that is not a whole number or is out of range exited 5 on all three, with three different messages. The wheel's `lat` and the Node `lat` now print the Rust binary's line, such as `error: invalid value 'abc' for '--level <LEVEL>': invalid digit found in string`, followed by its `--help` tip. The wheel's `lat` no longer prints a usage block above it. Both also take a leading `+` (`--level +5`), as the Rust binary does. A `--max-findings-per-rule` too large to hold exited 1 with a traceback on the wheel's `lat` and 6 on the Node `lat`; both now exit 5 (#1288)."
+      },
+      {
+        "text": "**Node `lat` refuses a value flag given no value.** `--out`, `--index`, `--dict`, `--max-findings-per-rule` and every other value flag except `--level` and `--log-n` were ignored when nothing followed them, so the command ran as if the flag were absent and could exit 0. Each now exits 5 and does nothing, with the Rust binary's message: `error: a value is required for '--out <PATH>' but none was supplied`. The wheel's `lat` already exited 5 and now prints the same message (#1288)."
+      },
+      {
+        "text": "**`lat validate --index` words a missing certificate the same way on every launcher.** The `note: --index not used` line ended in each runtime's own OS error text. It now reads `cannot read certificate <path>: not found` on the Rust binary, the wheel's `lat` and the Node `lat`, and the error Python and Node raise from `read` and `validate` carries the same message. A certificate that is there but cannot be read still gives the reason the OS gave. Exit codes are unchanged (#1288)."
+      },
+      {
+        "text": "**Python `read(index=)` and `validate(index=)` raise an `Ags4Error` for a certificate that cannot be read.** It was the builtin `FileNotFoundError`, which `except Ags4Error` missed and Node's caught. The error is still a `FileNotFoundError`, so code that caught that keeps working, and its exit code is 3 (#1288)."
       }
     ],
     "security": []

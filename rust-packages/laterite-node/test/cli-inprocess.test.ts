@@ -489,9 +489,11 @@ describe("cli (in-process): validate --index", () => {
     const missing = join(tmp(), "no-such.ags.idx");
     const { code, stderr } = runCli(["validate", CLEAN, "--index", missing]);
     expect(code).toBe(0);
-    expect(stderr).toContain("note: --index not used (cannot read certificate");
-    expect(stderr).toContain(missing);
-    expect(stderr).toContain("running the full check");
+    // The whole note, because it is the Rust binary's and the wheel's too
+    // (#1288): a missing certificate is "not found", not the ENOENT text.
+    expect(stderr).toBe(
+      `note: --index not used (cannot read certificate ${missing}: not found); running the full check\n`,
+    );
   });
 
   it("a file that is not a certificate is a NOTE, and the full check runs", () => {
@@ -526,6 +528,182 @@ describe("cli (in-process): validate --index", () => {
     expect(code).not.toBe(0);
     expect(stderr).not.toContain("is not a valid .ags.idx certificate");
     expect(stderr).not.toContain("cannot read certificate");
+  });
+});
+
+// ---- the text of a refused flag value (#1288) ------------------------------
+// The three `lat` programs agreed these are exit 5 and each said so in its own
+// parser's words. The lines below are the Rust binary's (clap's); its own
+// `cli_verbs.rs` and the wheel's suite pin the same text.
+describe("cli (in-process): a refused flag value, in the binary's words", () => {
+  const TIP = "\n\nFor more information, try '--help'.\n";
+  const OPERANDS: Record<string, number> = { pack: 2, lock: 2, validate: 1 };
+
+  it.each([
+    [
+      "pack",
+      "--level=abc",
+      "invalid value 'abc' for '--level <LEVEL>': invalid digit found in string",
+    ],
+    [
+      "pack",
+      "--level=1.5",
+      "invalid value '1.5' for '--level <LEVEL>': invalid digit found in string",
+    ],
+    [
+      "pack",
+      "--level=999",
+      "invalid value '999' for '--level <LEVEL>': 999 is not in -131072..=22",
+    ],
+    [
+      "pack",
+      "--level=",
+      "invalid value '' for '--level <LEVEL>': cannot parse integer from empty string",
+    ],
+    [
+      "pack",
+      "--level=99999999999999999999",
+      "invalid value '99999999999999999999' for '--level <LEVEL>': number too large to fit in target type",
+    ],
+    [
+      "pack",
+      "--level=-99999999999999999999",
+      "invalid value '-99999999999999999999' for '--level <LEVEL>': number too small to fit in target type",
+    ],
+    [
+      "lock",
+      "--log-n=abc",
+      "invalid value 'abc' for '--log-n <N>': invalid digit found in string",
+    ],
+    [
+      "lock",
+      "--log-n=0",
+      "invalid value '0' for '--log-n <N>': 0 is not in 1..=20",
+    ],
+    [
+      "lock",
+      "--log-n=21",
+      "invalid value '21' for '--log-n <N>': 21 is not in 1..=20",
+    ],
+    [
+      "lock",
+      "--log-n=300",
+      "invalid value '300' for '--log-n <N>': 300 is not in 1..=20",
+    ],
+    [
+      "validate",
+      "--max-findings-per-rule=-1",
+      "invalid value '-1' for '--max-findings-per-rule <N>': invalid digit found in string",
+    ],
+    [
+      "validate",
+      "--max-findings-per-rule=99999999999999999999999",
+      "invalid value '99999999999999999999999' for '--max-findings-per-rule <N>': number too large to fit in target type",
+    ],
+  ])("%s %s", (verb, flag, first) => {
+    const never = join(tmp(), "never");
+    const operands = [CLEAN, never].slice(0, OPERANDS[verb]);
+    const { code, stderr } = runCli([verb, ...operands, flag]);
+    expect(code).toBe(5);
+    expect(stderr).toBe(`error: ${first}${TIP}`);
+    expect(existsSync(never)).toBe(false);
+  });
+
+  // clap's value name for each value flag, as the binary prints it in a refusal.
+  const VALUE_NAMES: Record<string, string> = {
+    "--dict": "PATH",
+    "--dict-rows": "MODE",
+    "--dict-version": "V",
+    "--encoding": "NAME",
+    "--fix-out": "PATH",
+    "--index": "PATH",
+    "--json-out": "PATH",
+    "--level": "LEVEL",
+    "--log-n": "N",
+    "--max-findings-per-rule": "N",
+    "--on-code-case": "MODE",
+    "--on-date-mismatch": "SIDE",
+    "--on-missing-tran": "MODE",
+    "--on-type-clash": "MODE",
+    "--out": "PATH",
+    "--password-file": "PATH",
+    "--recode": "PATH",
+    "--row-order": "ORDER",
+    "--tran-date": "DATE",
+    "--tran-description": "TEXT",
+    "--tran-issue": "ISNO",
+    "--tran-producer": "NAME",
+    "--tran-recipient": "NAME",
+    "--tran-remarks": "TEXT",
+    "--tran-status": "STATUS",
+  };
+
+  // Every (verb, flag) that takes a value, asked of the launcher's own table.
+  const valueFlags = (
+    census() as {
+      verbs: { verb: string; args: { name: string; takes_value: boolean }[] }[];
+    }
+  ).verbs.flatMap((v) =>
+    v.args
+      .filter((a) => a.takes_value && a.name.startsWith("--"))
+      .map((a): [string, string] => [v.verb, a.name]),
+  );
+
+  it("every value flag has the binary's value name", () => {
+    // A flag added without one would be refused under a name clap never prints.
+    expect([...new Set(valueFlags.map(([, flag]) => flag))].sort()).toEqual(
+      Object.keys(VALUE_NAMES).sort(),
+    );
+  });
+
+  // Each was read as a bare boolean and then ignored, so the command ran as if
+  // the flag were absent: all but `--level` and `--log-n`, which exited 5.
+  describe.each([
+    ["last", []],
+    ["before a flag", ["--quiet"]],
+  ])("a value flag given no value, %s → exit 5", (_where, after) => {
+    it.each(valueFlags)("%s %s", (verb, flag) => {
+      const { code, stderr, stdout } = runCli([verb, flag, ...after]);
+      expect(code).toBe(5);
+      expect(stderr.split("\n")[0]).toBe(
+        `error: a value is required for '${flag} <${VALUE_NAMES[flag]}>' but none was supplied`,
+      );
+      expect(stderr.endsWith(TIP)).toBe(true);
+      expect(stdout).toBe("");
+    });
+  });
+
+  it("the flag is refused before the verb runs: nothing is validated or written", () => {
+    const dir = tmp();
+    const src = join(dir, "clean.ags");
+    copyFileSync(CLEAN, src);
+    expect(runCli(["validate", src, "--max-findings-per-rule"]).code).toBe(5);
+    expect(runCli(["fix", src, "--fix-out"]).code).toBe(5);
+    expect(existsSync(join(dir, "clean.fixed.ags"))).toBe(false);
+    expect(runCli(["certify", src, "--out"]).code).toBe(5);
+    expect(existsSync(`${src}.idx`)).toBe(false);
+  });
+
+  it("a mode flag lists its modes under the line, and an edition does not", () => {
+    // clap lists a closed set. `--dict-version` is text to clap, which leaves a
+    // bad edition to the engine, so it lists nothing.
+    expect(runCli(["merge", "--on-type-clash"]).stderr).toBe(
+      `error: a value is required for '--on-type-clash <MODE>' but none was supplied\n  [possible values: error, promote, coerce, widen, round]${TIP}`,
+    );
+    expect(runCli(["validate", "--dict-version"]).stderr).toBe(
+      `error: a value is required for '--dict-version <V>' but none was supplied${TIP}`,
+    );
+  });
+
+  // Rust's integer parse takes a leading `+` and leading zeros, so the binary
+  // does. Refusing them here had no words of the binary's to use.
+  it.each(["--level=+5", "--level=007"])("pack %s is a level", (flag) => {
+    expect(runCli(["pack", CLEAN, join(tmp(), "o.zst"), flag]).code).toBe(0);
+  });
+
+  it("--max-findings-per-rule +1 is a count", () => {
+    const { code } = runCli(["validate", DIRTY, "--max-findings-per-rule=+1"]);
+    expect(code).toBe(1);
   });
 });
 

@@ -32,6 +32,17 @@ class _NotACertError(Ags4Error, ValueError):
     exit_code = 6
 
 
+class _UnreadableCertError(Ags4Error, FileNotFoundError):
+    """``index=`` names a certificate that cannot be read.
+
+    Private, and a ``FileNotFoundError`` as well as an ``Ags4Error``, for the
+    reason ``_NotACertError`` is a ``ValueError``: this case was the bare builtin
+    until #1288, so ``except FileNotFoundError`` still catches it, and ``except
+    Ags4Error`` now does too."""
+
+    exit_code = 3
+
+
 class NotAgs4Error(Ags4Error):
     """Input has no GROUP rows — not a parseable AGS4 file."""
 

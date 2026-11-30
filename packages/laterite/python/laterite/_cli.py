@@ -26,10 +26,10 @@ import re
 import sys
 from importlib import resources
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Iterable, Sequence
 
     from laterite import Edition
 
@@ -224,13 +224,108 @@ def _box_table(headings: list[str], rows: list[list[str]], *, colour: bool) -> s
     return "\n".join(out) + "\n"
 
 
-def _non_negative_int(v: str) -> int:
-    """`--max-findings-per-rule N`: a count, so `-1` is refused rather than read as
-    "keep nothing" or "keep everything"."""
+def _usage_error(first_line: str, values: Iterable[str] = ()) -> NoReturn:
+    """Refuse the command line in the Rust binary's words.
+
+    The three launchers agreed these cases are exit 5 and each said so in its own
+    parser's voice (#1288). clap is the reference, so its line, the closed set it
+    lists under a mode flag and its closing tip are written out here. `main` turns
+    the exit into 5.
+    """
+    possible = ", ".join(values)
+    print(
+        f"error: {first_line}"
+        + (f"\n  [possible values: {possible}]" if possible else "")
+        + "\n\nFor more information, try '--help'.",
+        file=sys.stderr,
+    )
+    raise SystemExit(5)
+
+
+def _shown(action: argparse.Action) -> str:
+    """A flag as clap names it in an error: `--level <LEVEL>`."""
+    return f"{action.option_strings[-1]} <{action.metavar or action.dest.upper()}>"
+
+
+class _Parser(argparse.ArgumentParser):
+    """argparse, refusing a value flag given no value as clap does.
+
+    argparse's own refusal is a usage block and `lat <verb>: error: argument
+    --out: expected one argument`. Every other refusal is still argparse's.
+    """
+
+    def error(self, message: str) -> NoReturn:
+        flag, _, why = message.removeprefix("argument ").partition(": ")
+        action = next((a for a in self._actions if flag in a.option_strings), None)
+        if action is not None and why == "expected one argument":
+            # clap takes `--dict-version` as text and leaves a bad edition to the
+            # engine, so it has no closed set to list for it.
+            listed = () if action.dest == "dict_version" else action.choices or ()
+            _usage_error(
+                f"a value is required for '{_shown(action)}' but none was supplied",
+                listed,
+            )
+        super().error(message)
+
+
+#: The whole numbers the binary's `i64` and `usize` hold: clap parses a ranged flag
+#: into the first and `--max-findings-per-rule` into the second.
+_I64 = (-(2**63), 2**63 - 1)
+_USIZE = (0, 2**64 - 1)
+
+
+def _whole_number(v: str, held: tuple[int, int], within: tuple[int, int] | None) -> int:
+    """`v` as Rust's `str::parse` reads it into a type holding `held`, or a
+    `ValueError` carrying the reason clap prints: the one `parse` gives, or that
+    the number is outside the range `within` the flag takes."""
+    if not v:
+        raise ValueError("cannot parse integer from empty string")
+    sign = "[+-]?" if held[0] < 0 else r"\+?"
+    if not re.fullmatch(sign + "[0-9]+", v):
+        raise ValueError("invalid digit found in string")
     n = int(v)
-    if n < 0:
-        raise argparse.ArgumentTypeError(f"expected a non-negative integer, not {v}")
+    if n > held[1]:
+        raise ValueError("number too large to fit in target type")
+    if n < held[0]:
+        raise ValueError("number too small to fit in target type")
+    if within and not within[0] <= n <= within[1]:
+        raise ValueError(f"{n} is not in {within[0]}..={within[1]}")
     return n
+
+
+class _Int(argparse.Action):
+    """A whole-number flag, refused in clap's words when it is not one.
+
+    `within` is the range the flag takes. `type=int` passed any integer on, so
+    `--level 999` reached zstd, was clamped, and packed at a level nobody asked
+    for with exit 0. It also took what the other two launchers refuse (`1_0`,
+    ` 5 `), hence the explicit shape in `_whole_number`.
+    """
+
+    def __init__(
+        self,
+        option_strings: Sequence[str],
+        dest: str,
+        *,
+        within: tuple[int, int] | None = None,
+        held: tuple[int, int] = _I64,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(option_strings, dest, **kwargs)
+        self.within, self.held = within, held
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: Any,
+        option_string: str | None = None,
+    ) -> None:
+        try:
+            n = _whole_number(values, self.held, self.within)
+        except ValueError as why:
+            _usage_error(f"invalid value '{values}' for '{_shown(self)}': {why}")
+        setattr(namespace, self.dest, n)
 
 
 #: Every `--level` zstd itself accepts: its negative (fast) levels and 0 (its own
@@ -242,24 +337,6 @@ _ZSTD_LEVELS: tuple[int, int] = _native.transport_level_range()
 #: refuses the rest too, but as a schema error (exit 6); refusing them here makes
 #: every bad `--log-n` one invalid value (exit 5), as on the other two launchers.
 _LOG_N: tuple[int, int] = _native.transport_log_n_range()
-
-
-def _int_between(lo: int, hi: int) -> Callable[[str], int]:
-    """An argparse `type=` for a whole number in `lo..=hi`.
-
-    `type=int` passed any integer on, so `--level 999` reached zstd, was clamped, and
-    packed at a level nobody asked for with exit 0. It also took what the other two
-    launchers refuse (`1_0`, ` 5 `), hence the explicit shape.
-    """
-
-    def parse(v: str) -> int:
-        if not re.fullmatch(r"-?[0-9]+", v) or not lo <= int(v) <= hi:
-            raise argparse.ArgumentTypeError(
-                f"expected an integer from {lo} to {hi}, not {v}"
-            )
-        return int(v)
-
-    return parse
 
 
 def _plain(
@@ -1086,25 +1163,25 @@ def _run_excel(args: argparse.Namespace) -> int:
     return 0
 
 
-def _global_parent() -> argparse.ArgumentParser:
+def _global_parent() -> _Parser:
     # `--quiet` is the one genuinely cross-cutting flag, so it stays global (mirrors
     # the native `Cli`). `--json`/`--ndjson` moved onto each report-producing verb in
     # laterite-dev#545 — a verb that can't render JSON now rejects the flag instead of ignoring
     # it — so they are declared per-subparser below, not here.
-    p = argparse.ArgumentParser(add_help=False)
+    p = _Parser(add_help=False)
     p.add_argument("--quiet", action="store_true")
     return p
 
 
-def _dict_parent() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(add_help=False)
-    p.add_argument("--dict-version", choices=_DICT_CHOICES, default="auto")
-    p.add_argument("--dict")
+def _dict_parent() -> _Parser:
+    p = _Parser(add_help=False)
+    p.add_argument("--dict-version", choices=_DICT_CHOICES, default="auto", metavar="V")
+    p.add_argument("--dict", metavar="PATH")
     # (with --dict) treat the custom dictionary as a FULL REPLACEMENT — no base edition
     # contributes. Mirrors the native `DictArgs::dict_replace`; contradicts --dict-version
     # (the native/library reject the pair with exit 5). (laterite-dev#568)
     p.add_argument("--dict-replace", dest="dict_replace", action="store_true")
-    p.add_argument("--encoding")
+    p.add_argument("--encoding", metavar="NAME")
     return p
 
 
@@ -1152,7 +1229,9 @@ def _build_parser() -> argparse.ArgumentParser:
     gate saw it, because every gate compared one hand-list against another.
     """
     gp, dp = _global_parent(), _dict_parent()
-    p = argparse.ArgumentParser(prog="lat", add_help=False)
+    # Each verb's parser is a `_Parser` too: argparse builds a subparser from the
+    # class of the parser it hangs off.
+    p = _Parser(prog="lat", add_help=False)
     sub = p.add_subparsers(dest="cmd")
 
     pv = sub.add_parser("validate", add_help=False, parents=[gp, dp])
@@ -1174,18 +1253,18 @@ def _build_parser() -> argparse.ArgumentParser:
     # three launchers was not — `--index` was an unknown-argument error on this one.
     # The flags census is what made that visible: every earlier gate compared VERB
     # names, and `validate` was present on all three.
-    pv.add_argument("--index")
-    pv.add_argument("--out")
-    pv.add_argument("--json-out")
+    pv.add_argument("--index", metavar="PATH")
+    pv.add_argument("--out", metavar="PATH")
+    pv.add_argument("--json-out", metavar="PATH")
     # Keep at most N findings per rule; the verdict and counts still cover them all.
-    pv.add_argument("--max-findings-per-rule", type=_non_negative_int, metavar="N")
+    pv.add_argument("--max-findings-per-rule", action=_Int, held=_USIZE, metavar="N")
 
     prd = sub.add_parser("read", add_help=False, parents=[gp])
     prd.add_argument("file")
     prd.add_argument("group", nargs="?")
     prd.add_argument("--json", action="store_true")
     prd.add_argument("--csv", action="store_true")
-    prd.add_argument("--out")
+    prd.add_argument("--out", metavar="PATH")
     # Mirrors the Rust binary's flag exactly — `lat read` must accept the same
     # surface on both, or the cross-surface output gate diverges.
     prd.add_argument("--recover-duplicate-headings", action="store_true")
@@ -1196,19 +1275,21 @@ def _build_parser() -> argparse.ArgumentParser:
     pf.add_argument("--json", action="store_true")
     pf.add_argument("--risky", action="store_true")
     pf.add_argument("--in-place", action="store_true")
-    pf.add_argument("--fix-out")
+    pf.add_argument("--fix-out", metavar="PATH")
     pf.add_argument(
         "--on-code-case",
         dest="on_code_case",
         choices=_CODE_CASE_CHOICES,
         default="keep",
+        metavar="MODE",
     )
-    pf.add_argument("--recode", dest="recode")
+    pf.add_argument("--recode", dest="recode", metavar="PATH")
     pf.add_argument(
         "--on-date-mismatch",
         dest="on_date_mismatch",
         choices=_DATE_MISMATCH_CHOICES,
         default="values",
+        metavar="SIDE",
     )
 
     pdf = sub.add_parser("diff", add_help=False, parents=[gp, dp])
@@ -1219,36 +1300,50 @@ def _build_parser() -> argparse.ArgumentParser:
     pm = sub.add_parser("merge", add_help=False, parents=[gp, dp])
     pm.add_argument("files", nargs="+")
     pm.add_argument("--json", action="store_true")
-    pm.add_argument("--out", required=True)
+    pm.add_argument("--out", required=True, metavar="PATH")
     pm.add_argument(
-        "--on-type-clash", dest="on_type_clash", choices=_CLASH_CHOICES, default="error"
+        "--on-type-clash",
+        dest="on_type_clash",
+        choices=_CLASH_CHOICES,
+        default="error",
+        metavar="MODE",
     )
     pm.add_argument(
         "--on-missing-tran",
         dest="on_missing_tran",
         choices=_MISSING_TRAN_CHOICES,
         default="reconcile",
+        metavar="MODE",
     )
     pm.add_argument(
-        "--dict-rows", dest="dict_rows", choices=_DICT_ROWS_CHOICES, default="keep"
+        "--dict-rows",
+        dest="dict_rows",
+        choices=_DICT_ROWS_CHOICES,
+        default="keep",
+        metavar="MODE",
     )
     pm.add_argument(
-        "--row-order", dest="row_order", choices=_ROW_ORDER_CHOICES, default="input"
+        "--row-order",
+        dest="row_order",
+        choices=_ROW_ORDER_CHOICES,
+        default="input",
+        metavar="ORDER",
     )
     pm.add_argument(
         "--on-code-case",
         dest="on_code_case",
         choices=_CODE_CASE_CHOICES,
         default="keep",
+        metavar="MODE",
     )
-    pm.add_argument("--recode", dest="recode")
-    pm.add_argument("--tran-issue", dest="tran_issue")
-    pm.add_argument("--tran-date", dest="tran_date")
-    pm.add_argument("--tran-producer", dest="tran_producer")
-    pm.add_argument("--tran-recipient", dest="tran_recipient")
-    pm.add_argument("--tran-status", dest="tran_status")
-    pm.add_argument("--tran-description", dest="tran_description")
-    pm.add_argument("--tran-remarks", dest="tran_remarks")
+    pm.add_argument("--recode", dest="recode", metavar="PATH")
+    pm.add_argument("--tran-issue", dest="tran_issue", metavar="ISNO")
+    pm.add_argument("--tran-date", dest="tran_date", metavar="DATE")
+    pm.add_argument("--tran-producer", dest="tran_producer", metavar="NAME")
+    pm.add_argument("--tran-recipient", dest="tran_recipient", metavar="NAME")
+    pm.add_argument("--tran-status", dest="tran_status", metavar="STATUS")
+    pm.add_argument("--tran-description", dest="tran_description", metavar="TEXT")
+    pm.add_argument("--tran-remarks", dest="tran_remarks", metavar="TEXT")
 
     pc = sub.add_parser("certify", add_help=False, parents=[gp, dp])
     pc.add_argument("file")
@@ -1257,7 +1352,7 @@ def _build_parser() -> argparse.ArgumentParser:
     # that record and skipped the check. Delete the FILE/ tree in between and the file
     # still reported clean. A certificate is a statement about bytes; the directory beside
     # them is not one. Use `lat validate --check-files`, which runs it live.
-    pc.add_argument("--out")
+    pc.add_argument("--out", metavar="PATH")
 
     pr = sub.add_parser("rules", add_help=False, parents=[gp])
     pr.add_argument("--json", action="store_true")
@@ -1265,7 +1360,7 @@ def _build_parser() -> argparse.ArgumentParser:
     pk = sub.add_parser("pack", add_help=False, parents=[gp])
     pk.add_argument("input")
     pk.add_argument("output")
-    pk.add_argument("--level", type=_int_between(*_ZSTD_LEVELS), default=9)
+    pk.add_argument("--level", action=_Int, within=_ZSTD_LEVELS, default=9)
 
     pup = sub.add_parser("unpack", add_help=False, parents=[gp])
     pup.add_argument("input")
@@ -1274,14 +1369,16 @@ def _build_parser() -> argparse.ArgumentParser:
     pl = sub.add_parser("lock", add_help=False, parents=[gp])
     pl.add_argument("input")
     pl.add_argument("output")
-    pl.add_argument("--level", type=_int_between(*_ZSTD_LEVELS), default=9)
-    pl.add_argument("--log-n", dest="log_n", type=_int_between(*_LOG_N), default=None)
-    pl.add_argument("--password-file", dest="password_file")
+    pl.add_argument("--level", action=_Int, within=_ZSTD_LEVELS, default=9)
+    pl.add_argument(
+        "--log-n", dest="log_n", action=_Int, within=_LOG_N, metavar="N", default=None
+    )
+    pl.add_argument("--password-file", dest="password_file", metavar="PATH")
 
     pul = sub.add_parser("unlock", add_help=False, parents=[gp])
     pul.add_argument("input")
     pul.add_argument("output")
-    pul.add_argument("--password-file", dest="password_file")
+    pul.add_argument("--password-file", dest="password_file", metavar="PATH")
 
     pe = sub.add_parser("excel", add_help=False, parents=[gp])
     pe.add_argument("input")

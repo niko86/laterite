@@ -1539,6 +1539,80 @@ fn validate_index_with_a_stale_cert_revalidates() {
     );
 }
 
+#[test]
+fn validate_index_with_a_missing_cert_says_so_without_the_os_text() {
+    // The wheel's `lat` and the Node `lat` print this note too. The OS error text
+    // is the one part no two runtimes spell alike, so a missing certificate is
+    // named in words all three share.
+    let dir = scratch();
+    let src = fixture("clean_minimal.ags");
+    let missing = dir.join("no-such.ags.idx");
+    let o = lat([
+        "validate",
+        src.to_str().unwrap(),
+        "--index",
+        missing.to_str().unwrap(),
+    ]);
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+    let note = format!(
+        "note: --index not used (cannot read certificate {}: not found); running the full check",
+        missing.display()
+    );
+    assert!(stderr(&o).contains(&note), "{}", stderr(&o));
+}
+
+#[test]
+fn a_refused_flag_value_reads_as_the_other_two_launchers_print_it() {
+    // The wheel's `lat` and the Node `lat` print these lines from their own
+    // parsers, and their tests pin the same text. This one holds the reference:
+    // if clap rewords a line, it fails here rather than leaving the three apart.
+    let dir = scratch();
+    let src = fixture("clean_minimal.ags");
+    let out = dir.join("never.zst");
+    let tip = "\n\nFor more information, try '--help'.\n";
+    for (args, first) in [
+        (
+            vec!["pack", "--level=abc"],
+            "error: invalid value 'abc' for '--level <LEVEL>': invalid digit found in string",
+        ),
+        (
+            vec!["pack", "--level=999"],
+            "error: invalid value '999' for '--level <LEVEL>': 999 is not in -131072..=22",
+        ),
+        (
+            vec!["pack", "--level="],
+            "error: invalid value '' for '--level <LEVEL>': cannot parse integer from empty string",
+        ),
+        (
+            vec!["lock", "--log-n=0"],
+            "error: invalid value '0' for '--log-n <N>': 0 is not in 1..=20",
+        ),
+        (
+            vec!["pack", "--level"],
+            "error: a value is required for '--level <LEVEL>' but none was supplied",
+        ),
+    ] {
+        let o = lat([
+            args[0],
+            src.to_str().unwrap(),
+            out.to_str().unwrap(),
+            args[1],
+        ]);
+        assert_eq!(o.status.code(), Some(5), "{args:?}: {}", stderr(&o));
+        assert_eq!(stderr(&o), format!("{first}{tip}"), "{args:?}");
+    }
+    // A flag with a closed set lists it under the same first line.
+    let o = lat(["fix", src.to_str().unwrap(), "--on-code-case"]);
+    assert_eq!(o.status.code(), Some(5), "{}", stderr(&o));
+    assert_eq!(
+        stderr(&o),
+        format!(
+            "error: a value is required for '--on-code-case <MODE>' but none was supplied\n  \
+             [possible values: keep, standard]{tip}"
+        )
+    );
+}
+
 // --- dict / encoding (shared flag folding: commands/common.rs) ---------------
 
 /// The `--dict` overlay changes the verdict, and a forced base (`--dict-version`)

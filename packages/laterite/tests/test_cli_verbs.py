@@ -417,6 +417,182 @@ def test_lock_refuses_a_log_n_outside_the_usable_range(
     assert not out.exists()
 
 
+# --- the text of a refused flag value (#1288) -------------------------------
+# The three `lat` programs agreed these are exit 5 and each said so in its own
+# parser's words. The lines below are the Rust binary's (clap's); its own
+# `cli_verbs.rs` and the Node suite pin the same text.
+
+_TIP = "\n\nFor more information, try '--help'.\n"
+_OPERANDS = {"pack": 2, "lock": 2, "validate": 1}
+
+
+@pytest.mark.parametrize(
+    ("verb", "flag", "first"),
+    [
+        (
+            "pack",
+            "--level=abc",
+            "invalid value 'abc' for '--level <LEVEL>': invalid digit found in string",
+        ),
+        (
+            "pack",
+            "--level=1.5",
+            "invalid value '1.5' for '--level <LEVEL>': invalid digit found in string",
+        ),
+        (
+            "pack",
+            "--level=999",
+            "invalid value '999' for '--level <LEVEL>': 999 is not in -131072..=22",
+        ),
+        (
+            "pack",
+            "--level=",
+            "invalid value '' for '--level <LEVEL>': "
+            "cannot parse integer from empty string",
+        ),
+        (
+            "pack",
+            "--level=99999999999999999999",
+            "invalid value '99999999999999999999' for '--level <LEVEL>': "
+            "number too large to fit in target type",
+        ),
+        (
+            "pack",
+            "--level=-99999999999999999999",
+            "invalid value '-99999999999999999999' for '--level <LEVEL>': "
+            "number too small to fit in target type",
+        ),
+        (
+            "lock",
+            "--log-n=abc",
+            "invalid value 'abc' for '--log-n <N>': invalid digit found in string",
+        ),
+        (
+            "lock",
+            "--log-n=0",
+            "invalid value '0' for '--log-n <N>': 0 is not in 1..=20",
+        ),
+        (
+            "lock",
+            "--log-n=21",
+            "invalid value '21' for '--log-n <N>': 21 is not in 1..=20",
+        ),
+        (
+            "lock",
+            "--log-n=300",
+            "invalid value '300' for '--log-n <N>': 300 is not in 1..=20",
+        ),
+        (
+            "validate",
+            "--max-findings-per-rule=-1",
+            "invalid value '-1' for '--max-findings-per-rule <N>': "
+            "invalid digit found in string",
+        ),
+        (
+            "validate",
+            "--max-findings-per-rule=99999999999999999999999",
+            "invalid value '99999999999999999999999' for "
+            "'--max-findings-per-rule <N>': number too large to fit in target type",
+        ),
+    ],
+)
+def test_an_invalid_number_is_refused_in_the_binarys_words(
+    capsys: Any, tmp_path: Any, verb: str, flag: str, first: str
+) -> None:
+    operands = [str(_CLEAN), str(tmp_path / "never")][: _OPERANDS[verb]]
+    code, _, err = _run(capsys, verb, *operands, flag)
+    assert code == 5
+    assert err == f"error: {first}{_TIP}"
+    assert not (tmp_path / "never").exists()
+
+
+#: clap's value name for each value flag, as the binary prints it in a refusal.
+_VALUE_NAMES = {
+    "--dict": "PATH",
+    "--dict-rows": "MODE",
+    "--dict-version": "V",
+    "--encoding": "NAME",
+    "--fix-out": "PATH",
+    "--index": "PATH",
+    "--json-out": "PATH",
+    "--level": "LEVEL",
+    "--log-n": "N",
+    "--max-findings-per-rule": "N",
+    "--on-code-case": "MODE",
+    "--on-date-mismatch": "SIDE",
+    "--on-missing-tran": "MODE",
+    "--on-type-clash": "MODE",
+    "--out": "PATH",
+    "--password-file": "PATH",
+    "--recode": "PATH",
+    "--row-order": "ORDER",
+    "--tran-date": "DATE",
+    "--tran-description": "TEXT",
+    "--tran-issue": "ISNO",
+    "--tran-producer": "NAME",
+    "--tran-recipient": "NAME",
+    "--tran-remarks": "TEXT",
+    "--tran-status": "STATUS",
+}
+
+
+def _value_flags() -> list[tuple[str, str]]:
+    """Every (verb, flag) that takes a value, asked of the launcher's own parser."""
+    return [
+        (v["verb"], a["name"])
+        for v in _cli.census()["verbs"]
+        for a in v["args"]
+        if a["takes_value"] and a["name"].startswith("--")
+    ]
+
+
+def test_every_value_flag_has_the_binarys_value_name() -> None:
+    """A flag added without one would be refused under a name clap never prints."""
+    assert {flag for _, flag in _value_flags()} == set(_VALUE_NAMES)
+
+
+@pytest.mark.parametrize(("verb", "flag"), _value_flags())
+@pytest.mark.parametrize("after", [[], ["--quiet"]], ids=["last", "before-a-flag"])
+def test_a_value_flag_given_no_value_is_refused_in_the_binarys_words(
+    capsys: Any, verb: str, flag: str, after: list[str]
+) -> None:
+    code, _, err = _run(capsys, verb, flag, *after)
+    assert code == 5
+    lines = err.split("\n")
+    assert lines[0] == (
+        f"error: a value is required for '{flag} <{_VALUE_NAMES[flag]}>' "
+        "but none was supplied"
+    )
+    assert err.endswith(_TIP)
+
+
+def test_a_mode_flag_given_no_value_lists_its_modes_and_an_edition_does_not(
+    capsys: Any,
+) -> None:
+    """clap lists a closed set under the first line. `--dict-version` is text to
+    clap, which leaves a bad edition to the engine, so it lists nothing."""
+    _, _, err = _run(capsys, "merge", "--on-type-clash")
+    assert err == (
+        "error: a value is required for '--on-type-clash <MODE>' "
+        "but none was supplied\n"
+        f"  [possible values: error, promote, coerce, widen, round]{_TIP}"
+    )
+    _, _, err = _run(capsys, "validate", "--dict-version")
+    assert err == (
+        "error: a value is required for '--dict-version <V>' "
+        f"but none was supplied{_TIP}"
+    )
+
+
+@pytest.mark.parametrize("flag", ["--level=+5", "--level=007"])
+def test_pack_reads_a_level_as_the_binary_does(
+    capsys: Any, tmp_path: Any, flag: str
+) -> None:
+    """Rust's integer parse takes a leading `+` and leading zeros, so the binary
+    does. Refusing them here had no words of the binary's to use."""
+    assert _run(capsys, "pack", str(_CLEAN), str(tmp_path / "o.zst"), flag)[0] == 0
+
+
 # --- lock / unlock round-trip ---------------------------------------------
 
 

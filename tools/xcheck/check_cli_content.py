@@ -16,7 +16,8 @@ is REPORTED on every run — never silently skipped — and `--require-legs all`
 
 Scope — printed on every run, because a filter nobody can see is a blind spot
 with a green tick on it: this gate reads the human forms of `validate`,
-`diff` and `fix` only. Machine forms (`--json`/`--ndjson`/`--csv`) are the byte-exact
+`diff` and `fix`, and the line a launcher refuses a flag value or notes an
+unused `--index` with. Machine forms (`--json`/`--ndjson`/`--csv`) are the byte-exact
 tier, held by `emit_cli.py` + `xcheck`; the other verbs' human facts have no
 recorded divergence and no extractor yet.
 
@@ -185,6 +186,25 @@ def fix_facts_npx(stdout: str) -> dict:
     return facts
 
 
+def refusal_facts(stderr: str) -> dict:
+    """The line a launcher refuses a command line with, or notes a certificate
+    it did not use: the first `error:` or `note:` line on stderr, whole.
+
+    The whole line, not parts of it, because here the words ARE the content:
+    the launchers agreed on the exit code and each said why in its own parser's
+    voice (#1288). The lines after it (clap's tip, a usage block) are layout.
+    """
+    return {
+        "line": next(
+            (ln for ln in stderr.splitlines() if ln.startswith(("error: ", "note: "))),
+            None,
+        )
+    }
+
+
+#: Families read off stderr rather than stdout.
+STDERR_FAMILIES = frozenset({"refusal"})
+
 _EXTRACTORS = {
     # (check, launcher family) → extractor. cli-native and cli-uvx share a
     # deliberately byte-identical human layout (test_cli_human_table_rust_binary
@@ -204,6 +224,11 @@ _EXTRACTORS = {
         "cli-uvx": fix_facts_binary,
         "cli-npx": fix_facts_npx,
     },
+    "refusal": {
+        "cli-native": refusal_facts,
+        "cli-uvx": refusal_facts,
+        "cli-npx": refusal_facts,
+    },
 }
 
 #: Facts a launcher's output must actually CARRY, per family. Guards the gate's
@@ -215,6 +240,7 @@ REQUIRED_FACTS = {
     "validate": ("edition", "resolution", "count"),
     "diff": ("header", "total"),
     "fix": ("applied", "kinds", "dest", "residual"),
+    "refusal": ("line",),
 }
 
 #: check name → (verb argv, which extractor family). Validate runs a clean and a
@@ -229,6 +255,18 @@ CHECKS: list[tuple[str, str, list[str]]] = [
     # the fixture has one mechanical fix and four residual findings, so every
     # fact is non-trivial.
     ("fix.result_line", "fix", ["fix", "rule8_dp_wrong_precision.ags"]),
+    # Refused before anything is opened or written, so the output paths are
+    # never created. `=` because clap reads a bare `-1`-style value as a flag.
+    ("refusal.not_a_number", "refusal", ["pack", _CLEAN, "never.zst", "--level=abc"]),
+    ("refusal.out_of_range", "refusal", ["lock", _CLEAN, "never.age", "--log-n=0"]),
+    ("refusal.no_value", "refusal", ["validate", _CLEAN, "--out"]),
+    ("refusal.no_value_mode", "refusal", ["fix", _CLEAN, "--on-code-case"]),
+    # A relative path, so the note names the certificate the same way on each.
+    (
+        "note.index_missing",
+        "refusal",
+        ["validate", _CLEAN, "--index", "no-such.ags.idx"],
+    ),
 ]
 
 #: Fixtures a check needs copied beside it when it runs in a temp dir (the ops
@@ -252,7 +290,8 @@ def main() -> None:
     for name in absent:
         print(f"leg {name}: UNAVAILABLE (executable not built) — not compared")
     print(
-        f"scope: human `validate` + `diff` + `fix` facts across {len(present)} leg(s); "
+        f"scope: human `validate` + `diff` + `fix` facts, and the refusal / "
+        f"`--index` note line, across {len(present)} leg(s); "
         "machine forms and the other verbs' human output are NOT examined here "
         "(the byte tier is emit_cli.py + xcheck's)"
     )
@@ -277,7 +316,9 @@ def main() -> None:
                 r = subprocess.run(
                     [*argv0, *argv], cwd=root, capture_output=True, text=True
                 )
-            facts = _EXTRACTORS[family][name](r.stdout)
+            facts = _EXTRACTORS[family][name](
+                r.stderr if family in STDERR_FAMILIES else r.stdout
+            )
             # The exit code is a fact too — the launchers must agree on the verdict.
             facts["exit"] = r.returncode
             got[name] = facts

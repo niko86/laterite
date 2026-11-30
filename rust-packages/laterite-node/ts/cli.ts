@@ -269,6 +269,40 @@ const SPECS: Record<string, Spec> = {
 };
 const SUBCOMMANDS = new Set(Object.keys(SPECS));
 
+/** clap's value name for a value flag, where the Rust binary sets one: what it
+ *  prints after the flag when it refuses it (`--out <PATH>`). A flag not listed
+ *  takes clap's default, its own name in capitals (`--level <LEVEL>`). */
+const VALUE_NAMES: Record<string, string> = {
+  dict: "PATH",
+  "dict-rows": "MODE",
+  "dict-version": "V",
+  encoding: "NAME",
+  "fix-out": "PATH",
+  index: "PATH",
+  "json-out": "PATH",
+  "log-n": "N",
+  "max-findings-per-rule": "N",
+  "on-code-case": "MODE",
+  "on-date-mismatch": "SIDE",
+  "on-missing-tran": "MODE",
+  "on-type-clash": "MODE",
+  out: "PATH",
+  "password-file": "PATH",
+  recode: "PATH",
+  "row-order": "ORDER",
+  "tran-date": "DATE",
+  "tran-description": "TEXT",
+  "tran-issue": "ISNO",
+  "tran-producer": "NAME",
+  "tran-recipient": "NAME",
+  "tran-remarks": "TEXT",
+  "tran-status": "STATUS",
+};
+
+/** A flag as clap names it in an error: `--level <LEVEL>`. */
+const shown = (name: string): string =>
+  `--${name} <${VALUE_NAMES[name] ?? name.toUpperCase().replace(/-/g, "_")}>`;
+
 /** Every valued flag across every verb.
  *
  * Needed for ONE job: the pre-scan that finds which verb we are running. Until we
@@ -446,6 +480,32 @@ function rejectUnknownFlags(p: Parsed, verb: string, spec: Spec): void {
 function fail(msg: string, code: number): never {
   process.stderr.write(`error: ${msg}\n`);
   process.exit(code);
+}
+
+/** Refuse the command line in the Rust binary's words, exit 5.
+ *
+ *  The three launchers agreed these cases are exit 5 and each said so in its own
+ *  parser's voice (#1288). clap is the reference, so its line and its closing tip
+ *  are written out here. */
+function usageError(firstLine: string): never {
+  fail(`${firstLine}\n\nFor more information, try '--help'.`, 5);
+}
+
+/** A value flag given no value is refused, as clap refuses it.
+ *
+ *  `parseArgs` reads one as a bare boolean, and every reader of a value drops a
+ *  non-string (`str`), so `--out` with nothing after it printed to stdout and
+ *  exited 0, and so did every other value flag but `--level` and `--log-n`. */
+function rejectMissingValues(p: Parsed, spec: Spec): void {
+  for (const name of spec.valued ?? []) {
+    if (p.flags[name] !== true) continue;
+    // clap lists a closed set under the line, where the flag has one.
+    const set = flagValueSets()[name];
+    const possible = set ? `\n  [possible values: ${set.join(", ")}]` : "";
+    usageError(
+      `a value is required for '${shown(name)}' but none was supplied${possible}`,
+    );
+  }
 }
 
 const note = (msg: string): void => void process.stderr.write(`${msg}\n`);
@@ -629,32 +689,37 @@ function unusableCert(index: string): Error | undefined {
   return undefined;
 }
 
-/** `--level N` / `--log-n N`: a whole number in `lo..=hi`, refused (exit 5, as
- *  clap's parse error maps) otherwise. These went through `Number(...)`
- *  unchecked, so `--level abc` packed at the default and exited 0. */
+/** The whole numbers the binary's `i64` and `usize` hold: clap parses a ranged
+ *  flag into the first and `--max-findings-per-rule` into the second. */
+const I64 = { lo: -(2n ** 63n), hi: 2n ** 63n - 1n };
+const USIZE = { lo: 0n, hi: 2n ** 64n - 1n };
+
+/** A whole-number flag (`--level`, `--log-n`, `--max-findings-per-rule`),
+ *  refused (exit 5) in clap's words when it is not one.
+ *
+ *  Read as Rust's `str::parse` reads it into a type holding `held`, so the
+ *  reason is the one `parse` gives, or that the number is outside the range
+ *  `within` the flag takes. These went through `Number(...)` unchecked, so
+ *  `--level abc` packed at the default and exited 0. */
 function intFlag(
   p: Parsed,
   name: string,
-  lo: number,
-  hi: number,
+  held: { lo: bigint; hi: bigint },
+  within?: { lo: number; hi: number },
 ): number | undefined {
-  const v = p.flags[name];
+  const v = str(p.flags[name]);
   if (v === undefined) return undefined;
-  const n = typeof v === "string" && /^-?\d+$/.test(v) ? Number(v) : NaN;
-  if (!(n >= lo && n <= hi)) {
-    const got = typeof v === "string" ? `, not ${v}` : "";
-    fail(`--${name} expects an integer from ${lo} to ${hi}${got}`, 5);
-  }
-  return n;
-}
-
-/** `--max-findings-per-rule N`: a count, refused (exit 5, as clap's parse error
- *  maps) unless it is a non-negative integer. */
-function cap(v: string | undefined): number | undefined {
-  if (v === undefined) return undefined;
-  if (!/^\d+$/.test(v))
-    fail(`--max-findings-per-rule expects a non-negative integer, not ${v}`, 5);
-  return Number(v);
+  const refuse = (why: string): never =>
+    usageError(`invalid value '${v}' for '${shown(name)}': ${why}`);
+  if (v === "") refuse("cannot parse integer from empty string");
+  if (!(held.lo < 0n ? /^[+-]?\d+$/ : /^\+?\d+$/).test(v))
+    refuse("invalid digit found in string");
+  const n = BigInt(v);
+  if (n > held.hi) refuse("number too large to fit in target type");
+  if (n < held.lo) refuse("number too small to fit in target type");
+  if (within && (n < within.lo || n > within.hi))
+    refuse(`${n} is not in ${within.lo}..=${within.hi}`);
+  return Number(n);
 }
 
 function runValidate(p: Parsed, json: boolean, ndjson: boolean): number {
@@ -675,7 +740,7 @@ function runValidate(p: Parsed, json: boolean, ndjson: boolean): number {
     checkFiles: !!p.flags["check-files"],
     dictionary: str(p.flags["dict"]),
     dictReplace: !!p.flags["dict-replace"],
-    maxFindingsPerRule: cap(str(p.flags["max-findings-per-rule"])),
+    maxFindingsPerRule: intFlag(p, "max-findings-per-rule", USIZE),
   };
   const index = str(p.flags["index"]);
   let report;
@@ -1189,11 +1254,11 @@ function runTransport(verb: string, p: Parsed): number {
   // Asked of the transport crate, which asks zstd and is what refuses a level
   // in the library call, so the flag and the call cannot disagree.
   const levels = transportLevelRange();
-  const level = intFlag(p, "level", levels.lo, levels.hi);
+  const level = intFlag(p, "level", I64, levels);
   // The usable scrypt range, from the same crate. The library refuses the rest
   // too, but that `catch` makes it a 6; here every bad `--log-n` is a 5.
   const factors = transportLogNRange();
-  const logN = intFlag(p, "log-n", factors.lo, factors.hi);
+  const logN = intFlag(p, "log-n", I64, factors);
   if (!existsSync(input)) fail(`${input}: not found`, 3);
   try {
     if (verb === "pack") {
@@ -1366,6 +1431,7 @@ export function main(argv: string[] = process.argv.slice(2)): number {
   const ndjson = !!p.flags["ndjson"];
   if (json && ndjson) fail("--json and --ndjson are mutually exclusive", 5);
   rejectUnknownFlags(p, verb, spec);
+  rejectMissingValues(p, spec);
 
   if (p.positionals.length === 0 && verb === "validate" && argv.length === 0) {
     fail("a subcommand or input file is required", 5);

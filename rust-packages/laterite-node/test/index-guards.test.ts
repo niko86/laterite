@@ -6,7 +6,7 @@
 // where a `throw` referencing an undefined variable, or a mapping that returns the
 // wrong class, lives undisturbed — and the caller only finds out in production, at
 // the moment they were already having a bad day.
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -101,10 +101,26 @@ describe("an `index` certificate that cannot be used", () => {
     expect(e).toBeInstanceOf(FileNotFoundError);
     expect((e as FileNotFoundError).exitCode).toBe(3);
     // Two paths are in play (the file and its certificate), so say which.
-    expect((e as FileNotFoundError).message).toContain(
-      `cannot read certificate ${missing}`,
+    // In words, not Node's ENOENT text: the launchers print this in a note
+    // that the Rust binary and the wheel word the same way (#1288).
+    expect((e as FileNotFoundError).message).toBe(
+      `cannot read certificate ${missing}: not found`,
     );
   });
+
+  it.each(doors)(
+    "%s: one that is there but unreadable keeps the reason Node gives",
+    (_door, call) => {
+      const aDir = join(tmp(), "dir.ags.idx");
+      mkdirSync(aDir);
+      const e = thrownBy(() => call(aDir));
+      expect(e).toBeInstanceOf(FileNotFoundError);
+      expect((e as FileNotFoundError).message).toContain(
+        `cannot read certificate ${aDir}: `,
+      );
+      expect((e as FileNotFoundError).message).not.toContain("not found");
+    },
+  );
 
   it.each(doors)(
     "%s: a file that is not one is an Ags4Error naming it",

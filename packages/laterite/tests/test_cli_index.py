@@ -228,8 +228,13 @@ def test_cli_index_missing_cert_is_a_note_and_the_full_check_runs(tmp_path, caps
     out = capsys.readouterr()
 
     assert code == 0, out.err
-    assert f"note: --index not used (cannot read certificate {missing}" in out.err
-    assert "running the full check" in out.err
+    # The whole note, because it is the Rust binary's and Node's too (#1288): a
+    # missing certificate is "not found", not the OS error text each runtime
+    # words its own way.
+    assert out.err == (
+        f"note: --index not used (cannot read certificate {missing}: not found); "
+        "running the full check\n"
+    )
     assert "clean" in out.out, "the verdict still goes to stdout"
 
 
@@ -288,6 +293,36 @@ def test_library_missing_cert_names_the_certificate(tmp_path, door):
     with pytest.raises(FileNotFoundError, match="cannot read certificate") as e:
         door(str(src), index=str(missing))
     assert str(missing) in str(e.value)
+
+
+@pytest.mark.parametrize("door", [laterite.read, laterite.validate])
+def test_library_missing_cert_is_an_ags4_error_too(tmp_path, door):
+    """It was the bare builtin, so `except laterite.Ags4Error` missed the one
+    failure a caller of `index=` should expect, where Node's caught it (#1288)."""
+    src = tmp_path / "clean.ags"
+    src.write_bytes(_CLEAN)
+    missing = tmp_path / "no-such.ags.idx"
+
+    with pytest.raises(laterite.Ags4Error) as e:
+        door(str(src), index=str(missing))
+    assert isinstance(e.value, FileNotFoundError)
+    assert e.value.exit_code == 3, "the launchers' not-found code"
+    assert str(e.value) == f"cannot read certificate {missing}: not found"
+
+
+def test_library_unreadable_cert_keeps_the_os_reason(tmp_path):
+    """Only a missing certificate is reworded. Any other failure to read one still
+    says what the OS said, and is the same class."""
+    src = tmp_path / "clean.ags"
+    src.write_bytes(_CLEAN)
+    a_dir = tmp_path / "dir.ags.idx"
+    a_dir.mkdir()
+
+    with pytest.raises(laterite.Ags4Error) as e:
+        laterite.validate(str(src), index=str(a_dir))
+    assert isinstance(e.value, FileNotFoundError)
+    assert str(e.value).startswith(f"cannot read certificate {a_dir}: ")
+    assert not str(e.value).endswith("not found")
 
 
 @pytest.mark.parametrize("door", [laterite.read, laterite.validate])
