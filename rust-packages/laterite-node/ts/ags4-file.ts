@@ -38,6 +38,10 @@ import {
   keyColumn,
 } from "./subset";
 
+/** DuckDB's error for a statement naming a table it does not hold, capturing
+ * the name as the statement spelt it (unquoted, without its schema). */
+const MISSING_TABLE = /^Catalog Error: Table with name (.+) does not exist!/;
+
 /** The source a handle was read from — retained so the chained `validate`/`fix`/
  * `diff` verbs re-run against the TRUE bytes (matching original line numbers),
  * not the byte-faithful `.bytes` re-emit. A synthesised handle has none. */
@@ -182,6 +186,31 @@ export class Ags4File {
 
   // --- born-typed data (Arrow-direct) --------------------------------------
 
+  /** The refusal for a group that cannot be a table, or `undefined` for one
+   * that can (or is not in the file). A HEADING row naming one heading twice
+   * (AGS4 Rule 7) gives two columns one name: `table()` handed both back, and
+   * the engine refused the pair in its own words. Both table builders ask
+   * here, so every accessor refuses the group alike. The file still opens,
+   * and its other groups read. Mirrors laterite-py's `_arrow_table`. */
+  #refusal(code: string): Ags4Error | undefined {
+    const seen = new Set<string>();
+    for (const heading of this.#reading.meta(code)?.headings ?? []) {
+      if (seen.has(heading)) {
+        return new Ags4Error(
+          `group '${code}' repeats the heading '${heading}' (AGS4 Rule 7), ` +
+            "so it cannot be read as a table: two columns would share one " +
+            "name. fix({ risky: true }) renames the repeat; the other groups " +
+            "in this file read as usual.",
+          // The class the engine's own read codec gives a duplicate heading:
+          // the file is structurally unusable as read.
+          6,
+        );
+      }
+      seen.add(heading);
+    }
+    return undefined;
+  }
+
   /** The raw KEYED Table straight from IPC — a KNOWN group carries the two
    * content-addressed key columns `_id`/`_parent_id` first (#303). Built only
    * when keys are needed (`table({keys:true})` and the relational `#register`),
@@ -189,6 +218,8 @@ export class Ags4File {
   #rawTable(code: string): Table {
     const cached = this.#tables.get(code);
     if (cached !== undefined) return cached;
+    const refusal = this.#refusal(code);
+    if (refusal !== undefined) throw refusal;
     const ipc = this.#reading.tableIpc(code, this.#contentHash, true);
     if (ipc === null)
       throw new Error(`group ${JSON.stringify(code)} not in file`);
@@ -214,6 +245,8 @@ export class Ags4File {
   /** One keys-less Table, built and not cached — `#keylessTable` caches it,
    * `_cells` reads one column and lets it go. */
   #buildKeyless(code: string, contentHash: boolean): Table {
+    const refusal = this.#refusal(code);
+    if (refusal !== undefined) throw refusal;
     const ipc = this.#reading.tableIpc(code, contentHash, false);
     if (ipc === null)
       throw new Error(`group ${JSON.stringify(code)} not in file`);
@@ -228,7 +261,12 @@ export class Ags4File {
    * By default the synthetic `_id`/`_parent_id` key columns are **absent** (the
    * native keychain is skipped entirely, not built-then-stripped — #6); pass
    * `{ keys: true }` to include them (the relational `sql()`/`at()` layer always
-   * carries them regardless — that's what makes cross-group joins work). */
+   * carries them regardless — that's what makes cross-group joins work).
+   *
+   * A group whose HEADING row names one heading twice cannot be a table, so
+   * this and every other accessor that reads its rows throw `Ags4Error` naming
+   * the group and the heading; `fix({ risky: true })` renames the repeat. The
+   * file's other groups read as usual. */
   table(code: string, opts?: { keys?: boolean }): Table {
     return opts?.keys ? this.#rawTable(code) : this.#keylessTable(code);
   }
@@ -553,20 +591,42 @@ export class Ags4File {
 
   /** Run SQL over the file's groups by their clean names — e.g.
    * `await ags.sql("SELECT * FROM SAMP JOIN LOCA USING (LOCA_ID) WHERE …")`.
-   * Any group may be referenced, so this loads them all into the engine.
+   * Any group may be referenced, so this loads them all into the engine —
+   * all but a group that cannot be a table (see {@link table}), which a
+   * statement naming it is refused for; a statement naming only the others
+   * runs.
    *
    * @param query SQL referencing groups by their bare AGS code as table names.
    * @param opts `{ arrow: true }` returns a born-typed arrow-js `Table` (loads the
    *   `arrow` community extension on first use) instead of JS-native rows.
    * @returns JS-native row objects by default, or a `Table` when `arrow` is set.
-   * @throws If the optional `@duckdb/node-api` peer is absent. */
+   * @throws If the optional `@duckdb/node-api` peer is absent.
+   * @throws {Ags4Error} The statement reads a group that repeats a heading. */
   sql(query: string): Promise<Row[]>;
   sql(query: string, opts: { arrow: true }): Promise<Table>;
   sql(query: string, opts?: QueryOptions): Promise<Row[] | Table>;
   async sql(query: string, opts: QueryOptions = {}): Promise<Row[] | Table> {
     const engine = await this.#getEngine();
-    await this.#registerAll(engine);
-    return opts.arrow ? engine.queryArrow(query) : engine.query(query);
+    // One group that cannot be a table must not stop a statement that never
+    // names it, so it is left out of the engine rather than loaded. Keyed
+    // lower-case, as the engine matches a table name.
+    const refused = new Map<string, Ags4Error>();
+    for (const code of this.groups) {
+      const refusal = this.#refusal(code);
+      if (refusal === undefined) await this.#register(code, engine);
+      else refused.set(code.toLowerCase(), refusal);
+    }
+    try {
+      return await (opts.arrow
+        ? engine.queryArrow(query)
+        : engine.query(query));
+    } catch (error) {
+      // The engine reports the table it could not find. Where that is a group
+      // left out above, the caller is owed the reason it is not there, not
+      // the news that it is missing.
+      const missing = MISSING_TABLE.exec((error as Error).message)?.[1];
+      throw refused.get(missing?.toLowerCase() ?? "") ?? error;
+    }
   }
 
   /** Filter to a parent entity's records — `ags.at("LOCA", ["BH01", "BH02"])`
@@ -641,7 +701,11 @@ export class Ags4File {
   }
 
   /** The raw `@duckdb/node-api` connection — every engine feature — seeded with
-   * all of this file's groups under their clean names. */
+   * all of this file's groups under their clean names. Rejects with
+   * `Ags4Error` for a file holding a group that cannot be a table (see
+   * {@link table}): a connection missing one of the file's groups would not be
+   * what this promises, and nothing run on it comes back through laterite to
+   * be explained. `sql()` still reads such a file's other groups. */
   get connection(): Promise<unknown> {
     return (async () => {
       const engine = await this.#getEngine();
