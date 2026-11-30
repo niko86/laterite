@@ -375,7 +375,12 @@ pub(crate) fn note(parsed: &ParsedFile, include_fyi: bool, found: &mut impl Sink
             Shape::Uniform { form, certain } => {
                 let name = form.name;
                 let flip = col.unit_of_values().map(|to| {
-                    format!("a risky fix with on_date_mismatch=\"unit\" changes the UNIT to {to}")
+                    // The option is named in words, not in one surface's spelling:
+                    // this text is shown by Python, Node, the CLI and the browser.
+                    format!(
+                        "a risky fix with the date-mismatch option set to \"unit\" changes the \
+                         UNIT to {to}"
+                    )
                 });
                 let all = if n == 1 {
                     "its 1 value is".to_string()
@@ -709,7 +714,7 @@ mod tests {
             [
                 "TEST.TEST_DATE: all 2 values are written as dd/mm/yyyy but the UNIT declares \
               yyyy-mm-dd. A fix rewrites the values as yyyy-mm-dd; a risky fix with \
-              on_date_mismatch=\"unit\" changes the UNIT to dd/mm/yyyy instead."
+              the date-mismatch option set to \"unit\" changes the UNIT to dd/mm/yyyy instead."
             ]
         );
 
@@ -721,7 +726,7 @@ mod tests {
                 "TEST.TEST_DATE: all 2 values are written as dd/mm/yyyy but the UNIT declares \
               yyyy-mm-dd, and day and month cannot be told apart in 1 of them, so a plain fix \
               leaves them. A risky fix rewrites the values as yyyy-mm-dd, reading each \
-              day-first; a risky fix with on_date_mismatch=\"unit\" changes the UNIT to \
+              day-first; a risky fix with the date-mismatch option set to \"unit\" changes the UNIT to \
               dd/mm/yyyy instead."
             ]
         );
@@ -763,7 +768,7 @@ mod tests {
             [
                 "TEST.TEST_DATE: its 1 value is written as yyyy-mm-ddThh:mm but the UNIT declares \
               yyyy-mm-dd. The values cannot be written as yyyy-mm-dd without loss; a risky fix \
-              with on_date_mismatch=\"unit\" changes the UNIT to yyyy-mm-ddThh:mm."
+              with the date-mismatch option set to \"unit\" changes the UNIT to yyyy-mm-ddThh:mm."
             ]
         );
         // Nothing readable among the odd values: review only.
