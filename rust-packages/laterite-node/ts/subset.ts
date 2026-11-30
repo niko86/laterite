@@ -61,6 +61,8 @@ type Comparand =
  * column's own type; the check compares that with the cells, and the filter
  * hands the engine that and nothing else, so the engine only ever compares
  * like with like and has no conversion of its own to make, or to fail at.
+ * laterite-py's `_comparand` is the same statement for Python, and one table
+ * of cases (`at-cases.test.ts`) is run through both.
  *
  * - A text column compares text as text, and a number with each cell that
  *   reads as a number ({@link NUMBER}): `101` finds `"101"`.

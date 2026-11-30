@@ -13,6 +13,7 @@ AGS4``. For the CLI use ``lat`` (byte-faithful to the Rust binary).
 from __future__ import annotations
 
 import dataclasses
+import math
 import os
 import re
 import warnings as _warnings
@@ -137,46 +138,120 @@ def _any_of(tests: list[str]) -> str:
     return f"({_any_of(tests[:half])} OR {_any_of(tests[half:])})"
 
 
-def _at_test(key: str, text: bool, values: list) -> tuple[str, list]:
-    """The SQL test an ``.at()`` narrows column ``key`` to ``values`` with, and
-    its parameters. ``text`` says the column holds text.
+# Text that reads as a plain decimal number, with or without an exponent, and
+# text that is digits alone. The engine's own cast accepts more (`inf`, `nan`,
+# digit separators) and rounds a fraction given for a whole number; a match
+# has to be an equality, so a number is read from text only inside these.
+# laterite-node's `ts/subset.ts` holds the same two, and a test holds them equal.
+_NUMBER = re.compile(r"^ *[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)? *$")
+_WHOLE = re.compile(r"^ *[+-]?[0-9]+ *$")
 
-    This is the one statement of what a value matches: the filter runs it over
-    the rows, and the not-found check asks the engine the same test of one
-    value at a time (#1267). The comparison itself is the engine's ``IN``, with
-    whatever reading of a text cell as a number, or of text given as a number,
-    that makes.
 
-    ``TRY`` is what keeps a value the engine cannot compare from being an
-    error. Reading a cell or a value as another type can fail, and unguarded
-    that stopped the whole statement: for the row whose cell would not read,
-    or for every row where it was the value that would not. A failed
-    comparison is no match, so it is null here.
+def _comparand(sql_type: str, value: object) -> tuple[str, Any] | None:
+    """How ``value`` is compared with a key column of engine type ``sql_type``:
+    what it is compared as, and the value in that form. ``None`` where it
+    cannot be compared, and so matches no row.
 
-    Values go to the engine together only where one failing cannot take the
-    others with it. Numbers of one Python type can: it is the cell that is
-    read as their type, row by row. So can text against a text column, which
-    is the one comparison with nothing to convert, and so the one left bare.
-    Anything else is tested on its own."""
-    together: dict[type, list] = {}
-    alone: list = []
+    This is the one statement of what a value matches, and laterite-node's
+    ``comparand`` is the same statement for Node; one table of cases is run
+    through both. The value is converted here, once, to the column's own type,
+    so the engine only ever compares like with like: nothing is rounded, and
+    there is no conversion of the engine's to fail.
+
+    - A text column compares text as text, and a number with each cell that
+      reads as a number (``_NUMBER``): ``101`` finds ``"101"``.
+    - A ``DOUBLE`` or ``BIGINT`` column compares a number, or text that reads
+      as one, as a number: ``"7"`` finds ``7``. ``7.5`` is no whole number, so
+      no ``BIGINT`` cell.
+    - A ``BOOLEAN`` column compares a boolean.
+    - Anything that is not text, a number or a boolean is compared with
+      nothing.
+    - ``engine`` is a column type with no rule here (a date or time), left to
+      the engine's own comparison."""
+    if not isinstance(value, (str, int, float)):
+        return None
+    truth = isinstance(value, bool)
+
+    def double(number: Any) -> tuple[str, Any] | None:
+        try:
+            number = float(number)
+        except OverflowError:  # a whole number past the largest double
+            return None
+        return ("double", number) if math.isfinite(number) else None
+
+    def bigint(number: int) -> tuple[str, Any] | None:
+        return ("bigint", number) if -(2**63) <= number < 2**63 else None
+
+    if sql_type == "VARCHAR":
+        if isinstance(value, str):
+            return ("text", value)
+        return None if truth else double(value)
+    if sql_type == "DOUBLE":
+        if truth or (isinstance(value, str) and not _NUMBER.fullmatch(value)):
+            return None
+        return double(value)
+    if sql_type == "BIGINT":
+        if truth:
+            return None
+        if isinstance(value, int):
+            return bigint(value)
+        # Digits alone are read exactly, however many; any other spelling goes
+        # through a double, which is exact for every whole number it can spell.
+        if isinstance(value, str):
+            if _WHOLE.fullmatch(value):
+                return bigint(int(value))
+            if not _NUMBER.fullmatch(value):
+                return None
+        number = float(value)
+        return bigint(int(number)) if number.is_integer() else None
+    if sql_type == "BOOLEAN":
+        return ("boolean", value) if truth else None
+    # No rule: the value goes to the engine as given, unless it is a whole
+    # number wider than the engine can be given.
+    if isinstance(value, int) and not truth and bigint(value) is None:
+        return None
+    return ("engine", value)
+
+
+def _at_test(key: str, sql_type: str, values: list) -> tuple[str, list]:
+    """The SQL test an ``.at()`` narrows column ``key`` (of engine type
+    ``sql_type``) to ``values`` with, and its parameters: ``_comparand`` for
+    each value, as the engine is to make it. A value with no comparand is left
+    out, and a list of none is ``FALSE``.
+
+    The filter runs this over the rows, and the not-found check asks the
+    engine the same test of one value at a time, so the two cannot disagree
+    about what a value matches (#1267)."""
+    by: dict[str, list] = {}
     for value in values:
-        if value is None:
-            continue  # `IN` never matches a null
-        kind = type(value)
-        if kind in (int, float) or (kind is str and text):
-            together.setdefault(kind, []).append(value)
-        else:
-            alone.append(value)
+        compared = _comparand(sql_type, value)
+        if compared is not None:
+            by.setdefault(compared[0], []).append(compared[1])
     tests: list[str] = []
     params: list = []
-    for kind, same in together.items():
-        test = f'"{key}" IN ({", ".join("?" * len(same))})'
-        tests.append(test if kind is str else f"TRY({test})")
+    for kind, same in by.items():
+
+        def marks(mark: str, count: int = len(same)) -> str:
+            return ", ".join([mark] * count)
+
+        if kind in ("text", "boolean"):
+            tests.append(f'"{key}" IN ({marks("?")})')
+        elif kind == "bigint":
+            tests.append(f'"{key}" IN ({marks("CAST(? AS BIGINT)")})')
+        elif kind == "double" and sql_type == "DOUBLE":
+            tests.append(f'"{key}" IN ({marks("CAST(? AS DOUBLE)")})')
+        elif kind == "double":
+            # A text column: only a cell `_NUMBER` passes is read as a number.
+            tests.append(
+                f"(regexp_full_match(\"{key}\", '{_NUMBER.pattern}') AND "
+                f'TRY_CAST("{key}" AS DOUBLE) IN ({marks("CAST(? AS DOUBLE)")}))'
+            )
+        else:
+            # No rule of ours: the engine's own comparison, one value at a
+            # time and guarded, so a value it cannot convert is no match, not
+            # an error.
+            tests.extend(f'TRY("{key}" IN (?))' for _ in same)
         params.extend(same)
-    for value in alone:
-        tests.append(f'TRY("{key}" IN (?))')
-        params.append(value)
     return _any_of(tests), params
 
 
@@ -1758,10 +1833,14 @@ class AgsQuery:
         with it: a mistyped, wrong-case or padded ID. It selects nothing, so it
         warns, naming the values not found (the first few, then a count of the
         rest), and the result is what it would have been. Found is what the
-        filter matches: a number finds the text cell that reads as it (``101``
-        finds ``"101"``), and a value the key column cannot be compared with
-        (text that is not a number, against a numeric key) matches no row and
-        is reported the same way. The check reads the
+        filter matches. A value is compared as the key column's own type and
+        matches a cell only when the two are equal; nothing is rounded. Text
+        matches a text key as written. A number matches a text cell written as
+        that number in plain decimal: ``12.5`` finds ``"12.50"``, ``13`` does
+        not, and no number finds ``inf`` or ``1_000``. Text written as a plain
+        decimal number matches a numeric key: ``"7"`` finds ``7``. A value that
+        cannot be compared (``"abc"`` against a numeric key, an object) matches
+        no row and is reported not found. The check reads the
         file, not the query so far, so a value an earlier ``.at()`` already
         filtered out is still found. ``by="_id"`` is checked the same way, against
         ``group``'s ``_id`` and its direct children's ``_parent_id``. An empty
@@ -1829,13 +1908,9 @@ class AgsQuery:
                 )
         else:
             raise ValueError(f'.at() by= takes "_id" or None (got {by!r})')
-        # A value the engine has no type for cannot be handed to it as a
-        # parameter at all. It matches no row, so it is reported with the
-        # values not found and left out of the filter.
-        unbound = {id(v) for v in self._unbindable(values)}
         # A value nothing in the file carries selects nothing and, unreported,
         # reads as an empty result rather than a mistyped ID (#1246).
-        asked, missing = self._not_found(group, by, values, unbound)
+        asked, missing = self._not_found(group, by, values)
         if missing:
             named = ", ".join(repr(v) for v in missing[:_AT_NAMES_SHOWN])
             if len(missing) > _AT_NAMES_SHOWN:
@@ -1847,40 +1922,9 @@ class AgsQuery:
             if strict:
                 raise ValueError(message)
             _warnings.warn(message, UserWarning, stacklevel=3)
-        if unbound:
-            values = [v for v in values if id(v) not in unbound]
         return self._with(filters=[*self._filters, (group, by, values)])
 
-    def _unbindable(self, values: list) -> list:
-        """Those of ``values`` the engine cannot take as a parameter: an object
-        it has no type for, an integer wider than its widest. Text, floats,
-        booleans and ordinary integers always bind, so only a list holding
-        something else asks the engine, and a list of ids never starts it."""
-        odd = [
-            v
-            for v in values
-            if not isinstance(v, (str, float, bool, type(None)))
-            and not (type(v) is int and v.bit_length() < 64)
-        ]
-        if not odd:
-            return []
-        import duckdb
-
-        engine = self._parent._engine()
-
-        def binds(some: list) -> bool:
-            try:
-                engine.sql(f"SELECT {', '.join('?' * len(some))}", params=some)
-            except (duckdb.Error, TypeError, ValueError, OverflowError):
-                return False
-            return True
-
-        # One statement settles the usual case, where they all bind.
-        return [] if binds(odd) else [v for v in odd if not binds([v])]
-
-    def _not_found(
-        self, group: str, by: str | None, values: list, unbound: set[int]
-    ) -> tuple[int, list]:
+    def _not_found(self, group: str, by: str | None, values: list) -> tuple[int, list]:
         """How many distinct ``values`` were asked for, and those of them no row
         carries in any column a ``.at(group, …, by=by)`` filter narrows on, in the
         order given. It reads the parent file, never this query's filters, so a
@@ -1891,10 +1935,7 @@ class AgsQuery:
         One column of one group is read at a time, the group named first, and the
         walk stops once every value is accounted for — so a list of valid ids
         costs a single read, and only a value that is missing reaches every group
-        carrying the key.
-
-        ``unbound`` is the ``id`` of each value the engine cannot take: counted
-        and reported, never looked for."""
+        carrying the key."""
         p = self._parent
         left = [v for v in values if v is not None]
         try:
@@ -1909,7 +1950,7 @@ class AgsQuery:
         else:
             sources = [(group, "_id")] if group in p else []
             sources += [(g, "_parent_id") for g in p.groups if p._parent_of(g) == group]
-        pending = [v for v in left if id(v) not in unbound]
+        pending = left
         for code, column in sources:
             if not pending:
                 break
@@ -1920,8 +1961,7 @@ class AgsQuery:
             )
             if cells is not None:
                 pending = self._unmatched(code, column, cells, pending)
-        still = unbound | {id(v) for v in pending}
-        return asked, [v for v in left if id(v) in still]
+        return asked, pending
 
     def _unmatched(
         self, code: str, column: str, cells: pl.Series, wanted: list
@@ -1933,31 +1973,33 @@ class AgsQuery:
         # Text against a text column is plain equality, on the cells already
         # read: the engine is not needed to say what it would match, and for a
         # list of ids it is not started.
-        strings = [v for v in wanted if type(v) is str] if text else []
+        strings = [v for v in wanted if isinstance(v, str)] if text else []
         if strings:
             present = set(cells.filter(cells.is_in(strings)).to_list())
             matched.update((id(v), v in present) for v in strings)
-        # Every other pairing has a conversion in it, and which way it goes and
-        # what it accepts is the engine's to say. So the engine is asked, with
-        # the filter's own test, one value at a time.
-        rest = [v for v in wanted if id(v) not in matched]
+        # Any other value is asked of the engine, with the filter's own test,
+        # one value at a time. One with no comparand is not asked: it matches
+        # nothing.
+        sql_type = "VARCHAR" if text else self._columns(code)[column]
+        rest = [
+            v
+            for v in wanted
+            if id(v) not in matched and _comparand(sql_type, v) is not None
+        ]
         if rest:
             p = self._parent
             p._register(code)
             asks: list[str] = []
             params: list = []
             for value in rest:
-                test, bound = _at_test(column, text, [value])
-                # A subquery each, not one SELECT list over the table: there
-                # the engine computes a conversion two tests share once,
-                # outside both their `TRY`s, and its failure is an error again.
+                test, bound = _at_test(column, sql_type, [value])
                 asks.append(f'(SELECT coalesce(bool_or({test}), FALSE) FROM "{code}")')
                 params.extend(bound)
             (flags,) = (
                 p._engine().sql(f"SELECT {', '.join(asks)}", params=params).fetchall()
             )
             matched.update(zip(map(id, rest), flags, strict=True))
-        return [v for v in wanted if not matched[id(v)]]
+        return [v for v in wanted if not matched.get(id(v), False)]
 
     def _heading_cells(self, code: str, heading: str) -> pl.Series:
         # Built without the row identities and without the engine: keying is the
@@ -2054,7 +2096,7 @@ class AgsQuery:
             if not values or key not in cols:
                 clauses.append("FALSE")  # an empty selection matches nothing
             else:
-                test, bound = _at_test(key, cols[key] == "VARCHAR", values)
+                test, bound = _at_test(key, cols[key], values)
                 clauses.append(test)
                 params.extend(bound)
         return (" AND ".join(clauses) if clauses else "TRUE"), params

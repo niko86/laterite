@@ -1242,8 +1242,7 @@ fn pack_and_lock_refuse_a_level_zstd_does_not_have() {
         assert!(!locked.exists(), "lock {flag} wrote a file");
     }
     // Everything zstd accepts is accepted: both ends of its range, 0 (its own
-    // default) and a negative (fast) level. `=` because clap reads a bare `-1`
-    // as a flag.
+    // default) and a negative (fast) level.
     for level in ["22", "0", "-1", "-131072"] {
         let flag = format!("--level={level}");
         let packed = dir.join(format!("ok-{level}.zst"));

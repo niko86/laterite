@@ -656,11 +656,15 @@ export class Ags4File {
    * with it: a mistyped, wrong-case or padded ID. It selects nothing, so it
    * warns (`process.emitWarning`), naming the values not found (the first few,
    * then a count of the rest), and the result is what it would have been;
-   * `{ strict: true }` throws instead. Found is what the filter matches: a
-   * value is compared as the key column's own type, so `101` finds the text
-   * cell `"101"` and `"7"` finds the number `7`, and a value that cannot be
-   * (text that is not a number against a numeric key, an object) matches no
-   * row and is reported the same way. An empty `values` asks for nothing and
+   * `{ strict: true }` throws instead. Found is what the filter matches. A
+   * value is compared as the key column's own type and matches a cell only
+   * when the two are equal; nothing is rounded. Text matches a text key as
+   * written. A number matches a text cell written as that number in plain
+   * decimal: `12.5` finds `"12.50"`, `13` does not, and no number finds `inf`
+   * or `1_000`. Text written as a plain decimal number matches a numeric key:
+   * `"7"` finds `7`. A value that cannot be compared (`"abc"` against a
+   * numeric key, an object) matches no row and is reported not found. An
+   * empty `values` asks for nothing and
    * stays silent, and a `null` is left out of this check (it has the warning
    * above). This is the one read `at()` makes before `table()`: the key
    * column of the group named, then of the other groups carrying it only while
