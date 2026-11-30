@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { Ags4Error, read } from "../ts/index";
+import { Ags4Error, StaleCertError, read } from "../ts/index";
 
 /** `certify()` returns the PATH it wrote; the recorded source size lives in the
  *  certificate's `file.size`. Reading it back is the only way to see which bytes
@@ -89,6 +89,47 @@ describe("the source a handle re-reads", () => {
     expect(certifiedSize(f.certify(join(tmp(), "utf8.ags.idx")))).toBe(byteLen);
   });
 
+  it("measures a handle read from TEXT in UTF-8 bytes too", () => {
+    // The case above hands `read` bytes, so it never asks the question for a
+    // handle that only ever held a string — `read(undefined, { text })`, the
+    // shape a caller with an upload or a database column has. That handle has
+    // no bytes to return and must make them, and the only encoding a
+    // certificate can be checked against later is UTF-8.
+    const text = CLEAN.toString("utf8").replace(
+      /"DATA","([^"]*)"/,
+      '"DATA","café"',
+    );
+    const byteLen = Buffer.byteLength(text, "utf8");
+    expect(byteLen).toBeGreaterThan(text.length);
+
+    const idx = read(undefined, { text }).certify(join(tmp(), "text.ags.idx"));
+    expect(certifiedSize(idx)).toBe(byteLen);
+  });
+
+  it("a certificate minted from text answers for that text, and only that text", () => {
+    // Both halves of the same promise. The mint and the freshness check each
+    // turn the string into bytes on their own; if they disagreed, a
+    // certificate would be stale for the very text it was minted from.
+    const text = CLEAN.toString("utf8").replace(
+      /"DATA","([^"]*)"/,
+      '"DATA","café"',
+    );
+    const idx = read(undefined, { text }).certify(join(tmp(), "text.ags.idx"));
+
+    // `certified` is the only observable that tells the certificate's answer
+    // from a full run that happened to agree with it.
+    const same = read(undefined, { text, index: idx }).validate().report;
+    expect(same?.certified).toBe(true);
+
+    // Same number of characters, one byte shorter: a comparison made in
+    // characters would wave this through.
+    const edited = text.replace("café", "cafe");
+    expect(edited.length).toBe(text.length);
+    expect(() => read(undefined, { text: edited, index: idx })).toThrow(
+      StaleCertError,
+    );
+  });
+
   it("refuses to guess a certificate path for a handle with no source path", () => {
     // Deriving `<source>.idx` is only possible when there IS a source path. For a
     // text/bytes handle the caller must say where it goes — inventing a path in the
@@ -143,6 +184,19 @@ describe("asking about a group that is not in the file", () => {
   it("says the group is not in the file, not merely that something failed", () => {
     const f = read(CLEAN);
     expect(() => f.sqlTypes("ZZZZ")).toThrow(/not in file/);
+  });
+
+  it("table() names the missing group with or without the key columns", () => {
+    // The keyed and the keys-less table are two separate native builds, each
+    // with its own answer for a group that is not there. `{ keys: true }` is
+    // the door a caller joining groups by `_id` comes through, and a typo'd
+    // code there must read the same as it does on a plain `table()`.
+    const f = read(CLEAN);
+    expect(() => f.table("ZZZZ")).toThrow(/"ZZZZ" not in file/);
+    expect(() => f.table("ZZZZ", { keys: true })).toThrow(/"ZZZZ" not in file/);
+    // The control: the handle is still usable, and the keyed door does work.
+    const keyed = f.table("PROJ", { keys: true });
+    expect(keyed.schema.fields.map((x) => x.name)).toContain("_id");
   });
 });
 
