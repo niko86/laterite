@@ -48,7 +48,8 @@ pub enum ErrorKind {
     ///
     /// Its own kind rather than [`ErrorKind::InvalidArgument`] because the
     /// caller CAN settle it — [`ags4::Merge::on_type_clash`](crate::ags4::Merge::on_type_clash)
-    /// widens the column to `X` or promotes it to the greatest `nDP` precision.
+    /// chooses how. Also raised when the chosen mode will not settle a column:
+    /// `Promote`, `Coerce` and `Round` never fall back to text.
     /// The Python, Node and `lat` surfaces draw the same distinction under the
     /// same `type_conflict` token.
     TypeConflict,

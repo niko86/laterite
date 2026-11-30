@@ -135,10 +135,9 @@ none. [[tech-stack-wasm]] carries the split and the measurements:
   `tran` object.
   Reconciles exactly two AGS4 deliveries over the shared `laterite-ags4-merge`
   leaf — union semantics (a row in one file, absent in the other, is kept),
-  `b` wins a KEY conflict, `on_type_clash` (`"error"` default / `"widen"` /
-  `"promote"`) settles a TYPE disagreement — `"widen"` falls back to `X`
-  instead of raising, `"promote"` keeps the greatest `nDP` precision and
-  zero-pads the coarser values — and a supplied `tran` stamp (issue, date,
+  `b` wins a KEY conflict, `onTypeClash` (`"error"` default / `"promote"` /
+  `"coerce"` / `"widen"` / `"round"`) settles a TYPE disagreement, as the ladder
+  in [[dec-ags4-merge-semantics]] describes — and a supplied `tran` stamp (issue, date,
   producer, recipient and status, all required) synthesises the merge-TRAN. The 2-file cap is a browser-UI choice; the
   CLI/Python/Node surfaces over the same leaf are N-ary. The **Tools → Merge**
   UI's checkbox is now a 3-way `<select>`

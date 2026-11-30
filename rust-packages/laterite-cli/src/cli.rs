@@ -363,11 +363,18 @@ pub struct MergeArgs {
     /// How to settle a heading two deliveries typed differently:
     ///
     ///   error   — refuse (default; reconciling two producers' types is high-stakes)
-    ///   widen   — fall back to X (free text); raw values untouched, TYPE thrown away
     ///   promote — keep the greatest precision when every code is nDP (e.g. 2DP + 5DP
-    ///             -> 5DP) and zero-pad the coarser values; falls back to widen for
-    ///             nSF/nSCI and cross-family clashes. The only type-clash mode that
-    ///             rewrites a cell.
+    ///             -> 5DP) and zero-pad the coarser values
+    ///   coerce  — promote, and a column one delivery declared X joins the typed
+    ///             column; values are zero-padded, and one that cannot be is kept as
+    ///             written and warned
+    ///   widen   — always finishes: U (any number) when every code is a number type,
+    ///             X (free text) otherwise; no value is rewritten
+    ///   round   — take the coarsest precision when every code is nDP and round half
+    ///             away from zero; refuses a KEY heading
+    ///
+    /// promote, coerce and round stop, naming every column they could not settle,
+    /// rather than turn a column to text.
     ///
     /// The allowed values are projected from `TypeClashMode::ALL`, so the CLI cannot
     /// drift from the library's vocabulary.

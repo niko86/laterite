@@ -952,9 +952,11 @@ fn diff_files(
 /// `lat merge` uses). Files are merged in argument order — a later file wins a
 /// KEY conflict — with rows identified by their dictionary KEY headings, so a
 /// re-sorted borehole list still merges onto its prior self. A column two files
-/// typed differently is settled by `on_type_clash` — `"error"` (default), `"widen"`
-/// (fall back to `X`, raw values kept) or `"promote"` (keep the greatest nDP
-/// precision, zero-padding the coarser values). Returns `(merged_bytes,
+/// typed differently is settled by `on_type_clash` — `"error"` (default),
+/// `"promote"` (keep the greatest nDP precision, zero-padding the coarser values),
+/// `"coerce"` (promote, and an `X` column joins the typed one), `"widen"` (`U` for
+/// number types, else `X`; no value rewritten) or `"round"` (the coarsest nDP
+/// precision, rounded). Returns `(merged_bytes,
 /// warnings_json, revisions_json)` or the `(exit_code, kind, message)` failure
 /// triple. When `tran` carries an issue + date, a single merge-TRAN row is
 /// synthesised for the output.
@@ -1078,7 +1080,10 @@ fn merge_core(
         }
         // An unresolved TYPE conflict / emit failure is a schema-level rejection
         // (exit 6), matching the `lat merge` codes.
-        Err(e @ MergeError::TypeConflict { .. }) => {
+        // `TypeUnsettled` shares the token: a chosen mode that will not settle a
+        // column is the same refusal to a caller routing on `kind`, and gets the
+        // same fix (settle it at source, or pick a mode that can).
+        Err(e @ (MergeError::TypeConflict { .. } | MergeError::TypeUnsettled { .. })) => {
             Err((6, "type_conflict".to_string(), e.to_string()))
         }
         // Fatal in EVERY mode — no `on_type_clash` value absorbs it (laterite-dev#501). Its own

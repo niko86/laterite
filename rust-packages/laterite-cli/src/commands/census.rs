@@ -86,7 +86,7 @@ fn encodings_json() -> Value {
 }
 
 /// Clap's own view of one argument: its long name, whether it takes a value, and
-/// the closed value-set if it has one (`--on-type-clash <error|widen|promote>`).
+/// the closed value-set if it has one (`--on-type-clash <error|promote|…>`).
 /// Positionals have no long name and are reported by their value name instead, so a
 /// launcher that forgets to accept an argument is still visible to the diff.
 fn arg_json(a: &clap::Arg) -> Option<Value> {
@@ -360,7 +360,7 @@ mod tests {
             .iter()
             .map(|v| v.as_str().unwrap())
             .collect();
-        assert_eq!(values, ["error", "widen", "promote"]);
+        assert_eq!(values, ["error", "promote", "coerce", "widen", "round"]);
     }
 
     /// The `encodings` table and the positional args must survive reflection.

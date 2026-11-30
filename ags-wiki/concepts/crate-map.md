@@ -258,9 +258,9 @@ as stable):
   means merge is not a reference-only leaf like diff, but every one of its deps is already wasm-safe, so
   it stays wasm-clean. Row identity comes from the reference leaf's shared `keychain::key_heading_names`
   (above) — the same definition `laterite-ags4-diff` consumes, so merge never re-derives "what identifies
-  a row". Design decisions (union-not-intersection, argument-order-is-authority, the three-way
-  TYPE-clash lattice — `on_type_clash`: error/widen/promote, replacing the
-  original `lenient: bool` before it ever shipped a release — the KEY-correction-vs-new-row
+  a row". Design decisions (union-not-intersection, argument-order-is-authority, the
+  TYPE-clash ladder — `on_type_clash`: error/promote/coerce/widen/round, none falling
+  back to another (#1276) — the KEY-correction-vs-new-row
   limit, the optional merge-TRAN stamp) are in
   [[dec-ags4-merge-semantics]]. Consumers: `lat merge <files...> --out` (N-ary,
   `repo:rust-packages/laterite-cli/src/commands/merge.rs`), `laterite.merge(*sources, …)`

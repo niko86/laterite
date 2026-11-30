@@ -144,12 +144,24 @@ report (certify / pack / unpack / lock / unlock / excel) reject them.
                           over an input)
     --on-type-clash <MODE>  how to settle a heading the files typed differently:
                           error   refuse (default)
-                          widen   fall back to X (text) — raw values kept, but
-                                  the column's TYPE is thrown away
                           promote keep the greatest precision when every code is
                                   nDP (2DP + 5DP -> 5DP), zero-padding the coarser
                                   values (10.00 -> 10.00000). Never rounds, never
-                                  demotes; nSF/nSCI fall back to widen
+                                  demotes
+                          coerce  promote, and a column one file declared X joins
+                                  the typed column (2DP + X -> 2DP). Values are
+                                  zero-padded; one that is not a number is kept
+                                  as written and warned
+                          widen   always finishes: U (any number) when every
+                                  code is a number type, X (text) otherwise. No
+                                  value is rewritten
+                          round   take the coarsest precision when every code is
+                                  nDP (2DP + 1DP -> 1DP) and round half away
+                                  from zero (12.55 -> 12.6). Refuses a KEY
+                                  heading
+                          promote, coerce and round stop (exit 6), naming every
+                          column they could not settle, rather than turn a
+                          column to text
     --on-missing-tran <MODE>  what to do when no --tran-* stamp is given and the
                           deliveries carry TRAN rows of their own:
                           reconcile  merge TRAN like any other group and warn

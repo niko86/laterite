@@ -194,9 +194,13 @@ fn type_warnings(files: &[ParsedFile], mode: TypeClashMode) -> Vec<(&'static str
         .collect()
 }
 
+// Until #1276 `promote` reached this too, by falling back to a widen. It now
+// stops instead (pinned in `ladder.rs`), so `widen` is the one mode that can
+// produce an absorption.
 #[test]
-fn typed_vs_x_warns_once_under_promote_and_under_widen() {
-    for mode in [TypeClashMode::Promote, TypeClashMode::Widen] {
+fn typed_vs_x_warns_once_under_widen() {
+    {
+        let mode = TypeClashMode::Widen;
         let files = [
             one_hole("BH01", "12.50", "2DP"),
             one_hole("BH03", "about 9", "X"),
@@ -239,7 +243,7 @@ fn typed_vs_x_warns_once_under_promote_and_under_widen() {
 fn promoted_and_widened_messages_name_the_column() {
     for (mode, kind) in [
         (TypeClashMode::Promote, "type_promoted"),
-        (TypeClashMode::Widen, "type_widened"),
+        (TypeClashMode::Widen, "type_widened_to_u"),
     ] {
         let files = [
             one_hole("BH01", "12.50", "2DP"),
@@ -275,15 +279,24 @@ fn the_other_type_outcomes_keep_their_kinds() {
         ),
         fdep("type_promoted")
     );
-    // Two different typed files are a widen, in either mode that reaches it.
+    // Two number types widen only as far as `U`, under a kind of their own
+    // (#1276): `type_widened` still means the column is now `X`.
     assert_eq!(
         type_warnings(&[a(), one_hole("BH02", "8.5", "1DP")], TypeClashMode::Widen),
-        fdep("type_widened")
+        fdep("type_widened_to_u")
     );
     assert_eq!(
         type_warnings(
             &[a(), one_hole("BH02", "8.50", "3SF")],
-            TypeClashMode::Promote
+            TypeClashMode::Widen
+        ),
+        fdep("type_widened_to_u")
+    );
+    // A number type beside a non-number type has only `X` above both.
+    assert_eq!(
+        type_warnings(
+            &[a(), one_hole("BH02", "2024-01-15", "DT")],
+            TypeClashMode::Widen
         ),
         fdep("type_widened")
     );
@@ -308,7 +321,9 @@ fn the_other_type_outcomes_keep_their_kinds() {
 fn three_files_with_one_x_report_the_heading_once() {
     let x = || one_hole("BH03", "about 9", "X");
     let fdep = |kind| vec![(kind, "LOCA_FDEP".to_string())];
-    for mode in [TypeClashMode::Promote, TypeClashMode::Widen] {
+    // `widen` alone: `promote` stops on any clash involving `X` (#1276).
+    {
+        let mode = TypeClashMode::Widen;
         assert_eq!(
             type_warnings(
                 &[
@@ -362,7 +377,7 @@ fn non_x_vs_non_x_warns_under_lenient() {
     let w = res
         .warnings
         .iter()
-        .find(|w| w.kind == "type_widened")
+        .find(|w| w.kind == "type_widened_to_u")
         .expect("a widen warning");
     assert_eq!(w.heading.as_deref(), Some("LOCA_FOO"));
     assert!(

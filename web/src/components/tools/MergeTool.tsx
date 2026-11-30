@@ -17,14 +17,15 @@ import type { TypeClashMode } from "../../lib/validator";
 // re-sorted borehole list still merges onto its prior self); a later file wins a
 // KEY conflict; the merge is a union (a row in one file and absent in another is
 // kept). A column the two files typed differently is settled by `onTypeClash`:
-// error (refuse), widen (fall back to X — raw values kept, TYPE thrown away), or
-// promote (keep the greatest nDP precision, zero-padding the coarser values). The
+// error (refuse), promote (keep the greatest nDP precision, zero-padding the
+// coarser values), coerce (promote, and an X column joins the typed one), widen
+// (U or X, no value rewritten) or round (the coarsest nDP precision). The
 // browser tool merges two files; the CLI and the laterite/laterite-node libraries
 // take N.
 
-/** The three ways to settle a TYPE clash, in lattice order — least resolution
- *  first. Promote is listed before widen because it KEEPS the type; offering only
- *  the lossy way out is what pushes every clash toward `X`. */
+/** The ways to settle a TYPE clash, in the engine's ladder order: the ones that
+ *  keep a number first, the one that loses digits last. Offering only the lossy
+ *  ways out is what pushes every clash toward `X`. */
 const CLASH_MODES: { value: TypeClashMode; label: string; hint: string }[] = [
   {
     value: "error",
@@ -34,12 +35,22 @@ const CLASH_MODES: { value: TypeClashMode; label: string; hint: string }[] = [
   {
     value: "promote",
     label: "Keep the greatest precision",
-    hint: "2DP + 5DP → 5DP, coarser values zero-padded (10.00 → 10.00000). No digit changes. Significant figures (nSF) fall back to X.",
+    hint: "2DP + 5DP → 5DP, coarser values zero-padded (10.00 → 10.00000). No digit changes. Stops on any other clash; never turns a column to text.",
+  },
+  {
+    value: "coerce",
+    label: "Keep it a number, text columns included",
+    hint: "As above, and a column one file declared X joins the typed column (2DP + X → 2DP). Values are zero-padded. A value that is not a number is kept as written and reported.",
   },
   {
     value: "widen",
-    label: "Widen to X (text)",
-    hint: "Every raw value is kept byte-for-byte, but the column's data type is thrown away.",
+    label: "Widen (always finishes)",
+    hint: "Goes up only as far as needed: U (any number) when every type is a number type, X (text) otherwise. No value is rewritten.",
+  },
+  {
+    value: "round",
+    label: "Round to the coarsest precision",
+    hint: "2DP + 1DP → 1DP, finer values rounded half away from zero (12.55 → 12.6). Loses digits; the count is reported. Stops on a KEY column or any other clash.",
   },
 ];
 

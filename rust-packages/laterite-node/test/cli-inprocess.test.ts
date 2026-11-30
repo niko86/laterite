@@ -670,7 +670,7 @@ describe("cli (in-process): diff", () => {
 
 // ---- merge -----------------------------------------------------------------
 describe("cli (in-process): merge", () => {
-  it("--on-type-clash promote merges → exit 0, writes the file, human summary", () => {
+  it("--on-type-clash coerce merges → exit 0, writes the file, human summary", () => {
     const out = join(tmp(), "merged.ags");
     const { code, stdout } = runCli([
       "merge",
@@ -679,7 +679,7 @@ describe("cli (in-process): merge", () => {
       "--out",
       out,
       "--on-type-clash",
-      "promote",
+      "coerce",
     ]);
     expect(code).toBe(0);
     expect(existsSync(out)).toBe(true);
@@ -695,7 +695,7 @@ describe("cli (in-process): merge", () => {
       "--out",
       out,
       "--on-type-clash",
-      "promote",
+      "coerce",
       "--json",
     ]);
     expect(code).toBe(0);
@@ -719,7 +719,7 @@ describe("cli (in-process): merge", () => {
       "--out",
       out,
       "--on-type-clash",
-      "promote",
+      "coerce",
       "--tran-issue",
       "9",
       "--tran-date",
@@ -744,6 +744,56 @@ describe("cli (in-process): merge", () => {
   it("a TYPE clash under the default (error) mode → exit 6", () => {
     const out = join(tmp(), "merged.ags");
     expect(runCli(["merge", MERGE_A, MERGE_B, "--out", out]).code).toBe(6);
+  });
+
+  // The fixtures type LOCA_NATE 2DP in A and X in B. Promote used to fall back
+  // to X with a warning; it asked for numbers, so it now stops (#1276).
+  it("--on-type-clash promote stops on a clash it cannot join → exit 6, nothing written", () => {
+    const out = join(tmp(), "merged.ags");
+    const { code, stderr } = runCli([
+      "merge",
+      MERGE_A,
+      MERGE_B,
+      "--out",
+      out,
+      "--on-type-clash",
+      "promote",
+    ]);
+    expect(code).toBe(6);
+    expect(stderr).toContain("on_type_clash=promote");
+    expect(stderr).toContain("LOCA.LOCA_NATE");
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it("--on-type-clash round rounds an all-nDP clash and reports the count", () => {
+    const dir = tmp();
+    const gl = (ty: string, id: string, v: string): string =>
+      [
+        '"GROUP","LOCA"',
+        '"HEADING","LOCA_ID","LOCA_GL"',
+        '"UNIT","","m"',
+        `"TYPE","ID","${ty}"`,
+        `"DATA","${id}","${v}"`,
+        "",
+      ].join("\r\n");
+    const a = join(dir, "a.ags");
+    const b = join(dir, "b.ags");
+    const out = join(dir, "m.ags");
+    writeFileSync(a, gl("2DP", "BH1", "12.55"));
+    writeFileSync(b, gl("1DP", "BH2", "8.5"));
+    const { code, stdout } = runCli([
+      "merge",
+      a,
+      b,
+      "--out",
+      out,
+      "--on-type-clash",
+      "round",
+    ]);
+    expect(code).toBe(0);
+    expect(readFileSync(out, "utf8")).toContain('"DATA","BH1","12.6"');
+    expect(stdout).toContain("type_rounded");
+    expect(stdout).toContain("1 value(s) lost");
   });
 
   it("a typo'd mode is rejected → exit 5 (not treated as `error`)", () => {
@@ -779,7 +829,7 @@ describe("cli (in-process): merge", () => {
         "--out",
         out,
         "--on-type-clash",
-        "promote",
+        "coerce",
         flag,
         typo,
       ]);
@@ -805,7 +855,7 @@ describe("cli (in-process): merge", () => {
       "--out",
       out,
       "--on-type-clash",
-      "promote",
+      "coerce",
       "--recode",
       recode,
     ]);
@@ -837,7 +887,7 @@ describe("cli (in-process): merge", () => {
       "--out",
       out,
       "--on-type-clash",
-      "promote",
+      "coerce",
       "--recode",
       recode,
     ]);
@@ -858,7 +908,7 @@ describe("cli (in-process): merge", () => {
       "--out",
       out,
       "--on-type-clash",
-      "promote",
+      "coerce",
     ]);
     expect(code).toBe(3);
     expect(stderr).toContain(`writing ${out}`);

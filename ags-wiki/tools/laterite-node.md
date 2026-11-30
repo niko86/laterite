@@ -132,9 +132,8 @@ ID/X → Utf8). Engine crates reused unchanged:
   `merge(sources[], opts)` → `MergeResult` (N-ary reconciliation of AGS4
   deliveries over the shared `laterite-ags4-merge` leaf, 2026-07-12 — union
   semantics, later-argument wins a KEY conflict, `opts.onTypeClash` (typed
-  `"error" | "widen" | "promote"`, default `"error"`) settles
-  a TYPE disagreement: `"widen"` falls back to `X`, `"promote"` keeps the
-  greatest `nDP` precision (zero-padding the coarser values); see
+  `"error" | "promote" | "coerce" | "widen" | "round"`, default `"error"`)
+  settles a TYPE disagreement by the ladder in
   [[dec-ags4-merge-semantics]]);
   `emitAgs4` → `EmitResult` (frames **or** a typed-graph tree); `errors.ts`
   (the `Ags4Error` hierarchy + the kind→exception map, the `_errors.py`

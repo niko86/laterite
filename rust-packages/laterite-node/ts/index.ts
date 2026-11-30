@@ -1040,9 +1040,12 @@ export interface CodeCaseSet {
 /** One advisory note from a merge — something reconciled without failing (a
  * recency contradiction, a settled TYPE clash, a missing merge-TRAN stamp, ABBR
  * codes differing only by letter case). A settled TYPE clash is one warning per
- * heading, of kind `type_promoted`, `type_widened` (two different non-`X`
- * types, now `X`) or `type_absorbed_by_x` (one typed column met a file declaring
- * it `X`, so it is now `X`, under `"promote"` as well). Snake_case fields mirror the wire
+ * heading, of kind `type_promoted`, `type_coerced` (an `X` column joined the
+ * typed one), `type_widened_to_u` (number types, now `U`), `type_widened` (two
+ * different non-`X` types, now `X`), `type_absorbed_by_x` (one typed column met
+ * a file declaring it `X`, so it is now `X`) or `type_rounded`. A value a
+ * rewrite could not apply to is counted under `promote_value_kept_verbatim`,
+ * `coerce_value_kept_verbatim` or `round_value_kept_verbatim`. Snake_case fields mirror the wire
  * shape, identical to Python's dict; `case` is present only on an
  * `abbr_code_case` warning. */
 export interface MergeWarning {
@@ -1075,22 +1078,36 @@ export interface MergeResult {
 export interface MergeOptions {
   /** How to settle a heading two deliveries typed differently. Default `"error"`.
    *
+   * The four after `"error"` are a ladder, each trying harder to keep the column
+   * a number. Types sit on three levels: fixed-form numbers (`nDP`, `nSF`,
+   * `nSCI`), then `U` (any finite number), then `X` (anything).
+   *
    * - `"error"`   — refuse, throwing {@link MergeConflictError}.
-   * - `"widen"`   — fall back to `X` (free text). Raw values kept byte-for-byte,
-   *                 but the column's TYPE is thrown away.
    * - `"promote"` — keep the column numeric when every clashing code is `nDP`: take
    *                 the greatest precision (`2DP` + `5DP` → `5DP`) and zero-pad the
    *                 coarser values (`10.00` → `10.00000`), so the merged file still
-   *                 satisfies Rule 8. Never rounds, never demotes. `nSF`/`nSCI` and
-   *                 cross-family clashes fall back to `"widen"` — padding
-   *                 significant figures would overstate measured precision.
+   *                 satisfies Rule 8. Never rounds, never demotes.
+   * - `"coerce"`  — `"promote"`, and a column one file declared `X` joins the typed
+   *                 column (`2DP` + `X` → `2DP`). Values are zero-padded, never
+   *                 rounded; one that is not a number is kept as written and
+   *                 counted in a warning, and Rule 8 reports it on the merged file.
+   * - `"widen"`   — always finishes: `U` when every clashing code is a number type,
+   *                 `X` otherwise. No value is rewritten.
+   * - `"round"`   — when every clashing code is `nDP`, take the coarsest precision
+   *                 and round half away from zero (`12.55` → `12.6`). Its warning
+   *                 counts the values that lost a digit. Refuses a KEY heading.
+   *
+   * `"promote"`, `"coerce"` and `"round"` have no fallback: a clash they cannot
+   * settle throws {@link MergeConflictError} naming every such column, and no
+   * column is turned to text.
    *
    * `"promote"` is what keeps a merged file value-comparable with its own inputs:
-   * `_content_hash` reads `10.00` as a number under `2DP` but as a string under `X`.
+   * `_content_hash` reads `10.00` as a number under `2DP` but as a string under
+   * `U` or `X`.
    *
    * A conflicting **UNIT** is fatal in every mode — `TYPE` has an absorber (`X`),
    * `UNIT` has none. */
-  onTypeClash?: "error" | "widen" | "promote";
+  onTypeClash?: "error" | "promote" | "coerce" | "widen" | "round";
   /** Force the edition used to resolve KEY headings; default takes it from the
    * newest file's `TRAN_AGS`. */
   dictVersion?: string;
@@ -1167,9 +1184,8 @@ export type MergeSource = string | Uint8Array | Ags4File;
  * order), so a re-sorted borehole list still merges each `LOCA` onto its prior
  * self; the merge is a **union** (a row in one file and absent in another is
  * kept, since silence is not deletion). A heading two files typed differently
- * throws {@link MergeConflictError} unless `opts.onTypeClash` settles it — `"widen"`
- * falls back to `X` (raw values kept), `"promote"` keeps the greatest `nDP` precision
- * (zero-padding the coarser values). Pass a complete `opts.tran` to
+ * throws {@link MergeConflictError} unless `opts.onTypeClash` settles it — see
+ * {@link MergeOptions.onTypeClash} for the five values. Pass a complete `opts.tran` to
  * stamp a synthesised merge-TRAN recording the inputs' issues/dates in `TRAN_REM`.
  *
  * @param sources - Two or more documents to merge (path / bytes / `Ags4File`).

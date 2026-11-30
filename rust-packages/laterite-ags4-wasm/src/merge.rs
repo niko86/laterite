@@ -104,10 +104,15 @@ export interface MergeOptions {
   /** `"utf-8"` (default) or `"windows-1252"`, applied to BOTH inputs. */
   encoding?: "utf-8" | "windows-1252";
   /** What to do when two files declare a different AGS TYPE for one heading.
-   *  `"error"` (default) refuses; `"widen"` falls back to `X`, keeping raw
-   *  values but discarding the type; `"promote"` keeps the greatest `nDP`
-   *  precision, zero-padding the coarser values. */
-  onTypeClash?: "error" | "widen" | "promote";
+   *  `"error"` (default) refuses. `"promote"` keeps the greatest `nDP`
+   *  precision, zero-padding the coarser values. `"coerce"` does the same and
+   *  lets a column one file declared `X` join the typed one; a value that
+   *  is not a number is kept as written and warned. `"widen"` always
+   *  finishes and rewrites no value: `U` when every type is a number type,
+   *  `X` otherwise. `"round"` takes the coarsest `nDP` precision and rounds
+   *  half away from zero. `"promote"`, `"coerce"` and `"round"` fail, naming
+   *  every column they could not settle, rather than turn a column to text. */
+  onTypeClash?: "error" | "promote" | "coerce" | "widen" | "round";
   /** What to do when no `tran` is supplied and both inputs carry `TRAN` rows.
    *  `"reconcile"` (default) folds `TRAN` like any other group and warns — every
    *  input's transmission survives, which is more rows than Rule 14 permits.
@@ -451,9 +456,10 @@ mod tests {
     #[cfg(feature = "merge")]
     #[test]
     fn a_widened_type_clash_is_recorded_in_the_merge_warnings() {
-        // Widening keeps both deliveries' rows but DISCARDS the column's type,
-        // which is a loss the audit trail has to carry — a silent widen is
-        // indistinguishable from the files having agreed.
+        // Widening keeps both deliveries' rows but changes the column's type
+        // (two number types meet at `U`, #1276), which the audit trail has to
+        // carry — a silent widen is indistinguishable from the files having
+        // agreed.
         let res = merge_core(
             LOCA_A,
             LOCA_3DP,
@@ -465,8 +471,8 @@ mod tests {
         .expect("widen settles the clash");
         let kinds = warning_kinds(&res);
         assert!(
-            kinds.iter().any(|k| k == "type_widened"),
-            "a discarded type must be warned about, got {kinds:?}"
+            kinds.iter().any(|k| k == "type_widened_to_u"),
+            "a changed type must be warned about, got {kinds:?}"
         );
         // The warning has to say WHICH column lost its type, or it is unactionable.
         let v: serde_json::Value = serde_json::from_str(&res.warnings_json()).expect("JSON");
@@ -474,7 +480,7 @@ mod tests {
             .as_array()
             .expect("array")
             .iter()
-            .find(|w| w.get("kind").and_then(|k| k.as_str()) == Some("type_widened"))
+            .find(|w| w.get("kind").and_then(|k| k.as_str()) == Some("type_widened_to_u"))
             .expect("the widen warning");
         assert_eq!(
             widened.get("heading").and_then(|h| h.as_str()),
@@ -508,12 +514,63 @@ mod tests {
         );
     }
 
+    /// The clashing column of a merge of `LOCA_A` with `other`, under `mode`.
+    #[cfg(feature = "merge")]
+    fn settle(other: &[u8], mode: &str) -> Result<MergeResult, String> {
+        merge_core(
+            LOCA_A,
+            other,
+            MergeOptions {
+                on_type_clash: Some(mode.into()),
+                ..Default::default()
+            },
+        )
+    }
+
+    #[cfg(feature = "merge")]
+    #[test]
+    fn promote_refuses_a_clash_it_cannot_join_instead_of_widening() {
+        // `2DP` against `X`: promote used to fall back to `X` with a warning.
+        // It asked for numbers, so it now fails and names the column (#1276).
+        let msg = err(settle(LOCA_CLASH, "promote"));
+        assert!(msg.contains("on_type_clash=promote"), "{msg}");
+        assert!(msg.contains("LOCA.LOCA_NATE"), "{msg}");
+    }
+
+    #[cfg(feature = "merge")]
+    #[test]
+    fn coerce_joins_the_x_column_and_reports_the_text_it_kept() {
+        let res = settle(LOCA_CLASH, "coerce").expect("coerce settles a typed-vs-X clash");
+        let kinds = warning_kinds(&res);
+        assert!(kinds.iter().any(|k| k == "type_coerced"), "{kinds:?}");
+        // `nine` is not a number: kept as written, and the browser says so.
+        assert!(
+            kinds.iter().any(|k| k == "coerce_value_kept_verbatim"),
+            "{kinds:?}"
+        );
+        let text = String::from_utf8(res.bytes()).expect("utf-8");
+        assert!(text.contains("\"ID\",\"2DP\""), "still a number:\n{text}");
+        assert!(text.contains("\"nine\""), "kept as written:\n{text}");
+    }
+
+    #[cfg(feature = "merge")]
+    #[test]
+    fn round_takes_the_coarser_precision_and_says_so() {
+        let res = settle(LOCA_3DP, "round").expect("round settles an all-nDP clash");
+        assert!(
+            warning_kinds(&res).iter().any(|k| k == "type_rounded"),
+            "rounding loses digits and must be recorded"
+        );
+        let text = String::from_utf8(res.bytes()).expect("utf-8");
+        assert!(text.contains("\"ID\",\"2DP\""), "min(n):\n{text}");
+        assert!(text.contains("\"9.12\""), "9.123 rounded:\n{text}");
+    }
+
     #[cfg(feature = "merge")]
     #[test]
     fn a_typed_vs_x_clash_is_reported_as_absorbed_by_x() {
-        // Merge made no CHOICE here — once one file declares `X` the merged
-        // column can only be `X`, and promote cannot reach it either — which is
-        // why this was once silent. But the file that declared `2DP` stops
+        // Merge made no CHOICE here — once one file declares `X` a widen can
+        // only reach `X` — which is why this was once silent. But the file that declared `2DP` stops
         // reading as a number all the same, so it is reported (#1249), under its
         // own kind so it cannot drown the `type_widened` notes that do record a
         // disagreement between typed files.

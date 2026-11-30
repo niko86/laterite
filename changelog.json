@@ -16,7 +16,7 @@
         "text": "**`.at()` warns when an ID you asked for is not in the file.** `ags.at(\"LOCA\", [\"BH01\", \"BH99\"])` used to return the `BH01` rows and say nothing about `BH99`, so a mistyped hole ID came back as empty frames. It now warns naming the values that no group carrying the key column has a row for, and `strict=True` (`{ strict: true }` in Node) raises instead; `by=\"_id\"` is checked the same way."
       },
       {
-        "text": "**`merge` warns when a typed column becomes `X` because another file declared it `X`.** Under `on_type_clash=\"promote\"` or `\"widen\"`, a heading one file typed `2DP` and another typed `X` merged to `X` and the result said nothing, so a caller who asked for `promote` and saw no type warning could wrongly assume every numeric column survived. The result now carries one `type_absorbed_by_x` warning per such heading, naming the group, the heading and the types. The merged file is unchanged, and `type_promoted` and `type_widened` mean what they did. If your code matches on warning kinds or asserts that `warnings` is empty, it will see the new one, on every surface including `lat merge --json`."
+        "text": "**`merge` warns when a typed column becomes `X` because another file declared it `X`.** Under `on_type_clash=\"widen\"`, a heading one file typed `2DP` and another typed `X` merged to `X` and the result said nothing. The result now carries one `type_absorbed_by_x` warning per such heading, naming the group, the heading and the types. The merged file is unchanged, and `type_promoted` and `type_widened` mean what they did. If your code matches on warning kinds or asserts that `warnings` is empty, it will see the new one, on every surface including `lat merge --json`."
       },
       {
         "text": "**Python `read(..., u=\"numeric\")` reads `TYPE U` columns as numbers.** A `U` column is always numeric, but it was only ever read as text, so depths and coordinates declared `U` sorted as text and a comparison such as `WHERE LOCA_FDEP > 10` failed in `.sql()`. The new option casts every column the file declares `U` to `Float64` across the handle, and a value that does not parse becomes null. It is separate from `xn=\"numeric\"` and the two are independent. The default is unchanged: `U` stays text, because `12.50` and `12.5` state different accuracy and a float cannot tell them apart. `save()` still writes each cell as the file had it. Python only for now."
@@ -29,6 +29,12 @@
       },
       {
         "text": "**Validation says what is wrong with a date column as a whole.** With FYIs on, each date column that does not follow its UNIT gets one note under `FYI (Related to Rule 8)`: every value shares another form, or day and month cannot be told apart, or only some values are off and how many. The note says what a fix would do. The Rule 8 errors are unchanged, one per value, so error counts stay as they were."
+      },
+      {
+        "text": "**`merge` can join a column one file declared `X` to the typed column: `on_type_clash=\"coerce\"`.** A file that declares a numeric column `X` used to turn it to text for the whole merge. With `coerce` (`onTypeClash: \"coerce\"`, `lat merge --on-type-clash coerce`) a `2DP` column meeting an `X` column stays `2DP`, and the `X` file's numbers gain zeros: `8.5` becomes `8.50`. Nothing is rounded. A value that is not a number, such as `about 9`, is kept exactly as written; one `coerce_value_kept_verbatim` warning for the column says how many there are, and Rule 8 reports each on the merged file. With several typed files the result is what `promote` would give them, and `coerce` stops where `promote` would. `U` meeting `X` becomes `U`. The settled column is reported as `type_coerced` (#1276)."
+      },
+      {
+        "text": "**`merge` can settle on the coarser precision: `on_type_clash=\"round\"`.** When every clashing type is `nDP`, `round` (`onTypeClash: \"round\"`, `lat merge --on-type-clash round`) takes the coarsest and rounds the finer values half away from zero, working on the digits as written: `12.55` becomes `12.6` and `-12.55` becomes `-12.6`. Values in a file already at that precision are left alone. One `type_rounded` warning per column says how many values lost a non-zero digit; `12.50` to `12.5` is not counted. `round` refuses a KEY heading and any clash that is not all `nDP`, and no other value rounds. Rounding is not reported as a row revision (#1276)."
       }
     ],
     "changed": [
@@ -45,6 +51,18 @@
         "breaking": true
       },
       {
+        "text": "**Breaking:** `merge` with `on_type_clash=\"promote\"` stops when it cannot promote. `promote` joins `nDP` types only. For any other clash (`nSF`, `nSCI`, `U`, `X`, or a type that is not a number) it used to fall back to `X` and report `type_widened` or `type_absorbed_by_x`, so a caller who asked for numbers got a text column. It now raises `MergeConflictError` (exit `6` from `lat merge`) with one message naming every column it could not settle, and writes nothing. Pass `\"widen\"` to get a result whatever the types, or `\"coerce\"` when the other file declared the column `X`. An all-`nDP` clash promotes as before (#1276).",
+        "breaking": true
+      },
+      {
+        "text": "**Breaking:** `merge` with `on_type_clash=\"widen\"` keeps number columns as numbers. `widen` used to make every clash `X`. It now goes up only as far as needed: when every clashing type is a number type (`nDP`, `nSF`, `nSCI`, `U`) the column becomes `U`, reported as `type_widened_to_u`, so `2DP` meeting `1DP` is `U` and no longer text. Any other clash still becomes `X`, and no value is rewritten either way. When the merged file's `TYPE` group has no `U` row, merge adds one, so the result has no Rule 17 finding. No value of `on_type_clash` turns a clash between number types into text; to get `X`, declare the column `X` in one of the files before merging. `type_widened` and `type_absorbed_by_x` still mean the column is now `X` (#1276).",
+        "breaking": true
+      },
+      {
+        "text": "**Breaking:** `on_type_clash` has five values, and the Rust engine's types say so. `laterite-ags4-merge` adds `TypeClashMode::Coerce` and `TypeClashMode::Round`, lists `TypeClashMode::ALL` in the order `error`, `promote`, `coerce`, `widen`, `round`, and adds `MergeError::TypeUnsettled` with `UnsettledColumn`, the error `promote`, `coerce` and `round` return for the columns they will not settle. Both enums are exhaustive, so a `match` over either needs the new arms. The facade's `ags4::TypeClash` gains `Coerce` and `Round`, and reports the new refusal as `ErrorKind::TypeConflict`. An unknown value is still refused on every surface, with a message that now lists all five (#1276).",
+        "breaking": true
+      },
+      {
         "text": "**`merge`'s `type_promoted` and `type_widened` messages name the column.** `lat merge` prints a warning as its kind and message, so these two said a type had changed without saying where. The message now includes the group and heading, as `LOCA.LOCA_FDEP`. The `group` and `heading` fields are unchanged; code that compares the whole message text will see the difference."
       },
       {
@@ -58,6 +76,9 @@
       },
       {
         "text": "**The web app only loads files named `.ags`.** Choosing or dropping any other file shows a message naming the file and loads nothing. The Merge and Revision diff tools apply the same rule. Pasting text is unchanged."
+      },
+      {
+        "text": "**`merge`'s `promote_value_kept_verbatim` message names the column**, as `LOCA.LOCA_GL`, like the other merge warnings `lat merge` prints by kind and message alone. The `group` and `heading` fields are unchanged (#1276)."
       }
     ],
     "deprecated": [],

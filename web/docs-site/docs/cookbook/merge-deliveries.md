@@ -32,7 +32,7 @@ _revisions_ a later file made, plus any warnings.
     `PROJ_NAME`, matched on the `PROJ_ID` KEY `LAT-DEMO`) and flags that a revised
     parent (`PROJ`) has child groups worth re-checking. When two files declare a
     column with *different* AGS types, `merge` errors (exit `6`) rather than guess;
-    `--on-type-clash promote` or `--on-type-clash widen` settles it (see
+    `--on-type-clash` chooses how to settle it (see
     [When the two files disagree on a type](#when-the-two-files-disagree-on-a-type)).
 
 === "Python"
@@ -58,7 +58,7 @@ _revisions_ a later file made, plus any warnings.
     ```
 
     An AGS-type clash between two files raises `MergeConflictError` by default;
-    `on_type_clash="promote"` or `"widen"` settles it (see
+    `on_type_clash` chooses how to settle it (see
     [below](#when-the-two-files-disagree-on-a-type)). `res.text` decodes the merged
     bytes, and `res.save(path)` writes them.
 
@@ -84,23 +84,41 @@ _revisions_ a later file made, plus any warnings.
 
     A bare `string` is a **path** in Node, so pass a `Buffer` / `Uint8Array` when a
     delivery only exists in memory. A type clash throws `MergeConflictError`;
-    `{ onTypeClash: "promote" }` or `"widen"` settles it (see
+    `onTypeClash` chooses how to settle it (see
     [below](#when-the-two-files-disagree-on-a-type)).
 
 ## When the two files disagree on a type
 
-One delivery types `LOCA_GL` as `2DP`, the next types it `5DP`. Merge will not
+One delivery types `LOCA_GL` as `2DP`, the next types it `1DP`. Merge will not
 guess: by default it **errors** (exit `6` / `MergeConflictError`). You choose how
 to settle it.
 
-| mode                | what the merged column becomes                     | your values                                      |
-| ------------------- | -------------------------------------------------- | ------------------------------------------------ |
-| `error` _(default)_ | not produced                                       | merge refuses                                    |
-| `widen`             | `X` (free text)                                    | kept byte-for-byte                               |
-| `promote`           | the **greatest precision**: `2DP` + `5DP` → `5DP`  | coarser values zero-padded: `10.00` → `10.00000` |
+AGS types sit on three levels: the fixed-form numbers (`nDP`, `nSF`, `nSCI`),
+then `U` (any number), then `X` (anything). The choices form a ladder, each
+trying harder than the last to keep the column a number:
 
-`widen` is lossless on the bytes but **throws the type away**, and `X` is the
-least informative answer available. `promote` keeps the column _numeric_.
+| clash                                       | `error` | `promote`          | `coerce`                 | `widen` | `round`        |
+| ------------------------------------------- | ------- | ------------------ | ------------------------ | ------- | -------------- |
+| `2DP` and `1DP`                             | stops   | `2DP`, zeros added | `2DP`, zeros added       | `U`     | `1DP`, rounded |
+| `2DP` and `3SF` or `2SCI`                   | stops   | stops              | stops                    | `U`     | stops          |
+| `2DP` and `U`                               | stops   | stops              | stops                    | `U`     | stops          |
+| `2DP` and `X`, every value a number         | stops   | stops              | `2DP`, zeros added       | `X`     | stops          |
+| `2DP` and `X`, some values text             | stops   | stops              | `2DP`, text kept, warned | `X`     | stops          |
+| a number type and any other (`DT`, `ID`, …) | stops   | stops              | stops                    | `X`     | stops          |
+
+- `error` is the default.
+- `promote` takes the **greatest** `nDP` precision and adds zeros to the coarser
+  values: `10.00` becomes `10.00000` under `5DP`.
+- `coerce` does the same, and a column one file declared `X` joins the typed
+  column.
+- `widen` always finishes. It goes up only as far as it must (`U` when every
+  file declares a number type, `X` otherwise) and rewrites no value.
+- `round` takes the **coarsest** `nDP` precision and rounds the finer values.
+
+`promote`, `coerce` and `round` have no fallback. When one of them cannot settle
+a column, merge stops (exit `6` / `MergeConflictError`), names every column it
+could not settle in one message, and writes nothing. A column is never turned to
+text unless you asked for `widen`.
 
 === "CLI"
 
@@ -129,36 +147,63 @@ argument order (unlike a KEY conflict, where the later file deliberately wins). 
 value it cannot pad losslessly is kept verbatim and warned about, never rounded.
 
 **It is deliberately limited to `nDP`.** Significant figures (`3SF`) and scientific
-notation (`2SCI`) fall back to `widen`, because decimal places are a formatting
+notation (`2SCI`) are never padded, because decimal places are a formatting
 convention but significant figures are a claim about _measured_ precision:
 padding `3SF` to `5SF` would assert two digits the instrument never resolved.
+
+**`coerce` pads, and keeps what it cannot pad.** Say one file types a depth `2DP`
+and holds `12.50`, and another types it `X` and holds `8.5` and `about 9`. The
+merged column is `2DP` with `12.50`, `8.50` and `about 9`. The text value is kept
+exactly as written, one warning for the column says how many such values there
+are, and validating the merged file reports it under Rule 8. Read as a table, the
+column is a number with an empty cell where the text was. When the typed files
+cannot be joined by `promote` (`2DP` and `3SF` beside an `X`), `coerce` stops.
+
+**`widen` adds the `TYPE` row it needs.** A column widened to `U` may use a type
+neither file declared, so merge adds a `U` row to the `TYPE` group when the file
+has none, and the merged file has no Rule 17 finding.
+
+**`round` loses digits, and says how many.** It rounds half away from zero, on the
+digits as written: `12.55` becomes `12.6` and `-12.55` becomes `-12.6`. Values in
+a file already at the coarsest precision are left alone. Its warning counts the
+values that lost a non-zero digit (`12.50` to `12.5` drops only a zero and is not
+counted). `round` refuses a KEY heading, because a rounded KEY identifies a
+different row, and it refuses any clash that is not all `nDP`. No other choice
+ever rounds.
 
 **Every settled clash is reported.** The result's `warnings` carry one note per
 heading, and its `kind` says what became of the column:
 
-| kind                 | when                                                     | the merged column  |
-| -------------------- | -------------------------------------------------------- | ------------------ |
-| `type_promoted`      | every clashing type is `nDP`, under `promote`            | the greatest `nDP` |
-| `type_widened`       | two or more different types other than `X`, not promoted | `X`                |
-| `type_absorbed_by_x` | one type other than `X`, and another file declares `X`   | `X`                |
+| kind                 | when                                                             | the merged column  |
+| -------------------- | ---------------------------------------------------------------- | ------------------ |
+| `type_promoted`      | every clashing type is `nDP`, under `promote` or `coerce`        | the greatest `nDP` |
+| `type_coerced`       | a column declared `X` joined the typed one, under `coerce`       | the typed column's |
+| `type_widened_to_u`  | every clashing type is a number type, under `widen`              | `U`                |
+| `type_widened`       | two or more different types other than `X`, not all number types | `X`                |
+| `type_absorbed_by_x` | one type other than `X`, and another file declares `X`           | `X`                |
+| `type_rounded`       | every clashing type is `nDP`, under `round`                      | the coarsest `nDP` |
 
-`type_absorbed_by_x` fires under `promote` as well as `widen`. No mode can keep a
-column numeric once one file has declared it `X`, so check for this kind before
-assuming every numeric column survived the merge.
+A value a rewrite could not apply to is counted in a second warning for the
+column: `promote_value_kept_verbatim`, `coerce_value_kept_verbatim` or
+`round_value_kept_verbatim`.
+
+Rounding is not a row revision. In a rounded column a revision means a later file
+changed the rounded value; the rounding itself is reported by `type_rounded`.
 
 !!! tip "Why promote matters downstream"
 
     `_content_hash` fingerprints a row's *values*, canonicalised through the declared
     type, so `10.00` hashes as a **number** under `2DP` but as a **string** under
-    `X`. A `widen`ed column therefore stops matching its own typed source, while a
-    `promote`d one still dedups against it.
+    `U` or `X`. A `widen`ed column therefore stops matching its own typed source,
+    while a `promote`d or `coerce`d one still dedups against it. A `round`ed value
+    that lost a digit is a different number, so it no longer matches either.
 
-!!! warning "A conflicting UNIT is fatal in every mode"
+!!! warning "A conflicting UNIT always stops the merge"
 
     `TYPE` has a universal absorber (`X`); `UNIT` has none. There is no supertype of
     metres and millimetres, and merge will never *convert*, so if two files declare
-    different UNITs for one heading, merge refuses in **every** mode, `promote`
-    included. Reconcile the `UNIT` row at source.
+    different UNITs for one heading, merge refuses whichever choice you made.
+    Reconcile the `UNIT` row at source.
 
 ## Write the rows in KEY order
 

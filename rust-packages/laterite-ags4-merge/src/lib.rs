@@ -17,18 +17,27 @@
 //!   free text (`X`) and only `TRAN_DATE` (`DT`) is machine-orderable, and even
 //!   that is file-level, blind to a per-row regression inside an overall-newer
 //!   file.
-//! - **Type disagreement resolves up a lattice, never down.** A heading two files
-//!   typed differently is settled by [`TypeClashMode`]: [`Error`](TypeClashMode::Error)
-//!   refuses (the default), [`Widen`](TypeClashMode::Widen) falls back to `X` (the
-//!   top of the AGS type lattice — raw text holds any value faithfully), and
-//!   [`Promote`](TypeClashMode::Promote) keeps the column *numeric* by taking the
-//!   greatest precision in the `nDP` family and zero-padding the rest.
+//! - **Type disagreement is settled by a ladder the caller picks a rung of, and
+//!   no rung falls through to another (#1276).** Types sit on three levels —
+//!   fixed-form numbers (`nDP`, `nSF`, `nSCI`), then `U` (any finite number), then
+//!   `X` (anything) — and a heading two files typed differently is settled by
+//!   [`TypeClashMode`]: [`Error`](TypeClashMode::Error) refuses (the default);
+//!   [`Promote`](TypeClashMode::Promote) joins `nDP` types at the greatest
+//!   precision and zero-pads; [`Coerce`](TypeClashMode::Coerce) also lets a column
+//!   one file declared `X` join the typed column; [`Widen`](TypeClashMode::Widen)
+//!   always finishes, going up only as far as it must (`U` when every type is a
+//!   number type, `X` otherwise); [`Round`](TypeClashMode::Round) is the one
+//!   lossy rung, taking the *coarsest* `nDP` precision. `Promote`, `Coerce` and
+//!   `Round` stop with one error naming every column they could not settle
+//!   ([`MergeError::TypeUnsettled`]) — a caller who asked for numbers is never
+//!   handed text.
 //!
-//!   Widen is emission-only: it rewrites the merged TYPE row and nothing else.
-//!   Promote rewrites a cell only by appending zeros to a decimal
-//!   (`laterite_ags4_types::pad_decimals` — string-only, never via `f64`, never
-//!   rounding). Neither changes how rows were *matched* (that is per-file
-//!   `parse_value`) nor any content-addressed key.
+//!   Widen is emission-only: it rewrites the merged TYPE row and nothing else
+//!   (plus one `U` row in the `TYPE` group when the file lacks it, so Rule 17
+//!   stays clean). Promote and coerce rewrite a cell only by appending zeros to a
+//!   decimal (`laterite_ags4_types::pad_decimals` — string-only, never via `f64`,
+//!   never rounding). Round rewrites by decimal *text* arithmetic, half away from
+//!   zero. None changes how rows were *matched* nor any content-addressed key.
 //! - **ABBR codes are rewritten only on request (#1010).** Codes that differ only
 //!   by letter case under one heading are always *warned* (`abbr_code_case`), but
 //!   rewritten only when the caller names the change ([`MergeOpts::recode`]) or
@@ -64,8 +73,9 @@ use serde_json::Value;
 
 /// What to do when two files declare a different AGS TYPE for the same heading.
 ///
-/// The three modes trade *type information* against *byte fidelity*, and they sit
-/// in that order — see `merged_type` for the lattice itself.
+/// A ladder, each rung trying harder to keep the column a number, with **no
+/// hidden fallback**: a rung that cannot settle a column says so rather than
+/// quietly doing what another rung does — see `merged_type` for the table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TypeClashMode {
     /// Refuse. Reconciling two independent producers' declared types is
@@ -73,27 +83,47 @@ pub enum TypeClashMode {
     /// resolution must be opted into — hence this is the default.
     #[default]
     Error,
-    /// Fall back to `X` (free text), keeping every value's raw bytes untouched.
-    /// Lossless at the byte level but it **throws the type away**, and `X` is the
-    /// least informative resolution available. Every widen warns: two *different*
-    /// non-`X` types as `type_widened`, one non-`X` type meeting `X` as
-    /// `type_absorbed_by_x`.
-    Widen,
-    /// Keep the column numeric where that is possible without losing a digit: when
-    /// every clashing code is in the `nDP` family, take **max(n)** and zero-pad the
-    /// lower-precision files' cells. Anything else (`nSF`, `nSCI`, a cross-family
-    /// clash, anything involving `X`) falls back to [`Widen`](Self::Widen).
+    /// Keep the column numeric without losing a digit: when every clashing code
+    /// is in the `nDP` family, take **max(n)** and zero-pad the lower-precision
+    /// files' cells. Anything else (`nSF`, `nSCI`, `U`, `X`, a non-number type)
+    /// is left unsettled and the merge stops ([`MergeError::TypeUnsettled`]).
+    ///
+    /// Until #1276 the unsettled cases fell back to `X` with a warning, which
+    /// handed text to a caller who had asked for numbers.
     ///
     /// **Promote, never demote.** Taking the *lower* precision would round
     /// (`10.00123` → `10.00`) and destroy data, so max is the only admissible
-    /// direction — which also makes the outcome independent of argument order.
+    /// direction here — which also makes the outcome independent of argument
+    /// order. [`Round`](Self::Round) is the separate, explicit way to go down.
     ///
-    /// This is the only type-clash mode that rewrites a cell. The payoff is that a
-    /// promoted column stays comparable with its typed sources: `_content_hash`
-    /// canonicalises `10.00` as a *number* under `2DP` but as a *string* under `X`,
-    /// so a widened merge does not value-dedup against its own inputs, while a
-    /// promoted one does.
+    /// The payoff is that a promoted column stays comparable with its typed
+    /// sources: `_content_hash` canonicalises `10.00` as a *number* under `2DP`
+    /// but as a *string* under `U` or `X`, so a widened merge does not
+    /// value-dedup against its own inputs, while a promoted one does.
     Promote,
+    /// [`Promote`](Self::Promote), and additionally a column one file declared
+    /// `X` joins the typed column: the result is what `Promote` gives the typed
+    /// files (their greatest `nDP` precision, or `U` when the only typed code is
+    /// `U`). Numeric values are zero-padded, never rounded. A value that cannot
+    /// be padded — real text, or more decimal places than the target — is handed
+    /// to emit byte for byte and counted in one warning per column; Rule 8 then
+    /// reports it on the merged file, unless [`MergeOpts::emit_mode`] repairs it
+    /// first (the module note on `AutoFix`). Stops like `Promote` when the typed
+    /// files themselves cannot be joined.
+    Coerce,
+    /// Always finishes, going up only as far as it must: `U` when every clashing
+    /// code is a number type (`nDP`, `nSF`, `nSCI`, `U`), `X` otherwise. It
+    /// rewrites **no value**. Every widen warns: to `U` as `type_widened_to_u`;
+    /// to `X` as `type_widened` (two different non-`X` types) or
+    /// `type_absorbed_by_x` (one non-`X` type meeting `X`).
+    Widen,
+    /// Merge **down** to the coarsest precision: only when every clashing code
+    /// is `nDP`, take **min(n)** and round the finer files' values half away
+    /// from zero, on the decimal text (never through a float). The only rung
+    /// that loses digits, so it warns with a count, refuses a KEY heading (a
+    /// rounded KEY is a different row identity) and refuses any clash that is
+    /// not all-`nDP`. No other rung ever rounds.
+    Round,
 }
 
 impl TypeClashMode {
@@ -102,18 +132,22 @@ impl TypeClashMode {
     pub fn as_str(self) -> &'static str {
         match self {
             TypeClashMode::Error => "error",
-            TypeClashMode::Widen => "widen",
             TypeClashMode::Promote => "promote",
+            TypeClashMode::Coerce => "coerce",
+            TypeClashMode::Widen => "widen",
+            TypeClashMode::Round => "round",
         }
     }
 
-    /// Every accepted token, in lattice order (least → most resolution). The single
-    /// source for the CLI's value enum, the `.pyi` `Literal`, and the TS union — so
-    /// a surface cannot drift on the vocabulary.
-    pub const ALL: [TypeClashMode; 3] = [
+    /// Every accepted token, in ladder order (`round`, the one lossy rung,
+    /// last). The single source for the CLI's value enum, the `.pyi` `Literal`,
+    /// and the TS union — so a surface cannot drift on the vocabulary.
+    pub const ALL: [TypeClashMode; 5] = [
         TypeClashMode::Error,
-        TypeClashMode::Widen,
         TypeClashMode::Promote,
+        TypeClashMode::Coerce,
+        TypeClashMode::Widen,
+        TypeClashMode::Round,
     ];
 }
 
@@ -273,7 +307,8 @@ impl Default for MergeOpts {
 }
 
 /// A non-fatal note about something merge resolved (recency contradiction, a
-/// type widened or absorbed by `X`, a missing merge-TRAN stamp).
+/// type promoted, coerced, widened, rounded or absorbed by `X`, a missing
+/// merge-TRAN stamp).
 ///
 /// The `Serialize` derive IS the wire shape of every `merge --json`'s
 /// `warnings` array — the launcher bindings serialise this struct rather than
@@ -301,6 +336,14 @@ pub enum MergeError {
         group: String,
         heading: String,
         types: Vec<String>,
+    },
+    /// `promote`, `coerce` or `round` met one or more headings it will not
+    /// settle. Every such column is named at once — the merge is reconciled to
+    /// the end before refusing, so a caller fixes the inputs in one pass rather
+    /// than one column per attempt. Nothing is written.
+    TypeUnsettled {
+        mode: TypeClashMode,
+        columns: Vec<UnsettledColumn>,
     },
     /// Two files declare different (non-empty) UNITs for one heading. Fatal in
     /// EVERY mode, unlike [`MergeError::TypeConflict`] — see `merged_unit` for
@@ -331,6 +374,17 @@ pub enum MergeError {
     Emit(String),
 }
 
+/// One heading a non-default [`TypeClashMode`] declined to settle.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsettledColumn {
+    pub group: String,
+    pub heading: String,
+    /// The distinct TYPE codes the files declared, sorted.
+    pub types: Vec<String>,
+    /// Why this mode leaves it alone.
+    pub reason: &'static str,
+}
+
 impl std::fmt::Display for MergeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -342,9 +396,33 @@ impl std::fmt::Display for MergeError {
                 f,
                 "type conflict in {group}.{heading}: files declared {types:?}. Resolve it in the \
                  source files, or choose how merge should settle it: on_type_clash=promote keeps \
-                 the column numeric when every code is nDP (max precision, values zero-padded), \
-                 on_type_clash=widen falls back to X (free text, bytes untouched)."
+                 the column numeric when every code is nDP (max precision, values zero-padded); \
+                 on_type_clash=coerce also lets a column declared X join the typed one; \
+                 on_type_clash=widen always finishes (U when every code is a number type, X \
+                 otherwise; no value rewritten); on_type_clash=round takes the coarsest nDP and \
+                 rounds."
             ),
+            MergeError::TypeUnsettled { mode, columns } => {
+                let named: Vec<String> = columns
+                    .iter()
+                    .map(|c| {
+                        format!(
+                            "{}.{} (files declared {:?}: {})",
+                            c.group, c.heading, c.types, c.reason
+                        )
+                    })
+                    .collect();
+                write!(
+                    f,
+                    "type conflict: on_type_clash={} could not settle {} column(s): {}. Nothing \
+                     was written and no column was turned to text. Resolve them in the source \
+                     files, or pass on_type_clash=widen, which always finishes (U when every \
+                     code is a number type, X otherwise; no value rewritten).",
+                    mode.as_str(),
+                    columns.len(),
+                    named.join("; ")
+                )
+            }
             MergeError::UnitConflict {
                 group,
                 heading,
@@ -470,6 +548,7 @@ pub fn merge_parsed(files: &[ParsedFile], opts: &MergeOpts) -> Result<MergeResul
 
     // --- reconcile each group into a GroupInput --------------------------------
     let mut inputs: Vec<GroupInput> = Vec::with_capacity(ordered.len());
+    let mut unsettled: Vec<UnsettledColumn> = Vec::new();
     for code in ordered {
         // TRAN is special: the merged file is a NEW transmission, so synthesise
         // its TRAN rather than reconcile the inputs' (see module note). With no
@@ -509,7 +588,43 @@ pub fn merge_parsed(files: &[ParsedFile], opts: &MergeOpts) -> Result<MergeResul
             GroupEdits::of(code, &cells, &dropped),
             &mut warnings,
             &mut revisions,
+            &mut unsettled,
         )?);
+    }
+
+    // Refuse only now, with every group reconciled, so the one error names
+    // every column the mode would not settle — not just the first it met.
+    if !unsettled.is_empty() {
+        return Err(MergeError::TypeUnsettled {
+            mode: opts.on_type_clash,
+            columns: unsettled,
+        });
+    }
+
+    // A column widened to `U` uses a code no input need have declared (`2DP` +
+    // `1DP` → `U`), and Rule 17 rejects a TYPE the file's `TYPE` group lacks.
+    // Every other resolution lands on a code some input already declared, whose
+    // row rides in with the group union. The description is the code itself,
+    // as emit writes for a catalogue row it mints: there is no dictionary of
+    // type descriptions to draw on. A file with no `TYPE` group at all is left
+    // alone — it declares none of its types, which is not merge's to repair.
+    if warnings.iter().any(|w| w.kind == "type_widened_to_u")
+        && let Some(g) = inputs.iter_mut().find(|g| g.code == "TYPE")
+        && let Some(ti) = g.headings.iter().position(|h| h == "TYPE_TYPE")
+        && !g
+            .rows
+            .iter()
+            .any(|r| matches!(r.get(ti), Some(Cell::Text(t)) if t.trim() == "U"))
+    {
+        let row = g
+            .headings
+            .iter()
+            .map(|h| match h.as_str() {
+                "TYPE_TYPE" | "TYPE_DESC" => Cell::Text("U".to_string()),
+                _ => Cell::Null,
+            })
+            .collect();
+        g.rows.push(row);
     }
 
     // --- coarse parent-child consistency flag ---------------------------------
@@ -766,130 +881,356 @@ fn merged_unit(code: &str, heading: &str, declared: &[String]) -> Result<String,
     }
 }
 
+/// What reconciliation does to the cells of one column once its TYPE is settled.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CellRule {
+    /// The producers' bytes are emitted untouched — every column with no clash,
+    /// and every widened one.
+    Verbatim,
+    /// Every non-blank cell is zero-padded to exactly `places` decimal places.
+    /// `coerced` records that an `X` column joined, which decides only the kind
+    /// of the kept-verbatim warning.
+    Pad { places: usize, coerced: bool },
+    /// Coerced to `U`: no cell is rewritten (`U` holds any finite number as
+    /// written), but values that are not finite numbers are counted and warned.
+    Finite,
+    /// Cells from files that declared a finer precision are rounded to `places`.
+    Round { places: usize },
+}
+
+impl CellRule {
+    /// Whether the merged column is a number whatever each file declared — so
+    /// a revision is judged on the number, not across a `2DP`/`X` type boundary.
+    fn numeric(self) -> bool {
+        !matches!(self, CellRule::Verbatim)
+    }
+}
+
 /// How one heading's TYPE was resolved across the files that declare it.
 struct TypeResolution {
     /// The TYPE the merged file declares for this column.
     ty: String,
-    /// `Some(n)` → every cell in this column is re-rendered to exactly `n` decimal
-    /// places (promote). `None` → the producers' bytes are emitted untouched, which
-    /// is what every other mode does for every column.
-    pad_to: Option<usize>,
+    rule: CellRule,
 }
 
-/// Resolve the merged TYPE for one heading — **the lattice join**, and the single
-/// decision point for [`TypeClashMode`].
+/// Where a declared TYPE code sits on the ladder's three levels.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Level {
+    /// `nDP` — the one family with a lossless join (pad) and a lossy one (round).
+    Dp(usize),
+    /// `nSF` / `nSCI` — numbers, but their digit count is a claim about measured
+    /// precision, so they are never padded or rounded.
+    Fixed,
+    /// `U` — any finite number.
+    U,
+    /// `X` — anything.
+    X,
+    /// Everything else (`DT`, `ID`, `PA`, `YN`, `T`, `DMS`, `MC`, `XN`, `RL`, an
+    /// unknown code, …). Not a number type: Rule 8 does not hold `XN` or `MC`
+    /// values to a numeric form, so a clash involving one can only widen to `X`.
+    Other,
+}
+
+fn level(code: &str) -> Level {
+    let t = code.trim().to_ascii_uppercase();
+    if let Some(n) = decimal_places(&t) {
+        return Level::Dp(n);
+    }
+    let counted = |suffix: &str| {
+        t.strip_suffix(suffix)
+            .is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    };
+    match t.as_str() {
+        "U" => Level::U,
+        "X" => Level::X,
+        _ if counted("SCI") || counted("SF") => Level::Fixed,
+        _ => Level::Other,
+    }
+}
+
+/// Resolve the merged TYPE for one heading — the single decision point for
+/// [`TypeClashMode`] (#1276).
 ///
 /// Agreement (0 or 1 distinct declared code) is not a clash and never rewrites
 /// anything. On a genuine disagreement:
 ///
-/// - [`Error`](TypeClashMode::Error) → [`MergeError::TypeConflict`].
-/// - [`Promote`](TypeClashMode::Promote) → if **every** clashing code is `nDP`,
-///   the join is `max(n)DP` and the column is padded to `n`. `max` (not `min`) is
-///   forced: it is the only direction that cannot round a value away, and it makes
-///   the result independent of argument order. Any non-`nDP` code present — `nSF`,
-///   `nSCI`, `DT`, `X`, … — drops through to `Widen`, because padding an `nSF`
-///   value would *overstate measured precision* (`3SF` → `5SF` asserts two digits
-///   the instrument never resolved), and there is no join for a cross-family clash.
-/// - [`Widen`](TypeClashMode::Widen) → `X`, bytes untouched. Always warned, under
-///   one of two kinds: `type_widened` for two genuinely different non-`X` types
-///   (with or without an `X` beside them), `type_absorbed_by_x` when a single
-///   non-`X` type met `X`. The second is the milder case — merge chose nothing —
-///   but the column stopped being typed all the same, so the caller is told.
+/// | Clash | `error` | `promote` | `coerce` | `widen` | `round` |
+/// | --- | --- | --- | --- | --- | --- |
+/// | `2DP` + `1DP` | stops | `2DP`, padded | `2DP`, padded | `U` | `1DP`, rounded |
+/// | `2DP` + `3SF` / `2SCI` | stops | stops | stops | `U` | stops |
+/// | `2DP` + `U` | stops | stops | stops | `U` | stops |
+/// | `2DP` + `X` | stops | stops | `2DP`, padded | `X` | stops |
+/// | `U` + `X` | stops | stops | `U` | `X` | stops |
+/// | a number type + a non-number type | stops | stops | stops | `X` | stops |
 ///
-/// The promoted code is always one the inputs already declared, so its row in the
-/// file's `TYPE` abbreviation group arrives for free with the group union — which
-/// matters, because Rule 17 rejects a TYPE code the file doesn't declare.
+/// `error` stops at once with [`MergeError::TypeConflict`]. The other three
+/// that can stop push onto `unsettled` and carry on, so the caller's one error
+/// names every such column; the placeholder resolution they return is never
+/// emitted.
+///
+/// - **Promote** is `max(n)DP`, never `min`: the only direction that cannot
+///   round a value away, which also makes it independent of argument order.
+///   `nSF`/`nSCI` are excluded because padding one would *overstate measured
+///   precision* (`3SF` → `5SF` asserts two digits the instrument never resolved).
+/// - **Coerce** treats `X` as "the producer did not say", so the target is what
+///   promote gives the typed files. With `nSF`/`nSCI` as the typed side it
+///   stops: an `X` value cannot be re-rendered to a significant-figure form
+///   without inventing precision.
+/// - **Widen** goes to `U` when every code is a number type and to `X`
+///   otherwise, and warns under a kind that says which.
+/// - **Round** is `min(n)DP`, refused on a KEY heading.
+///
+/// Every resolution except widen-to-`U` lands on a code an input already
+/// declared, so its row in the file's `TYPE` group arrives with the group
+/// union; `merge_parsed` adds the `U` row for the one that may not.
 fn merged_type(
     code: &str,
     heading: &str,
     declared: &[String],
     opts: &MergeOpts,
     warnings: &mut Vec<MergeWarning>,
+    unsettled: &mut Vec<UnsettledColumn>,
 ) -> Result<TypeResolution, MergeError> {
-    let plain = |ty: String| TypeResolution { ty, pad_to: None };
+    let plain = |ty: String| TypeResolution {
+        ty,
+        rule: CellRule::Verbatim,
+    };
 
     let distinct: BTreeSet<&str> = declared
         .iter()
         .map(String::as_str)
         .filter(|t| !t.is_empty())
         .collect();
-    match distinct.len() {
-        0 => Ok(plain(String::new())), // no declared type anywhere → emit fills from dict
-        1 => Ok(plain(distinct.iter().next().unwrap().to_string())),
-        _ => {
-            // A genuine disagreement.
-            if opts.on_type_clash == TypeClashMode::Error {
-                return Err(MergeError::TypeConflict {
-                    group: code.to_string(),
-                    heading: heading.to_string(),
-                    types: distinct
-                        .iter()
-                        .map(std::string::ToString::to_string)
-                        .collect(),
-                });
-            }
+    if distinct.len() < 2 {
+        // No declared type anywhere → emit fills from the dictionary.
+        return Ok(plain(distinct.first().copied().unwrap_or("").to_string()));
+    }
 
-            // Promote: only when the whole clash lives in the nDP family. `collect`
-            // into Option short-circuits to None the moment one code isn't nDP.
-            if opts.on_type_clash == TypeClashMode::Promote
-                && let Some(places) = distinct
-                    .iter()
-                    .map(|t| decimal_places(t))
-                    .collect::<Option<Vec<usize>>>()
-            {
-                let n = places.into_iter().max().expect("2+ distinct codes");
+    // A genuine disagreement.
+    let types = || -> Vec<String> {
+        distinct
+            .iter()
+            .map(std::string::ToString::to_string)
+            .collect()
+    };
+    let mode = opts.on_type_clash;
+    if mode == TypeClashMode::Error {
+        return Err(MergeError::TypeConflict {
+            group: code.to_string(),
+            heading: heading.to_string(),
+            types: types(),
+        });
+    }
+    let mut warn = |kind: &'static str, message: String| {
+        warnings.push(MergeWarning {
+            kind,
+            group: Some(code.to_string()),
+            heading: Some(heading.to_string()),
+            message,
+            case: None,
+        });
+    };
+    let mut stop = |reason: &'static str| {
+        unsettled.push(UnsettledColumn {
+            group: code.to_string(),
+            heading: heading.to_string(),
+            types: types(),
+            reason,
+        });
+        // Never emitted: `merge_parsed` refuses once every group is walked.
+        Ok(plain(String::new()))
+    };
+
+    let levels: Vec<Level> = distinct.iter().map(|t| level(t)).collect();
+    // `Some(places)` iff every code in `ls` is nDP.
+    let all_dp = |ls: &[Level]| -> Option<Vec<usize>> {
+        ls.iter()
+            .map(|l| match l {
+                Level::Dp(n) => Some(*n),
+                _ => None,
+            })
+            .collect()
+    };
+
+    match mode {
+        TypeClashMode::Error => unreachable!("returned above"),
+        TypeClashMode::Promote | TypeClashMode::Coerce => {
+            let typed: Vec<Level> = levels.iter().copied().filter(|l| *l != Level::X).collect();
+            let has_x = typed.len() < levels.len();
+            if has_x && mode == TypeClashMode::Promote {
+                return stop(
+                    "promote joins only nDP types; a column declared X needs coerce or widen",
+                );
+            }
+            // `typed` is empty only when the codes differ in spelling alone
+            // (`X` and `x`), which leaves no typed column to join.
+            if let Some(n) = all_dp(&typed).and_then(|places| places.into_iter().max()) {
                 let ty = format!("{n}DP");
-                warnings.push(MergeWarning {
-                    kind: "type_promoted",
-                    group: Some(code.to_string()),
-                    heading: Some(heading.to_string()),
-                    message: format!(
-                        "files disagree on TYPE {distinct:?} for {code}.{heading}; promoted to {ty} (the greatest \
+                if has_x {
+                    warn(
+                        "type_coerced",
+                        format!(
+                            "files disagree on TYPE {distinct:?} for {code}.{heading}; coerced to \
+                             {ty}: the column declared X joins the typed one, and values are \
+                             zero-padded to {n} decimal places, never rounded"
+                        ),
+                    );
+                } else {
+                    warn(
+                        "type_promoted",
+                        format!(
+                            "files disagree on TYPE {distinct:?} for {code}.{heading}; promoted to {ty} (the greatest \
                              precision declared) and zero-padded the lower-precision values — no \
                              digit is changed, but the merged file asserts {n} decimal places"
-                    ),
-                    case: None,
-                });
+                        ),
+                    );
+                }
                 return Ok(TypeResolution {
                     ty,
-                    pad_to: Some(n),
+                    rule: CellRule::Pad {
+                        places: n,
+                        coerced: has_x,
+                    },
                 });
             }
-
-            // Widen — and promote's fallback for anything the nDP join can't reach.
+            if has_x && typed == [Level::U] {
+                warn(
+                    "type_coerced",
+                    format!(
+                        "files disagree on TYPE {distinct:?} for {code}.{heading}; coerced to U: \
+                         the column declared X joins the typed one, and no value is rewritten"
+                    ),
+                );
+                return Ok(TypeResolution {
+                    ty: "U".to_string(),
+                    rule: CellRule::Finite,
+                });
+            }
+            stop(if mode == TypeClashMode::Promote {
+                "promote joins only nDP types"
+            } else {
+                "coerce joins X only to nDP types or to U, and typed files only when all are nDP"
+            })
+        }
+        TypeClashMode::Round => {
+            let Some(places) = all_dp(&levels) else {
+                return stop("round applies only when every type is nDP");
+            };
+            // A rounded KEY is a different row identity: two rows the inputs
+            // kept apart could collide, and a child's reference to its parent
+            // would stop matching. Same definition of KEY reconciliation uses;
+            // a group the registry does not know has no KEY to protect.
+            if registry()
+                .get(code)
+                .is_some_and(|g| key_heading_names(g).contains(&heading))
+            {
+                return stop("round never rewrites a KEY heading, whose value identifies the row");
+            }
+            let n = places.into_iter().min().expect("2+ distinct codes");
+            // The count is only known once the cells are walked, so the one
+            // warning for this heading is raised there (`reconcile_rows`).
+            Ok(TypeResolution {
+                ty: format!("{n}DP"),
+                rule: CellRule::Round { places: n },
+            })
+        }
+        TypeClashMode::Widen => {
+            if levels
+                .iter()
+                .all(|l| matches!(l, Level::Dp(_) | Level::Fixed | Level::U))
+            {
+                // Its own kind: `type_widened` has always meant "now X", and a
+                // caller filtering on it to find columns that stopped being
+                // numbers must not start catching ones that did not.
+                warn(
+                    "type_widened_to_u",
+                    format!(
+                        "files disagree on TYPE {distinct:?} for {code}.{heading}; every one is a \
+                         number type, so widened to U (any number) — no value is rewritten"
+                    ),
+                );
+                return Ok(plain("U".to_string()));
+            }
             let non_x: Vec<&str> = distinct.iter().copied().filter(|t| *t != "X").collect();
             if let [typed] = non_x[..] {
                 // Its own kind, not `type_widened`: merge made no choice here (once
-                // one file says `X` the column can only be `X`), but the file that
-                // declared `typed` still stops reading as that type, and under
-                // `promote` the caller asked for exactly that not to happen. The
-                // message names the column because the CLI prints only the message.
-                warnings.push(MergeWarning {
-                    kind: "type_absorbed_by_x",
-                    group: Some(code.to_string()),
-                    heading: Some(heading.to_string()),
-                    message: format!(
+                // one file says `X` a widen can only reach `X`), but the file that
+                // declared `typed` still stops reading as that type. The message
+                // names the column because the CLI prints only the message.
+                warn(
+                    "type_absorbed_by_x",
+                    format!(
                         "files disagree on TYPE {distinct:?} for {code}.{heading}; X absorbs \
                          {typed}, so the merged column is X (values kept as raw text) and no \
                          longer reads as {typed}"
                     ),
-                    case: None,
-                });
+                );
             } else {
-                warnings.push(MergeWarning {
-                    kind: "type_widened",
-                    group: Some(code.to_string()),
-                    heading: Some(heading.to_string()),
-                    message: format!(
+                warn(
+                    "type_widened",
+                    format!(
                         "files disagree on TYPE {distinct:?} for {code}.{heading}; widened to X \
                          (values kept as raw text)"
                     ),
-                    case: None,
-                });
+                );
             }
             Ok(plain("X".to_string()))
         }
     }
+}
+
+/// Round a decimal to exactly `n` places, **half away from zero**, on its text.
+/// Returns the rounded text and whether a non-zero digit was dropped; `None` for
+/// anything outside the `-?\d+(\.\d*)?` grammar (kept verbatim by the caller).
+///
+/// String arithmetic, never `f64`: `2.675` is not representable and a float
+/// rounds it to `2.67`, and past 2^53 a float cannot hold the digits at all.
+/// A value with fewer than `n` places is zero-padded, like `pad_decimals`.
+fn round_decimals(raw: &str, n: usize) -> Option<(String, bool)> {
+    let s = raw.trim();
+    let body = s.strip_prefix('-').unwrap_or(s);
+    let (int_part, frac) = body.split_once('.').unwrap_or((body, ""));
+    if int_part.is_empty()
+        || !int_part.bytes().all(|b| b.is_ascii_digit())
+        || !frac.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let (kept, dropped) = frac.split_at(n.min(frac.len()));
+    // int digits + kept fraction digits, as one number to carry through.
+    let mut digits: Vec<u8> = int_part.bytes().chain(kept.bytes()).collect();
+    digits.resize(int_part.len() + n, b'0');
+    if dropped.bytes().next().is_some_and(|d| d >= b'5') {
+        let mut i = digits.len();
+        loop {
+            if i == 0 {
+                digits.insert(0, b'1');
+                break;
+            }
+            i -= 1;
+            if digits[i] == b'9' {
+                digits[i] = b'0';
+            } else {
+                digits[i] += 1;
+                break;
+            }
+        }
+    }
+    let lost = dropped.bytes().any(|d| d != b'0');
+    let split = digits.len() - n;
+    let text = String::from_utf8(digits).expect("ASCII digits");
+    let (i, f) = text.split_at(split);
+    // `-0.04` rounds to zero, and zero carries no sign.
+    let sign = if s.starts_with('-') && text.bytes().any(|d| d != b'0') {
+        "-"
+    } else {
+        ""
+    };
+    Some(if n == 0 {
+        (format!("{sign}{i}"), lost)
+    } else {
+        (format!("{sign}{i}.{f}"), lost)
+    })
 }
 
 /// Reconcile one group across all files into a single emit-ready `GroupInput`,
@@ -901,6 +1242,7 @@ fn reconcile_group(
     edits: Option<GroupEdits<'_>>,
     warnings: &mut Vec<MergeWarning>,
     revisions: &mut Vec<RevisionNote>,
+    unsettled: &mut Vec<UnsettledColumn>,
 ) -> Result<GroupInput, MergeError> {
     // The files that carry this group, paired with their argument index.
     let present: Vec<(usize, &ParsedGroup)> = files
@@ -927,10 +1269,11 @@ fn reconcile_group(
         .collect();
 
     // Merged UNIT (must agree — see `merged_unit`) and TYPE (agree, else the
-    // lattice join — see `merged_type`, which may also hand back a pad instruction).
+    // caller's rung of the ladder — see `merged_type`, which also hands back what
+    // to do with the column's cells).
     let mut units: Vec<String> = vec![String::new(); union_h.len()];
     let mut types: Vec<String> = vec![String::new(); union_h.len()];
-    let mut pad: Vec<Option<usize>> = vec![None; union_h.len()];
+    let mut rules: Vec<CellRule> = vec![CellRule::Verbatim; union_h.len()];
     for (ui, h) in union_h.iter().enumerate() {
         let mut declared_types: Vec<String> = Vec::new();
         let mut declared_units: Vec<String> = Vec::new();
@@ -946,9 +1289,9 @@ fn reconcile_group(
             }
         }
         units[ui] = merged_unit(code, h, &declared_units)?;
-        let resolved = merged_type(code, h, &declared_types, opts, warnings)?;
+        let resolved = merged_type(code, h, &declared_types, opts, warnings, unsettled)?;
         types[ui] = resolved.ty;
-        pad[ui] = resolved.pad_to;
+        rules[ui] = resolved.rule;
     }
 
     // Row identity: the ONE shared definition (`key_heading_names`), filtered to
@@ -981,7 +1324,7 @@ fn reconcile_group(
         &union_idx,
         &id_headings,
         keyed,
-        &pad,
+        &rules,
         edits,
         warnings,
         revisions,
@@ -1018,7 +1361,7 @@ fn reconcile_rows(
     union_idx: &HashMap<&str, usize>,
     id_headings: &[&str],
     keyed: bool,
-    pad: &[Option<usize>],
+    rules: &[CellRule],
     edits: Option<GroupEdits<'_>>,
     warnings: &mut Vec<MergeWarning>,
     revisions: &mut Vec<RevisionNote>,
@@ -1100,7 +1443,7 @@ fn reconcile_rows(
                     && from_earlier_file
                     && let Some(old) = &order[slot][ui]
                     && old.value != v
-                    && parse_value(Some(&old.value), &old.ty) != parse_value(Some(v), &nt)
+                    && value_changed(old, v, &nt, rules[ui])
                 {
                     changed.push(h.clone());
                 }
@@ -1123,14 +1466,20 @@ fn reconcile_rows(
     // `Option<MCell>` cells → emit `Cell`s. A not-carried cell is Null (→ blank);
     // a carried cell is the producer's raw text, verbatim.
     //
-    // The one exception is a PROMOTED column (`pad[ui] == Some(n)`) — the one
+    // The exception is a column whose clash was settled by rewriting — the one
     // place reconciliation itself rewrites data (a requested code rewrite was
-    // applied before it, as the cells were read). Each non-blank cell is
-    // zero-padded to n decimal places so it satisfies Rule 8 under the promoted
-    // TYPE. `pad_decimals` is string-only and refuses any pad it can't do
-    // losslessly, so a value it turns down is kept byte-for-byte rather than
-    // rounded.
-    let mut unpaddable: Vec<usize> = vec![0; union_h.len()];
+    // applied before it, as the cells were read):
+    //
+    // - PROMOTED or COERCED (`Pad`): each non-blank cell is zero-padded to n
+    //   decimal places so it satisfies Rule 8 under the merged TYPE.
+    //   `pad_decimals` is string-only and refuses any pad it can't do
+    //   losslessly, so a value it turns down is kept byte-for-byte, never rounded.
+    // - ROUNDED (`Round`): a cell from a file that declared a finer precision is
+    //   rounded to n places. A cell from a file already at n is left alone even
+    //   if it is invalid there — that file did not clash with the target.
+    // - COERCED TO `U` (`Finite`): nothing is rewritten; only counted.
+    let mut kept: Vec<usize> = vec![0; union_h.len()];
+    let mut lost_digits: Vec<usize> = vec![0; union_h.len()];
     let rows: Vec<Vec<Cell>> = order
         .into_iter()
         .map(|cells| {
@@ -1139,47 +1488,160 @@ fn reconcile_rows(
                 .enumerate()
                 .map(|(ui, c)| {
                     let Some(m) = c else { return Cell::Null };
-                    match pad[ui] {
-                        // Blank means "no opinion", not zero — never pad it into one.
-                        Some(n) if !m.value.trim().is_empty() => {
-                            if let Some(padded) = pad_decimals(&m.value, n) {
+                    // Blank means "no opinion", not zero — never pad it into one.
+                    if m.value.trim().is_empty() {
+                        return Cell::Text(m.value);
+                    }
+                    match rules[ui] {
+                        CellRule::Verbatim => Cell::Text(m.value),
+                        CellRule::Pad { places, .. } => {
+                            if let Some(padded) = pad_decimals(&m.value, places) {
                                 Cell::Text(padded)
                             } else {
-                                unpaddable[ui] += 1;
+                                kept[ui] += 1;
                                 Cell::Text(m.value)
                             }
                         }
-                        _ => Cell::Text(m.value),
+                        CellRule::Finite => {
+                            // Rule 8's own test for `U`: `f64`'s parser also reads
+                            // `nan` and `inf`, which no field can hold.
+                            if !m.value.trim().parse::<f64>().is_ok_and(f64::is_finite) {
+                                kept[ui] += 1;
+                            }
+                            Cell::Text(m.value)
+                        }
+                        CellRule::Round { places } => {
+                            if decimal_places(&m.ty) == Some(places) {
+                                Cell::Text(m.value)
+                            } else if let Some((rounded, lost)) = round_decimals(&m.value, places) {
+                                lost_digits[ui] += usize::from(lost);
+                                Cell::Text(rounded)
+                            } else {
+                                kept[ui] += 1;
+                                Cell::Text(m.value)
+                            }
+                        }
                     }
                 })
                 .collect()
         })
         .collect();
 
-    // A cell that refused the pad carried either non-numeric text or MORE decimal
-    // places than the promoted type — and since the promoted type is the greatest
-    // precision any file declared, that cell already violated its OWN declared TYPE
-    // upstream. Merge keeps it verbatim (rounding it would be the data loss promote
-    // exists to avoid) and says so, rather than letting it surface as a bare Rule 8
-    // error on the merged file with no explanation of where it came from.
-    for (ui, count) in unpaddable.iter().enumerate() {
-        if *count > 0 {
-            let n = pad[ui].expect("only a padded column can have unpaddable cells");
+    for (ui, rule) in rules.iter().enumerate() {
+        let (count, h) = (kept[ui], &union_h[ui]);
+        let mut warn = |kind: &'static str, message: String| {
             warnings.push(MergeWarning {
-                kind: "promote_value_kept_verbatim",
+                kind,
                 group: Some(code.to_string()),
-                heading: Some(union_h[ui].clone()),
-                message: format!(
-                    "{count} value(s) could not be zero-padded to the promoted TYPE {n}DP and were \
+                heading: Some(h.clone()),
+                message,
+                case: None,
+            });
+        };
+        match *rule {
+            // A cell that refused the pad carried either non-numeric text or MORE
+            // decimal places than the promoted type — and since the promoted type is
+            // the greatest precision any file declared, that cell already violated its
+            // OWN declared TYPE upstream. Merge keeps it verbatim (rounding it would be
+            // the data loss promote exists to avoid) and says so, rather than letting it
+            // surface as a bare Rule 8 error on the merged file with no explanation of
+            // where it came from.
+            CellRule::Pad {
+                places,
+                coerced: false,
+            } if count > 0 => warn(
+                "promote_value_kept_verbatim",
+                format!(
+                    "{count} value(s) in {code}.{h} could not be zero-padded to the promoted TYPE \
+                     {places}DP and were \
                      kept byte-for-byte (merge never rounds). They were already invalid for the \
                      TYPE their own file declared, and will trip Rule 8 on the merged file — fix \
                      them at source"
                 ),
-                case: None,
-            });
+            ),
+            // Under coerce the same refusal is expected rather than a fault at
+            // source: a column declared `X` may hold real text, or a number with
+            // more places than the typed files use, and neither broke any rule
+            // where it was written.
+            CellRule::Pad {
+                places,
+                coerced: true,
+            } if count > 0 => warn(
+                "coerce_value_kept_verbatim",
+                format!(
+                    "{count} value(s) in {code}.{h} could not be zero-padded to the coerced TYPE \
+                     {places}DP and were left as written by merge, which never rounds: each is \
+                     not a number, or has more than {places} decimal places. Rule 8 reports \
+                     them on the merged file unless the emit step repairs them"
+                ),
+            ),
+            CellRule::Finite if count > 0 => warn(
+                "coerce_value_kept_verbatim",
+                format!(
+                    "{count} value(s) in {code}.{h} are not finite numbers and were kept \
+                     byte-for-byte under the coerced TYPE U. Rule 8 reports them on the merged \
+                     file"
+                ),
+            ),
+            CellRule::Verbatim | CellRule::Pad { .. } | CellRule::Finite => {}
+            // Always raised, count of zero included: it is this heading's one
+            // type warning, and "rounded, nothing lost" is still a settled clash.
+            CellRule::Round { places } => {
+                warn(
+                    "type_rounded",
+                    format!(
+                        "files disagree on TYPE for {code}.{h}; rounded to {places}DP (the \
+                         coarsest precision declared), half away from zero. {} value(s) lost a \
+                         non-zero digit (a value that only dropped trailing zeros is not counted)",
+                        lost_digits[ui]
+                    ),
+                );
+                if count > 0 {
+                    warn(
+                        "round_value_kept_verbatim",
+                        format!(
+                            "{count} value(s) in {code}.{h} are not decimal numbers, could not be \
+                             rounded to {places}DP and were kept byte-for-byte. Rule 8 reports \
+                             them on the merged file"
+                        ),
+                    );
+                }
+            }
         }
     }
     rows
+}
+
+/// Whether a later file's cell is a different VALUE from the one it replaces.
+///
+/// Compared typed, each side under the TYPE its own file declared — so
+/// `"1.0"` → `"1.00"` is not a revision. Where the merged column is a number
+/// whatever each file called it, the two sides are compared as numbers instead:
+/// under coerce `8.50` (`2DP`) and `8.5` (`X`) are one value, and under round
+/// two values that land on the same rounded text are one value, because the
+/// merged file cannot tell them apart. Anything that is not a number on either
+/// side falls back to the per-file comparison.
+fn value_changed(old: &MCell, new: &str, new_ty: &str, rule: CellRule) -> bool {
+    if let CellRule::Round { places } = rule
+        && let (Some(a), Some(b)) = (
+            round_decimals(&old.value, places),
+            round_decimals(new, places),
+        )
+    {
+        return a.0 != b.0;
+    }
+    if rule.numeric() {
+        // Any decimal-class code: `parse_value` reads the number, not the
+        // precision, so this is the one canonical cast applied to both sides.
+        let (a, b) = (
+            parse_value(Some(&old.value), "1DP"),
+            parse_value(Some(new), "1DP"),
+        );
+        if !a.is_null() && !b.is_null() {
+            return a != b;
+        }
+    }
+    parse_value(Some(&old.value), &old.ty) != parse_value(Some(new), new_ty)
 }
 
 /// Build the merged file's own single-row TRAN from the caller's stamp, recording

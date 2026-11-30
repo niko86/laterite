@@ -45,7 +45,7 @@ from . import _laterite_native as _native
 _DICT_CHOICES = ("auto", *_native.registry_editions())
 #: The `--on-type-clash` modes, from `TypeClashMode::ALL` in laterite-ags4-merge —
 #: same single-sourcing as `_DICT_CHOICES` one line up, for the same reason. This
-#: was a hand-typed `("error", "widen", "promote")`, one of four copies of a set the
+#: was a hand-typed tuple of the modes, one of four copies of a set the
 #: Rust enum already owns (laterite-dev#555); a fourth mode would have reached none of them.
 _CLASH_CHOICES = tuple(_native.registry_type_clash_modes())
 #: The `--on-missing-tran` modes, from `MissingTranMode::ALL` in the same crate.
@@ -709,7 +709,7 @@ def _run_merge(args: argparse.Namespace) -> int:
         # NOT append CLI hints on top: that doubled the advice.
         #
         # It is still not byte-faithful to the Rust `lat merge`, which prints
-        # `error: TYPE conflict in <G>.<H>: ...` plus two `hint:` lines in CLI
+        # `error: TYPE conflict in <G>.<H>: ...` plus `hint:` lines in CLI
         # register (`--on-type-clash promote`), where this prints the library's
         # register (`on_type_clash=promote`). Closing that needs structured fields on
         # MergeConflictError (it carries only a message + exit_code today) so this

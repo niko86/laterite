@@ -158,14 +158,15 @@ describe("lat node CLI", () => {
       );
     };
 
-    it("--on-type-clash promote merges, and the result satisfies Rule 8", () => {
+    it("--on-type-clash coerce merges, and the result satisfies Rule 8", () => {
       const dir = mkdtempSync(join(tmpdir(), "lat-cli-"));
       const out = join(dir, "m.ags");
       expect(
-        run(["merge", A, B, "--out", out, "--on-type-clash", "promote"]).code,
+        run(["merge", A, B, "--out", out, "--on-type-clash", "coerce"]).code,
       ).toBe(0);
-      // Promote zero-pads the coarser column to the greatest precision, so every
-      // value still matches its declared TYPE. Rule 8 is the rule that would catch a
+      // The fixtures type one column 2DP in A and X in B. Coerce joins the X
+      // column to the typed one and zero-pads its values, so every value still
+      // matches its declared TYPE. Rule 8 is the rule that would catch a
       // value which does not — its absence IS the guarantee.
       //
       // (These fixtures are deliberately not clean: they carry a passthrough group
@@ -178,7 +179,7 @@ describe("lat node CLI", () => {
       const dir = mkdtempSync(join(tmpdir(), "lat-cli-"));
       const out = join(dir, "m.ags");
       expect(
-        run(["merge", A, B, "--out", out, "--on-type-clash", "promote"]).code,
+        run(["merge", A, B, "--out", out, "--on-type-clash", "coerce"]).code,
       ).toBe(0);
       const before = new Set([...rulesFiring(A), ...rulesFiring(B)]);
       for (const rule of rulesFiring(out)) {
@@ -195,7 +196,7 @@ describe("lat node CLI", () => {
         "--out",
         join(dir, "m.ags"),
         "--on-type-clash",
-        "promote",
+        "coerce",
         "--json",
       ]);
       expect(code).toBe(0);

@@ -79,67 +79,111 @@ whole-union-tuple identity — it dedups only rows identical across every
 column, so it never merges distinct rows and never loses data, but a
 same-content re-send collapses.
 
-**TYPE conflict handling — a three-way lattice, not a bool.**
-replaced the two-state `lenient: bool` with a typed `on_type_clash` choice —
-`TypeClashMode::{Error, Widen, Promote}`
-(`repo:rust-packages/laterite-ags4-merge/src/lib.rs`), single-sourced via
-`TypeClashMode::ALL` + its `FromStr`: the CLI's clap `PossibleValuesParser` is
-*projected* from `ALL`, and Python/Node/wasm all parse the caller's string
-through the same `FromStr`, so no surface can drift on the token names or the
-rejection message. Because merge shipped in laterite-dev#494 on 2026-07-13 but 0.7.0 (the
-last PyPI/npm publish) went out 2026-07-08, `merge()`/`lenient` had never been
-released — laterite-dev#500 is a clean replacement, not a breaking change, and carries no
-deprecated alias.
+**TYPE conflict handling — a ladder with no hidden fallback (#1276).**
+`on_type_clash` is a typed choice, `TypeClashMode::{Error, Promote, Coerce,
+Widen, Round}` (`repo:rust-packages/laterite-ags4-merge/src/lib.rs`),
+single-sourced via `TypeClashMode::ALL` + its `FromStr`: the CLI's clap
+`PossibleValuesParser` is *projected* from `ALL`, and Python/Node/wasm all
+parse the caller's string through the same `FromStr`, so no surface can drift
+on the token names or the rejection message. (It replaced a two-state
+`lenient: bool` in laterite-dev#500, before `merge` had shipped a release.)
+
+Types sit on three levels: the fixed-form numbers (`nDP`, `nSF`, `nSCI`), then
+`U` (any finite number), then `X` (anything). Each value tries harder than the
+one before to keep the column a number:
+
+| Clash | `error` | `promote` | `coerce` | `widen` | `round` |
+| --- | --- | --- | --- | --- | --- |
+| `2DP` + `1DP` | stops | `2DP`, zeros added | `2DP`, zeros added | `U` | `1DP`, rounded |
+| `2DP` + `3SF` / `2SCI` | stops | stops | stops | `U` | stops |
+| `2DP` + `U` | stops | stops | stops | `U` | stops |
+| `2DP` + `X`, every value a number | stops | stops | `2DP`, zeros added | `X` | stops |
+| `2DP` + `X`, some value real text | stops | stops | `2DP`; text kept as written, warned | `X` | stops |
+| `U` + `X` | stops | stops | `U`, nothing rewritten | `X` | stops |
+| a number type + a non-number type | stops | stops | stops | `X` | stops |
 
 - `error` (default) — refuse. Reconciling two independent producers' declared
   types is high-stakes and less reversible than a single-file fixup, so any
   automatic resolution must be opted into.
-- `widen` — fall back to `X` (text, the top of the AGS type lattice — lossless
-  at the byte level, every raw value kept). This is exactly the old `lenient`.
-  Two *different* non-`X` types warn as `type_widened` — a genuine
-  disagreement. One non-`X` type meeting `X` warns under its own kind,
-  `type_absorbed_by_x`, once per heading, under `widen` and `promote` alike.
-  That case was originally silent, on the reasoning that merge chose nothing
-  (`X` trivially absorbs anything, and no mode can reach past it). #1249
-  reversed it: the bytes are untouched but the file that declared the type
-  stops *reading* as that type, which is the same loss whichever code the
-  other file used, and a `promote` caller who saw no type warning would
-  wrongly conclude every numeric column survived. The separate kind keeps
-  the milder case distinguishable, so it cannot drown the notes that record
-  a disagreement between typed files. With three or more files the kind
-  follows the count of distinct non-`X` codes: one is absorbed, two or more
-  is a `type_widened` whose message lists the `X` as well — never both for
-  one heading.
-- `promote` (new) — keep the column *numeric* where that's possible without
-  losing a digit: when **every** clashing code is in the `nDP` family, join to
+- `promote` — when **every** clashing code is in the `nDP` family, join to
   **max(n)** and zero-pad the coarser files' cells (`2DP` + `5DP` → `5DP`;
-  `10.00` → `10.00000`, warned as `type_promoted`). Anything else — `nSF`,
-  `nSCI`, `DT`, `X`, any cross-family clash — falls through to `widen`,
-  deliberately: `canonical_type` maps `2DP`/`3SF`/`2SCI` all to the same
-  `Decimal` bucket, too coarse to drive this, so the lattice keys on the AGS
-  **code family** via the new `laterite_ags4_types::decimal_places(code) ->
-  Option<usize>` (`nDP` only — narrower than `canonical_type` on purpose).
+  `10.00` → `10.00000`, warned as `type_promoted`). `canonical_type` maps
+  `2DP`/`3SF`/`2SCI` all to the same `Decimal` bucket, too coarse to drive
+  this, so the ladder keys on the AGS **code family** via
+  `laterite_ags4_types::decimal_places(code) -> Option<usize>` (`nDP` only).
   Padding *decimal places* is a formatting change; padding *significant
   figures* would overstate measurement precision (`3SF` → `5SF` asserts two
-  digits the instrument never resolved) — that's why `nSF`/`nSCI` are excluded
-  even though they're also parametric-numeric.
+  digits the instrument never resolved) — that's why `nSF`/`nSCI` never join.
+- `coerce` — `promote`, and a column one file declared `X` joins the typed
+  column: `X` is read as "the producer did not say". The target is what
+  `promote` gives the typed files, so `2DP` + `1DP` + `X` is `2DP` and
+  `2DP` + `3SF` + `X` stops. Values are zero-padded, never rounded. A value
+  the pad refuses (real text, or more places than the target) is handed on as
+  written and counted in one `coerce_value_kept_verbatim` warning per column;
+  Rule 8 then reports the text on the merged file. `U` + `X` becomes `U` with
+  no cell rewritten (values that are not finite numbers are counted the same
+  way). `nSF`/`nSCI` + `X` stops, for the reason `promote` never pads them.
+- `widen` — always finishes, going up only as far as it must: `U` when every
+  clashing code is a number type (`type_widened_to_u`), `X` otherwise. It
+  rewrites no value. To `X`, two *different* non-`X` types warn as
+  `type_widened`, and one non-`X` type meeting `X` warns as
+  `type_absorbed_by_x` (#1249: the bytes are untouched but the file that
+  declared the type stops *reading* as that type). With three or more files
+  the `X` kind follows the count of distinct non-`X` codes: one is absorbed,
+  two or more is a `type_widened` whose message lists the `X` as well — never
+  both for one heading. `type_widened` keeps meaning "now `X`"; the `U`
+  outcome has a kind of its own so a caller filtering on it does not start
+  catching columns that are still numbers.
+- `round` — the one lossy value. Only when every clashing code is `nDP`: take
+  **min(n)** and round the finer files' cells half away from zero
+  (`type_rounded`, whose message counts the values that lost a non-zero
+  digit; a value that only dropped trailing zeros is not counted). It refuses
+  a KEY heading — a rounded KEY is a different row identity — and any clash
+  that is not all `nDP`. A cell from a file already at the target precision
+  is not touched.
 
-**Promote, never demote.** `max(n)` is the only lossless direction — the lower
-precision would round (`10.00123` → `10.00`) and destroy data — which also
-makes the outcome **independent of argument order**, deliberately unlike the
-KEY-conflict rule (later argument wins).
+**Number types are `nDP`, `nSF`, `nSCI` and `U`, and nothing else.** `XN` and
+`MC` hold numbers in practice, but Rule 8 does not hold either to a numeric
+form (`repo:rust-packages/laterite-ags4-validator/src/rules/typed_values.rs`
+skips both), so a clash involving one widens to `X`, and `promote`, `coerce`
+and `round` stop on it.
 
-**`promote` is the only `on_type_clash` mode that rewrites a cell.** (Until
-#1010 it was the only rewrite merge made at all; a requested ABBR code rewrite,
-below, is the second.) The new
-`laterite_ags4_types::pad_decimals(raw, n) -> Option<String>` does it —
+**No fallback: `promote`, `coerce` and `round` stop instead of widening. This
+reverses the rule this page recorded until #1276**, under which `promote` fell
+through to `widen` for anything outside the `nDP` family and reported it as
+`type_widened` or `type_absorbed_by_x`. A caller who asked for numbers was
+handed text, and the only sign was a warning kind. Now a clash one of these
+three will not settle is collected rather than raised at once, and when every
+group has been reconciled the merge fails with one
+`MergeError::TypeUnsettled` naming **every** such column and why, so the
+inputs can be fixed in one pass. Nothing is written. It carries the same
+`type_conflict` token and exit code as an unchosen clash on every surface.
+`widen` changed in the same release: `2DP` + `1DP` used to become `X` and is
+now `U`. No value turns a clash between number types into text: a caller who
+wants `X` there declares the column `X` in one of the inputs, which `widen`
+then absorbs.
+
+**Promote, never demote; round is the explicit way down.** `max(n)` is the
+only lossless direction — the lower precision would round (`10.00123` →
+`10.00`) and destroy data — which also makes `promote`'s outcome
+**independent of argument order**, deliberately unlike the KEY-conflict rule
+(later argument wins). `round` goes the other way on purpose and says what it
+cost.
+
+**Three values rewrite a cell: `promote` and `coerce` by padding, `round` by
+rounding.** (A requested ABBR code rewrite, below, is merge's other rewrite.)
+`laterite_ags4_types::pad_decimals(raw, n) -> Option<String>` pads —
 **string-only, never via `f64`**: the validator's existing `format_ndp` is an
 f64 round-and-render (right for a Rule 8 *fix*, where rounding is the intent;
 wrong for a *widen*, and an f64 round-trip silently perturbs a value past
 2^53). `pad_decimals` returns `None` — "keep the producer's bytes verbatim" —
 for anything it cannot pad losslessly (more places than the target, or not a
-number); merge then emits that cell byte-for-byte and raises a
-`promote_value_kept_verbatim` warning rather than rounding it.
+number); merge then hands that cell on byte-for-byte and raises a
+`promote_value_kept_verbatim` / `coerce_value_kept_verbatim` warning rather
+than rounding it. `round` is decimal text arithmetic in the merge crate for
+the same reason: `2.675` is not representable in binary and a float rounds it
+to `2.67`. A cell it cannot read as a decimal is kept and counted in
+`round_value_kept_verbatim`.
 
 **Two rule interactions, verified against the shipped validator (`promote.rs`
 emits every fixture under `EmitMode::Strict`, which refuses to write a file
@@ -148,7 +192,11 @@ validity proof):**
 - **Rule 8** ([[rule-08-typed-values]]) — promoting the TYPE without rewriting
   the values yields an invalid file (`5DP` declared, `10.00` present → Rule 8
   error). That's *why* the pad is mandatory, not optional.
-- **Rule 17** ([[rule-17-type-group]]) — a promoted code (e.g. `5DP`) is
+- **Rule 17** ([[rule-17-type-group]]) — a column widened to `U` may use a
+  code no input declared (`2DP` + `1DP`), so merge appends a `U` row to the
+  merged `TYPE` group when it has none; `ladder.rs` emits that case Strict.
+  Every other resolution lands on a code an input already declared. A
+  promoted code (e.g. `5DP`) is
   always one an input already declared, so its `TYPE`-group row rides in free
   with merge's group union; a declared-but-now-unused leftover code (e.g. the
   old `2DP` row) validates clean too — Rule 17 only requires every code *used*
@@ -164,7 +212,8 @@ validity proof):**
 **The composition payoff with `_content_hash` (#448/#499).** `content_hash`
 canonicalises a cell *through its declared TYPE*
 (`repo:rust-packages/laterite-ags4-reference/src/keychain.rs`), so `10.00`
-hashes as a **number** under `2DP` but as a **string** under `X`. A *widened*
+hashes as a **number** under `2DP` but as a **string** under `X` — and under
+`U`, which `canonical_type` classes with the strings. A *widened*
 merge therefore no longer value-dedups against its own typed inputs, while a
 *promoted* one does — pinned by a passing test in both
 `packages/laterite/tests/test_merge.py` and
@@ -179,8 +228,7 @@ trailing and always-on (the library surfaces keep it opt-in). `SELECT
 DISTINCT ON (_content_hash)` is the SQL form of the value-dedup this section
 describes; see [[dec-duckdb-extension]] for the extension-side detail.
 
-**UNIT conflict handling — fatal in EVERY `on_type_clash` mode, `promote`
-included.** This is
+**UNIT conflict handling — fatal under EVERY `on_type_clash` value.** This is
 the one place merge is deliberately *less* forgiving than it is about types, and
 the asymmetry is the whole reason it exists: **`TYPE` has a universal absorber
 (`X`); `UNIT` has none.** There is no supertype of metres and millimetres, and
@@ -196,7 +244,7 @@ row): that at least trips Rule 8 on the merged file. The numeric case trips
 nothing, ever. Hence (b), unconditionally —
 `MergeError::UnitConflict` / kind `unit_conflict` / exit 6, and the message
 deliberately offers **no** `--on-type-clash` hint — unlike `TypeConflict`,
-where the CLI prints both the `promote` and `widen` escape hatches, no mode
+where the CLI prints every way out, no mode
 can absorb a UNIT clash, so hinting one would just send the caller in a
 circle. **Blank is not a
 disagreement**: an empty `UNIT` means "unspecified", so blank-vs-`m` resolves to
@@ -257,7 +305,12 @@ tuple, changed headings, and winning file index — but only when the *typed*
 comparison (`parse_value`) disagrees. A formatting-only change (`"1.0"` →
 `"1.00"`) is not a revision; a TYPE widen over identical raw bytes (e.g.
 `2DP`→`X`) is not a revision either — the type change would otherwise make
-equal bytes compare unequal across the boundary.
+equal bytes compare unequal across the boundary. Where merge settled the
+column as a number whatever each file declared, the two sides are compared as
+numbers: under `coerce`, `8.50` (`2DP`) restated as `8.5` (`X`) is one value.
+In a rounded column they are compared **after rounding**, so rounding alone
+is never a revision (no later file changed anything; `type_rounded` reports
+it) and `12.55` restated as `12.6` is not one either, in either order.
 
 **Cardinality differs by surface, deliberately.** `lat merge <files...>
 --out`, `laterite.merge(*sources, …)`, and Node's `merge(sources[], …)` are
@@ -319,6 +372,10 @@ bytes are written (`lat merge --on-code-case standard`, `--recode <json>`).
   hard-coded defaults" convention's spirit** — a lossy, hard-to-reverse
   decision (widening or promoting a column's declared type) needs an
   explicit opt-in, not a silent guess.
+- **No value falls back to another (#1276), for the same reason.** A fallback
+  is a second decision made on the caller's behalf inside the first: asking
+  for `promote` and receiving a widened column is the silent guess the
+  default exists to prevent, one level down.
 - **`promote` keys on the AGS code family, not `canonical_type`** — the
   taxonomy that drives every other type-aware decision in this codebase is
   deliberately too coarse for this one call: it can't tell `2DP` from `3SF`,
@@ -351,7 +408,9 @@ bytes are written (`lat merge --on-code-case standard`, `--recode <json>`).
   this leaf's file-to-file reconciliation with no store at all.
 - **Test coverage**: 46 crate tests (`poc.rs` 15 + `hardening.rs` 10 +
   `unit_conflict.rs` 7 + `promote.rs` 12 (laterite-dev#500's lattice, `EmitMode::Strict`
-  as the Rule 8/17 validity oracle) + `properties.rs` 2 proptest invariants —
+  as the Rule 8/17 validity oracle) + `ladder.rs` (#1276: one test per cell of
+  the table above, plus the collected error, the `U` row and `round`'s
+  counting and refusals) + `properties.rs` 2 proptest invariants —
   order-independence of the merged KEY set, and a reformatted re-send
   collapsing with zero revisions), 16 Python
   (`packages/laterite/tests/test_merge.py`), 14 Node

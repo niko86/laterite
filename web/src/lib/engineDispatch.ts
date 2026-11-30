@@ -158,7 +158,9 @@ export interface RevisionDiffReq {
 }
 /** Merge two AGS4 deliveries into one file (Tools → Merge). Carries both
  *  buffers, transferred; `onTypeClash` settles a TYPE disagreement ("error" |
- *  "widen" → X | "promote" → greatest nDP precision, coarser values zero-padded);
+ *  "promote" → greatest nDP precision, coarser values zero-padded | "coerce" →
+ *  promote, and an X column joins the typed one | "widen" → U or X, no value
+ *  rewritten | "round" → coarsest nDP precision);
  *  the optional `tran*` fields stamp a synthesised merge-TRAN. */
 export interface MergeReq {
   id: number;
