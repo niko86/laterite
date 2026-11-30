@@ -197,9 +197,9 @@
     {
       "rule": "10a",
       "title": "KEY Field Uniqueness",
-      "checks": "Checks that the dictionary-defined KEY fields are present in every group and that no two rows in a group share the same combination of KEY values. A finding means a required KEY column is missing or two rows have an identical KEY tuple (a duplicate record). To fix: supply the missing KEY column or make the duplicated rows unique.",
+      "checks": "Checks that the dictionary-defined KEY fields are present in every group and that no two rows in a group share the same combination of KEY values. A finding means a required KEY column is missing or two rows have an identical KEY tuple (a duplicate record). To fix: supply the missing KEY column or make the duplicated rows unique. One case is fixed automatically: a DATA row that repeats an earlier row of its group in every field is removed, since the copy says nothing the first row does not. Values are compared exactly, so rows differing only in quoting are the same row and a trailing space makes them different. Rows that share a KEY tuple but differ in any other field are left untouched: which one to keep is a decision for a person.",
       "severity": "error",
-      "fixable": false,
+      "fixable": true,
       "observations": [
         {
           "id": "O-11",

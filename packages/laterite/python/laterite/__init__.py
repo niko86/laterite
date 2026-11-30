@@ -54,7 +54,7 @@ if TYPE_CHECKING:
 #: fixable set by ``test_fix_selection`` (which gates it against
 #: [`fixable_rules`][laterite.fixable_rules], itself gated against the Rust
 #: ``FIXABLE_RULE_LABELS``).
-FixableRule = Literal["1", "2a", "4", "5", "6", "7", "8", "11a", "11b", "16"]
+FixableRule = Literal["1", "2a", "4", "5", "6", "7", "8", "10a", "11a", "11b", "16"]
 
 __all__ = [
     "Ags4Error",

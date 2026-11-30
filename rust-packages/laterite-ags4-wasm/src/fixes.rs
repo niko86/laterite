@@ -237,7 +237,7 @@ export interface Fix {
       | "rename_duplicate_heading" | "insert_tran_dlim" | "insert_tran_rcon"
       | "reformat_numeric" | "canonicalize_datetime" | "normalize_typography"
       | "pad_short_row" | "quote_unquoted_row" | "trim_abbreviation"
-      | "recode_abbreviation";
+      | "recode_abbreviation" | "remove_duplicate_row";
   label: string;
   /** The exact rule label (`"AGS Format Rule 8"`, …), for cross-linking back to
    *  the finding it resolves. */
@@ -248,8 +248,8 @@ export interface Fix {
   risk: "safe" | "risky";
   /** EMPTY for the byte-level kinds (`normalize_crlf`, `strip_bom`), which
    *  operate on the whole document rather than a span. On a
-   *  `recode_abbreviation` fix, an edit spanning a whole line with an empty
-   *  `replacement` removes that line. */
+   *  `recode_abbreviation` or `remove_duplicate_row` fix, an edit spanning a
+   *  whole line with an empty `replacement` removes that line. */
   edits: SpanEdit[];
 }
 "#

@@ -27,6 +27,10 @@
 //!  * **Rule 7** — rename a duplicate HEADING `X` to `X_1` (or `X_2` …).
 //!    *Conditionally* safe: it can surface a Rule 9 unknown-heading
 //!    finding, so the label flags that — we don't hide it.
+//!  * **Rule 10a** — remove a DATA row that repeats an earlier row of its
+//!    group in every field. Safe: the copy says nothing the first row does
+//!    not. Rows that share a KEY and differ anywhere else are a conflict only
+//!    a person can settle, and are left as Rule 10a reports them.
 //!  * **Rule 11a/11b** — insert the spec-default `TRAN_DLIM` (`|`) /
 //!    `TRAN_RCON` (`+`) when missing.
 //!  * **Rule 8** — reformat a numeric cell (nDP/nSCI/nSF) to its declared
@@ -103,11 +107,14 @@ pub enum FixKind {
     PadShortRow,
     QuoteUnquotedRow,
     TrimAbbreviation,
-    /// A caller-requested ABBR code rewrite ([`CodeRewrite`]). The one kind
-    /// that removes lines: an edit spanning a whole line and replacing it
+    /// A caller-requested ABBR code rewrite ([`CodeRewrite`]). One of the two
+    /// kinds that remove lines: an edit spanning a whole line and replacing it
     /// with nothing deletes that line, terminator and all — an ABBR row whose
     /// code collapsed into one the file already declares.
     RecodeAbbreviation,
+    /// Remove a DATA row that repeats an earlier row of its group in every
+    /// field. The other kind that removes lines, by the same whole-line edit.
+    RemoveDuplicateRow,
 }
 
 /// How confident the fix is. `Safe` rewrites are unambiguous from the file
@@ -146,6 +153,7 @@ impl FixKind {
             Self::QuoteUnquotedRow => "quote_unquoted_row",
             Self::TrimAbbreviation => "trim_abbreviation",
             Self::RecodeAbbreviation => "recode_abbreviation",
+            Self::RemoveDuplicateRow => "remove_duplicate_row",
         }
     }
 }
@@ -179,8 +187,9 @@ pub struct Fix {
 pub type Fixes = Vec<Fix>;
 
 impl SpanEdit {
-    /// Whether this edit deletes its whole line — only ever honoured on a
-    /// [`FixKind::RecodeAbbreviation`] fix, the one kind that drops rows.
+    /// Whether this edit deletes its whole line — only ever honoured on the
+    /// two kinds that drop rows, [`FixKind::RecodeAbbreviation`] and
+    /// [`FixKind::RemoveDuplicateRow`].
     fn removes_line(&self) -> bool {
         self.start == 0
             && self.replacement.is_empty()
@@ -198,6 +207,7 @@ const RULE_5: &str = "AGS Format Rule 5";
 const RULE_6: &str = "AGS Format Rule 6";
 const RULE_7: &str = "AGS Format Rule 7";
 const RULE_8: &str = "AGS Format Rule 8";
+const RULE_10A: &str = "AGS Format Rule 10a";
 const RULE_11A: &str = "AGS Format Rule 11a";
 const RULE_11B: &str = "AGS Format Rule 11b";
 const RULE_16: &str = "AGS Format Rule 16";
@@ -207,7 +217,9 @@ const RULE_16: &str = "AGS Format Rule 16";
 /// `fixable` flag (`crate::catalogue`). The `fixable_labels_match_rule_consts`
 /// test keeps it in lock-step with the consts, so a new fix can't leave the
 /// catalogue's `fixable` stale.
-pub const FIXABLE_RULE_LABELS: &[&str] = &["1", "2a", "4", "5", "6", "7", "8", "11a", "11b", "16"];
+pub const FIXABLE_RULE_LABELS: &[&str] = &[
+    "1", "2a", "4", "5", "6", "7", "8", "10a", "11a", "11b", "16",
+];
 
 /// Rule 5's `NotEnclosed` desc, string-identical to `rules::line_format`'s (the
 /// compute test drives the real validator, so drift is caught). The
@@ -718,6 +730,76 @@ pub fn compute_fixes(parsed: &ParsedFile, found: &Findings, dict: Dictionary<'_>
                     expected: raw.to_string(),
                 }],
             });
+        }
+    }
+
+    // -- Rule 10a: remove a DATA row that repeats an earlier row of its group
+    //    in every field. The copy carries nothing the first row does not, so
+    //    dropping it cannot change what the file says. Candidates are the rows
+    //    Rule 10a itself flagged for sharing a KEY tuple — rows equal in every
+    //    field are necessarily among them — so the repair touches nothing the
+    //    rule did not report. Equality is over the PARSED values, all of them
+    //    and exactly: quoting is not content, a trailing space is, and a short
+    //    row is not a copy of a full one. Rows that share a KEY but differ
+    //    anywhere are left alone — which to keep is a judgement. So is a row
+    //    the tokenizer had to repair (`row_is_clean`): its parsed values no
+    //    longer say everything its line does.
+    if let Some(items) = found.get(RULE_10A) {
+        // A sorted list rather than a set: the lines arrive in row order, and
+        // a second set type is code the browser engine downloads.
+        let mut flagged: Vec<(&str, u32)> = items
+            .iter()
+            .filter(|f| f.location.target == Target::Cell)
+            .filter_map(|f| f.line.map(|l| (f.group.as_str(), l)))
+            .collect();
+        flagged.sort_unstable();
+        flagged.dedup();
+        let mut at = 0;
+        while at < flagged.len() {
+            let code = flagged[at].0;
+            let n = flagged[at..].partition_point(|(c, _)| *c == code);
+            let lines = &flagged[at..at + n];
+            at += n;
+            let Some(group) = parsed.groups.get(code) else {
+                continue;
+            };
+            // Every field of a row → the line of its first occurrence.
+            let mut first_seen: HashMap<Vec<&str>, u32> = HashMap::new();
+            for row in &group.rows {
+                if lines.binary_search(&(code, row.line)).is_err() {
+                    continue;
+                }
+                let Some(raw) = line_text.get(&row.line).copied() else {
+                    continue;
+                };
+                if !row_is_clean(raw) {
+                    continue;
+                }
+                let values: Vec<&str> = (0..row.n_values())
+                    .filter_map(|ci| group.value_at(row, ci))
+                    .collect();
+                let first = *first_seen.entry(values).or_insert(row.line);
+                if first == row.line {
+                    continue; // the first occurrence stays
+                }
+                // A char count of ONE AGS4 line — bounded well under u32::MAX.
+                #[allow(clippy::cast_possible_truncation)]
+                let end = raw.chars().count() as u32;
+                fixes.push(Fix {
+                    kind: FixKind::RemoveDuplicateRow,
+                    label: format!("Remove DATA row identical to line {first} (Rule 10a)"),
+                    rule: RULE_10A.to_string(),
+                    line: Some(row.line),
+                    risk: FixRisk::Safe,
+                    edits: vec![SpanEdit {
+                        line: row.line,
+                        start: 0,
+                        end,
+                        replacement: String::new(),
+                        expected: raw.to_string(),
+                    }],
+                });
+            }
         }
     }
 
@@ -1357,8 +1439,9 @@ fn parse_loose_datetime(s: &str) -> Option<(chrono::NaiveDateTime, DateLayout)> 
 pub fn apply_fixes(text: &str, has_bom: bool, selected: &[Fix]) -> String {
     // Group in-line edits by line.
     let mut by_line: HashMap<u32, Vec<&SpanEdit>> = HashMap::new();
-    // A plain list, searched linearly: a recode drops a handful of ABBR rows,
-    // and a second map type is code the browser engine downloads.
+    // A plain list, sorted by line once every fix is read: a group that holds
+    // each of its rows twice asks for as many removals as it has rows, and a
+    // second map type is code the browser engine downloads.
     let mut removals: Vec<&SpanEdit> = Vec::new();
     let mut strip_bom = false;
     let mut normalize_crlf = false;
@@ -1366,7 +1449,7 @@ pub fn apply_fixes(text: &str, has_bom: bool, selected: &[Fix]) -> String {
         match fix.kind {
             FixKind::StripBom => strip_bom = true,
             FixKind::NormalizeCrlf => normalize_crlf = true,
-            FixKind::RecodeAbbreviation => {
+            FixKind::RecodeAbbreviation | FixKind::RemoveDuplicateRow => {
                 for ed in &fix.edits {
                     if ed.removes_line() {
                         removals.push(ed);
@@ -1382,6 +1465,7 @@ pub fn apply_fixes(text: &str, has_bom: bool, selected: &[Fix]) -> String {
             }
         }
     }
+    removals.sort_by_key(|ed| ed.line);
 
     // Rebuild the text line-by-line so each edit's char offsets stay local to
     // its own line (offsets are per-line, as field_span yields). Re-split AND
@@ -1402,9 +1486,11 @@ pub fn apply_fixes(text: &str, has_bom: bool, selected: &[Fix]) -> String {
 
         // A removal still answers to its `expected` guard: a line that no
         // longer reads as planned is kept, never deleted on a stale plan.
-        if removals
+        let from = removals.partition_point(|ed| ed.line < number);
+        if removals[from..]
             .iter()
-            .any(|ed| ed.line == number && ed.expected == body)
+            .take_while(|ed| ed.line == number)
+            .any(|ed| ed.expected == body)
         {
             continue;
         }
@@ -1733,6 +1819,7 @@ mod tests {
             PadShortRow,
             QuoteUnquotedRow,
             TrimAbbreviation,
+            RemoveDuplicateRow,
         ] {
             let wire = serde_json::to_value(k).expect("serialises");
             assert_eq!(wire.as_str(), Some(k.as_str()), "{k:?}");
@@ -2584,7 +2671,8 @@ mod tests {
         // be exactly the rule labels the fix engine attaches — keep it in
         // lock-step with the RULE_* consts compute_fixes uses.
         let from_consts: std::collections::BTreeSet<String> = [
-            RULE_1, RULE_2A, RULE_4, RULE_5, RULE_6, RULE_7, RULE_8, RULE_11A, RULE_11B, RULE_16,
+            RULE_1, RULE_2A, RULE_4, RULE_5, RULE_6, RULE_7, RULE_8, RULE_10A, RULE_11A, RULE_11B,
+            RULE_16,
         ]
         .iter()
         .map(|l| l.trim_start_matches("AGS Format Rule ").to_string())
@@ -2671,8 +2759,6 @@ mod tests {
 
     /// SAMP carrying its whole dictionary KEY tuple, two rows that differ in
     /// `SAMP_ID` by `id2` and in `SAMP_TYPE` by `a` / `b`.
-    const RULE_10A: &str = "AGS Format Rule 10a";
-
     fn keyed_samp_file(a: &str, b: &str, id2: &str) -> String {
         format!(
             "\"GROUP\",\"SAMP\"\r\n\
@@ -2964,10 +3050,25 @@ mod tests {
             text,
             "stale: kept"
         );
-        // Only the recode kind removes lines; any other empties the line.
+        // Only the two row-dropping kinds remove lines; any other empties it.
         let mut other = removal("B");
         other.kind = FixKind::TrimAbbreviation;
         assert_eq!(apply_fixes(text, false, &[other]), "A\r\n\r\nC\r\n");
+        let mut dup = removal("B");
+        dup.kind = FixKind::RemoveDuplicateRow;
+        assert_eq!(apply_fixes(text, false, &[dup]), "A\r\nC\r\n");
+        // Removals arrive in fix order, not line order, and two fixes may name
+        // one line: each line is still judged against every removal for it.
+        let at = |line: u32, expected: &str| {
+            let mut f = removal(expected);
+            f.kind = FixKind::RemoveDuplicateRow;
+            f.edits[0].line = line;
+            f
+        };
+        assert_eq!(
+            apply_fixes(text, false, &[at(3, "C"), at(1, "X"), at(1, "A")]),
+            "B\r\n"
+        );
     }
 
     #[test]
@@ -3233,5 +3334,177 @@ mod tests {
             out.contains("\"5\"\" pipe\""),
             "the mid-field quote must be doubled: {out:?}"
         );
+    }
+
+    /// LOCA with the given DATA lines, each written out in full (tag and
+    /// quoting included) so a test controls exactly what is on disk. The first
+    /// DATA line is line 5.
+    fn loca_file(data: &[&str]) -> String {
+        let mut s = String::from(
+            "\"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\"LOCA_FDEP\",\"LOCA_REM\"\r\n\
+             \"UNIT\",\"\",\"m\",\"\"\r\n\"TYPE\",\"ID\",\"2DP\",\"X\"\r\n",
+        );
+        for d in data {
+            s.push_str(d);
+            s.push_str("\r\n");
+        }
+        s
+    }
+
+    const BH1: &str = "\"DATA\",\"BH1\",\"10.00\",\"clay\"";
+
+    fn row_removals(fixes: &Fixes) -> Vec<&Fix> {
+        fixes
+            .iter()
+            .filter(|f| f.kind == FixKind::RemoveDuplicateRow)
+            .collect()
+    }
+
+    #[test]
+    fn rule_10a_removes_a_row_identical_to_an_earlier_one() {
+        // The issue's file: plain `fix` drops the second copy, and with it
+        // both findings the copy caused.
+        let src = "\"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\"LOCA_FDEP\"\r\n\
+                   \"UNIT\",\"\",\"m\"\r\n\"TYPE\",\"ID\",\"2DP\"\r\n\
+                   \"DATA\",\"BH1\",\"10.00\"\r\n\"DATA\",\"BH1\",\"10.00\"\r\n";
+        let (_, before) = check(src);
+        assert!(duplicate_keys(&before));
+        assert!(before.contains_key(RULE_8));
+        let out = fix_document(src.as_bytes(), &CheckOptions::default(), false).expect("fixes");
+        let removed = row_removals(&out.applied);
+        assert_eq!(removed.len(), 1, "{:?}", out.applied);
+        assert_eq!(
+            removed[0].label,
+            "Remove DATA row identical to line 5 (Rule 10a)"
+        );
+        assert_eq!(removed[0].rule, RULE_10A);
+        assert_eq!(removed[0].line, Some(6), "anchored on the row it removes");
+        assert_eq!(removed[0].risk, FixRisk::Safe);
+        assert_eq!(
+            String::from_utf8_lossy(&out.fixed),
+            src.replacen("\"DATA\",\"BH1\",\"10.00\"\r\n", "", 1)
+        );
+        assert!(!out.residual.contains_key(RULE_10A), "{:?}", out.residual);
+        assert!(!out.residual.contains_key(RULE_8), "{:?}", out.residual);
+    }
+
+    #[test]
+    fn rule_10a_three_identical_rows_leave_the_first() {
+        // A different row sits between the copies: each extra copy is its own
+        // fix, and each names the FIRST occurrence, not the copy before it.
+        let other = "\"DATA\",\"BH2\",\"5.00\",\"sand\"";
+        let src = loca_file(&[BH1, BH1, other, BH1]);
+        let (parsed, found) = check(&src);
+        let fixes = compute_fixes(&parsed, &found, Dictionary::bundled(FALLBACK));
+        let removed = row_removals(&fixes);
+        assert_eq!(
+            removed.iter().map(|f| f.line).collect::<Vec<_>>(),
+            vec![Some(6), Some(8)]
+        );
+        for f in &removed {
+            assert_eq!(f.label, "Remove DATA row identical to line 5 (Rule 10a)");
+        }
+        let out = apply_fixes(&src, parsed.has_bom, &fixes);
+        assert_eq!(out, loca_file(&[BH1, other]));
+        let (_, after) = check(&out);
+        assert!(!after.contains_key(RULE_10A), "{after:?}");
+    }
+
+    #[test]
+    fn rule_10a_leaves_rows_that_share_a_key_but_differ_elsewhere() {
+        // Which of the two to keep is a judgement; neither is touched.
+        let src = loca_file(&[BH1, "\"DATA\",\"BH1\",\"10.00\",\"sand\""]);
+        let (parsed, found) = check(&src);
+        assert!(duplicate_keys(&found));
+        let fixes = compute_fixes(&parsed, &found, Dictionary::bundled(FALLBACK));
+        assert!(row_removals(&fixes).is_empty(), "{fixes:?}");
+        let out = fix_document(src.as_bytes(), &CheckOptions::default(), true).expect("fixes");
+        assert_eq!(String::from_utf8_lossy(&out.fixed), src);
+        assert!(duplicate_keys(&out.residual));
+    }
+
+    #[test]
+    fn rule_10a_treats_a_trailing_space_as_a_difference() {
+        // In a non-KEY field the rows still collide on KEY, so Rule 10a fires
+        // and only the comparison stands between the row and its removal. In
+        // the KEY field the padding makes them two records to begin with.
+        for padded in [
+            "\"DATA\",\"BH1\",\"10.00\",\"clay \"",
+            "\"DATA\",\"BH1 \",\"10.00\",\"clay\"",
+        ] {
+            let src = loca_file(&[BH1, padded]);
+            let (parsed, found) = check(&src);
+            let fixes = compute_fixes(&parsed, &found, Dictionary::bundled(FALLBACK));
+            assert!(row_removals(&fixes).is_empty(), "{padded}: {fixes:?}");
+        }
+    }
+
+    #[test]
+    fn rule_10a_compares_values_not_quoting() {
+        // The copy is unquoted, so Rule 5 offers to re-quote the very line
+        // this fix removes. The removal wins: nothing is left to re-quote.
+        let src = loca_file(&[BH1, "DATA,BH1,10.00,clay"]);
+        let out = fix_document(src.as_bytes(), &CheckOptions::default(), false).expect("fixes");
+        assert_eq!(row_removals(&out.applied).len(), 1, "{:?}", out.applied);
+        assert_eq!(String::from_utf8_lossy(&out.fixed), loca_file(&[BH1]));
+    }
+
+    #[test]
+    fn rule_10a_leaves_a_copy_whose_row_the_tokenizer_had_to_repair() {
+        // Stray text after a closing quote is dropped by the tolerant read, so
+        // the parsed values match while the lines do not say the same thing.
+        let src = loca_file(&[BH1, "\"DATA\",\"BH1\",\"10.00\",\"clay\"x"]);
+        let (parsed, found) = check(&src);
+        assert!(duplicate_keys(&found));
+        let fixes = compute_fixes(&parsed, &found, Dictionary::bundled(FALLBACK));
+        assert!(row_removals(&fixes).is_empty(), "{fixes:?}");
+    }
+
+    #[test]
+    fn rule_10a_rows_of_different_width_are_not_identical() {
+        // A short row reads as its values plus nothing; that is not a copy of
+        // a full row whose last field happens to be empty.
+        let src = loca_file(&[
+            "\"DATA\",\"BH1\",\"10.00\",\"\"",
+            "\"DATA\",\"BH1\",\"10.00\"",
+        ]);
+        let (parsed, found) = check(&src);
+        assert!(duplicate_keys(&found));
+        let fixes = compute_fixes(&parsed, &found, Dictionary::bundled(FALLBACK));
+        assert!(row_removals(&fixes).is_empty(), "{fixes:?}");
+    }
+
+    #[test]
+    fn rule_10a_only_matches_within_one_group() {
+        // The same values under the same headings in another group are a
+        // different record, and no finding links the two.
+        let mut src = loca_file(&[BH1]);
+        src.push_str(
+            "\r\n\"GROUP\",\"HDPH\"\r\n\"HEADING\",\"LOCA_ID\",\"LOCA_FDEP\",\"LOCA_REM\"\r\n\
+             \"UNIT\",\"\",\"m\",\"\"\r\n\"TYPE\",\"ID\",\"2DP\",\"X\"\r\n",
+        );
+        src.push_str(BH1);
+        src.push_str("\r\n");
+        let (parsed, found) = check(&src);
+        let fixes = compute_fixes(&parsed, &found, Dictionary::bundled(FALLBACK));
+        assert!(row_removals(&fixes).is_empty(), "{fixes:?}");
+    }
+
+    #[test]
+    fn rule_10a_fix_is_selected_by_its_rule_label() {
+        let src = loca_file(&[BH1, BH1]);
+        let opts = CheckOptions::default();
+        let run = |only: Option<&[String]>, exclude: &[String]| {
+            fix_document_selective(src.as_bytes(), &opts, false, only, exclude).expect("fixes")
+        };
+        let ten_a = ["10a".to_string()];
+        let only = run(Some(&ten_a), &[]);
+        assert_eq!(kinds(&only.applied), vec![FixKind::RemoveDuplicateRow]);
+        assert_eq!(String::from_utf8_lossy(&only.fixed), loca_file(&[BH1]));
+        let excluded = run(None, &ten_a);
+        assert!(row_removals(&excluded.applied).is_empty());
+        assert_eq!(String::from_utf8_lossy(&excluded.fixed), src);
+        let other = run(Some(&["8".to_string()]), &[]);
+        assert!(row_removals(&other.applied).is_empty());
     }
 }

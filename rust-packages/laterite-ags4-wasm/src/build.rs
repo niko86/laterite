@@ -102,7 +102,7 @@ export interface AppliedFix {
       | "rename_duplicate_heading" | "insert_tran_dlim" | "insert_tran_rcon"
       | "reformat_numeric" | "canonicalize_datetime" | "normalize_typography"
       | "pad_short_row" | "quote_unquoted_row" | "trim_abbreviation"
-      | "recode_abbreviation";
+      | "recode_abbreviation" | "remove_duplicate_row";
   label: string;
   /** The exact rule label (`"AGS Format Rule 8"`, …), for cross-linking back
    *  to the originating finding. */

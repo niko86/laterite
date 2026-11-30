@@ -29,7 +29,7 @@ use std::collections::HashSet;
 use encoding_rs::UTF_8;
 use laterite_ags4_parse::{line_spans, numbered_line_spans, split_ags_line};
 use laterite_ags4_validator::CheckOptions;
-use laterite_ags4_validator::fixes::{Fix, fix_document};
+use laterite_ags4_validator::fixes::{Fix, FixKind, fix_document};
 use laterite_ags4_validator::parse::parse_bytes;
 use proptest::prelude::*;
 
@@ -60,23 +60,42 @@ fn edited_lines(applied: &[Fix]) -> HashSet<u32> {
 /// Records, not `str::lines()`: an edit's line is the engine's PHYSICAL line,
 /// which counts a lone CR embedded in a quoted cell as a line break (as an editor
 /// and python-ags4 do) where `str::lines()` does not (#1052). They pair up by
-/// position — no fix in the menu changes the record count — and the original
-/// record's physical number is what an edit names.
+/// position once the records a `RemoveDuplicateRow` fix dropped are set aside —
+/// no other fix in the default menu changes the record count — and the original
+/// record's physical number is what an edit names. A dropped record is held to
+/// its own promise instead: it must repeat, field for field, an earlier record
+/// that stays.
 fn assert_cells_preserved(raw: &[u8], fixed: &[u8], applied: &[Fix]) -> Result<(), TestCaseError> {
     let orig = String::from_utf8_lossy(raw);
     let out = String::from_utf8_lossy(fixed);
     let orig = orig.strip_prefix('\u{feff}').unwrap_or(&orig);
     let out = out.strip_prefix('\u{feff}').unwrap_or(&out);
-    let ol: Vec<(u32, &str)> = numbered_line_spans(orig.as_bytes())
+    let mut ol: Vec<(u32, &str)> = numbered_line_spans(orig.as_bytes())
         .map(|(n, s)| (n, &orig[s.start..s.body_end]))
         .collect();
+    let dropped: HashSet<u32> = applied
+        .iter()
+        .filter(|f| f.kind == FixKind::RemoveDuplicateRow)
+        .flat_map(|f| f.edits.iter().map(|e| e.line))
+        .collect();
+    for (line, o) in ol.iter().filter(|(n, _)| dropped.contains(n)) {
+        let of = split_ags_line(o);
+        prop_assert!(
+            ol.iter()
+                .any(|(n, e)| n < line && !dropped.contains(n) && split_ags_line(e) == of),
+            "line {} was removed but repeats no earlier surviving record: {:?}",
+            line,
+            o
+        );
+    }
+    ol.retain(|(n, _)| !dropped.contains(n));
     let nl: Vec<&str> = line_spans(out.as_bytes())
         .map(|s| &out[s.start..s.body_end])
         .collect();
     prop_assert_eq!(
         ol.len(),
         nl.len(),
-        "fix changed the record COUNT (no fix in the menu should)"
+        "fix changed the record COUNT beyond the duplicate rows it removed"
     );
     let touched = edited_lines(applied);
     for ((line, o), n) in ol.iter().zip(nl.iter()) {
@@ -359,6 +378,33 @@ proptest! {
     #[test]
     fn fix_invariants_risky(d in doc()) {
         assert_fix_invariants(&render(&d), true)?;
+    }
+}
+
+// --- the one fix that removes records -----------------------------------
+
+/// The generator above names its groups at random, so Rule 10a has no KEY to
+/// judge them by and the duplicate-row removal never fires there. This drives
+/// it through the same invariant bundle on a group the dictionary knows: copies
+/// in both quotings, a KEY-sharing row that differs, and a row in between.
+#[test]
+fn duplicate_row_removal_upholds_the_invariants() {
+    let raw = "\"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\"LOCA_REM\"\r\n\
+               \"UNIT\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"X\"\r\n\
+               \"DATA\",\"BH1\",\"clay\"\r\n\"DATA\",\"BH1\",\"clay\"\r\n\
+               \"DATA\",\"BH2\",\"sand\"\r\n\"DATA\",\"BH1\",\"silt\"\r\n\
+               DATA,BH1,clay\r\n\"DATA\",\"BH2\",\"sand\"\r\n";
+    for risky in [false, true] {
+        let out = fix_document(raw.as_bytes(), &check_opts(), risky).expect("fixes");
+        let removed = out
+            .applied
+            .iter()
+            .filter(|f| f.kind == FixKind::RemoveDuplicateRow)
+            .count();
+        assert_eq!(removed, 3, "{:?}", out.applied);
+        if let Err(e) = assert_fix_invariants(raw.as_bytes(), risky) {
+            panic!("risky={risky}: {e:?}");
+        }
     }
 }
 

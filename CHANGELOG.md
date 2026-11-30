@@ -38,6 +38,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 ### Added
 
 - **laterite.dev has a page announcing the beta, at `/beta/`.** It says what laterite is, how it compares with python-ags4, what beta means and where to send feedback, and it wears the same chrome and theme as the landing page.
+- **`fix` removes a DATA row that repeats an earlier row of its group exactly.** Every field has to match, so rows that share a KEY but differ anywhere else are still left for you to settle. It is a safe fix under Rule 10a, which joins the rules `only` and `exclude` accept; each removal is reported as `remove_duplicate_row` and names the line it duplicates.
 
 ### Changed
 
