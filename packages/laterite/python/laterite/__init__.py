@@ -876,10 +876,10 @@ class Ags4File:
 
     def _u_select(self, code: str) -> str:
         """The projection for ``u="numeric"``: ``* REPLACE (...)`` casting this
-        group's U-typed columns to DOUBLE — a value that does not parse becomes
-        null via ``TRY_CAST``. Driven by the file's own TYPE row, not the
-        dictionary: that row is what made the column text in the first place
-        (a file may declare ``U`` where the dictionary says ``2DP``), and it
+        group's U-typed columns to DOUBLE — a value that does not parse, or
+        parses to NaN or an infinity, becomes null. Driven by the file's own
+        TYPE row, not the dictionary: that row is what made the column text in
+        the first place (a file may declare ``U`` where the dictionary says ``2DP``), and it
         covers a group or heading the dictionary has never heard of. A no-op
         (``*``) for a group that declares no ``U`` column."""
         g = self._g(code)
@@ -890,7 +890,15 @@ class Ags4File:
         ]
         if not cols:
             return "*"
-        replace = ", ".join(f'TRY_CAST("{c}" AS DOUBLE) AS "{c}"' for c in cols)
+        # A float cast reads `nan` and `inf` as numbers and rounds an
+        # over-large literal to infinity. Rule 8 calls none of those a U
+        # value, so the read gives null for them, as for any other cell that
+        # is not a number. `isfinite(NULL)` is NULL, so the CASE falls through.
+        replace = ", ".join(
+            f'CASE WHEN isfinite(TRY_CAST("{c}" AS DOUBLE)) '
+            f'THEN TRY_CAST("{c}" AS DOUBLE) END AS "{c}"'
+            for c in cols
+        )
         return f"* REPLACE ({replace})"
 
     def _register_all(self) -> None:
