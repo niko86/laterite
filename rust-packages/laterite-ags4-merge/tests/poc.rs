@@ -146,14 +146,164 @@ fn lenient_widens_merged_type_to_x() {
     assert_eq!(type_of(loca, "LOCA_GL").as_deref(), Some("2DP"));
 }
 
-// --- 8. typed-vs-X widening is silent ------------------------------------
+// --- 8. typed-vs-X is reported, under its own kind (#1249) ----------------
+//
+// This used to be silent, on the reasoning that merge made no choice. It made
+// none, but the file that declared `2DP` stops reading as a number all the same,
+// so the caller is told — as `type_absorbed_by_x`, never as `type_widened`,
+// which stays reserved for two typed files that disagreed with each other.
 #[test]
-fn typed_vs_x_widen_is_silent() {
+fn typed_vs_x_widen_warns_as_absorbed_not_widened() {
     let (_, warns) = merged_ab();
+    let absorbed: Vec<_> = warns
+        .iter()
+        .filter(|w| w.kind == "type_absorbed_by_x")
+        .collect();
+    assert_eq!(absorbed.len(), 1, "once per heading: {warns:?}");
+    assert_eq!(absorbed[0].group.as_deref(), Some("LOCA"));
+    assert_eq!(absorbed[0].heading.as_deref(), Some("LOCA_NATE"));
     assert!(
         !warns.iter().any(|w| w.kind == "type_widened"),
-        "2DP-vs-X is the trivial widen → no warning: {warns:?}"
+        "2DP-vs-X is not a disagreement between typed files: {warns:?}"
     );
+}
+
+/// One LOCA row whose `LOCA_FDEP` is declared `ty` — the issue's own shape.
+fn one_hole(id: &str, depth: &str, ty: &str) -> ParsedFile {
+    parse_str(&format!(
+        "\"GROUP\",\"LOCA\"\n\"HEADING\",\"LOCA_ID\",\"LOCA_FDEP\"\n\
+         \"UNIT\",\"\",\"m\"\n\"TYPE\",\"ID\",\"{ty}\"\n\"DATA\",\"{id}\",\"{depth}\"\n"
+    ))
+    .unwrap()
+}
+
+/// The type-resolution warnings for one merge, as `(kind, heading)` pairs.
+fn type_warnings(files: &[ParsedFile], mode: TypeClashMode) -> Vec<(&'static str, String)> {
+    let res = merge_parsed(
+        files,
+        &MergeOpts {
+            on_type_clash: mode,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    res.warnings
+        .iter()
+        .filter(|w| w.kind.starts_with("type_"))
+        .map(|w| (w.kind, w.heading.clone().unwrap_or_default()))
+        .collect()
+}
+
+#[test]
+fn typed_vs_x_warns_once_under_promote_and_under_widen() {
+    for mode in [TypeClashMode::Promote, TypeClashMode::Widen] {
+        let files = [
+            one_hole("BH01", "12.50", "2DP"),
+            one_hole("BH03", "about 9", "X"),
+        ];
+        let res = merge_parsed(
+            &files,
+            &MergeOpts {
+                on_type_clash: mode,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let typed: Vec<_> = res
+            .warnings
+            .iter()
+            .filter(|w| w.kind.starts_with("type_"))
+            .collect();
+        assert_eq!(typed.len(), 1, "{mode:?}: {:?}", res.warnings);
+        let w = typed[0];
+        assert_eq!(w.kind, "type_absorbed_by_x", "{mode:?}");
+        assert_eq!(w.group.as_deref(), Some("LOCA"));
+        assert_eq!(w.heading.as_deref(), Some("LOCA_FDEP"));
+        // The CLI prints only the message, so it has to carry the column itself.
+        for needle in ["LOCA", "LOCA_FDEP", "2DP", "X"] {
+            assert!(w.message.contains(needle), "{needle}: {}", w.message);
+        }
+        // The resolution itself is unchanged: still X.
+        let out = parse_str(std::str::from_utf8(&res.bytes).unwrap()).unwrap();
+        assert_eq!(
+            type_of(&out.groups["LOCA"], "LOCA_FDEP").as_deref(),
+            Some("X")
+        );
+    }
+}
+
+#[test]
+fn the_other_type_outcomes_keep_their_kinds() {
+    let a = || one_hole("BH01", "12.50", "2DP");
+    let fdep = |kind| vec![(kind, "LOCA_FDEP".to_string())];
+
+    // An nDP clash under promote is a promotion and nothing else.
+    assert_eq!(
+        type_warnings(
+            &[a(), one_hole("BH02", "8.5", "1DP")],
+            TypeClashMode::Promote
+        ),
+        fdep("type_promoted")
+    );
+    // Two different typed files are a widen, in either mode that reaches it.
+    assert_eq!(
+        type_warnings(&[a(), one_hole("BH02", "8.5", "1DP")], TypeClashMode::Widen),
+        fdep("type_widened")
+    );
+    assert_eq!(
+        type_warnings(
+            &[a(), one_hole("BH02", "8.50", "3SF")],
+            TypeClashMode::Promote
+        ),
+        fdep("type_widened")
+    );
+    // Agreement on X is agreement.
+    assert_eq!(
+        type_warnings(
+            &[
+                one_hole("BH01", "twelve", "X"),
+                one_hole("BH03", "about 9", "X")
+            ],
+            TypeClashMode::Promote
+        ),
+        vec![]
+    );
+}
+
+/// Three files. Exactly one warning per heading either way, and which kind is
+/// decided by how many *typed* declarations disagree: one distinct type beside
+/// an `X` was absorbed; two were already a `type_widened` before the `X` joined
+/// them, and that warning's message lists the `X` too.
+#[test]
+fn three_files_with_one_x_report_the_heading_once() {
+    let x = || one_hole("BH03", "about 9", "X");
+    let fdep = |kind| vec![(kind, "LOCA_FDEP".to_string())];
+    for mode in [TypeClashMode::Promote, TypeClashMode::Widen] {
+        assert_eq!(
+            type_warnings(
+                &[
+                    one_hole("BH01", "12.50", "2DP"),
+                    one_hole("BH02", "8.50", "2DP"),
+                    x()
+                ],
+                mode
+            ),
+            fdep("type_absorbed_by_x"),
+            "{mode:?}: the two typed files agree"
+        );
+        assert_eq!(
+            type_warnings(
+                &[
+                    one_hole("BH01", "12.50", "2DP"),
+                    one_hole("BH02", "8.5", "1DP"),
+                    x()
+                ],
+                mode
+            ),
+            fdep("type_widened"),
+            "{mode:?}: the two typed files disagree"
+        );
+    }
 }
 
 // --- 9. non-X-vs-non-X warns (lenient) and errors (strict) ---------------

@@ -261,7 +261,9 @@ is now one serializer and a source-level test refusing a second.
 > silently; two *different* non-`X` types warn") and pinned by a named
 > acceptance test, `typed_vs_x_widen_is_silent`. Merge made no *choice* there:
 > once one file declares `X` the column can only be `X`, so there is no
-> resolution to report.
+> resolution to report. (The owner later reversed that decision in #1249:
+> the case now warns as `type_absorbed_by_x` and the test was replaced. The
+> lesson below is about how the finding was handled, and stands.)
 >
 > **Coverage work walks into untested code and is therefore primed to read
 > deliberate design as oversight.** Before reporting a gap as a defect, look

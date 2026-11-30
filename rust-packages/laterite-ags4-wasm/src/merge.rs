@@ -510,23 +510,16 @@ mod tests {
 
     #[cfg(feature = "merge")]
     #[test]
-    fn a_typed_vs_x_clash_widens_silently_by_design() {
-        // NOT a wart — the documented lattice behaviour, verified through the
-        // browser door. `TypeClashMode::Widen`'s own doc states it: "Typed-vs-`X`
-        // resolves silently (`X` trivially absorbs a typed value); two *different*
-        // non-`X` types warn", and laterite-ags4-merge's acceptance suite pins
-        // both halves (`typed_vs_x_widen_is_silent`, `non_x_vs_non_x_warns_under_
-        // lenient`).
-        //
-        // The reasoning is that merge made no CHOICE here: once one file declares
-        // `X`, the merged column can only be `X` — promote cannot reach it either
-        // — so there is no resolution to report. A warning would fire on every
-        // typed-vs-freetext column in a real delivery and drown the ones that
-        // record an actual decision.
+    fn a_typed_vs_x_clash_is_reported_as_absorbed_by_x() {
+        // Merge made no CHOICE here — once one file declares `X` the merged
+        // column can only be `X`, and promote cannot reach it either — which is
+        // why this was once silent. But the file that declared `2DP` stops
+        // reading as a number all the same, so it is reported (#1249), under its
+        // own kind so it cannot drown the `type_widened` notes that do record a
+        // disagreement between typed files.
         //
         // Asserted here because a surface can drop a warning its engine emitted:
-        // this proves the browser reports exactly what merge reports, silence
-        // included.
+        // this proves the browser reports exactly what merge reports.
         let clash: &[u8] = b"\"GROUP\",\"PROJ\"\r\n\
 \"HEADING\",\"PROJ_ID\"\r\n\
 \"UNIT\",\"\"\r\n\
@@ -552,10 +545,27 @@ mod tests {
             text.contains("\"ID\",\"X\""),
             "the column widens to X:\n{text}"
         );
-        assert!(
-            !warning_kinds(&res).iter().any(|k| k == "type_widened"),
-            "typed-vs-X is the trivial widen and must stay silent — if merge's \
-             lattice changed, change it here and in TypeClashMode's doc together"
+        let v: serde_json::Value = serde_json::from_str(&res.warnings_json()).expect("JSON");
+        let typed: Vec<&serde_json::Value> = v
+            .as_array()
+            .expect("array")
+            .iter()
+            .filter(|w| {
+                w.get("kind")
+                    .and_then(|k| k.as_str())
+                    .is_some_and(|k| k.starts_with("type_"))
+            })
+            .collect();
+        assert_eq!(typed.len(), 1, "one note for the one column, got {v}");
+        assert_eq!(
+            typed[0].get("kind").and_then(|k| k.as_str()),
+            Some("type_absorbed_by_x"),
+            "typed-vs-X is not a widen between typed files — if merge's lattice \
+             changed, change it here and in TypeClashMode's doc together"
+        );
+        assert_eq!(
+            typed[0].get("heading").and_then(|h| h.as_str()),
+            Some("LOCA_NATE")
         );
     }
 

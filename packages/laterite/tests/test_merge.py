@@ -243,6 +243,26 @@ def test_significant_figures_never_promote():
     assert not [w for w in res.warnings if w["kind"] == "type_promoted"]
 
 
+@pytest.mark.parametrize("mode", ["promote", "widen"])
+def test_a_typed_column_meeting_x_is_reported_as_absorbed(mode):
+    """A caller who passes `promote` and sees no type warning concludes every
+    numeric column survived. One file declaring the heading `X` makes that false
+    in every mode, so merge says so — under its own kind, not `type_widened`."""
+    typed = _UNIT_M.replace("LOCA_GL", "LOCA_FDEP").replace("10.00", "12.50")
+    as_text = typed.replace('"TYPE","ID","2DP"', '"TYPE","ID","X"').replace(
+        '"DATA","BH01","12.50"', '"DATA","BH03","about 9"'
+    )
+    res = laterite.merge(typed, as_text, on_type_clash=mode)
+
+    assert '"TYPE","ID","X"' in res.text, "the merged type itself is unchanged"
+    type_notes = [w for w in res.warnings if w["kind"].startswith("type_")]
+    assert [w["kind"] for w in type_notes] == ["type_absorbed_by_x"], res.warnings
+    assert type_notes[0]["group"] == "LOCA"
+    assert type_notes[0]["heading"] == "LOCA_FDEP"
+    for needle in ("LOCA_FDEP", "2DP", "X"):
+        assert needle in type_notes[0]["message"]
+
+
 def test_promote_never_demotes_whatever_the_argument_order():
     """`max` is the only lossless direction, so unlike a KEY conflict (where the
     later argument deliberately wins) the outcome cannot depend on order."""

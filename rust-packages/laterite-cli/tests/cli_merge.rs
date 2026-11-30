@@ -87,8 +87,18 @@ fn merge_widen_writes_output_and_reports_the_real_revision() {
         "reports the GL revision: {stdout}"
     );
     assert!(
-        !stdout.contains("LOCA_NATE"),
+        !stdout
+            .lines()
+            .any(|l| l.contains("changed") && l.contains("LOCA_NATE")),
         "the type-widened equal value is not a revision: {stdout}"
+    );
+    // ...but the column that stopped being typed is named, in the one line the
+    // human output gives a warning (#1249).
+    assert!(
+        stdout
+            .lines()
+            .any(|l| l.contains("warning [type_absorbed_by_x]") && l.contains("LOCA.LOCA_NATE")),
+        "the 2DP column absorbed by X is announced: {stdout}"
     );
     // The merged file was actually written and re-parses as AGS4.
     let bytes = std::fs::read(&out).unwrap();

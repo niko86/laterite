@@ -75,8 +75,9 @@ pub enum TypeClashMode {
     Error,
     /// Fall back to `X` (free text), keeping every value's raw bytes untouched.
     /// Lossless at the byte level but it **throws the type away**, and `X` is the
-    /// least informative resolution available. Typed-vs-`X` resolves silently (`X`
-    /// trivially absorbs a typed value); two *different* non-`X` types warn.
+    /// least informative resolution available. Every widen warns: two *different*
+    /// non-`X` types as `type_widened`, one non-`X` type meeting `X` as
+    /// `type_absorbed_by_x`.
     Widen,
     /// Keep the column numeric where that is possible without losing a digit: when
     /// every clashing code is in the `nDP` family, take **max(n)** and zero-pad the
@@ -272,7 +273,7 @@ impl Default for MergeOpts {
 }
 
 /// A non-fatal note about something merge resolved (recency contradiction, a
-/// non-`X` type widen, a missing merge-TRAN stamp).
+/// type widened or absorbed by `X`, a missing merge-TRAN stamp).
 ///
 /// The `Serialize` derive IS the wire shape of every `merge --json`'s
 /// `warnings` array — the launcher bindings serialise this struct rather than
@@ -789,9 +790,11 @@ struct TypeResolution {
 ///   `nSCI`, `DT`, `X`, … — drops through to `Widen`, because padding an `nSF`
 ///   value would *overstate measured precision* (`3SF` → `5SF` asserts two digits
 ///   the instrument never resolved), and there is no join for a cross-family clash.
-/// - [`Widen`](TypeClashMode::Widen) → `X`, bytes untouched. Silent for
-///   typed-vs-`X` (`X` trivially absorbs a typed value), warned for two genuinely
-///   different non-`X` types.
+/// - [`Widen`](TypeClashMode::Widen) → `X`, bytes untouched. Always warned, under
+///   one of two kinds: `type_widened` for two genuinely different non-`X` types
+///   (with or without an `X` beside them), `type_absorbed_by_x` when a single
+///   non-`X` type met `X`. The second is the milder case — merge chose nothing —
+///   but the column stopped being typed all the same, so the caller is told.
 ///
 /// The promoted code is always one the inputs already declared, so its row in the
 /// file's `TYPE` abbreviation group arrives for free with the group union — which
@@ -854,8 +857,25 @@ fn merged_type(
             }
 
             // Widen — and promote's fallback for anything the nDP join can't reach.
-            let non_x = distinct.iter().filter(|t| **t != "X").count();
-            if non_x >= 2 {
+            let non_x: Vec<&str> = distinct.iter().copied().filter(|t| *t != "X").collect();
+            if let [typed] = non_x[..] {
+                // Its own kind, not `type_widened`: merge made no choice here (once
+                // one file says `X` the column can only be `X`), but the file that
+                // declared `typed` still stops reading as that type, and under
+                // `promote` the caller asked for exactly that not to happen. The
+                // message names the column because the CLI prints only the message.
+                warnings.push(MergeWarning {
+                    kind: "type_absorbed_by_x",
+                    group: Some(code.to_string()),
+                    heading: Some(heading.to_string()),
+                    message: format!(
+                        "files disagree on TYPE {distinct:?} for {code}.{heading}; X absorbs \
+                         {typed}, so the merged column is X (values kept as raw text) and no \
+                         longer reads as {typed}"
+                    ),
+                    case: None,
+                });
+            } else {
                 warnings.push(MergeWarning {
                     kind: "type_widened",
                     group: Some(code.to_string()),

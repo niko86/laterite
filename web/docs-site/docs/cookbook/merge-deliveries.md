@@ -133,6 +133,19 @@ notation (`2SCI`) fall back to `widen`, because decimal places are a formatting
 convention but significant figures are a claim about _measured_ precision:
 padding `3SF` to `5SF` would assert two digits the instrument never resolved.
 
+**Every settled clash is reported.** The result's `warnings` carry one note per
+heading, and its `kind` says what became of the column:
+
+| kind                 | when                                                     | the merged column  |
+| -------------------- | -------------------------------------------------------- | ------------------ |
+| `type_promoted`      | every clashing type is `nDP`, under `promote`            | the greatest `nDP` |
+| `type_widened`       | two or more different types other than `X`, not promoted | `X`                |
+| `type_absorbed_by_x` | one type other than `X`, and another file declares `X`   | `X`                |
+
+`type_absorbed_by_x` fires under `promote` as well as `widen`. No mode can keep a
+column numeric once one file has declared it `X`, so check for this kind before
+assuming every numeric column survived the merge.
+
 !!! tip "Why promote matters downstream"
 
     `_content_hash` fingerprints a row's *values*, canonicalised through the declared

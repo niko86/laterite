@@ -87,8 +87,9 @@ pub struct Note {
 }
 
 impl Note {
-    /// What sort of note this is — a recency contradiction, a widened type, a
-    /// missing merge transmission.
+    /// What sort of note this is — a recency contradiction, a type promoted,
+    /// widened or absorbed by `X` (`type_absorbed_by_x`: one typed column met a
+    /// file declaring it `X`), a missing merge transmission.
     #[must_use]
     pub fn kind(&self) -> &str {
         &self.kind
