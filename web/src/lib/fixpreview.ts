@@ -22,9 +22,34 @@ export interface FixHighlight {
    *  index in the AFTER line — those cells are highlighted wholesale (there's
    *  no original sub-span to paint). Null when it isn't an append. */
   appendFrom: number | null;
+  /** The fix deletes this line outright (a duplicate row, a recoded ABBR row
+   *  that collided). There is then no AFTER line to show, and no single field
+   *  to highlight: the whole row goes. */
+  removesLine: boolean;
+}
+
+/** Whether `edit` deletes its whole line. The same test the engine applies
+ *  (`SpanEdit::removes_line`): the span starts at 0, replaces with nothing, and
+ *  ends where the text it expects to find ends. */
+export function removesLine(edit: SpanEdit): boolean {
+  return (
+    edit.start === 0 &&
+    edit.replacement === "" &&
+    edit.end > 0 &&
+    edit.end === Array.from(edit.expected).length
+  );
 }
 
 export function fixHighlight(line: string, edit: SpanEdit): FixHighlight {
+  if (removesLine(edit))
+    return {
+      after: "",
+      changedCol: -1,
+      delHl: null,
+      insHl: null,
+      appendFrom: null,
+      removesLine: true,
+    };
   const cps = Array.from(line);
   const s = Math.max(0, Math.min(edit.start, cps.length));
   const e = Math.max(s, Math.min(edit.end, cps.length));
@@ -69,5 +94,5 @@ export function fixHighlight(line: string, edit: SpanEdit): FixHighlight {
     appendFrom = idx >= 0 ? idx : null;
   }
 
-  return { after, changedCol, delHl, insHl, appendFrom };
+  return { after, changedCol, delHl, insHl, appendFrom, removesLine: false };
 }

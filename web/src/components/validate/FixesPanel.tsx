@@ -19,7 +19,7 @@ import {
 
 import { highlightSpan, SEVERITY_CHIP } from "./FindingsView";
 import { fixBlock, alignBlock, type AlignedRow } from "../../lib/agsline";
-import { fixHighlight } from "../../lib/fixpreview";
+import { fixHighlight, removesLine } from "../../lib/fixpreview";
 
 // A fix wears the SAME chip as the finding it resolves — the map is imported,
 // not copied, so the two cannot drift. Until #412 these were three tints of one
@@ -75,10 +75,14 @@ const EditDiff: Component<{ edit: SpanEdit; lines: () => string[] }> = (
           {highlightSpan(raw(), props.edit.start, props.edit.end)}
         </span>
       </div>
-      <div class="flex items-start gap-2">
-        <span class="select-none text-xs text-ok">+</span>
-        <span class="min-w-0 break-all">{afterLine(raw(), props.edit)}</span>
-      </div>
+      {/* A removed line has no after: an empty `+` row would read as
+          "replaced with a blank line". */}
+      <Show when={!removesLine(props.edit)}>
+        <div class="flex items-start gap-2">
+          <span class="select-none text-xs text-ok">+</span>
+          <span class="min-w-0 break-all">{afterLine(raw(), props.edit)}</span>
+        </div>
+      </Show>
     </div>
   );
 };
@@ -154,7 +158,11 @@ const FixBlockDiff: Component<{ edit: SpanEdit; lines: () => string[] }> = (
     fixHighlight(props.lines()[props.edit.line - 1] ?? "", props.edit),
   );
   const aligned = createMemo(() => {
-    const block = fixBlock(props.lines(), props.edit.line, hl().after);
+    const block = fixBlock(
+      props.lines(),
+      props.edit.line,
+      hl().removesLine ? null : hl().after,
+    );
     return block ? alignBlock(block) : null;
   });
   return (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fixHighlight } from "./fixpreview";
+import { fixHighlight, removesLine } from "./fixpreview";
 import type { SpanEdit } from "./validator";
 
 const edit = (
@@ -61,6 +61,37 @@ describe("fixHighlight — row padding (append past end of line)", () => {
   it("flags the first appended field so the ins row highlights it wholesale", () => {
     // after = "DATA","BH01","","" → fields 2 and 3 are the appended ones.
     expect(h.appendFrom).toBe(2);
+  });
+});
+
+describe("fixHighlight — a fix that removes the whole line", () => {
+  // The duplicate-row fix: the span covers the line and replaces it with
+  // nothing. Shown as a lone removed row, never a del over an empty ins.
+  const line = '"DATA","BH01","TP"';
+  const whole: SpanEdit = {
+    line: 1,
+    start: 0,
+    end: Array.from(line).length,
+    replacement: "",
+    expected: line,
+  };
+
+  it("is flagged as a removal with nothing to highlight", () => {
+    const h = fixHighlight(line, whole);
+    expect(h.removesLine).toBe(true);
+    expect(h.changedCol).toBe(-1);
+    expect(h.delHl).toBeNull();
+    expect(h.insHl).toBeNull();
+  });
+
+  it("agrees with the engine's test, so a partial clear is not a removal", () => {
+    expect(removesLine(whole)).toBe(true);
+    // Clearing one value leaves the line in place.
+    const cleared: SpanEdit = { ...whole, start: 8, end: 12, expected: "BH01" };
+    expect(removesLine(cleared)).toBe(false);
+    expect(fixHighlight(line, cleared).removesLine).toBe(false);
+    // An end-of-line append has an empty expected text and is not a removal.
+    expect(removesLine(edit(0, 0, ""))).toBe(false);
   });
 });
 
