@@ -384,6 +384,15 @@ def _audit(md: Path, tmp: Path) -> tuple[list[str], int, int]:
                 # ordinary consequence of a fragment running without its setup.
                 if "unexpected keyword" in str(e) or "no attribute" in str(e):
                     findings.append(f"[API DEFECT] TypeError: {e}")
+            # An `assert` only raises this once everything it names is bound, so
+            # it is the page's own claim proved false, not a fragment missing its
+            # setup. The catch-all below filed it as "could not run", and a wrong
+            # assertion on a page stayed green on every PR. Literal fences only:
+            # an include's asserts belong to `test_docs_examples.py`, which runs
+            # the file whole from the repo root.
+            except AssertionError:
+                if kind == "literal":
+                    findings.append(f"[ASSERTION FAILED] {ast.unparse(stmt)[:120]}")
             # Classified, not swallowed: anything else is a fragment running
             # without its setup, so fall back to resolving what is context-free.
             except Exception:
@@ -495,6 +504,23 @@ def test_execution_coverage_has_not_regressed(audited: dict) -> None:
         f"below the {EXEC_FLOOR}% floor — the gate is drifting toward name-checking. "
         "Give the fences their setup, or lower EXEC_FLOOR and say why."
     )
+
+
+def test_a_failing_inline_assert_is_a_finding(tmp_path: Path) -> None:
+    """Falsify by deleting the `except AssertionError` arm in `_audit`: the page
+    below then audits clean, which is what every page did before it existed.
+
+    The second fence is the control. Its assert cannot be judged, because the
+    name it reads is bound nowhere, so it must stay a fragment and not a finding.
+    """
+    page = tmp_path / "page.md"
+    page.write_text(
+        "```python\nx = 1\nassert x == 2\n```\n\n```python\nassert unbound == 2\n```\n",
+        encoding="utf-8",
+    )
+    findings, ran, stuck = _audit(page, _workdir(tmp_path / "work"))
+    assert findings == ["[ASSERTION FAILED] assert x == 2"]
+    assert (ran, stuck) == (1, 1)
 
 
 def test_doctests_hold() -> None:

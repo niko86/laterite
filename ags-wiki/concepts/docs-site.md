@@ -143,8 +143,9 @@ Key facts:
   `web/docs-site/examples/**` takes the `E402` per-file-ignore the root
   `examples/**` already has — the alternative is publishing a snippet that omits
   its own import to satisfy a linter.
-- **The other 22 fences — hand-written, and gated separately.** The list above is
-  the *included* half: 38 of the site's 60 Python fences. The rest are LITERAL —
+- **The other fences — hand-written, and gated separately.** The list above is
+  the *included* half of the site's Python fences; `gen_doc_outputs.py
+  --check-pages` prints the split on every run. The rest are LITERAL —
   fragments a page writes inline (`for group in delta["groups"]:`), which read
   correctly as fragments and would be worse as standalone examples. Every gate
   above keys off the `--8<--`, so all of them were invisible to it, as were
@@ -157,7 +158,8 @@ Key facts:
   was right; only the code was uncopyable.
   `repo:tests/test_docs_snippets.py` closes it by treating a page as ONE program
   in document order — includes replayed so a fragment inherits the `ags` / `fixed`
-  its page established — EXECUTING what can run (85% of literal statements) and
+  its page established — EXECUTING what can run (the share is held above a floor
+  by `test_execution_coverage_has_not_regressed`, in that file) and
   resolving names + call keywords against the wheel for the rest. It runs from a
   temp dir with the fixture copied under `examples/`, like the CLI gate and for
   the same reason: `surfaces/python.md` and `cookbook/excel.md` WRITE files.
@@ -166,6 +168,25 @@ Key facts:
   resolution — the `dictionary=` typo lived in a block that would carry one.
   It must sit on ONE line: every reader matches it that way, so a wrapped
   marker exempts nothing, and the marker sweep names it as unread (#1164).
+  **Which gate runs an inline Python fence, and when:**
+  - *On a PR, against the working tree* — `repo:tests/test_docs_snippets.py`, in
+    two jobs of `repo:.github/workflows/ci.yml` because two filters reach it. The
+    `python` job runs it with the rest of the root suite on a `code` change (the
+    wheel, the crates, the example files, `README.md`, `COMPAT.md`). The `docs`
+    job runs it as its own step on a `docs` change, which is the only one of the
+    two a page edit fires: the pages are kept out of `code` so prose does not buy
+    a cargo build, and the `docs` job already holds the working-tree wheel.
+    A statement that raises `AssertionError` is a **finding** in both. It used to
+    be filed with the fragments that cannot run, so a page asserting something
+    false stayed green; an `assert` only fails once everything it names is bound,
+    which makes it the page's own claim and not a missing setup.
+  - *Nightly, against the released wheel* — the same module again, plus the page
+    programs: `gen_doc_outputs.py --run-pages --surface python` in the
+    `docs-vs-released-wheel` leg (below) runs each page as ONE subprocess. Both
+    steps are fatal only when the checkout is the released tag, so on most nights
+    they report rather than fail. The page programs run nowhere else, by decision
+    ([[dec-doc-code-fences]]); what they add over the PR gate is whole-program
+    order and the reader's wheel, not the asserts.
 - **Node's literal fences, and the two-gate split.** The same hole existed one
   surface along: 11 hand-typed fences plus the npm landing page's 4, none
   executed. `repo:rust-packages/laterite-node/test/docs-snippets.test.ts` closes
@@ -182,9 +203,9 @@ Key facts:
   and no amount of name-resolution finds that. Falsification proved the split and
   exposed a hole in passing — the static gate scanned `docs/node/` only, leaving
   the npm README covered by neither — so its scope now includes that page.
-- **Orphan output blocks — down to one, and it is not output.** `--check-pages`
+- **Orphan output blocks, and the one that is not output.** `--check-pages`
   counts `text` fences that no example backs and prints the number rather than
-  absorbing it; that count was **8** and is now **1**. The seven closed were
+  absorbing it; that count was **8** when the sweep began. The seven closed were
   hand-written stdout on `learn/install.md`, `concepts/severity-tiers.md` and
   `concepts/one-engine-many-doors.md`, and one of them had drifted into the wrong
   renderer entirely (above). The survivor is `chaining/index.md`'s ASCII flow
@@ -253,7 +274,7 @@ Key facts:
   fatal step reads it, which is what lets it report to `notify` without filing an
   issue about a state already known.
 - **…and the browser twin, `docs-vs-released-wasm` (#283).** `npm install
-  @laterite/ags4-wasm` unpinned, then the five `examples/wasm/ex*.mjs` against it.
+  @laterite/ags4-wasm` unpinned, then every `examples/wasm/ex*.mjs` against it.
   The crate says `publish = false` — for *crates.io*; it **is** the npm package,
   with `wasm-pack` writing the published manifest from its version line. Same
   calibration, one difference that matters: **equal version numbers do not mean
@@ -324,8 +345,8 @@ Key facts:
   `repo:web/docs-site/scripts/catalogue_data.py` holds the **family taxonomy**, the
   provenance helpers, and `TYPE_GLOSSARY` (sourced from the standard dictionary's
   `TYPE` group + the `laterite-ags4-types` canonical mapping; heading tables deep-link
-  each type code to its anchor). Pages are **NOT committed** (no 174-file churn per
-  dict edit), so the drift guard is a pytest gate not a snapshot:
+  each type code to its anchor). Pages are **NOT committed** (no file-per-group
+  churn on a dict edit), so the drift guard is a pytest gate not a snapshot:
   `tests/test_groups_catalogue_faithful.py` (dev satellite, python job) asserts every group
   has a family, every declared family is non-empty, every *used* type code is
   documented, and provenance derives correctly — the catalogue-side analogue of the
@@ -411,7 +432,11 @@ Key facts:
     in the `code` filter, so editing an example or the shared fixture re-runs
     the python + CLI example gates in the `python` job (which has the compiled
     wheel + `lat`); `web/docs-site/examples/node/**` + the fixture also
-    sit in the `node` filter so Node-snippet edits re-run the vitest gate. The
+    sit in the `node` filter so Node-snippet edits re-run the vitest gate. A
+    PAGE edit fires neither of those jobs, so `repo:tests/test_docs_snippets.py`
+    also runs as a step of the `docs` job (above). Its Node twin,
+    `docs-snippets.test.ts`, has no such second home: a page edit that breaks a
+    `js` fence is first executed by whichever later run fires the `node` job. The
     wasm tree has its own per-PR leg in the `ts-lint` job — `gen_doc_outputs.py
     --check --surface wasm` — on `web/**` + `rust-packages/**`. The duckdb
     gate's per-PR leg is include-check only (runtime is nightly + on-demand,
@@ -425,9 +450,9 @@ Key facts:
   **Cookbook** (task-indexed recipes, grouped Reading/Validating/Querying/
   Producing/Repairing/Sharing) · **Chaining** showcase · **Concepts** ·
   **Reference** (CLI · **Python API** (mkdocstrings) · **AGS data types**
-  (glossary) · **Group catalogue** (generated, 174 pages) · **Support modules** ·
-  Python cheatsheet). Phase 1 = the MVP (#281); Phase 2 = the 16 per-recipe
-  cookbook pages + 7 concept pages (#283); the Python API reference + #215
+  (glossary) · **Group catalogue** (generated, one page per group) · **Support
+  modules** · Python cheatsheet). Phase 1 = the MVP (#281); Phase 2 = the
+  per-recipe cookbook pages + the concept pages (#283); the Python API reference + #215
   docstring sweep, then the group catalogue + type glossary, landed next.
 
 > [!warning] Material wraps tables at runtime — verify docs JS/CSS in a real browser
@@ -452,7 +477,7 @@ Key facts:
   holds it with `repo:tools/check_docs_em_dash.py`. `--built` is the gate: it runs
   in the `docs` job on what `mkdocs build --strict` just produced, because **three
   of this site's page families have no Markdown at all** — `reference/groups/` is
-  174 pages from `catalogue`, and `reference/types/` and `reference/cli/` come from
+  a page per group from `catalogue`, and `reference/types/` and `reference/cli/` come from
   `glossary` and its sibling, so all of their prose lives in f-strings a
   `docs/**.md` walk never opens. The first draft scanned source only, reported
   clean, and left several hundred in the built site; that is the whole reason the
@@ -471,9 +496,10 @@ Key facts:
 > remaining recipes (filter-select / borehole / diff / build-from-frames /
 > build-from-typed-graph / list-rules) are now tabbed with newly-gated
 > Node/DuckDB/CLI examples, and the transport **lock/unlock** round-trip is gated
-> too (a scrypt-`log_N`-18 example — the Node docs gate's per-example timeout was
-> raised to 90 s for the CI-container KDF thrash, the #369 lesson). So **all 16
-> cookbook recipes are tabbed + every published snippet is executed in CI**; the
+> too (a scrypt-`log_N`-18 example — the Node docs gate's per-example timeout,
+> set in `docs-examples.test.ts`, was raised for the CI-container KDF thrash, the
+> #369 lesson). So **every cookbook recipe then on the site was tabbed + every
+> published snippet is executed in CI**; the
 > #201 `validate-anywhere.md` synced-tabs prototype was retired (its hand-inlined
 > snippets superseded by the gated `validate-a-delivery` recipe — [[reliquary]]
 > #17). Still pending: **TypeDoc** for Node (static `.d.ts`, no wheel), the

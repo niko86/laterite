@@ -1960,3 +1960,12 @@ jobs:
       # buildless source half, which is a fast pre-check, not this.
       - name: no em dash reaches a docs-site reader
         run: uv run --no-sync python tools/check_docs_em_dash.py --built web/docs-dist
+      # A docs PAGE edit fires this job and not `python`: the pages are kept
+      # out of the `code` filter on purpose, so that prose does not buy a
+      # cargo build. That left the inline Python a page carries unexecuted on
+      # the one PR most likely to break it, and red on whichever later PR
+      # happened to touch code. This job already holds the working-tree wheel,
+      # so the gate runs here as well; `python` still runs it for a change on
+      # the code side of the same contract.
+      - name: inline docs snippets run (and their asserts hold)
+        run: uv run --no-sync pytest tests/test_docs_snippets.py -q --tb=short

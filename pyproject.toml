@@ -114,6 +114,14 @@ dev = [
 docs = [
     "mkdocs-material>=9.7.7",
     "mkdocstrings[python]>=1.0.6",
+    # The paragraph below records an intent the two specifiers no longer carry.
+    # It was written beside `<0.6.1` and `<0.6.3`; a later bump turned those
+    # caps into ranges that admit only 0.6.1 and 0.6.3, the two releases it says
+    # to stay below. So `properdocs` is in uv.lock and its notice prints on
+    # every `mkdocs build`. Whether to restore the caps or accept the dependency
+    # is undecided; this note is here so the comment stops describing a cap
+    # that is not there.
+    #
     # Capped BELOW the releases that added a hard `properdocs` dependency
     # (gen-files 0.6.1, literate-nav 0.6.3). properdocs is the maintainer's own
     # MkDocs fork; those releases call `properdocs.replacement_warning.setup()`
