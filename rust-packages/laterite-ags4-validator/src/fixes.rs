@@ -1239,9 +1239,6 @@ fn row_is_clean(line: &str) -> bool {
     }
 }
 
-/// Map a common typographic Unicode character (code point > 255) to its
-/// plain-ASCII intent, or `None` for any other non-ASCII char (no
-/// unambiguous substitution — left untouched). Drives the RISKY
 /// Fold one character to ASCII for the Rule-1 [`FixKind::NormalizeTypography`]
 /// fix. `None` for characters already ASCII (nothing to do). Otherwise
 /// `deunicode` picks a sensible ASCII equivalent for a *real* character —
@@ -1819,6 +1816,7 @@ mod tests {
             PadShortRow,
             QuoteUnquotedRow,
             TrimAbbreviation,
+            RecodeAbbreviation,
             RemoveDuplicateRow,
         ] {
             let wire = serde_json::to_value(k).expect("serialises");
