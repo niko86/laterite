@@ -297,6 +297,44 @@ def test_coerce_keeps_the_column_numeric_and_the_text_value_as_written(tmp_path)
     assert b'"DATA","BH03","about 9"' in merged.save(tmp_path / "o.ags").read_bytes()
 
 
+def _rule8(doc) -> list[str]:
+    found = laterite.validate(doc).findings
+    return found.filter(found["rule"] == "AGS Format Rule 8")["desc"].to_list()
+
+
+def test_coerce_writes_a_number_it_cannot_pad_exactly_as_written():
+    """A kept value used to be shortened by the write that followed the merge
+    (`8.555` came out `8.55`), straight after the warning said it was kept (#1278)."""
+    too_precise = _AS_TEXT.replace("about 9", "8.555")
+    res = laterite.merge(_TYPED, too_precise, on_type_clash="coerce")
+
+    assert _loca_rows(res.text) == [
+        ["BH01", "12.50"],
+        ["BH02", "8.50"],  # merge padded it, and it is still written padded
+        ["BH03", "8.555"],  # merge kept it, and nothing after merge rounds it
+    ]
+    kept = [w for w in res.warnings if w["kind"] == "coerce_value_kept_verbatim"]
+    assert len(kept) == 1, res.warnings
+    assert kept[0]["message"].startswith("1 value(s) in LOCA.LOCA_FDEP")
+    assert "emit step" not in kept[0]["message"]
+
+    (reported,) = _rule8(res.bytes)
+    assert "8.555" in reported
+
+
+def test_promote_writes_a_number_it_cannot_pad_exactly_as_written():
+    invalid_at_source = _DP2.replace('"BH01","10.00"', '"BH01","10.0000012"')
+    res = laterite.merge(invalid_at_source, _DP5, on_type_clash="promote")
+
+    assert '"TYPE","ID","5DP"' in res.text
+    assert _loca_rows(res.text) == [["BH01", "10.0000012"], ["BH02", "20.12345"]]
+    kept = [w for w in res.warnings if w["kind"] == "promote_value_kept_verbatim"]
+    assert len(kept) == 1, res.warnings
+
+    (reported,) = _rule8(res.bytes)
+    assert "10.0000012" in reported
+
+
 def test_round_takes_the_coarsest_precision_half_away_from_zero():
     fine = _UNIT_M.replace(
         '"DATA","BH01","10.00"', '"DATA","BH01","12.55"\r\n"DATA","BH02","-12.55"'

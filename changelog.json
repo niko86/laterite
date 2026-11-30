@@ -63,6 +63,10 @@
         "breaking": true
       },
       {
+        "text": "**Breaking:** `merge` writes a value it could not pad exactly as written. Under `on_type_clash=\"promote\"` or `\"coerce\"`, a number with more decimal places than the merged column is counted in `promote_value_kept_verbatim` or `coerce_value_kept_verbatim`, and the warning says it was kept and that Rule 8 reports it. The file said otherwise: the write that follows the merge shortened the value, so `8.555` in a `2DP` column came out `8.55` and `10.0000012` in a `5DP` column came out `10.00000`. The value is now written as it was, on every surface, so a merged file can carry a Rule 8 error where the value used to be shortened. That is what the warning always said. Correct the value where it was written, or run `fix` on the merged file, which shortens it as the merge used to. The same holds for a value `round` could not round, such as `1e3` (`round_value_kept_verbatim`). Text such as `about 9` was already kept. Values `merge` did pad are still written padded, everything else the write repairs is still repaired, and a merge that keeps no value writes the same bytes as before. The `coerce_value_kept_verbatim` message no longer ends \"unless the emit step repairs them\". The Rust engine gains `laterite_ags4_emit::emit_ags4_keeping` and `KeptCells` for this; `emit_ags4` and `EmitOpts` are unchanged (#1278).",
+        "breaking": true
+      },
+      {
         "text": "**`merge`'s `type_promoted` and `type_widened` messages name the column.** `lat merge` prints a warning as its kind and message, so these two said a type had changed without saying where. The message now includes the group and heading, as `LOCA.LOCA_FDEP`. The `group` and `heading` fields are unchanged; code that compares the whole message text will see the difference."
       },
       {

@@ -144,7 +144,8 @@ text unless you asked for `widen`.
 **`promote` never rounds and never demotes.** It only ever _appends zeros_, so no
 digit you wrote is ever changed. That also makes the result independent of
 argument order (unlike a KEY conflict, where the later file deliberately wins). A
-value it cannot pad losslessly is kept verbatim and warned about, never rounded.
+value it cannot pad losslessly is kept verbatim and warned about, never rounded,
+and validating the merged file reports it under Rule 8.
 
 **It is deliberately limited to `nDP`.** Significant figures (`3SF`) and scientific
 notation (`2SCI`) are never padded, because decimal places are a formatting
@@ -156,7 +157,9 @@ and holds `12.50`, and another types it `X` and holds `8.5` and `about 9`. The
 merged column is `2DP` with `12.50`, `8.50` and `about 9`. The text value is kept
 exactly as written, one warning for the column says how many such values there
 are, and validating the merged file reports it under Rule 8. Read as a table, the
-column is a number with an empty cell where the text was. When the typed files
+column is a number with an empty cell where the text was. A number with more
+decimal places than the column is kept the same way: `8.555` stays `8.555` under
+`2DP`, counted in the same warning and reported under Rule 8. When the typed files
 cannot be joined by `promote` (`2DP` and `3SF` beside an `X`), `coerce` stops.
 
 **`widen` adds the `TYPE` row it needs.** A column widened to `U` may use a type
@@ -185,7 +188,8 @@ heading, and its `kind` says what became of the column:
 
 A value a rewrite could not apply to is counted in a second warning for the
 column: `promote_value_kept_verbatim`, `coerce_value_kept_verbatim` or
-`round_value_kept_verbatim`.
+`round_value_kept_verbatim`. Each such value is written to the merged file exactly
+as it was, and nothing repairs it afterwards.
 
 Rounding is not a row revision. In a rounded column a revision means a later file
 changed the rounded value; the rounding itself is reported by `type_rounded`.

@@ -2287,6 +2287,7 @@ dependencies = [
  "laterite-ags4-parse",
  "laterite-ags4-reference",
  "laterite-ags4-types",
+ "laterite-ags4-validator",
  "proptest",
  "serde",
  "serde_json",

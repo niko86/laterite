@@ -62,6 +62,9 @@ serde_json = "1"
 # must collapse via TYPED matching, not report spurious revisions). DEV-ONLY —
 # proptest's rand pull never reaches the crate's runtime dep-graph.
 proptest = "1"
+# The rule engine, to name WHICH rule reports a value merge kept as written
+# (#1278). Already in the graph through emit, so this adds nothing to build.
+laterite-ags4-validator = { workspace = true }
 
 [lints]
 workspace = true

@@ -187,6 +187,24 @@ impl core::marker::Unpin for laterite_ags4_emit::GroupInput
 impl core::marker::UnsafeUnpin for laterite_ags4_emit::GroupInput
 impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_emit::GroupInput
 impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_emit::GroupInput
+pub struct laterite_ags4_emit::KeptCells(_)
+impl laterite_ags4_emit::KeptCells
+pub fn laterite_ags4_emit::KeptCells::insert(&mut self, &str, &str, &str)
+pub fn laterite_ags4_emit::KeptCells::is_empty(&self) -> bool
+pub fn laterite_ags4_emit::KeptCells::new() -> Self
+impl core::clone::Clone for laterite_ags4_emit::KeptCells
+pub fn laterite_ags4_emit::KeptCells::clone(&self) -> Self
+impl core::default::Default for laterite_ags4_emit::KeptCells
+pub fn laterite_ags4_emit::KeptCells::default() -> Self
+impl core::fmt::Debug for laterite_ags4_emit::KeptCells
+pub fn laterite_ags4_emit::KeptCells::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for laterite_ags4_emit::KeptCells
+impl core::marker::Send for laterite_ags4_emit::KeptCells
+impl core::marker::Sync for laterite_ags4_emit::KeptCells
+impl core::marker::Unpin for laterite_ags4_emit::KeptCells
+impl core::marker::UnsafeUnpin for laterite_ags4_emit::KeptCells
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_emit::KeptCells
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_emit::KeptCells
 pub struct laterite_ags4_emit::MatrixStream<W: core::io::write::Write>
 impl<W: core::io::write::Write> laterite_ags4_emit::MatrixStream<W>
 pub fn laterite_ags4_emit::MatrixStream<W>::finish(self) -> core::result::Result<W, laterite_ags4_emit::EmitError>
@@ -250,6 +268,7 @@ pub fn laterite_ags4_emit::canonical_matrix_blocks(&laterite_ags4_parse::ParsedF
 pub fn laterite_ags4_emit::emit_ags4(&[laterite_ags4_emit::GroupInput], &laterite_ags4_emit::EmitOpts) -> core::result::Result<laterite_ags4_emit::EmitResult, laterite_ags4_emit::EmitError>
 pub fn laterite_ags4_emit::emit_ags4_from_arrow(alloc::vec::Vec<laterite_ags4_emit::ArrowGroup>, &laterite_ags4_emit::EmitOpts) -> core::result::Result<laterite_ags4_emit::EmitResult, laterite_ags4_emit::EmitError>
 pub fn laterite_ags4_emit::emit_ags4_from_arrow_unchecked(alloc::vec::Vec<laterite_ags4_emit::ArrowGroup>, laterite_ags4_reference::dict::dict_data::DictVersion) -> core::result::Result<alloc::vec::Vec<u8>, laterite_ags4_emit::EmitError>
+pub fn laterite_ags4_emit::emit_ags4_keeping(&[laterite_ags4_emit::GroupInput], &laterite_ags4_emit::EmitOpts, &laterite_ags4_emit::KeptCells) -> core::result::Result<laterite_ags4_emit::EmitResult, laterite_ags4_emit::EmitError>
 pub fn laterite_ags4_emit::emit_ags4_owned(alloc::vec::Vec<laterite_ags4_emit::GroupInput>, &laterite_ags4_emit::EmitOpts) -> core::result::Result<laterite_ags4_emit::EmitResult, laterite_ags4_emit::EmitError>
 pub fn laterite_ags4_emit::emit_ags4_unchecked(alloc::vec::Vec<laterite_ags4_emit::GroupInput>, laterite_ags4_reference::dict::dict_data::DictVersion) -> core::result::Result<alloc::vec::Vec<u8>, laterite_ags4_emit::EmitError>
 pub fn laterite_ags4_emit::write_ags4<W: core::io::write::Write>(&mut W, &[laterite_ags4_emit::EmitGroup<'_>]) -> core::result::Result<(), laterite_ags4_emit::EmitError>

@@ -3783,10 +3783,12 @@ def merge(
       ``nDP`` family: it takes the greatest precision (``2DP`` + ``5DP`` → ``5DP``)
       and zero-pads the coarser file's values (``10.00`` → ``10.00000``), so the
       merged file satisfies Rule 8. No digit is ever changed, and a value it
-      cannot pad losslessly is kept verbatim and warned about.
+      cannot pad losslessly is kept as written and warned about; Rule 8
+      reports it on the merged file.
     * ``"coerce"`` does the same, and a column one file declared ``X`` joins the
       typed column (``2DP`` + ``X`` → ``2DP``). Numeric values are zero-padded,
-      never rounded. A value that is not a number is kept as written and
+      never rounded. A value that cannot be padded (it is not a number, or
+      has more decimal places than the column) is kept as written and
       counted in one warning for the column; Rule 8 then reports it on the
       merged file.
     * ``"widen"`` always finishes, going up only as far as needed: ``U`` when

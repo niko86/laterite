@@ -87,6 +87,15 @@ is not new code — it is the validator's shipped `compute_fixes`/`apply_fixes`,
 same pair behind the web app's "fix all safe" button, so a fix means the same
 thing wherever it is applied.
 
+One caller narrows `AutoFix`: `emit_ags4_keeping` takes a `KeptCells` set, each
+entry a group, heading and cell text, and prices no repair for a cell it names
+(#1278). The cell's finding is still returned and every other repair still
+runs. It exists for [[laterite-ags4-merge]], which reports a value it could not
+pad as kept and must not have the emit it ends in shorten that value. A cell is
+named by text because emit reorders columns and may sort rows, so a position
+the caller computed does not survive. `emit_ags4` is the same call with an
+empty set.
+
 ## Inputs / outputs
 
 In, via two doors that join at the formatted group ([[dec-emit-cell-representation]]):

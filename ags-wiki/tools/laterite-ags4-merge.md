@@ -74,7 +74,10 @@ from [[laterite-ags4-reference]]). Out: a `MergeResult` (merged bytes +
 `MergeWarning`s + `RevisionNote`s) or a `MergeError`. The merged bytes are written
 through [[laterite-ags4-emit]], whose default `EmitMode::AutoFix` repairs
 Rule-8-invalid cells exactly as it does for every other writer — that is emit's
-contract, not merge's.
+contract, not merge's. The one exception is a value a `*_value_kept_verbatim`
+warning reports as kept: merge names those cells to emit (`emit_ags4_keeping`),
+which leaves them exactly as written, so Rule 8 reports them on the merged file
+as the warning says (#1278).
 
 ## Where it lives
 
