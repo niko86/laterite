@@ -17,6 +17,9 @@
       },
       {
         "text": "**`merge` warns when a typed column becomes `X` because another file declared it `X`.** Under `on_type_clash=\"promote\"` or `\"widen\"`, a heading one file typed `2DP` and another typed `X` merged to `X` and the result said nothing, so a caller who asked for `promote` and saw no type warning could wrongly assume every numeric column survived. The result now carries one `type_absorbed_by_x` warning per such heading, naming the group, the heading and the types. The merged file is unchanged, and `type_promoted` and `type_widened` mean what they did. If your code matches on warning kinds or asserts that `warnings` is empty, it will see the new one, on every surface including `lat merge --json`."
+      },
+      {
+        "text": "**Python `read(..., u=\"numeric\")` reads `TYPE U` columns as numbers.** A `U` column is always numeric, but it was only ever read as text, so depths and coordinates declared `U` sorted as text and a comparison such as `WHERE LOCA_FDEP > 10` failed in `.sql()`. The new option casts every column the file declares `U` to `Float64` across the handle, and a value that does not parse becomes null. It is separate from `xn=\"numeric\"` and the two are independent. The default is unchanged: `U` stays text, because `12.50` and `12.5` state different accuracy and a float cannot tell them apart. `save()` still writes each cell as the file had it. Python only for now."
       }
     ],
     "changed": [

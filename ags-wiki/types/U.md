@@ -25,8 +25,28 @@ sources: [AGS4-4.2-2025.pdf]
 ## Canonical mapping
 Maps to `CanonicalType.string` — cite `repo:packages/laterite/python/laterite/ags_types.py::canonical_type`.
 
+**Why string, when the value is always a number.** A `U` value's written form
+carries its accuracy: `12.50` and `12.5` are different statements about the same
+quantity, and a float cannot tell them apart. `U` exists for exactly the fields
+where that accuracy varies from row to row, so no fixed `nDP` could restore it on
+the way back out. Text is the only representation that loses nothing — the same
+byte-faithful reason [[XN]] stays text, though there the thing a float would lose
+is a non-numeric token rather than a trailing zero.
+
+**The opt-in.** Python `read(..., u="numeric")` gives the number instead: every
+column the *file's TYPE row* declares `U` is cast to `Float64` across the handle,
+and a value that does not parse becomes null. It is separate from `xn="numeric"`
+and independent of it. It is a read-side view only — `save()` writes each cell as
+the source had it, because write-back comes from the retained parse and never
+from the cast column. Cite `repo:packages/laterite/python/laterite/__init__.py::Ags4File._u_select`.
+Python only; the other surfaces read `U` as text (#1255).
+
 ## Validation (Rule 8)
-> [!quote] Variable-format value — Rule 8 is lenient (no fixed shape to enforce); used for differing-accuracy fields (e.g. ELRG_RVAL).
+> [!quote] Variable-format value — Rule 8 enforces no fixed shape (no decimal-place or significant-figure count), but the value must still parse as a number: a non-empty `U` cell that does not is a Rule 8 error. Used for differing-accuracy fields (e.g. ELRG_RVAL).
+
+Verified against `repo:rust-packages/laterite-ags4-validator/src/rules/typed_values.rs`
+(the `Check::U` arm: the trimmed value must parse as a float; empty cells are
+exempt, as for every type).
 
 See [[rule-08-typed-values]] · [[parity-model]].
 

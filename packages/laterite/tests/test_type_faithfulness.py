@@ -90,6 +90,11 @@ def test_read_accepts_every_xnmode(xn):
     assert isinstance(L.read(path=_CLEAN, xn=xn), L.Ags4File)
 
 
+@pytest.mark.parametrize("u", typing.get_args(L.UMode))
+def test_read_accepts_every_umode(u):
+    assert isinstance(L.read(path=_CLEAN, u=u), L.Ags4File)
+
+
 # --- unknown kwargs are rejected (the signature isn't hiding a **kwargs) ---
 
 

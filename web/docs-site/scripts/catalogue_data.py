@@ -190,13 +190,16 @@ TYPE_GLOSSARY: list[dict] = [
     {
         "key": "u",
         "codes": ["U"],
-        "title": "U: Unit",
+        "title": "U: Variable format",
         "canonical": "string",
-        "ags": "Unit (text)",
-        "detail": "A unit string. Read as text. Note: `U` is used by headings in "
-        "the dictionary but is not itself defined in the standard "
-        "`TYPE` group; treat it as a free unit label.",
-        "example": "`mm`, `%`",
+        "ags": "Value with a variable format",
+        "detail": "A number written to whatever accuracy the measurement had, "
+        "so the same heading may hold `12.5` and `12.50`. Read as a string "
+        "by default, because the written form states the accuracy and a "
+        'float cannot keep it. The opt-in `u="numeric"` read knob gives '
+        "floats instead. The validator requires the value to parse as a "
+        "number.",
+        "example": "`12.5`, `12.50`, `0.003`",
     },
     {
         "key": "t",

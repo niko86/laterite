@@ -604,7 +604,7 @@ _Notes:_
 - _cli_: **by-design.** `read_typed` hands back an in-process object model, and a CLI has no process to hold the graph in. The surface promise is the reason: the CLI is a file tool — path in, file out, no in-memory objects, no caller-supplied data structures.
 - _browser_: **by-design.** The typed-graph object model is a Python-only surface; every other cell on this row is absent for the same reason. The browser reads to a handle, not to a graph.
 
-### read-output-view — Output-shaping of a read (xn numeric coercion).
+### read-output-view — Output-shaping of a read (xn / u numeric coercion).
 
 *Offered anywhere — in: path · out: table*
 
@@ -631,7 +631,7 @@ _Notes:_
 | browser (absent) |   |
 
 _Findings:_
-- 🟡 P3 · **python** out.table `xn-numeric-view` — read(xn=) casts XN columns to Float64 — a Python-only output-shaping view with no sibling and (unlike keys/backend) no knob-parity gate. An open port-or-document decision, so it is a P3 gap/divergence, not a settled by-design.
+- 🟡 P3 · **python** out.table `xn-numeric-view` — read(xn=) casts XN columns to Float64, and read(u=) does the same for U columns (#1245) — a Python-only output-shaping view with no sibling and (unlike keys/backend) no knob-parity gate. An open port-or-document decision, so it is a P3 gap/divergence, not a settled by-design.
 
 _Notes:_
 - _rust_: Absent. python-only (a dataframe-backend view), so the floor is empty. A Rust caller works with the engine's own types.
