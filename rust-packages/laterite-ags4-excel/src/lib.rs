@@ -39,7 +39,7 @@ use std::path::Path;
 use calamine::{Data, Reader, open_workbook_auto_from_rs};
 use rust_xlsxwriter::Workbook;
 
-use laterite_ags4_core::ags4_codec::{AgsGroup, ReadOptions, read_ags4_bytes_with};
+use laterite_ags4_core::ags4_codec::{AgsGroup, ReadOptions, read_ags4_bytes_partial};
 use laterite_ags4_core::error::CliError;
 use laterite_ags4_emit::{EmitError, EmitGroup, write_ags4};
 
@@ -91,6 +91,11 @@ pub fn ags4_to_excel_with(
 /// `ordered_keys`: if `Some`, write groups in this exact order (the caller
 /// ensures every key exists in the parsed file); if `None`, preserve the AGS4
 /// source order.
+///
+/// A group whose HEADING row repeats a name is refused
+/// ([`CliError::DuplicateHeading`]) when it is among the groups to write:
+/// named in `ordered_keys`, or any group of the file under `None`. Left out of
+/// `ordered_keys`, it does not stop the groups that were asked for.
 pub fn ags4_bytes_to_xlsx(
     input: &[u8],
     ordered_keys: Option<Vec<String>>,
@@ -104,8 +109,15 @@ pub fn ags4_bytes_to_xlsx_with(
     ordered_keys: Option<Vec<String>>,
     read_opts: ReadOptions,
 ) -> Result<(Vec<u8>, ExcelStats), CliError> {
-    let parsed = read_ags4_bytes_with(input, read_opts)?;
-    let order: Vec<String> = ordered_keys.unwrap_or_else(|| parsed.order().to_vec());
+    let read = read_ags4_bytes_partial(input, read_opts)?;
+    let order: Vec<String> = ordered_keys.unwrap_or_else(|| read.order().to_vec());
+    // A group that repeats a heading cannot be a sheet, so it refuses an export
+    // that asks for it, by name or by asking for every group. Beside groups
+    // that were asked for, it is nothing this export has to read.
+    if let Some(refusal) = order.iter().find_map(|code| read.refusal(code)) {
+        return Err(refusal);
+    }
+    let parsed = read.sound();
 
     if order.is_empty() {
         return Err(CliError::Schema(
@@ -1051,6 +1063,68 @@ mod tests {
         let stats = ags4_to_excel(&ags_in, &xlsx, Some(order)).unwrap();
         assert_eq!(stats.sheets_written, 1); // only LOCA written
         assert!(stats.warnings.iter().any(|w| w.contains("NOPE")));
+    }
+
+    /// `SAMPLE_AGS4` with a third group whose HEADING row repeats a name.
+    fn sample_with_a_repeated_heading() -> String {
+        format!(
+            "{SAMPLE_AGS4}\r\n\"GROUP\",\"SAMP\"\r\n\
+             \"HEADING\",\"SAMP_ID\",\"SAMP_ID\"\r\n\
+             \"UNIT\",\"\",\"\"\r\n\
+             \"TYPE\",\"ID\",\"ID\"\r\n\
+             \"DATA\",\"S1\",\"S2\"\r\n"
+        )
+    }
+
+    /// The sheet names of a workbook, in order.
+    fn sheets(xlsx: &[u8]) -> Vec<String> {
+        open_workbook_auto_from_rs(Cursor::new(xlsx))
+            .unwrap()
+            .sheet_names()
+            .clone()
+    }
+
+    #[test]
+    fn a_group_that_repeats_a_heading_stops_only_an_export_that_asks_for_it() {
+        let src = sample_with_a_repeated_heading();
+        // Named groups that read are written, and only those. The bad group
+        // used to refuse the file whichever groups were asked for.
+        let named = Some(vec!["LOCA".to_string(), "PROJ".to_string()]);
+        let (xlsx, stats) = ags4_bytes_to_xlsx(src.as_bytes(), named.clone()).unwrap();
+        assert_eq!(sheets(&xlsx), ["LOCA", "PROJ"]);
+        assert_eq!((stats.sheets_written, stats.rows_written), (2, 3));
+        assert!(stats.warnings.is_empty(), "{:?}", stats.warnings);
+        // The same workbook the groups make without the bad one beside them.
+        let (alone, _) = ags4_bytes_to_xlsx(SAMPLE_AGS4.as_bytes(), named).unwrap();
+        let cells = |xlsx: &[u8]| {
+            let mut book = open_workbook_auto_from_rs(Cursor::new(xlsx)).unwrap();
+            ["LOCA", "PROJ"].map(|sheet| {
+                book.worksheet_range(sheet)
+                    .unwrap()
+                    .rows()
+                    .map(|row| row.iter().map(cell_str).collect::<Vec<_>>())
+                    .collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(cells(&xlsx), cells(&alone));
+
+        // Asked for by name, or by asking for every group, it is refused as before.
+        for asked in [None, Some(vec!["PROJ".to_string(), "SAMP".to_string()])] {
+            let err = ags4_bytes_to_xlsx(src.as_bytes(), asked).unwrap_err();
+            let CliError::DuplicateHeading { group, heading } = err else {
+                panic!("expected DuplicateHeading, got {err:?}");
+            };
+            assert_eq!((group.as_str(), heading.as_str()), ("SAMP", "SAMP_ID"));
+        }
+
+        // Recovery writes every group, the repeat suffixed.
+        let recover = ReadOptions::from_flags(true, false);
+        let (xlsx, _) = ags4_bytes_to_xlsx_with(src.as_bytes(), None, recover).unwrap();
+        assert_eq!(sheets(&xlsx), ["PROJ", "LOCA", "SAMP"]);
+        let mut book = open_workbook_auto_from_rs(Cursor::new(&xlsx[..])).unwrap();
+        let samp = book.worksheet_range("SAMP").unwrap();
+        let head: Vec<String> = samp.rows().next().unwrap().iter().map(cell_str).collect();
+        assert_eq!(head, ["HEADING", "SAMP_ID", "SAMP_ID__2"]);
     }
 
     #[test]

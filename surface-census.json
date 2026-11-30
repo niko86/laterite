@@ -127,6 +127,7 @@
           "--export": false,
           "--import": false,
           "--no-format-numeric": false,
+          "--recover-duplicate-headings": false,
           "<input>": true,
           "<output>": true
         }
@@ -228,6 +229,7 @@
           "--export": false,
           "--import": false,
           "--no-format-numeric": false,
+          "--recover-duplicate-headings": false,
           "<input>": true,
           "<output>": true
         },
@@ -415,6 +417,7 @@
           "--export": false,
           "--import": false,
           "--no-format-numeric": false,
+          "--recover-duplicate-headings": false,
           "<input>": true,
           "<output>": true
         },

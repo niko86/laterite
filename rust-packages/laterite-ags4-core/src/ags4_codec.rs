@@ -445,6 +445,118 @@ pub fn read_ags4_bytes_with(bytes: &[u8], read_opts: ReadOptions) -> Result<Pars
     }
 }
 
+/// The first heading a HEADING row names a second time, or `None` when every
+/// name is its own (AGS4 Rule 7).
+///
+/// The one test of "this group cannot be a table": two columns would share a
+/// name. The readers here ask it, and a surface holding only a group's
+/// heading list can ask it too, so no two of them can disagree about which
+/// groups are refused. Names are compared as given; trim them first, as the
+/// readers do.
+#[must_use]
+pub fn repeated_heading<S: AsRef<str>>(headings: &[S]) -> Option<&str> {
+    let mut seen: std::collections::HashSet<&str> =
+        std::collections::HashSet::with_capacity(headings.len());
+    headings
+        .iter()
+        .map(AsRef::as_ref)
+        .find(|heading| !seen.insert(heading))
+}
+
+/// A file read group by group: the groups that can be tables, and beside them
+/// the ones that cannot because their HEADING row repeats a name.
+///
+/// [`read_ags4_bytes_with`] refuses the whole file on the first such group,
+/// which is right for a caller that wants every group and wrong for one that
+/// asked for another group: one bad HEADING row then hides data that reads
+/// perfectly well. Made by [`read_ags4_partial`] / [`read_ags4_bytes_partial`].
+#[derive(Debug, Clone)]
+pub struct PartialAgs4 {
+    sound: ParsedAgs4,
+    order: Vec<String>,
+    refused: Vec<(String, String)>,
+}
+
+impl PartialAgs4 {
+    /// Every group code in file order, the refused ones included: the file
+    /// does hold them.
+    #[must_use]
+    pub fn order(&self) -> &[String] {
+        &self.order
+    }
+
+    /// The groups that can be tables. Its `order` leaves the refused out.
+    #[must_use]
+    pub fn sound(&self) -> &ParsedAgs4 {
+        &self.sound
+    }
+
+    /// Why `code` was set aside, as the error a whole-file read gives for it,
+    /// or `None` for a group that reads (or is not in the file).
+    #[must_use]
+    pub fn refusal(&self, code: &str) -> Option<CliError> {
+        self.refused
+            .iter()
+            .find(|(group, _)| group == code)
+            .map(|(group, heading)| CliError::DuplicateHeading {
+                group: group.clone(),
+                heading: heading.clone(),
+            })
+    }
+
+    /// The refused groups in file order, each with the heading it repeats.
+    pub fn refused(&self) -> impl Iterator<Item = (&str, &str)> + '_ {
+        self.refused
+            .iter()
+            .map(|(group, heading)| (group.as_str(), heading.as_str()))
+    }
+
+    /// The file as a whole-file read gives it: every group, or the refusal of
+    /// the first that cannot be a table.
+    pub fn into_whole(self) -> Result<ParsedAgs4, CliError> {
+        match self.refused.into_iter().next() {
+            Some((group, heading)) => Err(CliError::DuplicateHeading { group, heading }),
+            None => Ok(self.sound),
+        }
+    }
+}
+
+/// [`read_ags4_with`], setting a group that repeats a heading aside instead of
+/// refusing the file for it. See [`PartialAgs4`].
+pub fn read_ags4_partial(path: &Path, opts: ReadOptions) -> Result<PartialAgs4, CliError> {
+    let bytes =
+        std::fs::read(path).map_err(|e| CliError::Schema(format!("open AGS4 file: {e}")))?;
+    read_ags4_bytes_partial(&bytes, opts)
+}
+
+/// [`read_ags4_bytes_with`], setting a group that repeats a heading aside
+/// instead of refusing the file for it. Every other refusal is the whole-file
+/// read's, and so is every group of a file that repeats none.
+///
+/// A group set aside is not examined further: its rows are never bound to
+/// headings, so [`ReadOptions::excess_fields`] has nothing to say about them.
+pub fn read_ags4_bytes_partial(
+    bytes: &[u8],
+    read_opts: ReadOptions,
+) -> Result<PartialAgs4, CliError> {
+    let opts = ParseOptions {
+        strict_structure: true,
+        ..ParseOptions::lean()
+    };
+    match parse_bytes_opts(bytes, opts) {
+        Ok(parsed) => project(parsed, read_opts, true),
+        Err(ParseError::NotAgs4(_)) => Ok(PartialAgs4 {
+            sound: ParsedAgs4 {
+                groups: HashMap::new(),
+                order: Vec::new(),
+            },
+            order: Vec::new(),
+            refused: Vec::new(),
+        }),
+        Err(e) => Err(map_parse_err(e)),
+    }
+}
+
 /// Resolve a group's heading list against [`DuplicateHeadings`].
 ///
 /// Returns the names to key rows by. Under `Error` a repeat is a hard stop;
@@ -461,6 +573,15 @@ fn resolve_headings(
     headings: Vec<String>,
     policy: DuplicateHeadings,
 ) -> Result<Vec<String>, CliError> {
+    if policy == DuplicateHeadings::Error {
+        return match repeated_heading(&headings) {
+            Some(heading) => Err(CliError::DuplicateHeading {
+                group: code.to_string(),
+                heading: heading.to_string(),
+            }),
+            None => Ok(headings),
+        };
+    }
     let mut seen: HashMap<String, usize> = HashMap::with_capacity(headings.len());
     let mut out: Vec<String> = Vec::with_capacity(headings.len());
     for h in headings {
@@ -470,26 +591,13 @@ fn resolve_headings(
             out.push(h);
             continue;
         }
-        match policy {
-            DuplicateHeadings::Error => {
-                return Err(CliError::DuplicateHeading {
-                    group: code.to_string(),
-                    heading: h,
-                });
-            }
-            DuplicateHeadings::Recover => out.push(format!("{h}__{n}")),
-        }
+        out.push(format!("{h}__{n}"));
     }
-    if policy == DuplicateHeadings::Recover {
-        let mut check: std::collections::HashSet<&str> = std::collections::HashSet::new();
-        for h in &out {
-            if !check.insert(h.as_str()) {
-                return Err(CliError::DuplicateHeading {
-                    group: code.to_string(),
-                    heading: h.clone(),
-                });
-            }
-        }
+    if let Some(heading) = repeated_heading(&out) {
+        return Err(CliError::DuplicateHeading {
+            group: code.to_string(),
+            heading: heading.to_string(),
+        });
     }
     Ok(out)
 }
@@ -511,7 +619,10 @@ fn resolve_headings(
 /// at read time, never deferred to first access. Under `Truncate` the
 /// excess simply never projects: every accessor is heading-count wide, so
 /// truncation is a property of the projection now, not an edit.
-fn from_shared(pf: ParsedFile, read_opts: ReadOptions) -> Result<ParsedAgs4, CliError> {
+///
+/// `partial` sets a group whose headings cannot be resolved aside, for
+/// [`PartialAgs4`], where the whole-file read stops at it.
+fn project(pf: ParsedFile, read_opts: ReadOptions, partial: bool) -> Result<PartialAgs4, CliError> {
     // Taken BY VALUE: each group's descriptor rows are moved (not cloned)
     // into the resolved metadata, and the group's span structure moves whole
     // into the group it backs.
@@ -522,9 +633,13 @@ fn from_shared(pf: ParsedFile, read_opts: ReadOptions) -> Result<ParsedAgs4, Cli
     } = pf;
     let mut groups: HashMap<String, AgsGroup> = HashMap::with_capacity(group_order.len());
     let mut order: Vec<String> = Vec::with_capacity(group_order.len());
+    let mut every: Vec<String> = Vec::new();
+    let mut refused: Vec<(String, String)> = Vec::new();
     for raw_code in &group_order {
         let code = raw_code.trim().to_string();
-        if groups.contains_key(&code) {
+        // A refused code counts as seen: a later group of the same code must
+        // not stand in for the one set aside.
+        if groups.contains_key(&code) || refused.iter().any(|(group, _)| *group == code) {
             continue; // first-seen wins on the trimmed code (csv-reader parity)
         }
         let Some(mut pg) = pgroups.remove(raw_code) else {
@@ -538,7 +653,18 @@ fn from_shared(pf: ParsedFile, read_opts: ReadOptions) -> Result<ParsedAgs4, Cli
             .collect();
         // Resolve BEFORE the UNIT/TYPE pad below, so those still align with the
         // heading count — `Recover` renames headings, it never adds or drops one.
-        let headings = resolve_headings(&code, headings, read_opts.duplicate_headings)?;
+        let headings = match resolve_headings(&code, headings, read_opts.duplicate_headings) {
+            Ok(headings) => headings,
+            Err(CliError::DuplicateHeading { group, heading }) if partial => {
+                every.push(code);
+                refused.push((group, heading));
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        if partial {
+            every.push(code.clone());
+        }
         // Pad/truncate to the heading count — but ONLY when the row was actually
         // present (the csv reader resized inside its UNIT/TYPE arm; a group with
         // no UNIT row kept an empty vec, never padded). `unit_line`/`type_line`
@@ -585,7 +711,17 @@ fn from_shared(pf: ParsedFile, read_opts: ReadOptions) -> Result<ParsedAgs4, Cli
             },
         );
     }
-    Ok(ParsedAgs4 { groups, order })
+    Ok(PartialAgs4 {
+        sound: ParsedAgs4 { groups, order },
+        order: every,
+        refused,
+    })
+}
+
+/// The whole-file projection: [`project`] with nothing set aside, so the first
+/// group whose headings cannot be resolved is the read's error.
+fn from_shared(pf: ParsedFile, read_opts: ReadOptions) -> Result<ParsedAgs4, CliError> {
+    project(pf, read_opts, false).map(|whole| whole.sound)
 }
 
 /// Trim a value WITHOUT reallocating it. `s.trim().to_string()` allocates even
@@ -805,6 +941,102 @@ mod tests {
             strict.get("LOCA").unwrap().headings,
             recover.get("LOCA").unwrap().headings
         );
+    }
+
+    /// A sound group either side of one that repeats a heading, and a second
+    /// group whose code trims to `LOCA`, which would read if it were allowed
+    /// to stand in.
+    const SOUND_AROUND_DUP: &[u8] = b"\"GROUP\",\"PROJ\"\n\
+\"HEADING\",\"PROJ_ID\"\n\
+\"DATA\",\"P1\"\n\
+\"GROUP\",\"LOCA\"\n\
+\"HEADING\",\"LOCA_ID\",\"LOCA_ID\"\n\
+\"DATA\",\"FIRST\",\"SECOND\",\"unbound\"\n\
+\"GROUP\",\"SAMP\"\n\
+\"HEADING\",\"SAMP_ID\"\n\
+\"DATA\",\"S1\"\n\
+\"GROUP\",\" LOCA\"\n\
+\"HEADING\",\"LOCA_ID\"\n\
+\"DATA\",\"LATER\"\n";
+
+    #[test]
+    fn repeated_heading_names_the_first_name_given_twice() {
+        assert_eq!(repeated_heading(&["A", "B", "C"]), None);
+        assert_eq!(repeated_heading::<&str>(&[]), None);
+        // B is the first to come round again, though A is the first repeated name.
+        assert_eq!(repeated_heading(&["A", "B", "B", "A"]), Some("B"));
+        assert_eq!(
+            repeated_heading(&["A".to_string(), "A".to_string()]),
+            Some("A")
+        );
+    }
+
+    #[test]
+    fn a_partial_read_sets_the_group_aside_and_reads_the_rest() {
+        let read = read_ags4_bytes_partial(SOUND_AROUND_DUP, ReadOptions::default())
+            .expect("the file reads");
+        // The file holds LOCA, so the listing does; first-seen, once.
+        assert_eq!(read.order(), ["PROJ", "LOCA", "SAMP"]);
+        assert_eq!(read.sound().order(), ["PROJ", "SAMP"]);
+        assert_eq!(
+            read.sound().get("SAMP").unwrap().cell_named(0, "SAMP_ID"),
+            Some("S1")
+        );
+        // Not replaced by the later LOCA, and not examined for its long row.
+        assert!(read.sound().get("LOCA").is_none());
+        assert_eq!(read.refused().collect::<Vec<_>>(), [("LOCA", "LOCA_ID")]);
+        assert!(read.refusal("PROJ").is_none());
+        assert!(read.refusal("NOPE").is_none());
+        let Some(CliError::DuplicateHeading { group, heading }) = read.refusal("LOCA") else {
+            panic!("expected LOCA's refusal");
+        };
+        assert_eq!((group.as_str(), heading.as_str()), ("LOCA", "LOCA_ID"));
+        // Asked for whole, it is the whole-file read's refusal.
+        let whole = read.into_whole().unwrap_err();
+        assert_eq!(
+            whole.to_string(),
+            read_ags4_bytes(SOUND_AROUND_DUP).unwrap_err().to_string()
+        );
+    }
+
+    #[test]
+    fn a_partial_read_of_a_sound_file_is_the_whole_read() {
+        let partial =
+            read_ags4_bytes_partial(FIXTURE.as_bytes(), ReadOptions::default()).expect("reads");
+        let whole = read_ags4_bytes(FIXTURE.as_bytes()).expect("reads");
+        assert_eq!(partial.order(), whole.order());
+        assert_eq!(partial.refused().count(), 0);
+        let partial = partial.into_whole().expect("nothing refused");
+        assert_eq!(partial.order(), whole.order());
+        for code in whole.order() {
+            let (a, b) = (partial.get(code).unwrap(), whole.get(code).unwrap());
+            assert_eq!(a.headings(), b.headings());
+            assert_eq!(a.units(), b.units());
+            assert_eq!(a.types(), b.types());
+            let rows = |g: &AgsGroup| (0..g.n_rows()).map(|i| g.padded_row(i)).collect::<Vec<_>>();
+            assert_eq!(rows(a), rows(b));
+        }
+    }
+
+    #[test]
+    fn a_partial_read_keeps_the_readers_other_refusals_and_its_recovery() {
+        // A long row in a group that reads is still the whole file's refusal.
+        let err = read_ags4_bytes_partial(EXCESS_FIELDS, ReadOptions::default()).unwrap_err();
+        assert!(matches!(err, CliError::ExcessFields { .. }), "{err:?}");
+        // Recovery renames the repeat, so nothing is set aside, and LOCA's
+        // long row is then the reader's to refuse.
+        let recover = ReadOptions::from_flags(true, false);
+        let err = read_ags4_bytes_partial(SOUND_AROUND_DUP, recover).unwrap_err();
+        assert!(matches!(err, CliError::ExcessFields { .. }), "{err:?}");
+        let read = read_ags4_bytes_partial(DUP_HEADING, recover).expect("recovers");
+        assert_eq!(read.refused().count(), 0);
+        assert_eq!(
+            read.sound().get("LOCA").unwrap().headings(),
+            ["LOCA_ID", "LOCA_GL", "LOCA_ID__2"]
+        );
+        // No GROUP rows is an empty read here too.
+        let empty = read_ags4_bytes_partial(b"", ReadOptions::default()).expect("empty");
+        assert!(empty.order().is_empty() && empty.sound().order().is_empty());
     }
 
     /// The #776 fixture. `PROJ_CLNT` was `"Acme, Bloggs and Co"` and lost its

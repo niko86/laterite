@@ -4,7 +4,7 @@
 
 use std::process::exit;
 
-use laterite_ags4_core::ags4_codec::{AgsGroup, ReadOptions, read_ags4_with};
+use laterite_ags4_core::ags4_codec::{AgsGroup, ReadOptions, read_ags4_partial};
 use laterite_ags4_core::read_render;
 use laterite_cliutil::{colour_enabled, styled_table, write_atomic};
 
@@ -20,7 +20,9 @@ pub fn run(args: &ReadArgs, json: bool) -> ! {
     }
     let read_opts =
         ReadOptions::from_flags(args.recover_duplicate_headings, args.truncate_excess_fields);
-    let parsed = match read_ags4_with(path, read_opts) {
+    // Group by group: a group that repeats a heading is refused when it is the
+    // one asked for, and is no reason to refuse the listing or another group.
+    let read = match read_ags4_partial(path, read_opts) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("error: {e}");
@@ -29,15 +31,20 @@ pub fn run(args: &ReadArgs, json: bool) -> ! {
     };
 
     let body = match args.group.as_deref() {
-        None => list_groups(parsed.order(), json),
+        None => list_groups(read.order(), json),
         Some(code) => {
-            if let Some(group) = parsed.get(code) {
+            if let Some((group, heading)) = read.refused().find(|(group, _)| *group == code) {
+                eprintln!("error: {}", repeated_heading_refusal(group, heading));
+                // The class the read codec gives a duplicate heading.
+                exit(6);
+            }
+            if let Some(group) = read.sound().get(code) {
                 render_group(group, json, args.csv)
             } else {
-                let present = if parsed.order().is_empty() {
+                let present = if read.order().is_empty() {
                     "none".to_string()
                 } else {
-                    parsed.order().join(", ")
+                    read.order().join(", ")
                 };
                 eprintln!(
                     "error: group {code:?} not found in {} (present: {present})",
@@ -58,6 +65,20 @@ pub fn run(args: &ReadArgs, json: bool) -> ! {
         print!("{body}");
     }
     exit(0);
+}
+
+/// Why a group that repeats a heading is not printed, in the libraries' words
+/// for it but for what follows: the two things this launcher offers. The
+/// wheel's and the Node launcher's `lat read` print the same sentence, held
+/// equal by `tools/xcheck/check_cli_content.py`.
+fn repeated_heading_refusal(group: &str, heading: &str) -> String {
+    format!(
+        "group '{group}' repeats the heading '{heading}' (AGS4 Rule 7), so it \
+         cannot be read as a table: two columns would share one name. `lat fix \
+         --risky` renames the repeat, and --recover-duplicate-headings reads the \
+         group with the repeat suffixed __2; the other groups in this file read \
+         as usual."
+    )
 }
 
 /// No group named → the file's group codes in source order (one per line, or a

@@ -38,6 +38,12 @@
       },
       {
         "text": "**The docs list the known differences between surfaces.** A new reference page names the few places where the three `lat` programs, or Python and Node, still answer differently: how an unknown flag or a missing operand is worded, which of two mistakes is reported, the reason text for a certificate that cannot be read, and the result of several SQL statements in one `sql()` call. Each has an example and what to do instead (#1296)."
+      },
+      {
+        "text": "**`lat excel` takes `--recover-duplicate-headings`.** Exporting a file with a group whose HEADING row names one heading twice was refused in words that pointed at a recovery mode, and `lat excel` had no flag for one. It now has `lat read`'s flag, with the same meaning: the workbook is written with each repeat suffixed, `LOCA_ID__2`, as the browser's `ags4_to_xlsx()` already wrote it. The flag is on the Rust binary, the wheel's `lat` and the Node `lat`, and the three write the same workbook. It recovers the data and does not repair the file; `lat fix --risky` does that. Without the flag the export is still refused, exit 6, and all three now say so in one message that names the group, the heading, `lat fix --risky` and the flag. The CLI guide lists the flag under `read` as well, where it was missing. Python `to_excel()` and Node `toExcel()` have no such option (#1296)."
+      },
+      {
+        "text": "**`laterite-ags4-core` can read a file group by group.** `read_ags4_partial` and `read_ags4_bytes_partial` return a `PartialAgs4`: the groups that can be tables, and beside them each group set aside because its HEADING row repeats a name, with the heading. `repeated_heading` is the test both readers use. The whole-file readers (`read_ags4`, `read_ags4_with` and the bytes pair) refuse such a file as before. In `laterite-ags4-excel`, the export functions now refuse a repeated heading only in a group they are writing: one named in `ordered_keys`, or any group when it is `None` (#1296)."
       }
     ],
     "changed": [
@@ -62,7 +68,7 @@
         "breaking": true
       },
       {
-        "text": "**Breaking:** Excel export refuses a file with a repeated heading in the same words as the table accessors. `to_excel()` in Python and `toExcel()` in Node, on a handle or as the free function, already refused such a file, but as a `RuntimeError` (Python) or a plain `Error` (Node) in the read codec's words, which pointed at a recovery mode neither function offers. Both now raise the `Ags4Error` that `table()` raises for that group, with exit code 6, and nothing is written. The file is refused whichever `groups` are asked for. The browser's `ags4_to_xlsx()` words its refusal as `rows_json()` does; passing `recover_duplicate_headings` still writes the workbook with the repeat suffixed. If your Python code catches `RuntimeError` around `to_excel()` for this case, catch `Ags4Error` instead. `lat excel` and the Rust facade are unchanged (#1286).",
+        "text": "**Breaking:** Excel export refuses a file with a repeated heading in the same words as the table accessors. `to_excel()` in Python and `toExcel()` in Node, on a handle or as the free function, already refused such a file, but as a `RuntimeError` (Python) or a plain `Error` (Node) in the read codec's words, which pointed at a recovery mode neither function offers. Both now raise the `Ags4Error` that `table()` raises for that group, with exit code 6, and nothing is written. The file is refused when the repeated group is among the groups written: one named in `groups`, or any group when `groups` is left out. A repeated group left out of `groups` does not stop the others (#1296). The browser's `ags4_to_xlsx()` words its refusal as `rows_json()` does; passing `recover_duplicate_headings` still writes the workbook with the repeat suffixed. If your Python code catches `RuntimeError` around `to_excel()` for this case, catch `Ags4Error` instead. The Rust facade is unchanged (#1286).",
         "breaking": true
       },
       {
@@ -197,6 +203,15 @@
       },
       {
         "text": "**Python `transport` refuses a `log_n` or `level` too large to convert in the same words as any other out of range.** `lock(…, log_n=256)`, `log_n=-1` and `pack(…, level=2**40)` raised `OverflowError` from the conversion, where `log_n=21` and `level=23` raise the `RuntimeError` naming the range. Every integer outside the range now raises that `RuntimeError`, in `pack`, `pack_bytes`, `lock` and `lock_bytes`, and nothing is written. A value that is not an integer is still a `TypeError` (#1296)."
+      },
+      {
+        "text": "**`lat read` reads the sound groups of a file that repeats a heading.** One group whose HEADING row names a heading twice failed every `lat read` on the file: the group listing and each other group, with exit 6, or 4 on the wheel's `lat`. `lat read file.ags` now lists every group, that one included, and `lat read file.ags PROJ` prints `PROJ`, as a table, `--csv` or `--json`. Only the group that repeats a heading is refused, with exit 6 on the Rust binary, the wheel's `lat` and the Node `lat`, in one message that names the group and the heading and points at `lat fix --risky` and `--recover-duplicate-headings`. A file with no repeated heading reads as it did (#1296)."
+      },
+      {
+        "text": "**Excel export writes the groups you ask for when another group repeats a heading.** Python `to_excel(..., groups=[...])` and Node `toExcel(..., { groups })`, on a handle or as the free function, refused the file even when `groups` left the repeated group out. They now write exactly the groups asked for. Naming the repeated group, or leaving `groups` out, raises the same `Ags4Error` as before, and nothing is written (#1296)."
+      },
+      {
+        "text": "**`lat excel` exits 3 for an input file that is not there.** The Rust binary exited 6 with `schema error: read …: No such file or directory`. It now prints `error: <path>: not found` and exits 3, whether the missing file is the `.ags` to export or the `.xlsx` to import, as the wheel's `lat` and the Node `lat` already did and as every other verb does. A script that tested for 6 here needs to test for 3 (#1296)."
       }
     ],
     "security": []

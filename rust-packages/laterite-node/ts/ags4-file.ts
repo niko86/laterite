@@ -213,10 +213,11 @@ export class Ags4File {
     return undefined;
   }
 
-  /** @internal — the refusal of the first group that cannot be a table, for a
-   * caller that reads the whole file at once (`toExcel`). */
-  _refusal(): Ags4Error | undefined {
-    for (const code of this.groups) {
+  /** @internal — the refusal of the first of `groups` that cannot be a table
+   * (every group of the file by default), for a caller that writes several
+   * groups at once (`toExcel`). A name the file does not hold is not one. */
+  _refusal(groups: string[] = this.groups): Ags4Error | undefined {
+    for (const code of groups) {
       const refusal = this.#refusal(code);
       if (refusal !== undefined) return refusal;
     }
@@ -312,8 +313,9 @@ export class Ags4File {
    * **bytes** back. Mirrors `laterite.Ags4File.to_excel()` and the free
    * {@link toExcel}. `groups` fixes the worksheet order (default source order).
    *
-   * A file holding a group that cannot be a table (see {@link table}) is not
-   * written: this throws the same `Ags4Error`, whichever groups are asked for. */
+   * A group that cannot be a table (see {@link table}) is not written: asked
+   * for, by name or by leaving `groups` out, it throws the same `Ags4Error`.
+   * Left out of `groups`, it does not stop the groups asked for. */
   toExcel(xlsxPath: string, opts?: { groups?: string[] }): ExcelStats;
   toExcel(xlsxPath?: undefined, opts?: { groups?: string[] }): Buffer;
   toExcel(

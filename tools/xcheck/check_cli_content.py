@@ -16,10 +16,14 @@ is REPORTED on every run — never silently skipped — and `--require-legs all`
 
 Scope — printed on every run, because a filter nobody can see is a blind spot
 with a green tick on it: this gate reads the human forms of `validate`,
-`diff` and `fix`, and the line a launcher refuses a flag value or notes an
-unused `--index` with. Machine forms (`--json`/`--ndjson`/`--csv`) are the byte-exact
-tier, held by `emit_cli.py` + `xcheck`; the other verbs' human facts have no
-recorded divergence and no extractor yet.
+`diff` and `fix`, the line a launcher refuses a flag value, a missing input
+or a group that repeats a heading with, and the line it notes an unused
+`--index` with. For a file holding such a group it also reads what `read`
+prints for the groups beside it and the workbook `excel
+--recover-duplicate-headings` writes. Other machine forms
+(`--json`/`--ndjson`/`--csv`) are the byte-exact tier, held by `emit_cli.py` +
+`xcheck`; the other verbs' human facts have no recorded divergence and no
+extractor yet.
 
     python tools/xcheck/check_cli_content.py [--repo-root <dir>] [--require-legs all|present]
 """
@@ -27,11 +31,14 @@ recorded divergence and no extractor yet.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import io
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -47,6 +54,9 @@ _DIFF_A = "rust-packages/laterite-ags4-xcheck/cases/inputs/diff_base.ags"
 #: (LOCA), and a whole group present on one side only (SAMP). Run reversed, the
 #: same pair exercises `groups removed`.
 _DIFF_B = "rust-packages/laterite-ags4-xcheck/cases/inputs/diff_rev_facts.ags"
+#: A sound group either side of one whose HEADING row names a heading twice:
+#: the group `read` refuses, beside the ones it must still print (#1296).
+_REPEAT = "rust-packages/laterite-ags4-xcheck/cases/inputs/repeated_heading.ags"
 
 
 # --- extractors --------------------------------------------------------------
@@ -210,8 +220,35 @@ def refusal_facts(stderr: str) -> dict:
     }
 
 
+def printed_facts(stdout: str) -> dict:
+    """What a launcher printed, whole. For the forms that are one format on
+    every launcher (the group listing, `--json`, `--csv`), where any difference
+    is a finding. An empty stdout is no fact: a run that failed prints none."""
+    return {"stdout": stdout or None}
+
+
+def workbook_facts(xlsx: bytes | None) -> dict:
+    """The sheets and cells of the workbook a launcher wrote: a digest of each
+    part under `xl/`, which is where both live. `docProps/` carries the time
+    the file was made, so it is left out. No workbook is no fact."""
+    if xlsx is None:
+        return {"parts": None}
+    with zipfile.ZipFile(io.BytesIO(xlsx)) as book:
+        return {
+            "parts": {
+                name: hashlib.sha256(book.read(name)).hexdigest()
+                for name in sorted(book.namelist())
+                if name.startswith("xl/")
+            }
+            or None
+        }
+
+
 #: Families read off stderr rather than stdout.
 STDERR_FAMILIES = frozenset({"refusal"})
+#: Families read off the file a launcher wrote, by the name the check gives it.
+#: One reader for every launcher: the file is the same format from each.
+FILE_FAMILIES = {"workbook": "out.xlsx"}
 
 _EXTRACTORS = {
     # (check, launcher family) → extractor. cli-native and cli-uvx share a
@@ -237,6 +274,11 @@ _EXTRACTORS = {
         "cli-uvx": refusal_facts,
         "cli-npx": refusal_facts,
     },
+    "printed": {
+        "cli-native": printed_facts,
+        "cli-uvx": printed_facts,
+        "cli-npx": printed_facts,
+    },
 }
 
 #: Facts a launcher's output must actually CARRY, per family. Guards the gate's
@@ -249,6 +291,8 @@ REQUIRED_FACTS = {
     "diff": ("header", "total"),
     "fix": ("applied", "kinds", "dest", "residual"),
     "refusal": ("line",),
+    "printed": ("stdout",),
+    "workbook": ("parts",),
 }
 
 #: check name → (verb argv, which extractor family). Validate runs a clean and a
@@ -296,11 +340,37 @@ CHECKS: list[tuple[str, str, list[str]]] = [
         "refusal",
         ["validate", _CLEAN, "--index", "no-such.ags.idx"],
     ),
+    # A group that repeats a heading is refused by name; the listing and the
+    # groups beside it are printed. Each used to fail the whole file.
+    ("read.repeat_listing", "printed", ["read", _REPEAT]),
+    ("read.repeat_listing_json", "printed", ["read", _REPEAT, "--json"]),
+    ("read.repeat_sound_csv", "printed", ["read", _REPEAT, "PROJ", "--csv"]),
+    ("read.repeat_sound_json", "printed", ["read", _REPEAT, "SAMP", "--json"]),
+    ("refusal.read_repeated_heading", "refusal", ["read", _REPEAT, "LOCA"]),
+    (
+        "refusal.read_repeated_heading_csv",
+        "refusal",
+        ["read", _REPEAT, "LOCA", "--csv"],
+    ),
+    # Refused before anything is written, in words that name a flag: the same
+    # flag on every launcher, and the same workbook from it.
+    ("refusal.excel_repeated_heading", "refusal", ["excel", _REPEAT, "never.xlsx"]),
+    (
+        "excel.recover_duplicate_headings",
+        "workbook",
+        ["excel", "repeated_heading.ags", "out.xlsx", "--recover-duplicate-headings"],
+    ),
+    # A missing input is "not found", exit 3, in both directions.
+    ("refusal.excel_missing_ags", "refusal", ["excel", "no-such.ags", "never.xlsx"]),
+    ("refusal.excel_missing_xlsx", "refusal", ["excel", "no-such.xlsx", "never.ags"]),
 ]
 
 #: Fixtures a check needs copied beside it when it runs in a temp dir (the ops
 #: that write files); path is repo-relative, the argv above names the basename.
-TEMPDIR_FIXTURES = {"fix.result_line": [_DIRTY]}
+TEMPDIR_FIXTURES = {
+    "fix.result_line": [_DIRTY],
+    "excel.recover_duplicate_headings": [_REPEAT],
+}
 
 
 def main() -> None:
@@ -319,10 +389,11 @@ def main() -> None:
     for name in absent:
         print(f"leg {name}: UNAVAILABLE (executable not built) — not compared")
     print(
-        f"scope: human `validate` + `diff` + `fix` facts, and the refusal / "
-        f"`--index` note line, across {len(present)} leg(s); "
-        "machine forms and the other verbs' human output are NOT examined here "
-        "(the byte tier is emit_cli.py + xcheck's)"
+        f"scope: human `validate` + `diff` + `fix` facts, the refusal / "
+        f"`--index` note line, and `read` / `excel` on a file with a repeated "
+        f"heading, across {len(present)} leg(s); "
+        "other machine forms and the other verbs' human output are NOT examined "
+        "here (the byte tier is emit_cli.py + xcheck's)"
     )
 
     failures = 0
@@ -334,6 +405,7 @@ def main() -> None:
         got: dict[str, dict] = {}
         missing: list[str] = []
         for name, argv0 in present.items():
+            written: bytes | None = None
             if fixtures := TEMPDIR_FIXTURES.get(check_id):
                 with tempfile.TemporaryDirectory() as tmp:
                     for rel in fixtures:
@@ -341,13 +413,19 @@ def main() -> None:
                     r = subprocess.run(
                         [*argv0, *argv], cwd=tmp, capture_output=True, text=True
                     )
+                    out = Path(tmp) / FILE_FAMILIES.get(family, "")
+                    if family in FILE_FAMILIES and out.is_file():
+                        written = out.read_bytes()
             else:
                 r = subprocess.run(
                     [*argv0, *argv], cwd=root, capture_output=True, text=True
                 )
-            facts = _EXTRACTORS[family][name](
-                r.stderr if family in STDERR_FAMILIES else r.stdout
-            )
+            if family in FILE_FAMILIES:
+                facts = workbook_facts(written)
+            else:
+                facts = _EXTRACTORS[family][name](
+                    r.stderr if family in STDERR_FAMILIES else r.stdout
+                )
             # The exit code is a fact too — the launchers must agree on the verdict.
             facts["exit"] = r.returncode
             got[name] = facts

@@ -17,6 +17,8 @@ diff_facts_npx = _mod.diff_facts_npx
 fix_facts_binary = _mod.fix_facts_binary
 fix_facts_npx = _mod.fix_facts_npx
 refusal_facts = _mod.refusal_facts
+printed_facts = _mod.printed_facts
+workbook_facts = _mod.workbook_facts
 validate_facts_binary = _mod.validate_facts_binary
 validate_facts_npx = _mod.validate_facts_npx
 
@@ -254,3 +256,41 @@ def test_a_first_line_alone_does_not_agree_when_the_set_or_the_tip_differ():
 def test_the_gate_runs_a_mode_refusal_and_an_empty_value():
     ids = {check_id for check_id, _, _ in _mod.CHECKS}
     assert {"refusal.outside_the_set", "refusal.empty_value"} <= ids
+
+
+# --- read / excel on a file with a repeated heading (#1296) --------------------
+
+
+def test_printed_output_is_compared_whole_and_none_when_absent():
+    assert printed_facts("PROJ\nLOCA\n") == {"stdout": "PROJ\nLOCA\n"}
+    assert printed_facts("PROJ\nLOCA\n") != printed_facts("PROJ\n")
+    # A launcher that failed prints nothing, and three that failed alike must
+    # not agree: the gate requires the fact.
+    assert printed_facts("") == {"stdout": None}
+
+
+def _workbook(parts: dict[str, bytes]) -> bytes:
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name, body in parts.items():
+            z.writestr(name, body)
+    return buf.getvalue()
+
+
+def test_a_workbook_is_its_sheets_and_cells_not_the_time_it_was_made():
+    sheet = {"xl/worksheets/sheet1.xml": b"<c>LOCA_ID__2</c>"}
+    a = _workbook({**sheet, "docProps/core.xml": b"made at one time"})
+    b = _workbook({**sheet, "docProps/core.xml": b"made at another"})
+    assert workbook_facts(a) == workbook_facts(b)
+    assert list(workbook_facts(a)["parts"]) == ["xl/worksheets/sheet1.xml"]
+    # A cell that differs is a different workbook.
+    other = _workbook({"xl/worksheets/sheet1.xml": b"<c>LOCA_ID</c>"})
+    assert workbook_facts(a) != workbook_facts(other)
+
+
+def test_no_workbook_is_no_fact():
+    assert workbook_facts(None) == {"parts": None}
+    assert workbook_facts(_workbook({"docProps/core.xml": b"x"})) == {"parts": None}

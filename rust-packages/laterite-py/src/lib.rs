@@ -1943,6 +1943,10 @@ fn dict_group_unit_type<'py>(
 /// `{headings, rows}` (rows as string lists in heading order), straight from
 /// core's read codec (no typing). So the Rust binary and the Python `lat read`
 /// agree byte-for-byte on `read --json` / `--csv` (#430 PR 2).
+///
+/// A group whose HEADING row repeats a name is listed in `order`, left out of
+/// `groups` and named in `refused` (`{code: heading}`), as the binary's own
+/// `read` sets it aside: the caller refuses that group, not the file.
 #[pyfunction]
 #[pyo3(signature = (path, recover_duplicate_headings = false, truncate_excess_fields = false))]
 // PyO3 boundary: owns the deserialized input
@@ -1957,11 +1961,17 @@ fn read_groups_raw(
         recover_duplicate_headings,
         truncate_excess_fields,
     );
-    let parsed =
-        laterite_ags4_core::ags4_codec::read_ags4_with(std::path::Path::new(&path), read_opts)
+    let read =
+        laterite_ags4_core::ags4_codec::read_ags4_partial(std::path::Path::new(&path), read_opts)
             .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let parsed = read.sound();
     let d = PyDict::new(py);
-    d.set_item("order", PyList::new(py, parsed.order())?)?;
+    d.set_item("order", PyList::new(py, read.order())?)?;
+    let refused = PyDict::new(py);
+    for (group, heading) in read.refused() {
+        refused.set_item(group, heading)?;
+    }
+    d.set_item("refused", refused)?;
     let groups = PyDict::new(py);
     for code in parsed.order() {
         if let Some(g) = parsed.get(code) {
