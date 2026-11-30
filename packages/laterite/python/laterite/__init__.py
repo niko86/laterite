@@ -39,6 +39,7 @@ from ._errors import (
     UnsupportedEditionError,
     WorldCheckRequiresSourceError,
     _NotACertError,
+    _UnreadableCertError,
     raise_for,
 )
 from ._frames import ArrowStream, frame_from_arrow, materialize
@@ -2161,8 +2162,9 @@ def _load_cert(index: str | os.PathLike[str]) -> _native.Sidecar:
     ``FileNotFoundError`` that did not say which of the two paths was missing.
 
     Raises:
-        FileNotFoundError: The certificate could not be read. The builtin, as for a
-            missing source on this surface.
+        FileNotFoundError: The certificate could not be read. Also an
+            ``Ags4Error`` (``exit_code`` 3), which the builtin this case used to
+            raise was not.
         Ags4Error: The file is not a certificate (``exit_code`` 6). Also a
             ``ValueError``, which is what this case used to raise.
     """
@@ -2170,9 +2172,11 @@ def _load_cert(index: str | os.PathLike[str]) -> _native.Sidecar:
     try:
         data = Path(index).read_bytes()
     except OSError as e:
-        raise FileNotFoundError(
-            f"cannot read certificate {name}: {e.strerror or e}"
-        ) from e
+        # A missing certificate is named in words, not the OS's: `lat validate
+        # --index` prints this in its note, and the three launchers' runtimes each
+        # phrase that one error differently.
+        why = "not found" if isinstance(e, FileNotFoundError) else e.strerror or e
+        raise _UnreadableCertError(f"cannot read certificate {name}: {why}") from e
     try:
         return _native.Sidecar.from_json(data)
     except ValueError as e:
@@ -2299,8 +2303,9 @@ def validate(
             match this file. Raised **before** the rule engine runs, because the
             point of naming a cert is to skip that work — finding the mismatch
             afterwards would cost exactly what the caller was trying to save.
-        Ags4Error: ``index=`` names a file that is not a certificate. One that
-            cannot be read at all is a ``FileNotFoundError``, as ``source`` is.
+        Ags4Error: ``index=`` names a file that is not a certificate, or one
+            that cannot be read at all. The second is a ``FileNotFoundError``
+            too, as a missing ``source`` is.
     """
     path, txt, data = _resolve_source(source, text=text)
     # Loaded here, checked in the engine. The freshness comparison needs the
@@ -2440,6 +2445,7 @@ def read(
             SHA-256 do not match the bytes just read — the source changed under
             the cert; rebuild it with ``read(...).validate().certify()``.
         FileNotFoundError: If ``index=`` names a certificate that cannot be read.
+            It is an ``Ags4Error`` too.
         Ags4Error: If ``index=`` names a file that is not a certificate.
     """
     p, txt, raw = _resolve_source(source, path=path, text=text, data=data)

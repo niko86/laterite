@@ -109,7 +109,11 @@ ID/X → Utf8). Engine crates reused unchanged:
   only the recovery posture (an untrustworthy cert is a stderr note, not an
   error). `lat certify`'s result also moved from stderr to **stdout**, matching
   the binary and uvx — it had been the one launcher where `CERT=$(lat certify
-  f.ags)` captured an empty string. See [[surface-census]] · [[data-single-source-audit]]
+  f.ags)` captured an empty string. One hole outlived the rebuild: a `valued`
+  flag given no value still parsed as a bare boolean, which every reader of a
+  value then dropped, so `--out` with nothing after it ran as if the flag were
+  absent. `rejectMissingValues` refuses it (exit 5) in clap's words (#1288).
+  See [[surface-census]] · [[data-single-source-audit]]
   row 6. **Open, not fixed here:** `--index` now parses identically on all three
   launchers but is *honoured* differently — see [[dec-ags-idx-certificate]] →
   "Known divergence".

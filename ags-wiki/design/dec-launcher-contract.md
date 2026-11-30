@@ -128,6 +128,17 @@ shape, the human-content gate (`tools/xcheck/check_cli_content.py`, nightly)
 and the every-verb binary ↔ `uvx` byte gate — and the three known human
 divergences are closed.
 
+**Refusals are human output too (#1288).** A refused flag value and the
+`--index not used` note were the same exit code on all three launchers and three
+different sentences. Here the words are the content, so the wheel's `lat` and the
+Node `lat` print the Rust binary's line (clap's) for a value that is not a whole
+number or is out of range, and for a value flag given no value; a missing
+certificate is "not found" on all three rather than each runtime's OS error text.
+The content gate compares that first `error:` / `note:` line. The lines under it
+are layout. Not converged: a refusal clap words that the other two parsers word
+themselves (an unknown flag, a missing operand, an unknown mode), and the OS text
+for a certificate that is there but unreadable.
+
 ## Related
 
 [[agent-first-cli-contract]] · [[surface-census]] · [[laterite-ags4-xcheck]] ·

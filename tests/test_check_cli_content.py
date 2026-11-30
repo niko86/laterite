@@ -16,6 +16,7 @@ diff_facts_binary = _mod.diff_facts_binary
 diff_facts_npx = _mod.diff_facts_npx
 fix_facts_binary = _mod.fix_facts_binary
 fix_facts_npx = _mod.fix_facts_npx
+refusal_facts = _mod.refusal_facts
 validate_facts_binary = _mod.validate_facts_binary
 validate_facts_npx = _mod.validate_facts_npx
 
@@ -151,3 +152,41 @@ def test_fix_pre_fix_outputs_extract_to_missing_facts():
     assert all(v is None for v in empty.values())
     no_kinds = fix_facts_npx(NPX_FIX_NO_KINDS)
     assert no_kinds["applied"] == 1 and no_kinds["kinds"] is None
+
+
+# --- refusals and the --index note -------------------------------------------
+
+BINARY_REFUSAL = (
+    "error: invalid value 'abc' for '--level <LEVEL>': invalid digit found in string\n"
+    "\n"
+    "For more information, try '--help'.\n"
+)
+#: The wheel and npx BEFORE #1288: the same exit code, each parser's own words.
+UVX_REFUSAL_PRE_1288 = (
+    "usage: lat pack [--quiet] [--level LEVEL] input output\n"
+    "lat pack: error: argument --level: expected an integer from -131072 to 22, "
+    "not abc\n"
+)
+NPX_REFUSAL_PRE_1288 = "error: --level expects an integer from -131072 to 22, not abc\n"
+#: The binary's progress line follows its note; it is not the note.
+BINARY_NOTE = (
+    "note: --index not used (cannot read certificate c.idx: not found); "
+    "running the full check\n"
+    "validating f.ags...\n"
+)
+
+
+def test_refusal_is_the_whole_first_error_or_note_line():
+    assert refusal_facts(BINARY_REFUSAL) == {
+        "line": "error: invalid value 'abc' for '--level <LEVEL>': "
+        "invalid digit found in string"
+    }
+    assert refusal_facts(BINARY_NOTE)["line"].endswith("running the full check")
+
+
+def test_refusal_pre_fix_outputs_disagree_not_agree():
+    """Each launcher's own words extract to a different line, and a launcher that
+    printed no such line at all extracts to None, the gate's no-facts arm."""
+    assert refusal_facts(NPX_REFUSAL_PRE_1288) != refusal_facts(BINARY_REFUSAL)
+    assert refusal_facts(UVX_REFUSAL_PRE_1288) == {"line": None}
+    assert refusal_facts("") == {"line": None}

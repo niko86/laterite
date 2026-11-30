@@ -18,8 +18,16 @@ use crate::commands::common::default_index_path;
 /// usable, and the caller re-validates. (`--index` on a missing cert should cost you a
 /// validation, not a crash.)
 pub fn load(cert_path: &Path) -> Result<Sidecar, String> {
-    let bytes = std::fs::read(cert_path)
-        .map_err(|e| format!("cannot read certificate {}: {e}", cert_path.display()))?;
+    let bytes = std::fs::read(cert_path).map_err(|e| {
+        // A missing certificate is named in words, not the OS's: each launcher's
+        // runtime phrases that error differently, and this is the note all three
+        // print.
+        if e.kind() == std::io::ErrorKind::NotFound {
+            format!("cannot read certificate {}: not found", cert_path.display())
+        } else {
+            format!("cannot read certificate {}: {e}", cert_path.display())
+        }
+    })?;
     Sidecar::from_json(&bytes).map_err(|e| {
         format!(
             "{} is not a valid .ags.idx certificate: {e}",

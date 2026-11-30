@@ -21,9 +21,14 @@ export function loadCert(path: string): Sidecar {
   try {
     bytes = readFileSync(path);
   } catch (e) {
-    throw new FileNotFoundError(
-      `cannot read certificate ${path}: ${(e as Error).message}`,
-    );
+    // A missing certificate is named in words, not Node's: `lat validate
+    // --index` prints this in its note, and the three launchers' runtimes each
+    // phrase that one error differently.
+    const why =
+      (e as NodeJS.ErrnoException).code === "ENOENT"
+        ? "not found"
+        : (e as Error).message;
+    throw new FileNotFoundError(`cannot read certificate ${path}: ${why}`);
   }
   try {
     return Sidecar.fromJson(bytes);
