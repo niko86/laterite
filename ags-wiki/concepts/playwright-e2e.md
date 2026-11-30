@@ -33,8 +33,11 @@ Key facts:
   wrong base path (the [[validator-site]] failure mode) would surface here,
   not in production.
 - **Requires a prior build.** `vite preview` serves an existing `dist/` but
-  does NOT build it; CI's `e2e.yml` runs `wasm-pack build` then `npm run build`
-  first. (The npm `e2e` script is just `playwright test`.)
+  does NOT build it; CI's `e2e.yml` produces the wasm then runs `npm run build`
+  first. The wasm is restored from a cache keyed on the Rust tree and
+  `web/package.json`, and built with `wasm-pack build` only when that key has
+  no entry; the job's summary says which happened. (The npm `e2e` script is
+  just `playwright test`.)
 - **Isolated workflow.** `repo:.github/workflows/e2e.yml` is separate from
   `ci.yml` (rust/python) and `deploy-validator.yml` so an e2e change or flake
   never blocks a merge or a deploy — see ci-and-runners. Both its jobs run
