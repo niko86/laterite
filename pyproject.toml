@@ -114,14 +114,6 @@ dev = [
 docs = [
     "mkdocs-material>=9.7.7",
     "mkdocstrings[python]>=1.0.6",
-    # The paragraph below records an intent the two specifiers no longer carry.
-    # It was written beside `<0.6.1` and `<0.6.3`; a later bump turned those
-    # caps into ranges that admit only 0.6.1 and 0.6.3, the two releases it says
-    # to stay below. So `properdocs` is in uv.lock and its notice prints on
-    # every `mkdocs build`. Whether to restore the caps or accept the dependency
-    # is undecided; this note is here so the comment stops describing a cap
-    # that is not there.
-    #
     # Capped BELOW the releases that added a hard `properdocs` dependency
     # (gen-files 0.6.1, literate-nav 0.6.3). properdocs is the maintainer's own
     # MkDocs fork; those releases call `properdocs.replacement_warning.setup()`
@@ -134,8 +126,8 @@ docs = [
     # caps `mkdocs<2` and uv.lock pins 1.6.1. The successor we'd actually follow
     # is Material's own Zensical, not properdocs — so freezing these two plugins
     # costs us nothing. Lift a cap only if a release drops the properdocs dep.)
-    "mkdocs-gen-files>=0.6.1,<0.6.2",
-    "mkdocs-literate-nav>=0.6.3,<0.6.4",
+    "mkdocs-gen-files>=0.5,<0.6.1",
+    "mkdocs-literate-nav>=0.6,<0.6.3",
 ]
 
 [tool.pytest.ini_options]
