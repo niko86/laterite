@@ -176,6 +176,13 @@ extern "C" {
 /// omit it and TRAN is reconciled like any other group, with a warning. The
 /// edition is `b`'s `TRAN_AGS`, falling back to the standard.
 ///
+/// Every value is written as its file had it. One that does not fit its
+/// column's TYPE is not repaired: `validate` reports it on the merged file as
+/// it does on the input, and `compute_fixes` then `apply_fixes` on the merged
+/// file repair it. A value changes only where an option asks (`onTypeClash`'s
+/// padding or rounding, `recode`, `onCodeCase`, `tran`), and each is in
+/// `warnings`.
+///
 /// The returned [`MergeResult`] is a wasm-owned handle: read its getters and
 /// call `.free()`. The web worker leaked one per merge until this was written
 /// down here.

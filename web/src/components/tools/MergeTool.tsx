@@ -139,7 +139,10 @@ export const MergeTool: Component = () => {
         matched by their dictionary <span class="mono text-fg">KEY</span>{" "}
         headings and reconciled in the engine — the second file wins a key
         conflict, and a row present in only one file is kept (the merge is a
-        union, not an intersection). Both files stay in your browser.
+        union, not an intersection). Every value is written as its file had it:
+        one that does not fit its column's type is not repaired here, so
+        validate the merged file to see it reported and fix it there. Both files
+        stay in your browser.
       </p>
 
       <div class="grid gap-3 sm:grid-cols-2">

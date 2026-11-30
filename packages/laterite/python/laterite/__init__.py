@@ -3999,7 +3999,8 @@ class MergeResult:
       last two ``X`` kinds: two typed files, or one typed column meeting ``X``).
     - ``promote_value_kept_verbatim``, ``coerce_value_kept_verbatim``,
       ``round_value_kept_verbatim`` — a column settled by rewriting holds
-      values that could not be rewritten and were kept as written.
+      values that could not be rewritten and were kept as written, as every
+      value outside a clash is.
     - ``duplicate_key_in_file`` — one input has two rows with the same KEY.
     - ``parent_revised_check_children`` — a parent group's row was revised and
       its child groups are present; merge does not check they still agree.
@@ -4078,6 +4079,16 @@ def merge(
     merges each ``LOCA`` onto its prior self instead of duplicating it. The merge is
     a **union** — a row present in one file and absent in another is kept, because
     silence is not deletion.
+
+    Every value is written as its input had it. A value that does not fit its
+    column's TYPE (``8.555`` under ``1DP``, a date in another form than its UNIT
+    declares, a padded code) is not repaired on the way out: it is written
+    unchanged and [`validate`][laterite.validate] reports it on the merged file
+    under the rule that reports it on the input. [`fix`][laterite.fix] on the
+    merged file repairs it and lists what it changed. ``merge`` changes a value
+    only where you asked: the padding or rounding ``on_type_clash`` names, a
+    ``recode`` or ``on_code_case`` rewrite, and the ``tran`` stamp, each
+    reported in ``warnings``.
 
     Columns are reconciled per heading. When two files declare the same heading with
     **different TYPEs**, ``on_type_clash`` decides — and the default (``"error"``)

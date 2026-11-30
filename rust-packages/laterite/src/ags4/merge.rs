@@ -277,7 +277,10 @@ fn pending(sources: Vec<Source<'_>>) -> Merge<'_> {
         on_missing_tran: MissingTran::default(),
         edition: None,
         encoding: None,
-        mode: WriteMode::default(),
+        // Not `WriteMode::default()`: a merge writes each value as its input
+        // had it, and repairing on the way out is the caller's to ask for
+        // (#1302).
+        mode: WriteMode::Report,
         tran: None,
     }
 }
@@ -365,6 +368,14 @@ impl<'a> Merge<'a> {
     }
 
     /// What to do about the validity of the merged output — see [`WriteMode`].
+    ///
+    /// The default here is [`WriteMode::Report`], not `AutoFix` (#1302): a
+    /// merge writes every value as its input had it, and a value that does
+    /// not fit its column's TYPE is reported by [`validate`](super::validate)
+    /// on the merged file, as it would be on the input. Pass
+    /// [`WriteMode::AutoFix`] to have the safe repairs applied in the same
+    /// call; nothing in [`Merged`] lists what they changed, which
+    /// [`fix`](super::fix) on the merged file does.
     #[must_use]
     pub fn mode(mut self, mode: WriteMode) -> Merge<'a> {
         self.mode = mode;

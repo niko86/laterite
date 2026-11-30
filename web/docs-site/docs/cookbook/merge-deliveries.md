@@ -87,6 +87,36 @@ _revisions_ a later file made, plus any warnings.
     `onTypeClash` chooses how to settle it (see
     [below](#when-the-two-files-disagree-on-a-type)).
 
+## What merge writes as given, and what it changes
+
+**Merge writes every value as the delivery had it.** A value that does not fit
+its column's type is not rounded, reformatted or trimmed on the way out: `8.555`
+in a `1DP` column, a date written another way than its `UNIT` says, a code with a
+space before it. It is written unchanged, and
+[validating](validate-a-delivery.md) the merged file reports it under the same
+rule that reports it on the delivery. [`fix`](fix-a-dirty-file.md) on the merged
+file repairs it and lists what it changed.
+
+Merge changes a value only where you asked it to, and reports each one:
+
+| what you asked for                                    | what changes                                         | where it is reported                         |
+| ----------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------- |
+| `on_type_clash` set to `promote` or `coerce`          | zeros are added to the values of a clashing column   | `type_promoted` or `type_coerced` warning    |
+| `on_type_clash` set to `round`                        | the finer values of a clashing column are rounded    | `type_rounded` warning, with a count         |
+| `recode`, or `on_code_case` set to `standard`         | the named `ABBR` codes, wherever they are used       | `abbr_code_case` warning                     |
+| a `tran` stamp                                        | one new `TRAN` row replaces the deliveries' own      | the row itself; `TRAN_REM` lists the sources |
+| a later delivery restating a row with the same KEY    | the later delivery's values win                      | `revisions`                                  |
+
+The file around the values is written afresh, which is not a change to any of
+them: `PROJ` and `TRAN` first, then the other groups by code, columns in
+dictionary order, every field in double quotes, every line ending CRLF. A
+column only one delivery has is an empty cell in the other delivery's rows, and
+a `UNIT` or `TYPE` cell every delivery left blank is filled from the dictionary.
+
+Earlier releases applied `fix`'s safe repairs to the file merge wrote, so a
+value could differ from every delivery with nothing reported. `fix` on the merged
+file gives that result, with the list.
+
 ## When the two files disagree on a type
 
 One delivery types `LOCA_GL` as `2DP`, the next types it `1DP`. Merge will not
@@ -168,8 +198,9 @@ has none, and the merged file has no Rule 17 finding.
 
 **`round` loses digits, and says how many.** It rounds half away from zero, on the
 digits as written: `12.55` becomes `12.6` and `-12.55` becomes `-12.6`. A file
-already at the coarsest precision is not rounded by this choice, and a value in it
-that is not a number is kept as written and reported by Rule 8 on the merged file.
+already at the coarsest precision is not rounded by this choice: a value in it
+that does not fit (text, or a number with more decimal places) is written as
+given and reported by Rule 8 on the merged file, like any value outside a clash.
 Its warning counts the
 values that lost a non-zero digit (`12.50` to `12.5` drops only a zero and is not
 counted). `round` refuses a KEY heading, because a rounded KEY identifies a
@@ -191,7 +222,9 @@ heading, and its `kind` says what became of the column:
 A value a rewrite could not apply to is counted in a second warning for the
 column: `promote_value_kept_verbatim`, `coerce_value_kept_verbatim` or
 `round_value_kept_verbatim`. Each such value is written to the merged file exactly
-as it was, and nothing repairs it afterwards.
+as it was, like every value outside a clash. The warning is there because the
+column was settled around it: the other values were padded or rounded and this
+one was not.
 
 Rounding is not a row revision. In a rounded column a revision means a later file
 changed the rounded value; the rounding itself is reported by `type_rounded`.

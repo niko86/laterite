@@ -192,18 +192,77 @@ rewrites and that everything else is kept, rather than what the kept value is:
 `1e3` (#1296). The promote message needed no change, since a value the pad
 refuses there was already invalid for the `nDP` its own file declared.
 
-**A kept value is written exactly as it was, whatever the emit mode (#1278).**
-Merge emits under `EmitMode::AutoFix` by default, and `AutoFix`'s Rule 8 repair
-is the f64 round-and-render above: until #1278 it shortened a too-precise
-number (`8.555` under `2DP`, `10.0000012` under `5DP`) straight after the
-warning had said the value was kept and that Rule 8 would report it. Text
-survived only because that repair reads numbers. Merge now names every cell
-counted in a `*_value_kept_verbatim` warning to emit
-(`emit_ags4_keeping`, [[laterite-ags4-emit]]), which computes no repair for
-them; every other `AutoFix` repair still runs, including Rule 8's on a column
-that was not part of a clash. The merged file therefore carries a Rule 8 error
-for each kept value. That is the price of the warning being true: the value was
-already wrong where it was written, and the fix belongs at source.
+**Every value merge was not asked to change is written as its input had it
+(#1302, owner ruling 2026-11-30).** Merge emits under `EmitMode::Report`, which
+repairs nothing. A value that does not fit its column's TYPE is not merge's to
+settle: it is written unchanged, the rule that covers it reports it on the
+merged file as it would on the input, and `fix` on the merged file is the
+repair, which lists what it changed.
+
+Until #1302 the default was `EmitMode::AutoFix`, so the validator's safe repairs
+ran over the file merge wrote and a value could differ from every input with
+nothing in `warnings` or `revisions`: two `1DP` files merged plainly turned
+`8.555` into `8.6`. #1278 had stopped that for the cells a
+`*_value_kept_verbatim` warning counts; #1302 makes it the rule for every cell,
+because a caller cannot audit a merge whose output differs from its inputs in
+ways the merge does not report.
+
+What merge changes on purpose, each reported:
+
+| Change | Asked for by | Reported as |
+| --- | --- | --- |
+| zeros added to a clashing column's values | `on_type_clash` = `promote` / `coerce` | `type_promoted` / `type_coerced` |
+| a clashing column's finer values rounded | `on_type_clash` = `round` | `type_rounded`, with a count |
+| the merged TYPE row of a clashing column (and a `U` row in the `TYPE` group when it widens to `U`) | any settling `on_type_clash` | the `type_*` warning |
+| ABBR codes, in the ABBR rows and every `PA` cell | `recode`, `on_code_case` = `standard` | `abbr_code_case` |
+| one synthesised `TRAN` row in place of the inputs' | a `TranStamp` | the row; `TRAN_REM` lists the inputs |
+| a row's cells, where a later input restates its KEY | argument order | `revisions` |
+| DICT rows dropped | `dict_rows` = `prune` | not reported (never adds a finding) |
+| row order | `row_order` = `key` | not reported (order only) |
+
+What the write does that is not a change to a value, and stays:
+
+- groups in the order `PROJ`, `TRAN`, then by code; columns in dictionary
+  order (`in_dictionary_order`, Rule 7); every field quoted, a quote doubled;
+  CRLF line endings; no BOM; UTF-8.
+- a row gets a cell for every heading of the group's union: a column only one
+  input has, or a cell a short row lacked, is written empty.
+- a UNIT or TYPE cell every input left blank is filled from the dictionary
+  (`resolved_meta`), or `X` for a TYPE no dictionary defines. A value under a
+  TYPE filled this way is judged against it, where its input had no TYPE to
+  judge it by.
+- a cell holding a line break is refused (`MergeError::Emit`): AGS4 has no
+  in-field escape for one, and nothing is written.
+
+What the write no longer does, because each was a repair nobody had asked merge
+for. All are `fix`'s safe repairs, and `fix` on the merged file still makes
+them:
+
+| Repair | Example | Now |
+| --- | --- | --- |
+| reformat a number to its declared `nDP` / `nSF` / `nSCI` | `8.555` → `8.6` under `1DP`; `+1` → `1.00`; ` 8.50 ` → `8.50` | written as given, Rule 8 |
+| rewrite a `DT` column whose every value shares another form than its UNIT | `18/08/2020` → `2020-08-18` | written as given, Rule 8 |
+| trim padding off a `PA` code ABBR defines | ` CP` → `CP` | written as given, Rule 16 |
+| fill an empty `TRAN_DLIM` / `TRAN_RCON` on the first `TRAN` row | `""` → `\|` / `+` | written as given, Rule 11a / 11b |
+| drop a row equal to an earlier one in every field | two rows `promote` padded onto one KEY | both written, Rule 10a |
+
+The last two are the least obvious. The `TRAN` fill reaches an unstamped merge
+only (a stamp writes both cells itself). The duplicate row arises when
+`promote` or `coerce` pads a KEY heading two inputs typed differently: `1.5`
+under `1DP` and `1.50` under `2DP` are two KEYs to reconciliation, which matches
+on the text, and one KEY once padded. The old write removed the second row when
+every other field agreed and left both when any differed; now both are always
+written and Rule 10a reports them.
+
+**`AutoFix` is still a caller's to set, and a kept value survives it (#1278).**
+`MergeOpts::emit_mode` and the facade's `Merge::mode` remain; no binding or
+`lat` exposes either. `AutoFix`'s Rule 8 repair is the f64 round-and-render
+above, and merge names every cell counted in a `*_value_kept_verbatim` warning
+to emit (`emit_ags4_keeping`, [[laterite-ags4-emit]]), which computes no repair
+for them. The warnings themselves are unchanged by #1302 and still say
+something a caller needs: every value outside a clash is now written as given
+without comment, but in a settled column the other values were padded or
+rounded and these were not.
 
 **Two rule interactions, verified against the shipped validator (`promote.rs`
 emits every fixture under `EmitMode::Strict`, which refuses to write a file
@@ -430,7 +489,10 @@ bytes are written (`lat merge --on-code-case standard`, `--recode <json>`).
   `unit_conflict.rs`, `promote.rs` (laterite-dev#500's lattice, `EmitMode::Strict`
   as the Rule 8/17 validity oracle), `ladder.rs` (#1276: one test per cell of
   the table above, plus the collected error, the `U` row and `round`'s
-  counting and refusals) and `properties.rs`'s proptest invariants —
+  counting and refusals), `as_given.rs` (#1302: under each `on_type_clash`
+  value, every value merge was not asked to change is the input's and is
+  reported as on the input; one file in, the same bytes out; a merged file
+  merged again is unchanged) and `properties.rs`'s proptest invariants —
   order-independence of the merged KEY set, and a reformatted re-send
   collapsing with zero revisions), Python
   (`packages/laterite/tests/test_merge.py`), Node

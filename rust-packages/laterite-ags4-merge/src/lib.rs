@@ -49,12 +49,21 @@
 //!   rows share a KEY they did not share is refused ([`MergeError::KeyCollision`])
 //!   rather than losing a row.
 //!
-//!   (Distinct from this: merge emits through [`laterite_ags4_emit`], whose
-//!   default [`EmitMode::AutoFix`] repairs Rule-8-invalid cells exactly as it does
-//!   for every other writer in the toolchain. That is emit's contract, not merge's
-//!   — with one exception merge asks for: a value a `*_value_kept_verbatim`
-//!   warning reports as kept is named to emit and left exactly as written, so
-//!   Rule 8 reports it on the merged file, as the warning says (#1278).)
+//! - **Every other value is written as its input had it (#1302).** Merge
+//!   changes a value only where the caller asked — the pad or round above, a
+//!   code rewrite — and says so. A value that does not fit its column's TYPE is
+//!   not merge's to settle: it is written unchanged, the rule that covers it
+//!   reports it on the merged file as it would on the input, and the
+//!   validator's `fix` on the merged file is the repair, which lists what it
+//!   changed. So merge writes through [`laterite_ags4_emit`] under
+//!   [`EmitMode::Report`], which repairs nothing. Until #1302 the default was
+//!   [`EmitMode::AutoFix`], and two `1DP` files merged plainly turned `8.555`
+//!   into `8.6` with nothing said.
+//!
+//!   A caller of this crate can still set [`MergeOpts::emit_mode`] to
+//!   `AutoFix` to have the merged file repaired in the same call. A value a
+//!   `*_value_kept_verbatim` warning reports as kept is spared even then
+//!   (#1278): the warning has already said it was.
 //!
 //! Row identity comes from the ONE shared definition
 //! ([`laterite_ags4_reference::keychain::key_heading_names`]) that
@@ -110,9 +119,8 @@ pub enum TypeClashMode {
     /// `U`). Numeric values are zero-padded, never rounded. A value that cannot
     /// be padded — real text, or more decimal places than the target — is
     /// written byte for byte and counted in one warning per column; Rule 8 then
-    /// reports it on the merged file, whatever [`MergeOpts::emit_mode`] is (the
-    /// module note on `AutoFix`). Stops like `Promote` when the typed files
-    /// themselves cannot be joined.
+    /// reports it on the merged file, whatever [`MergeOpts::emit_mode`] is.
+    /// Stops like `Promote` when the typed files themselves cannot be joined.
     Coerce,
     /// Always finishes, going up only as far as it must: `U` when every clashing
     /// code is a number type (`nDP`, `nSF`, `nSCI`, `U`), `X` otherwise. It
@@ -246,6 +254,11 @@ pub use laterite_ags4_emit::TranStamp;
 pub struct MergeOpts {
     pub on_type_clash: TypeClashMode,
     pub edition: DictVersion,
+    /// What the write does about findings on the merged file. `Report` (the
+    /// default, #1302) writes every value as merge left it; `Strict` refuses
+    /// a file with an error-severity finding; `AutoFix` also applies the
+    /// validator's safe repairs, which is the one way a value changes that
+    /// neither `warnings` nor `revisions` names.
     pub emit_mode: EmitMode,
     /// When `Some`, the merged output carries one synthesised TRAN row from this
     /// stamp (with input ISNOs/dates recorded in `TRAN_REM` for provenance).
@@ -298,7 +311,7 @@ impl Default for MergeOpts {
         MergeOpts {
             on_type_clash: TypeClashMode::Error,
             edition: DictVersion::V4_1_1,
-            emit_mode: EmitMode::AutoFix,
+            emit_mode: EmitMode::Report,
             tran: None,
             on_missing_tran: MissingTranMode::Reconcile,
             dict_rows: DictRows::Keep,
@@ -676,8 +689,9 @@ pub fn merge_parsed(files: &[ParsedFile], opts: &MergeOpts) -> Result<MergeResul
         row_order: opts.row_order,
         ..EmitOpts::default()
     };
-    // `emit_mode` still repairs everything nobody spoke for — but not the cells
-    // a `*_value_kept_verbatim` warning has just told the caller were kept.
+    // Nothing is repaired under the default `Report`. A caller who set
+    // `AutoFix` gets its repairs — but not on the cells a
+    // `*_value_kept_verbatim` warning has just told them were kept.
     let out = emit_ags4_keeping(&inputs, &emit_opts, &kept_cells)
         .map_err(|e| MergeError::Emit(e.to_string()))?;
     Ok(MergeResult {
@@ -1492,9 +1506,10 @@ fn reconcile_rows(
     //   if it is invalid there — that file did not clash with the target.
     // - COERCED TO `U` (`Finite`): nothing is rewritten; only counted.
     //
-    // Every cell counted in `kept` is also named in `kept_cells`, so the emit
-    // this merge ends in leaves it alone: the warning below says the value was
-    // kept, and a repair applied afterwards would make that false (#1278).
+    // Every cell counted in `kept` is also named in `kept_cells`, so an emit
+    // the caller set to repair still leaves it alone: the warning below says
+    // the value was kept, and a repair applied afterwards would make that
+    // false (#1278).
     let mut kept: Vec<usize> = vec![0; union_h.len()];
     let mut lost_digits: Vec<usize> = vec![0; union_h.len()];
     let rows: Vec<Vec<Cell>> = order

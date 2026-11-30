@@ -145,6 +145,11 @@ report (certify / pack / unpack / lock / unlock / excel) reject them.
     file is kept (silence is not deletion). A column two files typed differently
     ERRORS by default; --on-type-clash chooses how to settle it. A conflicting
     UNIT is fatal in EVERY mode (TYPE has an absorber, X; UNIT has none).
+    Every value is written as its file had it: one that does not fit its
+    column's TYPE is not repaired, `lat validate` reports it on the merged file
+    as it does on the input, and `lat fix` on the merged file repairs it. merge
+    changes a value only where a flag asks (--on-type-clash promote / coerce /
+    round, --on-code-case, --recode) and says so in a warning.
     --json emits the {warnings, revisions} audit.
     (also honours --dict-version / --dict / --encoding)
 

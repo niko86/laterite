@@ -56,7 +56,8 @@ pub enum Commands {
     /// Compare two revisions — the KEY-aware / type-aware delta.
     Diff(DiffArgs),
     /// Merge N deliveries of one project into a single file — KEY-aware,
-    /// argument-order recency, union-not-intersection.
+    /// argument-order recency, union-not-intersection. Every value is written
+    /// as its file had it; `lat fix` on the merged file is the repair.
     Merge(MergeArgs),
     /// Mint the `.ags.idx` validity certificate for an error-clean file.
     Certify(CertifyArgs),

@@ -6,7 +6,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { MergeConflictError, merge, read } from "../ts/index";
+import { MergeConflictError, merge, read, validate } from "../ts/index";
 
 // Two deliveries of one project, LOCA keyed on LOCA_ID.
 //   file A: BH1 (NATE 100.00, GL 10.00), BH2 (NATE 200.00, GL 20.00)
@@ -182,6 +182,46 @@ describe("merge → MergeResult", () => {
 // --- the type-clash lattice (laterite-dev#500) ----------------------------------------
 // Same five modes, same vocabulary, same resolved values as `test_merge.py` and
 // the Rust `promote.rs` / `ladder.rs` — the shared leaf is the point.
+// Until #1302 the write that ended a merge applied `fix`'s safe repairs, so a
+// value that did not fit its column's TYPE came out changed with nothing in
+// `warnings` or `revisions`. The full table is the engine's
+// (`laterite-ags4-merge/tests/as_given.rs`); this pins the headline case on
+// this surface.
+describe("merge writes every value as its source had it", () => {
+  const delivery = (rows: string[]) =>
+    [
+      '"GROUP","PROJ"',
+      '"HEADING","PROJ_ID"',
+      '"UNIT",""',
+      '"TYPE","ID"',
+      '"DATA","P1"',
+      '"GROUP","LOCA"',
+      '"HEADING","LOCA_ID","LOCA_GL"',
+      '"UNIT","","m"',
+      '"TYPE","ID","1DP"',
+      ...rows,
+      "",
+    ].join("\r\n");
+  const rule8 = (bytes: Uint8Array | Buffer) =>
+    validate(bytes)
+      .findings.filter((f) => f.rule === "AGS Format Rule 8")
+      .map((f) => f.desc);
+
+  it("leaves a value that does not fit its TYPE alone, and Rule 8 reports it", () => {
+    const a = Buffer.from(delivery(['"DATA","BH01","8.555"']));
+    const b = Buffer.from(delivery(['"DATA","BH02","12.55"']));
+    const res = merge([a, b]);
+
+    expect(res.text).toContain('"DATA","BH01","8.555"'); // was 8.6
+    expect(res.text).toContain('"DATA","BH02","12.55"'); // was 12.6
+    expect(res.warnings).toEqual([]);
+    expect(res.revisions).toEqual([]);
+    // Reported on the merged file as on the sources.
+    expect(rule8(res.bytes)).toEqual([...rule8(a), ...rule8(b)]);
+    expect(rule8(res.bytes)).toHaveLength(2);
+  });
+});
+
 describe("merge onTypeClash", () => {
   // LOCA_GL typed 2DP in one delivery, 5DP in the other.
   const DP2 = [
