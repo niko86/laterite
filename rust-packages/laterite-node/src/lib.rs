@@ -28,8 +28,8 @@ use laterite_ags4_parse::{ParsedFile, parse_bytes, parse_str};
 use laterite_ags4_types::sql_type;
 use laterite_ags4_validator::parse::parse_file_with_encoding;
 use laterite_ags4_validator::{
-    CheckOptions, CodeRewrite, DictVersion, FixError, ValidatorError, WorldScope,
-    fix_document_recoding, overlay, rule_metadata_json, tran_ags_of,
+    CheckOptions, CodeRewrite, DateMismatchMode, DictVersion, FixError, ValidatorError, WorldScope,
+    fix_document_directed, overlay, rule_metadata_json, tran_ags_of,
 };
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -1477,7 +1477,18 @@ pub fn fix_file(
     // the ABBR code rewrite, as on `merge` (#1024).
     on_code_case: Option<String>,
     recode: Option<std::collections::HashMap<String, std::collections::HashMap<String, String>>>,
+    // `"values"` (default) | `"unit"` — which side of a date column that
+    // disagrees with its UNIT moves (#1241).
+    on_date_mismatch: Option<String>,
 ) -> Result<FixReport> {
+    let on_date_mismatch: DateMismatchMode =
+        match on_date_mismatch.as_deref().unwrap_or("values").parse() {
+            Ok(m) => m,
+            Err(msg) => return Ok(FixReport::failure("bad_args", 5, msg)),
+        };
+    if let Some(why) = on_date_mismatch.refusal(include_risky.unwrap_or(false)) {
+        return Ok(FixReport::failure("bad_args", 5, why.to_string()));
+    }
     let rewrite = CodeRewrite {
         on_code_case: match on_code_case.as_deref().unwrap_or("keep").parse() {
             Ok(m) => m,
@@ -1535,13 +1546,14 @@ pub fn fix_file(
     opts.include_warnings = true;
     opts.include_fyi = false;
     let exclude = exclude.unwrap_or_default();
-    let outcome = match fix_document_recoding(
+    let outcome = match fix_document_directed(
         &raw,
         &opts,
         include_risky.unwrap_or(false),
         only.as_deref(),
         &exclude,
         &rewrite,
+        on_date_mismatch,
     ) {
         Ok(o) => o,
         Err(FixError::Validator(e)) => {
@@ -2017,6 +2029,18 @@ pub fn row_order_modes() -> Vec<String> {
 #[must_use]
 pub fn code_case_modes() -> Vec<String> {
     laterite_ags4_merge::CodeCaseMode::ALL
+        .iter()
+        .map(|m| m.as_str().to_string())
+        .collect()
+}
+
+/// The `--on-date-mismatch` values fix accepts, in declaration order —
+/// `["values", "unit"]` (#1241). Generated from `DateMismatchMode::ALL`, as
+/// `codeCaseModes` is.
+#[napi]
+#[must_use]
+pub fn date_mismatch_modes() -> Vec<String> {
+    DateMismatchMode::ALL
         .iter()
         .map(|m| m.as_str().to_string())
         .collect()

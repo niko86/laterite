@@ -5,7 +5,7 @@
   "python_ags4_version": "1.2.0",
   "measured": {
     "states": 223,
-    "signatures": 34,
+    "signatures": 35,
     "laterite_tiers": "errors, warnings and FYI: every tier the map measures, which since #1024 is also every tier the demo's own validate call asks for, so the signature is keyed on the findings the page actually holds",
     "python_total": "every finding python-ags4 reports at any tier, which is what its own report shows a reader"
   },
@@ -78,7 +78,12 @@
     {
       "signature": "AGS Format Rule 10c=1|AGS Format Rule 16=2|AGS Format Rule 8=2|FYI (Related to Rule 16)=2",
       "python": 5,
-      "states": 24
+      "states": 22
+    },
+    {
+      "signature": "AGS Format Rule 10c=1|AGS Format Rule 16=2|AGS Format Rule 8=2|FYI (Related to Rule 16)=2|FYI (Related to Rule 8)=1",
+      "python": 5,
+      "states": 2
     },
     {
       "signature": "AGS Format Rule 10c=1|AGS Format Rule 16=2|FYI (Related to Rule 16)=2",

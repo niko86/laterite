@@ -164,6 +164,28 @@ KNOWN: dict[tuple[tuple[str, ...], tuple[str, ...]], Triage] = {
         },
         "composes": True,
     },
+    (("FYI (Related to Rule 8)",), ()): {
+        "triage": "O-62",
+        "why": (
+            "the state leaves TRAN_DATE holding a value that does not follow "
+            "the UNIT its column declares, so beside the Rule 8 error both "
+            "engines raise, laterite adds its one-per-column note saying what "
+            "the column looks like as a whole. python-ags4 has no check whose "
+            "subject is the column. It sits on the column, not on the state, "
+            "so it rides along with every other difference the state has"
+        ),
+        "reader": {
+            "side": "ours",
+            "text": (
+                "python-ags4 reports the value that does not match and stops "
+                "there. We also say what the date column looks like as a "
+                "whole: whether every value is written another way, whether "
+                "day and month can be told apart, or how many values are off, "
+                "and what a fix would do about it. The error stands either way."
+            ),
+        },
+        "composes": True,
+    },
     ((), ("FYI",)): {
         "triage": "O-53",
         "why": (

@@ -19,6 +19,7 @@ export {
   dictRowsModes,
   rowOrderModes,
   codeCaseModes,
+  dateMismatchModes,
   fallbackEdition,
   resolveEncodingLabel,
   registryDictionaryJson,

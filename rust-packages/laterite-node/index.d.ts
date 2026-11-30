@@ -179,6 +179,13 @@ export declare function canonicalType(agsType: string): string | null
 export declare function codeCaseModes(): Array<string>
 
 /**
+ * The `--on-date-mismatch` values fix accepts, in declaration order —
+ * `["values", "unit"]` (#1241). Generated from `DateMismatchMode::ALL`, as
+ * `codeCaseModes` is.
+ */
+export declare function dateMismatchModes(): Array<string>
+
+/**
  * The `--dict-rows` values build and merge accept, in declaration order —
  * `["keep", "prune"]` (#1011). Generated from `DictRows::ALL`, as the two
  * mode lists above are, so the launcher's check and the census read one set.
@@ -316,7 +323,7 @@ export interface Finding {
  * a `FixResult` (`.bytes` / `.text` / `.save(path)`) and adds `inPlace` / `out`
  * write-back on top.
  */
-export declare function fixFile(path?: string | undefined | null, text?: string | undefined | null, data?: Uint8Array | undefined | null, dictVersion?: string | undefined | null, encoding?: string | undefined | null, includeRisky?: boolean | undefined | null, only?: Array<string> | undefined | null, exclude?: Array<string> | undefined | null, dictPath?: string | undefined | null, dictBytes?: Uint8Array | undefined | null, dictReplace?: boolean | undefined | null, onCodeCase?: string | undefined | null, recode?: Record<string, Record<string, string>> | undefined | null): FixReport
+export declare function fixFile(path?: string | undefined | null, text?: string | undefined | null, data?: Uint8Array | undefined | null, dictVersion?: string | undefined | null, encoding?: string | undefined | null, includeRisky?: boolean | undefined | null, only?: Array<string> | undefined | null, exclude?: Array<string> | undefined | null, dictPath?: string | undefined | null, dictBytes?: Uint8Array | undefined | null, dictReplace?: boolean | undefined | null, onCodeCase?: string | undefined | null, recode?: Record<string, Record<string, string>> | undefined | null, onDateMismatch?: string | undefined | null): FixReport
 
 /**
  * The repair report — the Node mirror of laterite-py's `fix_file` dict. `ok` is

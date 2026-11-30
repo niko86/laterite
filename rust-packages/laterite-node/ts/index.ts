@@ -730,16 +730,34 @@ export interface FixOptions {
    *  KEY is not made: that whole set is left as written and listed in
    *  `FixResult.skipped`. `fix` never chooses a spelling itself. */
   onCodeCase?: "keep" | "standard";
+  /** Which side moves when a `DT` column's values do not follow the UNIT it
+   *  declares. `"values"` (default) rewrites the values into the declared
+   *  format, whatever format that is, judging the column as a whole: when
+   *  every non-blank value shares one other form and each reads with
+   *  certainty, one safe fix rewrites them all; when they share one form but
+   *  day and month cannot be told apart, nothing is rewritten without `risky`,
+   *  which reads each day-first; when only some values are off, nothing is
+   *  rewritten without `risky`, which converts each readable odd value on its
+   *  own. A value that is no real date is never changed.
+   *
+   *  `"unit"` rewrites the UNIT cell to declare the values as they stand
+   *  instead, and lists the new unit in the `UNIT` group when it is missing.
+   *  It needs `risky`, applies only to a column whose every value shares one
+   *  form, and offers nothing on any other column. These are rule `"8"`
+   *  repairs for `only` / `exclude`; asking for `"unit"` without `risky`, or
+   *  while leaving rule 8 out, throws `TypeError`. */
+  onDateMismatch?: "values" | "unit";
 }
 
 /** Mechanically repair AGS4 — the headless twin of the browser's Fix engine.
  * `source` is a file path, raw `Uint8Array`/`Buffer` bytes, or (via `opts.text`)
  * in-memory text. The *safe* fixes — CRLF / BOM / embedded-CR normalisation,
  * short-row padding, numeric reformatting, the TRAN delimiter+concatenator
- * rows, and whitespace trimmed off an otherwise-defined abbreviation — are
- * always applied; pass `risky` to also run the intent-guessing set
- * (duplicate-heading rename, ambiguous `dd/mm` datetime canonicalisation, smart-quote→ASCII
- * typography). The repaired bytes are re-validated, so `FixResult.findings` is
+ * rows, a date column rewritten into its declared format when every value
+ * reads with certainty, and whitespace trimmed off an otherwise-defined
+ * abbreviation — are always applied; pass `risky` to also run the
+ * intent-guessing set (duplicate-heading rename, date rewrites that need a
+ * guess, smart-quote→ASCII typography). The repaired bytes are re-validated, so `FixResult.findings` is
  * what could NOT be mechanically fixed.
  *
  * Non-destructive by default — the repaired bytes come back on the result
@@ -753,10 +771,12 @@ export interface FixOptions {
  *   (`Uint8Array`/`Buffer`). Omit to repair `opts.text` instead.
  * @param opts - {@link FixOptions} — `text` source, `risky` fixes, `only` /
  *   `exclude` rule selection, `inPlace` / `out` write-back, `dictVersion`
- *   override, source `encoding`, and the `recode` / `onCodeCase` ABBR code
- *   rewrite.
- * @throws {TypeError} If both `inPlace` and `out` are given, or a code rewrite
- *   is asked for while `only` / `exclude` leave rule `"16"` out.
+ *   override, source `encoding`, the `recode` / `onCodeCase` ABBR code
+ *   rewrite, and `onDateMismatch` for which side of a date column moves.
+ * @throws {TypeError} If both `inPlace` and `out` are given, a code rewrite
+ *   is asked for while `only` / `exclude` leave rule `"16"` out, or
+ *   `onDateMismatch: "unit"` is asked for without `risky` or while `only` /
+ *   `exclude` leave rule `"8"` out.
  * @returns A {@link FixResult} carrying the repaired `bytes` (and `.text` /
  *   `.save`), the `applied` fixes (with `fixesApplied` count), the residual
  *   `findings` left after re-validation, the resolved `dictVersion`, and any
@@ -808,6 +828,22 @@ export function fix(
       'fix(): `recode` / `onCodeCase: "standard"` ask for an ABBR code rewrite, which is a rule "16" repair, but `only` / `exclude` leave rule "16" out',
     );
   }
+  // Both would otherwise hand back the file untouched with no word why.
+  if (opts.onDateMismatch === "unit") {
+    if (!opts.risky) {
+      throw new TypeError(
+        'fix(): `onDateMismatch: "unit"` changes a UNIT to match its values, which is a risky fix: pass `risky: true` as well',
+      );
+    }
+    if (
+      (opts.only !== undefined && !opts.only.includes("8")) ||
+      (opts.exclude ?? []).includes("8")
+    ) {
+      throw new TypeError(
+        'fix(): `onDateMismatch: "unit"` is a rule "8" repair, but `only` / `exclude` leave rule "8" out',
+      );
+    }
+  }
   const path = typeof source === "string" ? source : undefined;
   const data =
     typeof source === "string" || source == null ? undefined : source;
@@ -833,6 +869,7 @@ export function fix(
     undefined,
     opts.onCodeCase,
     opts.recode,
+    opts.onDateMismatch,
   );
   if (!r.ok)
     throw makeError(r.errorKind ?? "", r.exitCode, r.error ?? "unknown error");

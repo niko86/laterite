@@ -14,6 +14,7 @@
 //! V8: cross-reference rules (`19b_2/19b_3` dict-aware, 20).
 //! All eight phases now wired; `run_all` is feature-complete.
 
+pub(crate) mod date_columns;
 pub mod dictionary;
 pub mod groups;
 pub mod line_format;
@@ -64,6 +65,9 @@ pub(crate) fn run_all(
     // its public signature unchanged. Takes both tier switches: a KEY heading's
     // departure is a warning, any other heading's an FYI (O-59).
     typed_values::declared_type(parsed, dict, opts.include_warnings, opts.include_fyi, found);
+    // One note per DT column that departs from its UNIT, beside the per-value
+    // errors Rule 8 raised above and never instead of them (O-62).
+    date_columns::note(parsed, opts.include_fyi, found);
     relational::check_with(parsed, dict, opts, found); // Rules 10a–10c, 11a–11c
     references::check(parsed, dict, found); //   Rules 19b_2/3, 20 (data level)
     // Rule 18 reads Rule 9's output — must run after dictionary::check.

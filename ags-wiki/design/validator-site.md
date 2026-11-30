@@ -213,6 +213,11 @@ Deferred (offered as follow-ups, not dropped):
   `lat fix` now normalise the unambiguous majority by default. chrono
   validates so an impossible date is never "fixed". Ships to the Fix tab via the
   wasm `compute_fixes`. Row-count padding also shipped (below).
+  **Superseded by #1241**: the repair is now judged by the whole column and
+  aims at whatever format the UNIT declares, ISO or not. A column whose every
+  value shares one other form is one fix (safe when each value reads with
+  certainty, risky otherwise); a lone odd value among good ones is risky only,
+  which tightened the per-value rule above. See [[O-62]].
 - ~~The end-to-end `.ags5db` parity check remains owed (carried from Phase 2).~~
   Dropped, not owed: the `.ags5db` surface was decoupled in #177 and no longer
   ships (see the Phase 2 note above).

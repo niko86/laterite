@@ -6,7 +6,7 @@ tags: [design, decision, roadmap]
 decided: 2026-05-30
 supersedes: []
 from_gap: []
-related: [validator-site, tech-stack-wasm, pyo3-boundary, crate-map, laterite-cli, parity-model, dec-rust-drives-python, design/_README]
+related: [validator-site, tech-stack-wasm, pyo3-boundary, crate-map, laterite-cli, parity-model, dec-rust-drives-python, O-62, design/_README]
 sources: []
 ---
 
@@ -421,6 +421,31 @@ The B1 doc pair (fixability survey + fix-engine architecture) reported:
   Rule 5 quoting, Rule 8 rounding) — all deferred past v1 until the
   options-in-model UX is settled.
 
+## Date repairs are judged by the column (#1241)
+
+Every fix above answers one finding. The date repairs do not: a Rule 8 date
+error is per value, and whether a rewrite is mechanical, a guess or a person's
+call is a fact about the **column**. So `compute_fixes` reads each `DT` column
+through `date_columns` in
+`repo:rust-packages/laterite-ags4-validator/src/rules/date_columns.rs`, the same
+reading the per-column Rule 8 note uses ([[O-62]]), and offers:
+
+- **one fix for the whole column**, all or nothing, when every non-blank value
+  shares one other form: `safe` when each value reads with certainty, `risky`
+  (reading each day-first) when any does not;
+- **one `risky` fix per readable odd value** for any other column, and nothing
+  safe. One value is never used as evidence for another;
+- **nothing** for a value that is no real date, or where the rewrite would lose
+  something.
+
+The declared UNIT is the reference whatever format it names. `on_date_mismatch`
+(`"values"` default, `"unit"`) on `fix()` turns it round: `"unit"` offers a
+`risky` `rewrite_datetime_unit` fix that changes the UNIT cell to declare a
+uniform column's values and lists the new unit in the `UNIT` group, and offers
+no value rewrite. That fix is the first whose edit adds a line (a replacement
+starting with a line break, at the end of the `UNIT` group's last line), so a
+preview that assumes one edit stays on one line must not.
+
 ## Related
 
-[[validator-site]] · [[tech-stack-wasm]] · [[pyo3-boundary]] · [[crate-map]] · [[laterite-cli]] · [[parity-model]] · [[dec-rust-drives-python]]
+[[validator-site]] · [[tech-stack-wasm]] · [[pyo3-boundary]] · [[crate-map]] · [[laterite-cli]] · [[parity-model]] · [[dec-rust-drives-python]] · [[O-62]]

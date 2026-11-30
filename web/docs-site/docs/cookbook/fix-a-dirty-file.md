@@ -73,4 +73,42 @@ left for you; fix will not invent data.
 [Edit one group and write the file back](./edit-one-group.md) shows how to make
 that kind of change yourself.
 
+## Dates
+
+A date that does not follow its column's UNIT is a Rule 8 error on that value.
+Whether it can be repaired mechanically depends on the rest of the column, so
+`fix` judges a date column as a whole. The UNIT the column declares is the
+reference, whatever format it names, and blank cells are ignored.
+
+| The column | Plain `fix` | With the risky fixes |
+| --- | --- | --- |
+| Every value shares one other form, and each reads one way only | One fix rewrites all the values into the declared format | Same |
+| Every value shares one other form, but day and month cannot be told apart | Nothing | Rewrites the values, reading each day-first |
+| Only some values are off | Nothing | Converts each readable odd value on its own |
+| A value that is no real date, such as `2009-18-02` | Nothing | Nothing |
+
+A value reads one way only when its day is above 12, its day equals its month,
+it is written year first, or its month is spelled out. One value is never used
+to settle another. A rewrite that would lose something, such as a time under a
+date-only UNIT, is not offered.
+
+```python
+--8<-- "python/ex26_fix_dates.py:code"
+```
+
+```text
+--8<-- "python/ex26_fix_dates.out"
+```
+
+The last call turns the repair round: it keeps the values and changes the UNIT
+to match them, adding the new unit to the `UNIT` group when it is not listed
+there. It is a risky fix, it applies only when every value in the column shares
+one form, and it removes nothing. Ask for it with `on_date_mismatch="unit"` in
+Python, `onDateMismatch: "unit"` in Node and the browser, or
+`--on-date-mismatch unit` on the command line, alongside the risky fixes.
+
+To see which case a column is in before fixing anything, validate with FYIs
+on. Each date column that does not follow its UNIT gets one note saying what
+the column looks like and what a fix would do.
+
 See also: [CLI reference](../reference/cli.md) · [Validate a delivery](./validate-a-delivery.md)

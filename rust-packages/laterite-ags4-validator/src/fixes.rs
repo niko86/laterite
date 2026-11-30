@@ -35,12 +35,20 @@
 //!    `TRAN_RCON` (`+`) when missing.
 //!  * **Rule 8** — reformat a numeric cell (nDP/nSCI/nSF) to its declared
 //!    precision, but *only* when the cell actually parses as `f64` (never
-//!    touch a non-numeric cell — that's a different, unsafe defect). A DT cell
-//!    in an ISO-declared column whose value parses as a recognisable date but
-//!    isn't ISO gets a canonicalisation to ISO 8601 instead, **Safe** when the
-//!    day-first reading is unambiguous (day > 12, day == month, ISO/year-first,
-//!    or a spelled month) and **Risky/opt-in** only when a numeric day-month
-//!    value is genuinely mm/dd-ambiguous (day ≤ 12 and day ≠ month — a guess).
+//!    touch a non-numeric cell — that's a different, unsafe defect).
+//!  * **Rule 8 (dates)** — make a `DT` column follow the UNIT it declares,
+//!    whatever format that is, judged by the whole column (#1241). When every
+//!    non-blank value shares one other form, ONE fix rewrites them all: **Safe**
+//!    when each reads with certainty (day > 12, day == month, year-first, or a
+//!    spelled month), **Risky** when day and month cannot be told apart in at
+//!    least one (read day-first, a guess). A column where only some values are
+//!    off gets nothing safe: each readable odd value is its own **Risky** fix.
+//!    A value that is no real date in any reading is never changed.
+//!  * **Rule 8 (dates, on request)** — [`DateMismatchMode::Unit`] settles the
+//!    same disagreement the other way: the UNIT cell is rewritten to declare
+//!    the values as they stand, and the new unit is listed in the `UNIT` group
+//!    when it is missing. **Risky**, and only for a column whose every value
+//!    shares one form.
 //!  * **Rule 16** — trim the surrounding whitespace off a `PA` value whose
 //!    every failing part is, once trimmed, a code ABBR already defines under
 //!    that heading (`" D"` → `"D"`, `"B + D"` → `"B+D"`). Safe: it picks no
@@ -67,6 +75,7 @@ use crate::dict::Dictionary;
 use crate::effective_dict::EffectiveDict;
 use crate::findings::{Findings, Target};
 use crate::parse::{ParsedFile, field_span, split_ags_line};
+use crate::rules::date_columns::{DateColumn, Reading, Shape, date_columns};
 use crate::rules::groups::AbbrLookup;
 use crate::rules::typed_values::{format_ndp, format_nsci, format_nsf};
 use laterite_ags4_reference::recode::{Mapping, Rewrite, plan_rewrite, resolve_mapping};
@@ -115,6 +124,11 @@ pub enum FixKind {
     /// Remove a DATA row that repeats an earlier row of its group in every
     /// field. The other kind that removes lines, by the same whole-line edit.
     RemoveDuplicateRow,
+    /// Rewrite a `DT` column's UNIT cell to declare its values as they stand
+    /// ([`DateMismatchMode::Unit`]). The one kind that adds a line: an edit
+    /// at the end of the `UNIT` group's last line whose replacement starts
+    /// with a line break carries the row listing the new unit.
+    RewriteDatetimeUnit,
 }
 
 /// How confident the fix is. `Safe` rewrites are unambiguous from the file
@@ -154,6 +168,7 @@ impl FixKind {
             Self::TrimAbbreviation => "trim_abbreviation",
             Self::RecodeAbbreviation => "recode_abbreviation",
             Self::RemoveDuplicateRow => "remove_duplicate_row",
+            Self::RewriteDatetimeUnit => "rewrite_datetime_unit",
         }
     }
 }
@@ -237,6 +252,20 @@ const RULE_5_NOT_ENCLOSED: &str = "Row has field(s) not enclosed in double quote
 /// trim reads KEY identity from it (merged with the file's own DICT) to
 /// refuse a rewrite that would collapse two rows onto one KEY tuple.
 pub fn compute_fixes(parsed: &ParsedFile, found: &Findings, dict: Dictionary<'_>) -> Fixes {
+    compute_fixes_directed(parsed, found, dict, DateMismatchMode::Values)
+}
+
+/// [`compute_fixes`], settling a `DT` column that disagrees with its UNIT the
+/// way `on_date_mismatch` says (#1241). [`DateMismatchMode::Values`] is
+/// [`compute_fixes`] exactly. [`DateMismatchMode::Unit`] offers no rewrite of
+/// any date value and, for each column whose every value shares one form, a
+/// risky [`FixKind::RewriteDatetimeUnit`] instead.
+pub fn compute_fixes_directed(
+    parsed: &ParsedFile,
+    found: &Findings,
+    dict: Dictionary<'_>,
+    on_date_mismatch: DateMismatchMode,
+) -> Fixes {
     // Raw-line text by 1-based number, so a finding → its on-line span is
     // O(1). `field_span` runs over this raw text (quotes + tag intact).
     let line_text: HashMap<u32, &str> = parsed
@@ -476,41 +505,25 @@ pub fn compute_fixes(parsed: &ParsedFile, found: &Findings, dict: Dictionary<'_>
                 .take((e - s) as usize)
                 .collect();
 
-            // Two reformats hang off a Rule 8 cell finding. A numeric cell that
-            // parses as f64 gets a SAFE reprecision. A DT cell whose value parses
-            // as a recognisable date but isn't ISO gets an ISO canonicalisation
-            // whose risk is PER-VALUE: Safe when the day-first reading is
-            // unambiguous (day > 12, day == month, ISO/year-first, or a spelled
-            // month), Risky only when a numeric day-month value is genuinely
-            // mm/dd-ambiguous (day <= 12 && day != month) — see `datetime_to_iso`.
-            let (new_val, kind, risk) = if let Some(reformat) = numeric_reformat(ty) {
-                let Ok(v) = cur.trim().parse::<f64>() else {
-                    continue; // not numeric → unsafe to reformat, skip
-                };
-                (reformat(v), FixKind::ReformatNumeric, FixRisk::Safe)
-            } else if ty == "DT" {
-                let unit = group.units.get(ci as usize).map_or("", String::as_str);
-                let Some((iso, risk)) = datetime_to_iso(unit, cur.trim()) else {
-                    continue; // non-ISO declared UNIT, or value isn't a real date
-                };
-                (iso, FixKind::CanonicalizeDatetime, risk)
-            } else {
-                continue; // ID/T/U/YN/DMS/X/… have no value reformat
+            // A numeric cell that parses as f64 gets a SAFE reprecision. A DT
+            // cell is not repaired from its own finding: dates are judged by
+            // the column, below.
+            let Some(reformat) = numeric_reformat(ty) else {
+                continue; // DT/ID/T/U/YN/DMS/X/… have no per-cell reformat
             };
+            let Ok(v) = cur.trim().parse::<f64>() else {
+                continue; // not numeric → unsafe to reformat, skip
+            };
+            let new_val = reformat(v);
             if new_val == cur {
                 continue; // already correct (cheap guard)
             }
-            let label = if kind == FixKind::CanonicalizeDatetime {
-                format!("Canonicalise datetime {cur:?} → {new_val:?} (ISO 8601, Rule 8)")
-            } else {
-                format!("Reformat {cur:?} → {new_val:?} to match TYPE {ty} (Rule 8)")
-            };
             fixes.push(Fix {
-                kind,
-                label,
+                kind: FixKind::ReformatNumeric,
+                label: format!("Reformat {cur:?} → {new_val:?} to match TYPE {ty} (Rule 8)"),
                 rule: RULE_8.to_string(),
                 line: Some(line),
-                risk,
+                risk: FixRisk::Safe,
                 edits: vec![SpanEdit {
                     line,
                     start: s,
@@ -519,6 +532,22 @@ pub fn compute_fixes(parsed: &ParsedFile, found: &Findings, dict: Dictionary<'_>
                     expected: cur,
                 }],
             });
+        }
+    }
+
+    // -- Rule 8 (dates): settle each DT column that disagrees with its UNIT,
+    //    judged whole. The columns come from the reading the Rule 8 note uses
+    //    (`rules::date_columns`), whose odd values are exactly the ones Rule 8
+    //    reported, so the repair touches nothing the rule did not flag.
+    if found.contains_key(RULE_8) {
+        let columns = date_columns(parsed);
+        match on_date_mismatch {
+            DateMismatchMode::Values => {
+                for col in &columns {
+                    date_value_fixes(col, &line_text, &mut fixes);
+                }
+            }
+            DateMismatchMode::Unit => date_unit_fixes(parsed, &columns, &line_text, &mut fixes),
         }
     }
 
@@ -1293,127 +1322,287 @@ fn numeric_reformat(code: &str) -> Option<Box<dyn Fn(f64) -> String>> {
     None
 }
 
-/// Which family of layout a loose datetime parsed as — decides whether an ISO
-/// canonicalisation is a *guess* (see [`datetime_is_ambiguous`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum DateLayout {
-    /// Numeric day-first (`%d/%m/%y`, `%d-%m-%Y`, `%d.%m.%Y`, …) — the ONLY
-    /// family whose day/month could have been transposed (a mm/dd reading).
-    DayFirstNumeric,
-    /// ISO / year-first (`%Y-%m-%d`, `%Y/%m/%d`, `%Y-%m-%dT…`) — field order is
-    /// fixed by shape, never transposable.
-    YearFirst,
-    /// Spelled-month (`%d-%b-%Y`, `%d %B %Y`) — the month is a name, so the day
-    /// can never be confused with it.
-    TextualMonth,
+/// Which way a `DT` column that disagrees with its declared UNIT is settled
+/// (#1241).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DateMismatchMode {
+    /// Rewrite the values to follow the UNIT. The default: the declaration is
+    /// the reference.
+    #[default]
+    Values,
+    /// Rewrite the UNIT to declare the values as they stand, for a column
+    /// whose every value shares one form. A risky repair, offered instead of
+    /// any rewrite of the values.
+    Unit,
 }
 
-/// Whether canonicalising this parsed date is a GUESS. Genuinely mm/dd-ambiguous
-/// IFF it came from a numeric day-first layout, `day <= 12` (the day could equally
-/// read as a month) and `day != month` (swapping yields a *different* date). A
-/// `day > 12` forces day-first; `day == month` is transpose-invariant; ISO and
-/// spelled-month layouts are never transposable. The swap is always VALID when
-/// `day <= 12` — the month field is already in `1..=12`, a valid day for any
-/// month — so no extra range check is needed. Everything this returns `false` for
-/// is SAFE to auto-apply.
-fn datetime_is_ambiguous(layout: DateLayout, day: u32, month: u32) -> bool {
-    layout == DateLayout::DayFirstNumeric && day <= 12 && day != month
-}
-
-/// Canonicalise a DT cell value to ISO 8601, tagged with its per-value fix risk.
-///
-/// Only fires when the column's UNIT declares an ISO pattern (`yyyy-mm-dd`,
-/// optionally with a time part): the value is *meant* to be ISO but isn't. The
-/// value is parsed by trying a battery of common layouts, re-emitted as
-/// `yyyy-mm-dd` (or `yyyy-mm-ddThh:mm:ss` when the UNIT carries a time), and
-/// classified [`FixRisk::Safe`] — so `fix()` applies it by default — UNLESS the
-/// source was a genuinely mm/dd-ambiguous numeric day-first value
-/// ([`datetime_is_ambiguous`]), which stays [`FixRisk::Risky`] (opt-in) because
-/// the day-first reading is then a guess. `None` when the UNIT isn't ISO, the
-/// value doesn't parse as a real date, or it's already canonical.
-fn datetime_to_iso(unit: &str, value: &str) -> Option<(String, FixRisk)> {
-    use chrono::{Datelike, Timelike};
-    let unit = unit.trim();
-    if !unit.starts_with("yyyy-mm-dd") {
-        return None; // a non-ISO declared column is out of scope for this fix
+impl DateMismatchMode {
+    /// The wire name — the exact token every surface accepts and reports.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DateMismatchMode::Values => "values",
+            DateMismatchMode::Unit => "unit",
+        }
     }
-    let (dt, layout) = parse_loose_datetime(value)?;
-    let out = if unit.len() > "yyyy-mm-dd".len() {
-        format!(
-            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
-            dt.year(),
-            dt.month(),
-            dt.day(),
-            dt.hour(),
-            dt.minute(),
-            dt.second()
+
+    /// Every accepted token, default first. The single source for the CLI's
+    /// value enum, the `.pyi` `Literal` and the TS union.
+    pub const ALL: [DateMismatchMode; 2] = [DateMismatchMode::Values, DateMismatchMode::Unit];
+
+    /// Why this mode cannot run with the risky tier at `include_risky`, when
+    /// it cannot. [`DateMismatchMode::Unit`] offers only risky fixes, so
+    /// asking for it with that tier off asks for nothing. A one-shot surface
+    /// refuses that, in these words, rather than hand back an untouched file.
+    #[must_use]
+    pub fn refusal(self, include_risky: bool) -> Option<&'static str> {
+        (self == DateMismatchMode::Unit && !include_risky).then_some(
+            "on_date_mismatch \"unit\" changes a UNIT to match its values, which is a risky \
+             fix: ask for the risky fixes as well",
         )
-    } else {
-        format!("{:04}-{:02}-{:02}", dt.year(), dt.month(), dt.day())
-    };
-    if out == value {
-        return None; // already canonical → no fix regardless of risk
     }
-    let risk = if datetime_is_ambiguous(layout, dt.day(), dt.month()) {
-        FixRisk::Risky
-    } else {
-        FixRisk::Safe
-    };
-    Some((out, risk))
 }
 
-/// Parse a datetime that FAILED Rule 8 by trying common non-ISO layouts, also
-/// reporting which [`DateLayout`] family matched (so the fixer can tell an
-/// ambiguous dd/mm guess from an unambiguous one). Datetime layouts (with a time)
-/// are tried before date-only ones; a slash/dash/dotted numeric date is day-first
-/// (`%d/%m/%Y`). chrono validates the fields, so an impossible date (month 13,
-/// day 32) yields `None` — we never invent a bogus "canonical" value to offer.
-fn parse_loose_datetime(s: &str) -> Option<(chrono::NaiveDateTime, DateLayout)> {
-    use DateLayout::{DayFirstNumeric, TextualMonth, YearFirst};
-    use chrono::{NaiveDate, NaiveDateTime};
-    // Ordering matters: a day-first / 2-digit-year (`%y`) layout is tried
-    // before the year-first / 4-digit (`%Y`) one for the same separator, so
-    // e.g. "18/08/20" matches "%d/%m/%y" (→ 2020-08-18) rather than being read
-    // as year 18 by a greedy "%Y". chrono's parse_from_str requires the WHOLE
-    // string to match, which is what lets "18/08/2020" fall through to the %Y
-    // variant while "18/08/20" stops at %y.
-    const WITH_TIME: &[(&str, DateLayout)] = &[
-        ("%d/%m/%y %H:%M:%S", DayFirstNumeric),
-        ("%d/%m/%y %H:%M", DayFirstNumeric),
-        ("%d/%m/%Y %H:%M:%S", DayFirstNumeric),
-        ("%d/%m/%Y %H:%M", DayFirstNumeric),
-        ("%d-%m-%Y %H:%M:%S", DayFirstNumeric),
-        ("%d-%m-%Y %H:%M", DayFirstNumeric),
-        ("%Y-%m-%dT%H:%M:%S", YearFirst),
-        ("%Y-%m-%d %H:%M:%S", YearFirst),
-        ("%Y-%m-%dT%H:%M", YearFirst),
-        ("%Y-%m-%d %H:%M", YearFirst),
-    ];
-    const DATE_ONLY: &[(&str, DateLayout)] = &[
-        ("%d/%m/%y", DayFirstNumeric),
-        ("%d/%m/%Y", DayFirstNumeric),
-        ("%d-%m-%y", DayFirstNumeric),
-        ("%d-%m-%Y", DayFirstNumeric),
-        ("%d.%m.%y", DayFirstNumeric),
-        ("%d.%m.%Y", DayFirstNumeric),
-        ("%d-%b-%y", TextualMonth),
-        ("%d-%b-%Y", TextualMonth),
-        ("%d %b %Y", TextualMonth),
-        ("%d %B %Y", TextualMonth),
-        ("%Y-%m-%d", YearFirst),
-        ("%Y/%m/%d", YearFirst),
-    ];
-    for (f, layout) in WITH_TIME {
-        if let Ok(dt) = NaiveDateTime::parse_from_str(s, f) {
-            return Some((dt, *layout));
+impl std::str::FromStr for DateMismatchMode {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        DateMismatchMode::ALL
+            .into_iter()
+            .find(|m| m.as_str() == s.trim().to_ascii_lowercase())
+            .ok_or_else(|| {
+                let allowed: Vec<&str> = DateMismatchMode::ALL.iter().map(|m| m.as_str()).collect();
+                format!(
+                    "unknown on_date_mismatch {s:?}; expected one of {}",
+                    allowed.join(", ")
+                )
+            })
+    }
+}
+
+/// The edit that replaces the cell at column `ci` of `line`, guarded by what
+/// the cell holds on disk (a quote inside a quoted field is doubled there).
+fn cell_edit(
+    line_text: &HashMap<u32, &str>,
+    line: u32,
+    ci: usize,
+    replacement: &str,
+) -> Option<SpanEdit> {
+    let raw = line_text.get(&line)?;
+    // `ci` is a heading's column index within one AGS4 group —
+    // dictionary-bounded, nowhere near u32::MAX.
+    #[allow(clippy::cast_possible_truncation)]
+    let (start, end) = field_span(raw, ci as u32)?;
+    let expected: String = raw
+        .chars()
+        .skip(start as usize)
+        .take((end - start) as usize)
+        .collect();
+    Some(SpanEdit {
+        line,
+        start,
+        end,
+        replacement: replacement.to_string(),
+        expected,
+    })
+}
+
+/// The values-follow-the-UNIT repairs for one `DT` column.
+///
+/// A column whose every value shares one other form is rewritten by ONE fix,
+/// all or nothing: safe when each value reads with certainty, risky when day
+/// and month had to be guessed for any of them, and not offered at all when
+/// some value cannot be written in the declared format without loss. Any other
+/// column gets nothing safe: each odd value that reads as a date is its own
+/// risky fix, and one value never vouches for another.
+fn date_value_fixes(col: &DateColumn<'_>, line_text: &HashMap<u32, &str>, fixes: &mut Fixes) {
+    let unit = col.unit;
+    let edit_for = |o: &crate::rules::date_columns::OddDate<'_>| match &o.reading {
+        Reading::Other {
+            rewritten: Some(new),
+            ..
+        } => cell_edit(line_text, o.line, col.ci, new),
+        _ => None,
+    };
+    match col.shape {
+        Shape::Uniform { form, certain } => {
+            if !col.rewritable() {
+                return;
+            }
+            let Some(edits) = col.odd.iter().map(edit_for).collect::<Option<Vec<_>>>() else {
+                return; // a cell could not be located: all or nothing
+            };
+            let n = edits.len();
+            fixes.push(Fix {
+                kind: FixKind::CanonicalizeDatetime,
+                label: format!(
+                    "Rewrite the {n} date{} in {}.{} from {} to {unit}{} (Rule 8)",
+                    if n == 1 { "" } else { "s" },
+                    col.code,
+                    col.heading,
+                    form.name,
+                    if certain {
+                        ""
+                    } else {
+                        ", reading each day-first"
+                    },
+                ),
+                rule: RULE_8.to_string(),
+                line: edits.first().map(|e| e.line),
+                risk: if certain {
+                    FixRisk::Safe
+                } else {
+                    FixRisk::Risky
+                },
+                edits,
+            });
+        }
+        Shape::Mixed => {
+            for o in &col.odd {
+                let Some(edit) = edit_for(o) else {
+                    continue;
+                };
+                fixes.push(Fix {
+                    kind: FixKind::CanonicalizeDatetime,
+                    label: format!(
+                        "Rewrite date {:?} → {:?} to match UNIT {unit:?} (Rule 8)",
+                        edit.expected, edit.replacement
+                    ),
+                    rule: RULE_8.to_string(),
+                    line: Some(o.line),
+                    risk: FixRisk::Risky,
+                    edits: vec![edit],
+                });
+            }
         }
     }
-    for (f, layout) in DATE_ONLY {
-        if let Ok(d) = NaiveDate::parse_from_str(s, f) {
-            return Some((d.and_hms_opt(0, 0, 0)?, *layout));
+}
+
+/// The UNIT-follows-the-values repairs ([`DateMismatchMode::Unit`]): for each
+/// column whose every value shares one form a UNIT can declare, one risky fix
+/// rewriting the UNIT cell. Nothing for any other column.
+///
+/// Rule 15 wants every unit in use listed in the `UNIT` group, so a fix whose
+/// new unit is not listed there also carries the row that lists it; trading a
+/// Rule 8 finding for a Rule 15 one would be no repair. The old unit's row is
+/// left alone: another column may still use it, and removing is not this fix's
+/// to decide. A file with no `UNIT` group, or one with no `UNIT_UNIT` column,
+/// has nowhere to list it, and Rule 15 or Rule 10a already says so.
+fn date_unit_fixes(
+    parsed: &ParsedFile,
+    columns: &[DateColumn<'_>],
+    line_text: &HashMap<u32, &str>,
+    fixes: &mut Fixes,
+) {
+    let unit_group = parsed.groups.get("UNIT");
+    let unit_col = unit_group.and_then(|g| g.headings.iter().position(|h| h == "UNIT_UNIT"));
+    for col in columns {
+        let (Some(to), Some(unit_line)) = (col.unit_of_values(), col.group.unit_line) else {
+            continue;
+        };
+        let Some(cell) = cell_edit(line_text, unit_line, col.ci, to) else {
+            continue;
+        };
+        let mut edits = vec![cell];
+        let mut listed = "";
+        if let (Some(g), Some(uc)) = (unit_group, unit_col)
+            && !g.rows.iter().any(|r| g.value_at(r, uc) == Some(to))
+        {
+            let Some(row) = unit_row_edit(g, uc, to, line_text) else {
+                continue; // nowhere safe to add the row: offer nothing
+            };
+            edits.push(row);
+            listed = ", and list it in the UNIT group";
         }
+        let n = col.odd.len();
+        fixes.push(Fix {
+            kind: FixKind::RewriteDatetimeUnit,
+            label: format!(
+                "Change the UNIT of {}.{} from {:?} to {to:?} to match its {n} value{}{listed} \
+                 (Rule 8)",
+                col.code,
+                col.heading,
+                col.unit,
+                if n == 1 { "" } else { "s" },
+            ),
+            rule: RULE_8.to_string(),
+            line: Some(unit_line),
+            risk: FixRisk::Risky,
+            edits,
+        });
     }
-    None
+}
+
+/// The edit adding a row for `unit` to the `UNIT` group `g`, after its last
+/// line. `None` when that line is not one a row can safely follow: short of
+/// its HEADING (Rule 4's pad edit lands on the same spot) or malformed.
+fn unit_row_edit(
+    g: &crate::parse::ParsedGroup,
+    unit_col: usize,
+    unit: &str,
+    line_text: &HashMap<u32, &str>,
+) -> Option<SpanEdit> {
+    let width = g.headings.len();
+    let anchor = match g.rows.last() {
+        Some(row) if row.n_values() == width => row.line,
+        None if g.types.len() == width => g.type_line?,
+        _ => return None,
+    };
+    let raw = line_text.get(&anchor)?;
+    if !row_is_clean(raw) {
+        return None;
+    }
+    let mut row = String::from("\r\n\"DATA\"");
+    for (ci, hd) in g.headings.iter().enumerate() {
+        row.push_str(",\"");
+        if ci == unit_col {
+            row.push_str(unit);
+        } else if hd == "UNIT_DESC" {
+            row.push_str(&date_unit_description(unit));
+        }
+        row.push('"');
+    }
+    // A char count of ONE AGS4 line — bounded well under u32::MAX.
+    #[allow(clippy::cast_possible_truncation)]
+    let end = raw.chars().count() as u32;
+    Some(SpanEdit {
+        line: anchor,
+        start: end,
+        end,
+        replacement: row,
+        expected: String::new(),
+    })
+}
+
+/// A plain description for a date unit's `UNIT` row, spelled from its fields
+/// in order (`dd/mm/yyyy` → "Day month year"), so the row the fix adds does
+/// not arrive with an empty description.
+fn date_unit_description(unit: &str) -> String {
+    let mut words: Vec<&str> = Vec::new();
+    let mut seen_hh = false;
+    let mut prev = '\0';
+    for c in unit.chars() {
+        if c != prev {
+            match c {
+                'y' => words.push("year"),
+                'm' if seen_hh => words.push("minutes"),
+                'm' => words.push("month"),
+                'd' => words.push("day"),
+                'h' => {
+                    seen_hh = true;
+                    words.push("hours");
+                }
+                's' => words.push("seconds"),
+                _ => {}
+            }
+        }
+        prev = c;
+    }
+    let mut out = words.join(" ");
+    if let Some(first) = out.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    out
 }
 
 /// Apply the user-selected `fixes` to `text`, returning the new text.
@@ -1452,6 +1641,17 @@ pub fn apply_fixes(text: &str, has_bom: bool, selected: &[Fix]) -> String {
                         removals.push(ed);
                     } else {
                         by_line.entry(ed.line).or_default().push(ed);
+                    }
+                }
+            }
+            // Two columns moved to one new unit each carry the row that lists
+            // it, so either can be applied alone; applied together the row
+            // must still be added once.
+            FixKind::RewriteDatetimeUnit => {
+                for ed in &fix.edits {
+                    let queued = by_line.entry(ed.line).or_default();
+                    if !queued.contains(&ed) {
+                        queued.push(ed);
                     }
                 }
             }
@@ -1679,6 +1879,38 @@ pub fn fix_document_recoding(
     exclude: &[String],
     rewrite: &CodeRewrite,
 ) -> Result<FixOutcome, FixError> {
+    fix_document_directed(
+        raw,
+        opts,
+        include_risky,
+        only,
+        exclude,
+        rewrite,
+        DateMismatchMode::Values,
+    )
+}
+
+/// [`fix_document_recoding`], settling a `DT` column that disagrees with its
+/// UNIT the way `on_date_mismatch` says (#1241) — see
+/// [`compute_fixes_directed`].
+///
+/// [`DateMismatchMode::Unit`] is a risky repair like any other: without
+/// `include_risky` it is withheld and counted in
+/// [`FixOutcome::risky_available`]. It is a rule `"8"` fix for `only` /
+/// `exclude`.
+///
+/// # Errors
+///
+/// As [`fix_document_recoding`].
+pub fn fix_document_directed(
+    raw: &[u8],
+    opts: &crate::CheckOptions,
+    include_risky: bool,
+    only: Option<&[String]>,
+    exclude: &[String],
+    rewrite: &CodeRewrite,
+    on_date_mismatch: DateMismatchMode,
+) -> Result<FixOutcome, FixError> {
     let has_bom = raw.starts_with(&[0xEF, 0xBB, 0xBF]);
     let pf = crate::parse::parse_bytes(raw, opts.encoding)?;
     let tran = crate::tran_ags_of(&pf);
@@ -1689,7 +1921,7 @@ pub fn fix_document_recoding(
     crate::rules::run_all(&pf, &dict, opts, &mut found);
     let found = found.finish().findings;
 
-    let mut selected = compute_fixes(&pf, &found, dict);
+    let mut selected = compute_fixes_directed(&pf, &found, dict, on_date_mismatch);
     let mut skipped = Vec::new();
     if rewrite.is_requested() {
         let planned = compute_recode_fix(&pf, dict, rewrite).map_err(FixError::Recode)?;
@@ -1818,6 +2050,7 @@ mod tests {
             TrimAbbreviation,
             RecodeAbbreviation,
             RemoveDuplicateRow,
+            RewriteDatetimeUnit,
         ] {
             let wire = serde_json::to_value(k).expect("serialises");
             assert_eq!(wire.as_str(), Some(k.as_str()), "{k:?}");
@@ -2406,87 +2639,369 @@ mod tests {
         assert!(!row_is_clean("AB,\"CD")); // unquoted field, then an unterminated quote
     }
 
+    /// PROJ, then LOCA with a `DT` column under `unit` holding `values`, then
+    /// a UNIT group listing `listed`. Invented hole IDs and dates throughout.
+    fn dated(unit: &str, values: &[&str], listed: &[&str]) -> String {
+        use std::fmt::Write;
+        let mut s = String::from(HEAD);
+        // Writing into a String cannot fail.
+        let _ = write!(
+            s,
+            "\r\n\"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\"LOCA_STAR\"\r\n\
+             \"UNIT\",\"\",\"{unit}\"\r\n\"TYPE\",\"ID\",\"DT\"\r\n"
+        );
+        for (i, v) in values.iter().enumerate() {
+            let _ = write!(s, "\"DATA\",\"ZH{i:03}\",\"{v}\"\r\n");
+        }
+        s.push_str(
+            "\r\n\"GROUP\",\"UNIT\"\r\n\"HEADING\",\"UNIT_UNIT\",\"UNIT_DESC\"\r\n\
+             \"UNIT\",\"\",\"\"\r\n\"TYPE\",\"X\",\"X\"\r\n",
+        );
+        for u in listed {
+            let _ = write!(s, "\"DATA\",\"{u}\",\"listed\"\r\n");
+        }
+        s
+    }
+
+    /// `fix_document_directed` over `src`, FYI off as every surface runs it.
+    fn fixed(src: &str, risky: bool, mode: DateMismatchMode) -> (String, FixOutcome) {
+        let out = fix_document_directed(
+            src.as_bytes(),
+            &CheckOptions::default(),
+            risky,
+            None,
+            &[],
+            &CodeRewrite::default(),
+            mode,
+        )
+        .expect("fix runs");
+        (String::from_utf8(out.fixed.clone()).expect("UTF-8"), out)
+    }
+
+    fn rule_count(found: &Findings, rule: &str) -> usize {
+        found.get(rule).map_or(0, Vec::len)
+    }
+
     #[test]
-    fn datetime_to_iso_canonicalises_common_layouts() {
-        // All five are UNAMBIGUOUS → Safe: day > 12 forces dd/mm, or the layout
-        // is spelled-month / year-first (never transposable).
+    fn iso_values_under_a_day_first_unit_are_rewritten_by_plain_fix() {
+        // The issue's file: the UNIT says dd/mm/yyyy, the value is ISO. A
+        // year-first value reads one way only, so this is safe.
+        let src = dated("dd/mm/yyyy", &["2009-02-18"], &["dd/mm/yyyy"]);
+        let (parsed, found) = check(&src);
+        assert_eq!(rule_count(&found, RULE_8), 1);
+        let fixes = compute_fixes(&parsed, &found, Dictionary::bundled(FALLBACK));
+        let dt: Vec<&Fix> = fixes
+            .iter()
+            .filter(|f| f.kind == FixKind::CanonicalizeDatetime)
+            .collect();
+        assert_eq!(dt.len(), 1);
+        assert_eq!(dt[0].risk, FixRisk::Safe);
         assert_eq!(
-            datetime_to_iso("yyyy-mm-dd", "18/08/2020"),
-            Some(("2020-08-18".to_string(), FixRisk::Safe))
+            dt[0].label,
+            "Rewrite the 1 date in LOCA.LOCA_STAR from yyyy-mm-dd to dd/mm/yyyy (Rule 8)"
         );
+
+        let (text, out) = fixed(&src, false, DateMismatchMode::Values);
+        assert!(text.contains("\"DATA\",\"ZH000\",\"18/02/2009\""), "{text}");
+        assert_eq!(rule_count(&out.residual, RULE_8), 0, "Rule 8 clears");
+    }
+
+    #[test]
+    fn a_whole_column_of_certain_day_first_dates_is_one_safe_fix() {
+        let values = ["18/02/2009", "", "25/12/2010", "13/01/2011"];
+        let src = dated("yyyy-mm-dd", &values, &["yyyy-mm-dd"]);
+        let (parsed, found) = check(&src);
+        let fixes = compute_fixes(&parsed, &found, Dictionary::bundled(FALLBACK));
+        let dt: Vec<&Fix> = fixes
+            .iter()
+            .filter(|f| f.kind == FixKind::CanonicalizeDatetime)
+            .collect();
+        assert_eq!(dt.len(), 1, "one fix for the column, not one per value");
+        assert_eq!(dt[0].risk, FixRisk::Safe);
+        assert_eq!(dt[0].edits.len(), 3, "the blank is not judged or edited");
         assert_eq!(
-            datetime_to_iso("yyyy-mm-dd", "18/08/20"),
-            Some(("2020-08-18".to_string(), FixRisk::Safe))
+            dt[0].label,
+            "Rewrite the 3 dates in LOCA.LOCA_STAR from dd/mm/yyyy to yyyy-mm-dd (Rule 8)"
         );
+
+        let (text, out) = fixed(&src, false, DateMismatchMode::Values);
+        for iso in ["2009-02-18", "2010-12-25", "2011-01-13"] {
+            assert!(text.contains(iso), "{iso} missing: {text}");
+        }
+        assert_eq!(out.applied.len(), 1);
+        assert_eq!(rule_count(&out.residual, RULE_8), 0);
+    }
+
+    #[test]
+    fn a_lone_odd_date_among_good_ones_is_left_by_plain_fix_and_converted_under_risky() {
+        // Forty values follow the UNIT and one is day-first, its day above 12:
+        // certain on its own, but the column is mixed, so nothing safe.
+        let mut values: Vec<String> = (0..40)
+            .map(|i| format!("2009-03-{:02}", i % 28 + 1))
+            .collect();
+        values.insert(17, "18/02/2009".to_string());
+        let values: Vec<&str> = values.iter().map(String::as_str).collect();
+        let src = dated("yyyy-mm-dd", &values, &["yyyy-mm-dd"]);
+
+        let (text, out) = fixed(&src, false, DateMismatchMode::Values);
+        assert_eq!(text, src, "plain fix changes nothing");
+        assert!(out.applied.is_empty());
+        assert_eq!(out.risky_available, 1);
+
+        let (text, out) = fixed(&src, true, DateMismatchMode::Values);
+        assert_eq!(out.applied.len(), 1);
+        assert_eq!(out.applied[0].risk, FixRisk::Risky);
         assert_eq!(
-            datetime_to_iso("yyyy-mm-dd", "1-Feb-2020"),
-            Some(("2020-02-01".to_string(), FixRisk::Safe))
+            out.applied[0].label,
+            "Rewrite date \"18/02/2009\" → \"2009-02-18\" to match UNIT \"yyyy-mm-dd\" (Rule 8)"
         );
-        // A time-bearing ISO UNIT keeps the time.
+        assert_eq!(text, src.replace("18/02/2009", "2009-02-18"));
+        assert_eq!(rule_count(&out.residual, RULE_8), 0);
+    }
+
+    #[test]
+    fn a_uniform_column_with_no_day_above_12_is_risky_only() {
+        let src = dated("yyyy-mm-dd", &["05/06/2009", "01/02/2010"], &["yyyy-mm-dd"]);
+        let (text, out) = fixed(&src, false, DateMismatchMode::Values);
+        assert_eq!(text, src, "nothing under plain fix");
+        assert_eq!(out.risky_available, 1, "one fix for the column");
+
+        let (text, out) = fixed(&src, true, DateMismatchMode::Values);
+        assert_eq!(out.applied.len(), 1);
+        assert_eq!(out.applied[0].risk, FixRisk::Risky);
         assert_eq!(
-            datetime_to_iso("yyyy-mm-ddThh:mm:ss", "18/08/2020 13:45:00"),
-            Some(("2020-08-18T13:45:00".to_string(), FixRisk::Safe))
+            out.applied[0].label,
+            "Rewrite the 2 dates in LOCA.LOCA_STAR from dd/mm/yyyy to yyyy-mm-dd, reading each \
+             day-first (Rule 8)"
         );
-        // Missing zero-padding in an otherwise-ISO (year-first) value.
-        assert_eq!(
-            datetime_to_iso("yyyy-mm-dd", "2020-8-1"),
-            Some(("2020-08-01".to_string(), FixRisk::Safe))
+        assert!(
+            text.contains("2009-06-05") && text.contains("2010-02-01"),
+            "{text}"
         );
     }
 
     #[test]
-    fn datetime_to_iso_refuses_ambiguous_or_invalid_cases() {
-        // Already canonical → no fix.
-        assert_eq!(datetime_to_iso("yyyy-mm-dd", "2020-08-18"), None);
-        // Non-ISO declared UNIT → out of scope (don't rewrite ISO→non-ISO).
-        assert_eq!(datetime_to_iso("dd/mm/yyyy", "2020-08-18"), None);
-        // Not a real date → never invent a canonical value.
-        assert_eq!(datetime_to_iso("yyyy-mm-dd", "32/01/2020"), None);
-        assert_eq!(datetime_to_iso("yyyy-mm-dd", "notadate"), None);
-        assert_eq!(datetime_to_iso("yyyy-mm-dd", ""), None);
+    fn one_value_that_needs_a_guess_makes_the_whole_column_risky() {
+        // The in-between column: one day above 12, one not. The certain value
+        // is not used as evidence for the other.
+        let src = dated("yyyy-mm-dd", &["18/02/2009", "01/02/2010"], &["yyyy-mm-dd"]);
+        let (text, out) = fixed(&src, false, DateMismatchMode::Values);
+        assert_eq!(text, src);
+        assert_eq!(out.risky_available, 1);
+        let (text, out) = fixed(&src, true, DateMismatchMode::Values);
+        assert_eq!(out.applied.len(), 1);
+        assert!(
+            text.contains("2009-02-18") && text.contains("2010-02-01"),
+            "{text}"
+        );
     }
 
     #[test]
-    fn datetime_is_ambiguous_predicate() {
-        use DateLayout::*;
-        assert!(datetime_is_ambiguous(DayFirstNumeric, 5, 6)); // both ≤12, differ
-        assert!(datetime_is_ambiguous(DayFirstNumeric, 1, 2));
-        assert!(!datetime_is_ambiguous(DayFirstNumeric, 18, 8)); // day > 12 → forced
-        assert!(!datetime_is_ambiguous(DayFirstNumeric, 5, 5)); // day == month → invariant
-        assert!(!datetime_is_ambiguous(YearFirst, 1, 8)); // year-first never transposable
-        assert!(!datetime_is_ambiguous(TextualMonth, 1, 2)); // spelled month never
+    fn a_value_that_is_no_real_date_is_never_changed() {
+        // Alone, beside good values, and inside an otherwise uniform column:
+        // 2009-18-02 has no month 18 in any reading.
+        for values in [
+            &["2009-18-02"][..],
+            &["2009-02-18", "2009-18-02"],
+            &["18/02/2009", "2009-18-02", "25/12/2010"],
+        ] {
+            let src = dated("yyyy-mm-dd", values, &["yyyy-mm-dd"]);
+            for risky in [false, true] {
+                for mode in DateMismatchMode::ALL {
+                    let (text, _) = fixed(&src, risky, mode);
+                    assert!(
+                        text.contains("\"2009-18-02\""),
+                        "{values:?} risky={risky} {mode:?}: {text}"
+                    );
+                }
+            }
+        }
+        // It also stops its column being rewritten whole: plain fix leaves the
+        // readable neighbours, and risky converts each on its own.
+        let src = dated(
+            "yyyy-mm-dd",
+            &["18/02/2009", "2009-18-02", "25/12/2010"],
+            &["yyyy-mm-dd"],
+        );
+        let (text, out) = fixed(&src, false, DateMismatchMode::Values);
+        assert_eq!(text, src);
+        assert_eq!(out.risky_available, 2);
+        let (_, out) = fixed(&src, true, DateMismatchMode::Values);
+        assert_eq!(out.applied.len(), 2);
+        assert_eq!(rule_count(&out.residual, RULE_8), 1);
     }
 
     #[test]
-    fn datetime_to_iso_risk_matrix() {
-        let iso = |v: &str| datetime_to_iso("yyyy-mm-dd", v);
-        // Both components ≤ 12 and unequal → genuine dd/mm guess → Risky.
+    fn a_rewrite_that_would_drop_a_time_is_not_offered() {
+        let src = dated("yyyy-mm-dd", &["18/02/2009 13:45"], &["yyyy-mm-dd"]);
+        let (text, out) = fixed(&src, true, DateMismatchMode::Values);
+        assert_eq!(text, src);
+        assert!(out.applied.is_empty());
+    }
+
+    #[test]
+    fn the_unit_direction_rewrites_the_unit_cell_and_lists_the_new_unit() {
+        let src = dated(
+            "yyyy-mm-dd",
+            &["18/02/2009", "05/06/2010"],
+            &["yyyy-mm-dd", "m"],
+        );
+        // It is a risky repair: withheld, and counted, without risky.
+        let (text, out) = fixed(&src, false, DateMismatchMode::Unit);
+        assert_eq!(text, src);
+        assert_eq!(out.risky_available, 1);
+
+        let (text, out) = fixed(&src, true, DateMismatchMode::Unit);
+        assert_eq!(kinds(&out.applied), vec![FixKind::RewriteDatetimeUnit]);
+        assert_eq!(out.applied[0].risk, FixRisk::Risky);
         assert_eq!(
-            iso("05/06/2020"),
-            Some(("2020-06-05".to_string(), FixRisk::Risky))
+            out.applied[0].label,
+            "Change the UNIT of LOCA.LOCA_STAR from \"yyyy-mm-dd\" to \"dd/mm/yyyy\" to match \
+             its 2 values, and list it in the UNIT group (Rule 8)"
+        );
+        // The UNIT cell moved, the values did not, and the UNIT group gained
+        // one row after its last. The old unit's row is still there.
+        let want = src
+            .replace(
+                "\"UNIT\",\"\",\"yyyy-mm-dd\"",
+                "\"UNIT\",\"\",\"dd/mm/yyyy\"",
+            )
+            .replace(
+                "\"DATA\",\"m\",\"listed\"\r\n",
+                "\"DATA\",\"m\",\"listed\"\r\n\"DATA\",\"dd/mm/yyyy\",\"Day month year\"\r\n",
+            );
+        assert_eq!(text, want);
+        assert_eq!(rule_count(&out.residual, RULE_8), 0);
+        assert_eq!(rule_count(&out.residual, "AGS Format Rule 15"), 0);
+        // And the result is at rest.
+        let (again, out) = fixed(&text, true, DateMismatchMode::Unit);
+        assert_eq!(again, text);
+        assert!(out.applied.is_empty());
+    }
+
+    #[test]
+    fn the_unit_direction_adds_no_row_for_a_unit_already_listed() {
+        let src = dated("yyyy-mm-dd", &["18/02/2009"], &["yyyy-mm-dd", "dd/mm/yyyy"]);
+        let (text, out) = fixed(&src, true, DateMismatchMode::Unit);
+        assert_eq!(out.applied[0].edits.len(), 1);
+        assert_eq!(
+            text,
+            src.replace(
+                "\"UNIT\",\"\",\"yyyy-mm-dd\"",
+                "\"UNIT\",\"\",\"dd/mm/yyyy\""
+            )
+        );
+        assert_eq!(rule_count(&out.residual, "AGS Format Rule 15"), 0);
+    }
+
+    #[test]
+    fn two_columns_moved_to_one_new_unit_list_it_once() {
+        let src = "\"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\"LOCA_STAR\",\"LOCA_ENDD\"\r\n\
+                   \"UNIT\",\"\",\"yyyy-mm-dd\",\"yyyy-mm-dd\"\r\n\"TYPE\",\"ID\",\"DT\",\"DT\"\r\n\
+                   \"DATA\",\"ZH001\",\"18/02/2009\",\"19/02/2009\"\r\n\r\n\
+                   \"GROUP\",\"UNIT\"\r\n\"HEADING\",\"UNIT_UNIT\",\"UNIT_DESC\"\r\n\
+                   \"UNIT\",\"\",\"\"\r\n\"TYPE\",\"X\",\"X\"\r\n";
+        let (text, out) = fixed(src, true, DateMismatchMode::Unit);
+        assert_eq!(
+            kinds(&out.applied),
+            vec![FixKind::RewriteDatetimeUnit, FixKind::RewriteDatetimeUnit]
+        );
+        // No DATA row to follow, so the row goes after the TYPE row.
+        assert_eq!(text.matches("\"DATA\",\"dd/mm/yyyy\"").count(), 1, "{text}");
+        assert!(
+            text.ends_with(
+                "\"TYPE\",\"X\",\"X\"\r\n\"DATA\",\"dd/mm/yyyy\",\"Day month year\"\r\n"
+            ),
+            "{text}"
+        );
+        assert_eq!(rule_count(&out.residual, RULE_8), 0);
+    }
+
+    #[test]
+    fn the_unit_direction_offers_nothing_on_a_mixed_column() {
+        let src = dated("yyyy-mm-dd", &["2009-02-17", "18/02/2009"], &["yyyy-mm-dd"]);
+        let (parsed, found) = check(&src);
+        let fixes = compute_fixes_directed(
+            &parsed,
+            &found,
+            Dictionary::bundled(FALLBACK),
+            DateMismatchMode::Unit,
+        );
+        assert!(fixes.is_empty(), "{fixes:?}");
+        let (text, out) = fixed(&src, true, DateMismatchMode::Unit);
+        assert_eq!(text, src);
+        assert!(out.applied.is_empty());
+        assert_eq!(out.risky_available, 0);
+    }
+
+    #[test]
+    fn the_unit_direction_offers_nothing_where_no_unit_declares_the_values() {
+        // A spelled month, and values short of their zero padding.
+        for v in ["1-Feb-2020", "8/2/2009"] {
+            let src = dated("yyyy-mm-dd", &[v], &["yyyy-mm-dd"]);
+            let (text, out) = fixed(&src, true, DateMismatchMode::Unit);
+            assert_eq!(text, src, "{v}");
+            assert!(out.applied.is_empty(), "{v}");
+        }
+    }
+
+    #[test]
+    fn the_unit_direction_declines_when_the_unit_group_cannot_take_a_row() {
+        // The UNIT group's last row is short of its HEADING: Rule 4's pad
+        // lands where the new row would, so the unit fix stands back.
+        let src = dated("yyyy-mm-dd", &["18/02/2009"], &["yyyy-mm-dd"]).replace(
+            "\"DATA\",\"yyyy-mm-dd\",\"listed\"\r\n",
+            "\"DATA\",\"yyyy-mm-dd\"\r\n",
+        );
+        let (parsed, found) = check(&src);
+        let fixes = compute_fixes_directed(
+            &parsed,
+            &found,
+            Dictionary::bundled(FALLBACK),
+            DateMismatchMode::Unit,
+        );
+        assert!(
+            !kinds(&fixes).contains(&FixKind::RewriteDatetimeUnit),
+            "{fixes:?}"
+        );
+    }
+
+    #[test]
+    fn a_file_with_no_unit_group_still_gets_its_unit_cell_rewritten() {
+        let src = "\"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\"LOCA_STAR\"\r\n\
+                   \"UNIT\",\"\",\"yyyy-mm-dd\"\r\n\"TYPE\",\"ID\",\"DT\"\r\n\
+                   \"DATA\",\"ZH001\",\"18/02/2009\"\r\n";
+        let (text, out) = fixed(src, true, DateMismatchMode::Unit);
+        assert_eq!(text, src.replace("yyyy-mm-dd", "dd/mm/yyyy"));
+        assert_eq!(out.applied[0].edits.len(), 1);
+    }
+
+    #[test]
+    fn date_mismatch_mode_round_trips_its_tokens() {
+        for m in DateMismatchMode::ALL {
+            assert_eq!(m.as_str().parse::<DateMismatchMode>(), Ok(m));
+        }
+        assert_eq!(DateMismatchMode::default(), DateMismatchMode::Values);
+        // Only the unit direction with the risky tier off is refused.
+        assert!(DateMismatchMode::Unit.refusal(false).is_some());
+        assert!(DateMismatchMode::Unit.refusal(true).is_none());
+        assert!(DateMismatchMode::Values.refusal(false).is_none());
+        assert_eq!(
+            " Unit ".parse::<DateMismatchMode>(),
+            Ok(DateMismatchMode::Unit)
         );
         assert_eq!(
-            iso("01-02-2020"),
-            Some(("2020-02-01".to_string(), FixRisk::Risky))
+            "flip".parse::<DateMismatchMode>(),
+            Err("unknown on_date_mismatch \"flip\"; expected one of values, unit".to_string())
         );
-        // day == month is transpose-invariant → Safe.
+    }
+
+    #[test]
+    fn a_date_unit_row_is_described_from_its_fields() {
+        assert_eq!(date_unit_description("dd/mm/yyyy"), "Day month year");
         assert_eq!(
-            iso("05/05/2020"),
-            Some(("2020-05-05".to_string(), FixRisk::Safe))
-        );
-        // day > 12 forces day-first, year-first never ambiguous → Safe.
-        assert_eq!(
-            iso("18/08/20"),
-            Some(("2020-08-18".to_string(), FixRisk::Safe))
-        );
-        assert_eq!(
-            iso("2020-8-1"),
-            Some(("2020-08-01".to_string(), FixRisk::Safe))
-        );
-        // Risk survives a time part.
-        assert_eq!(
-            datetime_to_iso("yyyy-mm-dd hh:mm:ss", "05/06/2020 14:30:00"),
-            Some(("2020-06-05T14:30:00".to_string(), FixRisk::Risky))
+            date_unit_description("yyyy-mm-ddThh:mm:ss"),
+            "Year month day hours minutes seconds"
         );
     }
 
@@ -3071,9 +3586,9 @@ mod tests {
 
     #[test]
     fn rule_8_fix_labels_name_their_operation() {
-        // The label wording is chosen by fix KIND (Canonicalise vs Reformat).
-        // Pin BOTH branches so the selector can't be flipped: a non-ISO DT cell
-        // (ISO canonicalisation) beside a mis-formatted numeric (reformat).
+        // The label wording follows the fix KIND (a date rewrite vs a numeric
+        // reformat). Pin BOTH: a day-first DT column beside a mis-formatted
+        // numeric.
         let src = "\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\"\r\n\"UNIT\",\"\"\r\n\
                    \"TYPE\",\"ID\"\r\n\"DATA\",\"P1\"\r\n\r\n\
                    \"GROUP\",\"TRAN\"\r\n\"HEADING\",\"TRAN_DATE\"\r\n\
@@ -3087,7 +3602,7 @@ mod tests {
             .find(|f| f.kind == FixKind::CanonicalizeDatetime)
             .expect("DT canonicalisation fix");
         assert!(
-            dt.label.contains("Canonicalise"),
+            dt.label.starts_with("Rewrite the 1 date in TRAN.TRAN_DATE"),
             "DT label: {:?}",
             dt.label
         );

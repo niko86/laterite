@@ -158,6 +158,7 @@
     "src/lib.rs",
     "src/manifest_deps.rs",
     "src/parse.rs",
+    "src/rules/date_columns.rs",
     "src/rules/dictionary.rs",
     "src/rules/groups.rs",
     "src/rules/line_format.rs",

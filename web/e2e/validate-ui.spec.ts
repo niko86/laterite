@@ -168,7 +168,9 @@ test("the safe-fix list virtualizes — a window of cards, with the risky group 
   // The risky group — small, opt-in, NOT virtualised — still renders in full
   // below the safe list.
   await expect(page.getByText(/Risky fixes \(1\)/)).toBeVisible();
-  await expect(page.getByText(/Canonicalise datetime/)).toBeVisible();
+  await expect(
+    page.getByText(/Rewrite the 1 date in TRAN\.TRAN_DATE/),
+  ).toBeVisible();
 });
 
 test("a saved edition and encoding are what the dropdowns show after a reload", async ({
