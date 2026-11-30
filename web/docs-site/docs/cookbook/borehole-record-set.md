@@ -36,6 +36,19 @@ single borehole's whole story, not one group at a time.
     or a grandchild) raises rather than returning every row. Passing `None` to
     `.at("SAMP", ...)` warns, because a blank `SAMP_ID` matches no row.
 
+    An ID that is not in the file selects nothing, so `.at()` warns
+    (`UserWarning`) and names the values it did not find: the first few, then a
+    count of the rest. `ags.at("LOCA", ["BH01", "BH99"])` on a file without
+    `BH99` warns about `BH99` and still returns the `BH01` rows. A value counts
+    as found when any group carrying the key column has a row with it, so a
+    hole missing from `LOCA` but present in `SAMP` does not warn. Each call in
+    a chain is checked against the file, not against what the earlier calls
+    kept, and `by="_id"` is checked the same way. Pass `strict=True` to raise
+    `ValueError` instead, for a script that must not carry on past a missing
+    hole. To make the check, `.at()` reads the key column of the group you
+    named, and of the other groups carrying it only while a value is still
+    missing.
+
     Then call `.frames()` to materialise the record set as `{group_code: frame}`:
 
     ```python
@@ -73,6 +86,10 @@ single borehole's whole story, not one group at a time.
     keeps the `SAMP` rows whose `_id` is in `ids`, plus the rows of its direct
     children whose `_parent_id` is. Then `table(code)` rejects for a group no
     filter reaches.
+
+    An ID that is not in the file warns here too, through
+    `process.emitWarning`, with the same message naming the values not found.
+    `at("LOCA", ids, { strict: true })` throws `Ags4Error` instead.
 
 === "DuckDB"
 

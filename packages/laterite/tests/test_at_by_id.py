@@ -5,6 +5,10 @@ that heading used to come back whole — every GEOL row for "the rows at X" — 
 it raises instead. And because `{group}_ID` is often optional (SAMP_ID blank),
 `by="_id"` keys on the synthetic identity: the group's own rows by `_id`, its
 direct children by `_parent_id`.
+
+A value that is simply absent used to select nothing and say nothing, so a
+mistyped hole ID came back as empty frames (#1246). `.at()` now warns naming the
+values no group carrying the key has a row for, and `strict=True` raises instead.
 """
 
 from __future__ import annotations
@@ -112,27 +116,32 @@ def test_chained_at_on_an_absent_heading_raises():
 
 def test_at_on_a_heading_some_group_carries_still_filters():
     # SAMP_ID is present (blank), so the filter stands — and matches nothing.
-    q = lat.read(text=AGS).at("SAMP", ["S1"])
+    with pytest.warns(UserWarning, match="'S1'"):
+        q = lat.read(text=AGS).at("SAMP", ["S1"])
     assert q["SAMP"].height == 0
     assert q["LLPL"].height == 0
 
 
-def test_at_a_none_value_warns_toward_by_id():
+def test_at_a_none_value_warns_toward_by_id(recwarn):
     # A blank ID reads as null, which IN never matches: the rows exist, the
     # filter cannot reach them.
-    with pytest.warns(UserWarning, match='by="_id"'):
-        lat.read(text=AGS).at("SAMP", [None])
+    lat.read(text=AGS).at("SAMP", [None])
+    why, not_found = (str(w.message) for w in recwarn)
+    assert 'by="_id"' in why
+    # ...and it is a value not found like any other, so that is reported too.
+    assert not_found.endswith("SAMP_ID: None")
 
 
+@pytest.mark.filterwarnings("ignore:.at.'SAMP', ….. 1 of 1 values:UserWarning")
 def test_at_a_none_value_warns_from_a_chain_too():
     with pytest.warns(UserWarning, match='by="_id"'):
         lat.read(text=AGS).at("LOCA", ["BH01"]).at("SAMP", [None])
 
 
-def test_at_without_a_none_value_does_not_warn(recwarn):
+def test_at_without_a_none_value_does_not_warn_toward_by_id(recwarn):
     lat.read(text=AGS).at("SAMP", ["S1"])
     lat.read(text=AGS).at("SAMP", [None], by="_id")
-    assert not [w for w in recwarn if issubclass(w.category, UserWarning)]
+    assert not [w for w in recwarn if "a None in" in str(w.message)]
 
 
 # --- by="_id": the group's own rows, then its direct children --------------
@@ -246,3 +255,269 @@ def test_by_id_without_a_base_names_the_missing_base():
     q = h.at("SAMP", [_samp_id(h, "BH01", 1.0)], by="_id")
     with pytest.raises(TypeError, match="no base"):
         q.frame()
+
+
+# --- a value no group carrying the key has a row for (#1246) ---------------
+
+# BH03 is in SAMP and LLPL but not LOCA, and the LLPL row at BH02 2.00 has no
+# SAMP row above it: both are found only in a child of the group named.
+ORPHANS = "\r\n".join(
+    [
+        '"GROUP","LOCA"',
+        '"HEADING","LOCA_ID"',
+        '"UNIT",""',
+        '"TYPE","ID"',
+        '"DATA","BH01"',
+        '"DATA","BH02"',
+        "",
+        '"GROUP","SAMP"',
+        '"HEADING","LOCA_ID","SAMP_TOP","SAMP_REF","SAMP_TYPE","SAMP_ID"',
+        '"UNIT","","m","","",""',
+        '"TYPE","ID","2DP","X","PA","ID"',
+        '"DATA","BH01","1.00","1","U",""',
+        '"DATA","BH03","1.00","1","U",""',
+        "",
+        '"GROUP","LLPL"',
+        '"HEADING","LOCA_ID","SAMP_TOP","SAMP_REF","SAMP_TYPE","SAMP_ID","SPEC_REF","SPEC_DPTH","LLPL_LL"',
+        '"UNIT","","m","","","","","m","%"',
+        '"TYPE","ID","2DP","X","PA","ID","X","2DP","0DP"',
+        '"DATA","BH01","1.00","1","U","","A","1.00","45"',
+        '"DATA","BH02","2.00","2","U","","A","2.00","47"',
+        "",
+    ]
+)
+
+
+def _user_warnings(recwarn) -> list[str]:
+    return [str(w.message) for w in recwarn if issubclass(w.category, UserWarning)]
+
+
+def test_at_a_value_in_no_group_warns_and_keeps_the_rest():
+    with pytest.warns(UserWarning, match="'BH99'") as caught:
+        q = lat.read(text=AGS).at("LOCA", ["BH01", "BH99"])
+    (w,) = caught
+    assert "1 of 2" in str(w.message)
+    assert "LOCA_ID" in str(w.message)
+    assert "'BH01'" not in str(w.message)
+    assert q["LOCA"]["LOCA_ID"].to_list() == ["BH01"]
+    assert q["SAMP"].height == 2
+
+
+def test_at_strict_raises_naming_the_value():
+    with pytest.raises(ValueError, match="'BH99'"):
+        lat.read(text=AGS).at("LOCA", ["BH01", "BH99"], strict=True)
+
+
+def test_at_strict_raises_from_a_chain_too():
+    q = lat.read(text=AGS).at("LOCA", ["BH01"])
+    with pytest.raises(ValueError, match="'BH99'"):
+        q.at("LOCA", ["BH99"], strict=True)
+
+
+def test_at_strict_says_what_the_warning_says():
+    h = lat.read(text=AGS)
+    with pytest.warns(UserWarning, match="BH99") as caught:
+        h.at("LOCA", ["BH01", "BH99"])
+    with pytest.raises(ValueError, match="BH99") as raised:
+        h.at("LOCA", ["BH01", "BH99"], strict=True)
+    assert str(raised.value) == str(caught[0].message)
+
+
+def test_at_a_value_only_a_child_group_carries_does_not_warn(recwarn):
+    # The group named picks the key column; every group carrying it is filtered,
+    # so a hole LOCA lacks and SAMP has still selects rows.
+    q = lat.read(text=ORPHANS).at("LOCA", ["BH03"], strict=True)
+    assert q["LOCA"].height == 0
+    assert q["SAMP"]["LOCA_ID"].to_list() == ["BH03"]
+    assert not _user_warnings(recwarn)
+
+
+def test_at_every_value_found_does_not_warn(recwarn):
+    lat.read(text=AGS).at("LOCA", ["BH01", "BH02"])
+    lat.read(text=AGS).at("LOCA", ["BH01", "BH02"], strict=True)
+    assert not _user_warnings(recwarn)
+
+
+def test_at_an_empty_selection_does_not_warn(recwarn):
+    # Documented as matching no rows: a deliberate "select nothing".
+    lat.read(text=AGS).at("LOCA", [], strict=True)
+    lat.read(text=AGS).at("SAMP", [], by="_id", strict=True)
+    assert not _user_warnings(recwarn)
+
+
+def test_chained_at_checks_the_file_not_the_filtered_result(recwarn):
+    # BH02 is in the file; that the first filter already dropped it is not a
+    # value "not found".
+    q = lat.read(text=AGS).at("LOCA", ["BH01"]).at("LOCA", ["BH02"], strict=True)
+    assert q["LOCA"].height == 0
+    assert not _user_warnings(recwarn)
+
+
+def test_chained_at_reports_its_own_values():
+    q = lat.read(text=AGS).at("LOCA", ["BH01"])
+    with pytest.warns(UserWarning, match="'BH99'") as caught:
+        q.at("LOCA", ["BH02", "BH99"])
+    assert "1 of 2" in str(caught[0].message)
+
+
+def test_at_names_a_repeated_value_once():
+    with pytest.warns(UserWarning, match="1 of 2") as caught:
+        lat.read(text=AGS).at("LOCA", ["BH99", "BH01", "BH99"])
+    assert str(caught[0].message).count("'BH99'") == 1
+
+
+def test_at_caps_the_values_it_names_and_counts_the_rest():
+    missing = [f"X{i:02d}" for i in range(15)]
+    with pytest.warns(UserWarning, match="15 of 16") as caught:
+        lat.read(text=AGS).at("LOCA", ["BH01", *missing])
+    message = str(caught[0].message)
+    assert "'X00'" in message
+    assert "'X09'" in message
+    assert "'X10'" not in message
+    assert "and 5 more" in message
+
+
+def test_at_a_value_of_another_type_is_not_found():
+    # LOCA_ID reads as text, so no row can equal a number.
+    with pytest.warns(UserWarning, match="1 of 2 values.*: 5$"):
+        lat.read(text=AGS).at("LOCA", ["BH01", 5])
+
+
+@pytest.mark.filterwarnings("ignore:a None in:UserWarning")
+def test_at_a_none_value_is_not_found_either():
+    with pytest.raises(ValueError, match="None"):
+        lat.read(text=AGS).at("SAMP", [None], strict=True)
+
+
+def test_at_the_not_found_warning_points_at_the_caller():
+    h = lat.read(text=AGS)
+    with pytest.warns(UserWarning, match="'BH99'") as from_the_file:
+        q = h.at("LOCA", ["BH99"])
+    with pytest.warns(UserWarning, match="'BH99'") as from_a_chain:
+        q.at("LOCA", ["BH99"])
+    assert [w.filename for w in (*from_the_file, *from_a_chain)] == [__file__] * 2
+
+
+class _CountingHandle:
+    """Stands in for the parse handle to record which groups were built."""
+
+    def __init__(self, inner):
+        self._inner = inner
+        self.built: list[tuple[str, bool]] = []
+
+    def table_for(self, code, content_hash=False, with_keys=True):
+        self.built.append((code, with_keys))
+        return self._inner.table_for(code, content_hash, with_keys)
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
+def test_at_reads_only_the_group_named_when_it_holds_every_value():
+    # The check is the one read `.at()` forces, so it stops at the first group
+    # that settles it, skips the row-identity pass, and leaves the engine alone.
+    h = lat.read(text=AGS)
+    spy = h._p["_handle"] = _CountingHandle(h._p["_handle"])
+    h.at("LOCA", ["BH01", "BH02"])
+    assert spy.built == [("LOCA", False)]
+    assert h._con is None
+
+
+def test_at_reads_on_through_the_groups_carrying_the_key_for_a_missing_value():
+    h = lat.read(text=AGS)
+    spy = h._p["_handle"] = _CountingHandle(h._p["_handle"])
+    with pytest.warns(UserWarning, match="'BH99'"):
+        h.at("LOCA", ["BH99"])
+    assert spy.built == [(g, False) for g in ("LOCA", "GEOL", "SAMP", "LLPL", "XSMP")]
+    assert h._con is None
+
+
+def test_at_checks_a_group_that_repeats_the_key_heading(recwarn):
+    # A repeated heading makes no polars frame, and `.at()` took such a file
+    # before the check existed. The filter runs on the first of the two.
+    twice = "\r\n".join(
+        [
+            '"GROUP","LOCA"',
+            '"HEADING","LOCA_ID","LOCA_ID"',
+            '"UNIT","",""',
+            '"TYPE","ID","ID"',
+            '"DATA","BH01","BH02"',
+            "",
+        ]
+    )
+    h = lat.read(text=twice)
+    assert h.at("LOCA", ["BH01"], strict=True)["LOCA"].height == 1
+    assert not _user_warnings(recwarn)
+    with pytest.raises(ValueError, match="'BH02'"):
+        h.at("LOCA", ["BH02"], strict=True)
+
+
+def test_at_an_unhashable_value_is_not_found():
+    with pytest.warns(UserWarning, match=r"1 of 2 values.*: \['BH01'\]$"):
+        lat.read(text=AGS).at("LOCA", ["BH01", ["BH01"]])
+
+
+# --- the same check under by="_id" ----------------------------------------
+
+
+def test_by_id_a_value_in_no_row_warns_and_keeps_the_rest():
+    h = lat.read(text=AGS)
+    sid = _samp_id(h, "BH01", 1.0)
+    with pytest.warns(UserWarning, match="'not-an-id'") as caught:
+        q = h.at("SAMP", [sid, "not-an-id"], by="_id")
+    (w,) = caught
+    assert "1 of 2" in str(w.message)
+    assert 'by="_id"' in str(w.message)
+    assert sid not in str(w.message)
+    assert w.filename == __file__
+    assert q["SAMP"].height == 1
+    assert q["LLPL"].height == 2
+
+
+def test_by_id_strict_raises_naming_the_value():
+    h = lat.read(text=AGS)
+    with pytest.raises(ValueError, match="'not-an-id'"):
+        h.at("SAMP", [_samp_id(h, "BH01", 1.0), "not-an-id"], by="_id", strict=True)
+
+
+def test_by_id_every_value_found_does_not_warn(recwarn):
+    h = lat.read(text=AGS)
+    ids = [_samp_id(h, "BH01", 1.0), _samp_id(h, "BH02", 1.0)]
+    h.at("SAMP", ids, by="_id", strict=True)
+    assert not _user_warnings(recwarn)
+
+
+def test_by_id_a_value_only_a_child_points_at_does_not_warn(recwarn):
+    # The LLPL row at BH02 2.00 has no SAMP row, so its `_parent_id` is no
+    # SAMP `_id` — and the filter still keeps that LLPL row.
+    h = lat.read(text=ORPHANS)
+    llpl = h.table("LLPL", keys=True)
+    orphan = llpl.filter(llpl["LOCA_ID"] == "BH02")["_parent_id"].item()
+    q = h.at("SAMP", [orphan], by="_id", strict=True)
+    assert q["SAMP"].height == 0
+    assert q["LLPL"]["LOCA_ID"].to_list() == ["BH02"]
+    assert not _user_warnings(recwarn)
+
+
+def test_by_id_finds_a_value_in_a_child_whose_parent_group_is_not_in_the_file(
+    recwarn,
+):
+    sid = _samp_id(lat.read(text=AGS), "BH01", 1.0)
+    samp = AGS[AGS.index('"GROUP","SAMP"') : AGS.index('"GROUP","LLPL"')]
+    h = lat.read(text=AGS.replace(samp, ""))
+    assert "SAMP" not in h
+    assert h.at("SAMP", [sid], by="_id", strict=True)["LLPL"].height == 2
+    assert not _user_warnings(recwarn)
+
+
+def test_by_id_chained_checks_the_file_not_the_filtered_result(recwarn):
+    h = lat.read(text=AGS)
+    bh02 = _samp_id(h, "BH02", 1.0)
+    q = h.at("LOCA", ["BH01"]).at("SAMP", [bh02], by="_id", strict=True)
+    assert q["SAMP"].height == 0
+    assert not _user_warnings(recwarn)
+
+
+def test_by_id_a_none_value_is_not_found():
+    with pytest.warns(UserWarning, match="None"):
+        lat.read(text=AGS).at("SAMP", [None], by="_id")

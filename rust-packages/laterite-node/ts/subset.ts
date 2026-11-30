@@ -13,10 +13,76 @@ export interface AtOptions {
   /** `"_id"` keys on row identity, for a group whose `{group}_ID` is optional
    * (`SAMP_ID`) or absent (`GEOL`). */
   by?: AtBy;
+  /** `true` throws `Ags4Error` for a value no row carries, instead of
+   * warning — for a script that must not carry on past a missing hole. */
+  strict?: boolean;
 }
 
 /** An `at()` filter, e.g. `["LOCA", undefined, ["BH01", "BH02"]]`. */
 export type Filter = [group: string, by: AtBy | undefined, values: unknown[]];
+
+/** How many not-found values an `at()` warning names before it counts the
+ * rest: which ids are wrong is the point of the message, and a list of
+ * thousands is not a message. */
+const NAMES_SHOWN = 10;
+
+/** A value as the message shows it: a string quoted, so a padded or empty id
+ * is visible; anything else as it prints. */
+const show = (value: unknown): string =>
+  typeof value === "string" ? JSON.stringify(value) : String(value);
+
+/** The distinct `vals` no row carries in any column an `at(group, …, { by })`
+ * filter narrows on, in the order given, and how many distinct values were
+ * asked for. It reads the file, never a subset's filters, so a chained call is
+ * judged on what the file holds.
+ *
+ * One column of one group is read at a time, the group named first, and the
+ * walk stops once every value is accounted for — so a list of valid ids costs
+ * a single read, and only a value that is missing reaches every group
+ * carrying the key. */
+function notFound(
+  parent: Ags4File,
+  group: string,
+  by: AtBy | undefined,
+  vals: unknown[],
+): { asked: number; missing: unknown[] } {
+  const distinct = [...new Set(vals)];
+  // A null equals no cell, as in the SQL `IN` the filter itself runs, so it
+  // is never looked for and never found.
+  const open = new Set<unknown>(
+    distinct.filter((v) => v !== null && v !== undefined),
+  );
+  let sources: [code: string, column: string][];
+  if (by === undefined) {
+    const key = `${group}_ID`;
+    const carrying = parent.groups.filter((g) =>
+      parent.headings(g).includes(key),
+    );
+    sources = [
+      ...carrying.filter((g) => g === group),
+      ...carrying.filter((g) => g !== group),
+    ].map((g) => [g, key]);
+  } else {
+    sources = [
+      ...(parent.has(group) ? [[group, "_id"] as [string, string]] : []),
+      ...parent.groups
+        .filter((g) => parent._parentOf(g) === group)
+        .map((g): [string, string] => [g, "_parent_id"]),
+    ];
+  }
+  for (const [code, column] of sources) {
+    if (open.size === 0) break;
+    for (const cell of parent._cells(code, column, by !== undefined)) {
+      if (open.delete(cell) && open.size === 0) break;
+    }
+  }
+  return {
+    asked: distinct.length,
+    missing: distinct.filter(
+      (v) => v === null || v === undefined || open.has(v),
+    ),
+  };
+}
 
 /** Validate one `at()` call against the file and build its filter. Both public
  * `at()`s come through here, so the two can't drift apart.
@@ -25,11 +91,20 @@ export function atFilter(
   parent: Ags4File,
   group: string,
   values: Iterable<unknown>,
-  by: string | undefined,
+  opts: AtOptions,
 ): Filter {
   const vals = [...values];
+  // Widened on purpose: a caller outside the type checker can pass any `by`,
+  // and the last branch below is what turns that into a message.
+  const by: string | undefined = opts.by;
+  const call =
+    by === undefined
+      ? `at(${JSON.stringify(group)}, …)`
+      : `at(${JSON.stringify(group)}, …, { by: "_id" })`;
+  let where: string;
   if (by === undefined) {
     const key = `${group}_ID`;
+    where = `in any group carrying ${key}`;
     if (!parent.groups.some((g) => parent.headings(g).includes(key))) {
       throw new Ags4Error(
         `no group in this file carries ${key}, so at(${JSON.stringify(group)}, …) ` +
@@ -47,18 +122,32 @@ export function atFilter(
       );
     }
   } else if (by === "_id") {
+    where = `of ${group} or of a direct child of it`;
     if (
       !parent.groups.some((g) => g === group || parent._parentOf(g) === group)
     ) {
       throw new Ags4Error(
         `neither ${group} nor any direct child of it is in this file, so ` +
-          `at(${JSON.stringify(group)}, …, { by: "_id" }) would filter nothing`,
+          `${call} would filter nothing`,
       );
     }
   } else {
     throw new Ags4Error(
       `at() by takes "_id" or undefined (got ${JSON.stringify(by)})`,
     );
+  }
+  // A value nothing in the file carries selects nothing and, unreported, reads
+  // as an empty result rather than a mistyped ID (#1246).
+  const { asked, missing } = notFound(parent, group, by, vals);
+  if (missing.length > 0) {
+    let named = missing.slice(0, NAMES_SHOWN).map(show).join(", ");
+    if (missing.length > NAMES_SHOWN)
+      named += `, and ${missing.length - NAMES_SHOWN} more`;
+    const message =
+      `${call}: ${missing.length} of ${asked} values matched no row ${where}: ` +
+      named;
+    if (opts.strict) throw new Ags4Error(message);
+    process.emitWarning(message);
   }
   return [group, by, vals];
 }
@@ -110,10 +199,13 @@ export class AgsSubset {
    * @param values - The ids to keep; a row survives when its `<group>_ID` is one
    *   of these.
    * @param opts - `{ by: "_id" }` keys on row identity instead: `group`'s rows by
-   *   `_id`, its direct children's by `_parent_id`.
+   *   `_id`, its direct children's by `_parent_id`. `{ strict: true }` throws
+   *   for a value not found, instead of warning; the check reads the file, not
+   *   this subset, so a value an earlier `at()` filtered out is still found.
    * @returns A new `AgsSubset` carrying this filter plus all the existing ones.
    * @throws {Ags4Error} No group in the file carries `{group}_ID`; with
-   *   `{ by: "_id" }`, neither `group` nor a direct child of it is in the file.
+   *   `{ by: "_id" }`, neither `group` nor a direct child of it is in the file;
+   *   with `{ strict: true }`, a value in `values` was not found.
    */
   at(
     group: string,
@@ -122,7 +214,7 @@ export class AgsSubset {
   ): AgsSubset {
     return new AgsSubset(this.#parent, [
       ...this.#filters,
-      atFilter(this.#parent, group, values, opts.by),
+      atFilter(this.#parent, group, values, opts),
     ]);
   }
 

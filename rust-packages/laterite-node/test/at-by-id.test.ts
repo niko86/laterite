@@ -3,8 +3,14 @@
 // a file in which no group carries that heading used to come back whole, so it
 // throws. `{ by: "_id" }` keys on the synthetic identity instead: the group's own
 // rows by `_id`, its direct children by `_parent_id`.
+//
+// A value that is simply absent used to select nothing and say nothing, so a
+// mistyped hole ID came back as empty frames (#1246). `at()` now warns naming
+// the values no group carrying the key has a row for, and `{ strict: true }`
+// throws instead. The same cases as laterite-py's test_at_by_id.py.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Ags4Error, type Ags4File, read } from "../ts/index";
+import { Reading } from "../ts/native";
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -121,6 +127,55 @@ async function idOf(
 const sampId = (ags: Ags4File, loca: string, top: number) =>
   idOf(ags, "SAMP", `LOCA_ID = '${loca}' AND SAMP_TOP = ${top}`);
 
+// The SAMP group of `AGS`, to cut out for a file whose LLPL has no parent group.
+const SAMP_BLOCK = AGS.slice(
+  AGS.indexOf(q("GROUP", "SAMP")),
+  AGS.indexOf(q("GROUP", "LLPL")),
+);
+
+// BH03 is in SAMP and LLPL but not LOCA, and the LLPL row at BH02 2.00 has no
+// SAMP row above it: both are found only in a child of the group named.
+const ORPHANS = [
+  q("GROUP", "LOCA"),
+  q("HEADING", "LOCA_ID"),
+  q("UNIT", ""),
+  q("TYPE", "ID"),
+  q("DATA", "BH01"),
+  q("DATA", "BH02"),
+  "",
+  q("GROUP", "SAMP"),
+  q("HEADING", "LOCA_ID", "SAMP_TOP", "SAMP_REF", "SAMP_TYPE", "SAMP_ID"),
+  q("UNIT", "", "m", "", "", ""),
+  q("TYPE", "ID", "2DP", "X", "PA", "ID"),
+  q("DATA", "BH01", "1.00", "1", "U", ""),
+  q("DATA", "BH03", "1.00", "1", "U", ""),
+  "",
+  q("GROUP", "LLPL"),
+  q(
+    "HEADING",
+    "LOCA_ID",
+    "SAMP_TOP",
+    "SAMP_REF",
+    "SAMP_TYPE",
+    "SAMP_ID",
+    "SPEC_REF",
+    "SPEC_DPTH",
+    "LLPL_LL",
+  ),
+  q("UNIT", "", "m", "", "", "", "", "m", "%"),
+  q("TYPE", "ID", "2DP", "X", "PA", "ID", "X", "2DP", "0DP"),
+  q("DATA", "BH01", "1.00", "1", "U", "", "A", "1.00", "45"),
+  q("DATA", "BH02", "2.00", "2", "U", "", "A", "2.00", "47"),
+  "",
+].join("\r\n");
+
+/** The messages a spied `process.emitWarning` was called with, in order. */
+const warned = (spy: { mock: { calls: unknown[][] } }): string[] =>
+  spy.mock.calls.map((call) => String(call[0]));
+
+const spyOnWarnings = () =>
+  vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -144,7 +199,9 @@ describe("at() — the default by: {group}_ID", () => {
 
   it("still filters on a heading some group carries", async () => {
     using ags = read(undefined, { text: AGS });
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
     const sub = ags.at("SAMP", ["S1"]); // SAMP_ID present (blank): matches nothing
+    expect(warned(warn)).toEqual([expect.stringContaining('"S1"')]);
     expect(await sub.table("SAMP")).toEqual([]);
     expect(await sub.table("LLPL")).toEqual([]);
   });
@@ -154,16 +211,19 @@ describe("at() — the default by: {group}_ID", () => {
     const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
     ags.at("SAMP", [null]);
     ags.at("LOCA", ["BH01"]).at("SAMP", [undefined]);
-    expect(warn).toHaveBeenCalledTimes(2);
-    expect(String(warn.mock.calls[0]![0])).toMatch(/by: "_id"/);
+    const toward = warned(warn).filter((m) => m.startsWith("a null in"));
+    expect(toward).toHaveLength(2);
+    expect(toward[0]).toMatch(/by: "_id"/);
+    // ...and it is a value not found like any other, so that is reported too.
+    expect(warned(warn)[1]).toMatch(/SAMP_ID: null$/);
   });
 
-  it("does not warn without a null value, or under by: _id", () => {
+  it("does not warn toward by: _id without a null value, or under it", () => {
     using ags = read(undefined, { text: AGS });
     const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
     ags.at("SAMP", ["S1"]);
     ags.at("SAMP", [null], { by: "_id" });
-    expect(warn).not.toHaveBeenCalled();
+    expect(warned(warn).filter((m) => m.startsWith("a null in"))).toEqual([]);
   });
 
   it("passes unreached groups through when only heading filters are present", async () => {
@@ -256,5 +316,252 @@ describe("at(…, { by: '_id' }) — the group's rows, then its direct children"
     using ags = read(undefined, { text: AGS });
     // @ts-expect-error — an unknown `by` is a type error AND a runtime throw
     expect(() => ags.at("SAMP", ["x"], { by: "SAMP_REF" })).toThrow(/by/);
+  });
+});
+
+describe("at() — a value no group carrying the key has a row for (#1246)", () => {
+  it("warns naming the value, and keeps the rest", async () => {
+    using ags = read(undefined, { text: AGS });
+    const warn = spyOnWarnings();
+    const sub = ags.at("LOCA", ["BH01", "BH99"]);
+    expect(warned(warn)).toEqual([
+      'at("LOCA", …): 1 of 2 values matched no row in any group carrying ' +
+        'LOCA_ID: "BH99"',
+    ]);
+    expect((await sub.table("LOCA")).map((r) => r.LOCA_ID)).toEqual(["BH01"]);
+    expect(await sub.table("SAMP")).toHaveLength(2);
+  });
+
+  it("throws under strict, naming the value", () => {
+    using ags = read(undefined, { text: AGS });
+    const warn = spyOnWarnings();
+    const strict = () => ags.at("LOCA", ["BH01", "BH99"], { strict: true });
+    expect(strict).toThrow(Ags4Error);
+    expect(strict).toThrow(/"BH99"/);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("throws under strict from a chain too", () => {
+    using ags = read(undefined, { text: AGS });
+    const sub = ags.at("LOCA", ["BH01"]);
+    expect(() => sub.at("LOCA", ["BH99"], { strict: true })).toThrow(/"BH99"/);
+  });
+
+  it("says under strict what the warning says", () => {
+    using ags = read(undefined, { text: AGS });
+    const warn = spyOnWarnings();
+    ags.at("LOCA", ["BH01", "BH99"]);
+    expect(() => ags.at("LOCA", ["BH01", "BH99"], { strict: true })).toThrow(
+      new Ags4Error(warned(warn)[0]!),
+    );
+  });
+
+  it("does not warn for a value only a child group carries", async () => {
+    // The group named picks the key column; every group carrying it is
+    // filtered, so a hole LOCA lacks and SAMP has still selects rows.
+    using ags = read(undefined, { text: ORPHANS });
+    const warn = spyOnWarnings();
+    const sub = ags.at("LOCA", ["BH03"], { strict: true });
+    expect(await sub.table("LOCA")).toEqual([]);
+    expect((await sub.table("SAMP")).map((r) => r.LOCA_ID)).toEqual(["BH03"]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("does not warn when every value is found", () => {
+    using ags = read(undefined, { text: AGS });
+    const warn = spyOnWarnings();
+    ags.at("LOCA", ["BH01", "BH02"]);
+    ags.at("LOCA", ["BH01", "BH02"], { strict: true });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("does not warn on an empty selection", () => {
+    // Documented as matching nothing: a deliberate "select nothing".
+    using ags = read(undefined, { text: AGS });
+    const warn = spyOnWarnings();
+    ags.at("LOCA", [], { strict: true });
+    ags.at("SAMP", [], { by: "_id", strict: true });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("checks a chained call against the file, not the filtered result", async () => {
+    // BH02 is in the file; that the first filter already dropped it is not a
+    // value "not found".
+    using ags = read(undefined, { text: AGS });
+    const warn = spyOnWarnings();
+    const sub = ags.at("LOCA", ["BH01"]).at("LOCA", ["BH02"], { strict: true });
+    expect(await sub.table("LOCA")).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("reports a chained call's own values", () => {
+    using ags = read(undefined, { text: AGS });
+    const sub = ags.at("LOCA", ["BH01"]);
+    const warn = spyOnWarnings();
+    sub.at("LOCA", ["BH02", "BH99"]);
+    expect(warned(warn)).toEqual([expect.stringMatching(/1 of 2 .*"BH99"$/)]);
+  });
+
+  it("names a repeated value once", () => {
+    using ags = read(undefined, { text: AGS });
+    const warn = spyOnWarnings();
+    ags.at("LOCA", ["BH99", "BH01", "BH99"]);
+    const [message] = warned(warn);
+    expect(message).toMatch(/1 of 2/);
+    expect(message!.match(/"BH99"/g)).toHaveLength(1);
+  });
+
+  it("caps the values it names and counts the rest", () => {
+    using ags = read(undefined, { text: AGS });
+    const warn = spyOnWarnings();
+    const missing = Array.from(
+      { length: 15 },
+      (_, i) => `X${String(i).padStart(2, "0")}`,
+    );
+    ags.at("LOCA", ["BH01", ...missing]);
+    const [message] = warned(warn);
+    expect(message).toMatch(/15 of 16/);
+    expect(message).toContain('"X00"');
+    expect(message).toContain('"X09"');
+    expect(message).not.toContain('"X10"');
+    expect(message).toMatch(/, and 5 more$/);
+  });
+
+  it("does not find a value of another type", () => {
+    // LOCA_ID reads as text, so no row can equal a number.
+    using ags = read(undefined, { text: AGS });
+    const warn = spyOnWarnings();
+    ags.at("LOCA", ["BH01", 5]);
+    expect(warned(warn)).toEqual([
+      expect.stringMatching(/1 of 2 values.*: 5$/),
+    ]);
+  });
+
+  it("does not find a null either", () => {
+    using ags = read(undefined, { text: AGS });
+    spyOnWarnings();
+    expect(() => ags.at("SAMP", [null], { strict: true })).toThrow(/: null$/);
+  });
+
+  it("checks a group that repeats the key heading on the first of the two", () => {
+    // `at()` took such a file before the check existed, so the check must
+    // not be what stops it (the engine refuses the group later, in `table()`).
+    const twice = [
+      q("GROUP", "LOCA"),
+      q("HEADING", "LOCA_ID", "LOCA_ID"),
+      q("UNIT", "", ""),
+      q("TYPE", "ID", "ID"),
+      q("DATA", "BH01", "BH02"),
+      "",
+    ].join("\r\n");
+    using ags = read(undefined, { text: twice });
+    const warn = spyOnWarnings();
+    ags.at("LOCA", ["BH01"], { strict: true });
+    expect(warn).not.toHaveBeenCalled();
+    expect(() => ags.at("LOCA", ["BH02"], { strict: true })).toThrow(/"BH02"/);
+  });
+
+  it("reads only the group named when it holds every value", () => {
+    // The check is the one read `at()` forces, so it stops at the first group
+    // that settles it and skips the row-identity pass.
+    using ags = read(undefined, { text: AGS });
+    const built = vi.spyOn(Reading.prototype, "tableIpc");
+    ags.at("LOCA", ["BH01", "BH02"]);
+    expect(built.mock.calls).toEqual([["LOCA", false, false]]);
+  });
+
+  it("reads on through the groups carrying the key for a missing value", () => {
+    using ags = read(undefined, { text: AGS });
+    spyOnWarnings();
+    const built = vi.spyOn(Reading.prototype, "tableIpc");
+    ags.at("LOCA", ["BH99"]);
+    expect(built.mock.calls).toEqual(
+      ["LOCA", "GEOL", "SAMP", "LLPL", "XSMP"].map((g) => [g, false, false]),
+    );
+  });
+});
+
+describe("at(…, { by: '_id' }) — the same check on row identity", () => {
+  it("warns naming the value, and keeps the rest", async () => {
+    using ags = read(undefined, { text: AGS });
+    const sid = await sampId(ags, "BH01", 1);
+    const warn = spyOnWarnings();
+    const sub = ags.at("SAMP", [sid, "not-an-id"], { by: "_id" });
+    expect(warned(warn)).toEqual([
+      'at("SAMP", …, { by: "_id" }): 1 of 2 values matched no row of SAMP or ' +
+        'of a direct child of it: "not-an-id"',
+    ]);
+    expect(await sub.table("SAMP")).toHaveLength(1);
+    expect(await sub.table("LLPL")).toHaveLength(2);
+  });
+
+  it("throws under strict, naming the value", async () => {
+    using ags = read(undefined, { text: AGS });
+    const sid = await sampId(ags, "BH01", 1);
+    expect(() =>
+      ags.at("SAMP", [sid, "not-an-id"], { by: "_id", strict: true }),
+    ).toThrow(/"not-an-id"/);
+  });
+
+  it("does not warn when every value is found", async () => {
+    using ags = read(undefined, { text: AGS });
+    const ids = [await sampId(ags, "BH01", 1), await sampId(ags, "BH02", 1)];
+    const warn = spyOnWarnings();
+    ags.at("SAMP", ids, { by: "_id", strict: true });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("does not warn for a value only a child points at", async () => {
+    // The LLPL row at BH02 2.00 has no SAMP row, so its `_parent_id` is no
+    // SAMP `_id` — and the filter still keeps that LLPL row.
+    using ags = read(undefined, { text: ORPHANS });
+    const rows = await ags.sql(
+      "SELECT _parent_id FROM LLPL WHERE LOCA_ID = 'BH02'",
+    );
+    const warn = spyOnWarnings();
+    const sub = ags.at("SAMP", [rows[0]!._parent_id], {
+      by: "_id",
+      strict: true,
+    });
+    expect(await sub.table("SAMP")).toEqual([]);
+    expect((await sub.table("LLPL")).map((r) => r.LOCA_ID)).toEqual(["BH02"]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("finds a value in a child whose parent group is not in the file", async () => {
+    using whole = read(undefined, { text: AGS });
+    const sid = await sampId(whole, "BH01", 1);
+    using ags = read(undefined, { text: AGS.replace(SAMP_BLOCK, "") });
+    expect(ags.has("SAMP")).toBe(false);
+    const warn = spyOnWarnings();
+    const sub = ags.at("SAMP", [sid], { by: "_id", strict: true });
+    expect(await sub.table("LLPL")).toHaveLength(2);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("reuses a table the handle already holds", () => {
+    using ags = read(undefined, { text: AGS });
+    ags.table("LOCA");
+    const built = vi.spyOn(Reading.prototype, "tableIpc");
+    ags.at("LOCA", ["BH01"], { strict: true });
+    expect(built).not.toHaveBeenCalled();
+  });
+
+  it("checks a chained call against the file, not the filtered result", async () => {
+    using ags = read(undefined, { text: AGS });
+    const bh02 = await sampId(ags, "BH02", 1);
+    const warn = spyOnWarnings();
+    const sub = ags
+      .at("LOCA", ["BH01"])
+      .at("SAMP", [bh02], { by: "_id", strict: true });
+    expect(await sub.table("SAMP")).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("does not find a null", () => {
+    using ags = read(undefined, { text: AGS });
+    const warn = spyOnWarnings();
+    ags.at("SAMP", [null], { by: "_id" });
+    expect(warned(warn)).toEqual([expect.stringMatching(/: null$/)]);
   });
 });
