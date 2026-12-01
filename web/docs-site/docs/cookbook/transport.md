@@ -17,8 +17,8 @@ no schema, no re-emit, just zstd (with optional age encryption on top).
 
     `transport.pack` zstd-compresses the file as-is and writes a `.zst`
     alongside it; `transport.unpack` reverses it. AGS4 is line-oriented,
-    quote-heavy text, so it squeezes hard: roughly **4x** here (7007 → 1743
-    bytes), and more on real deliveries with repeated headings. The round-trip
+    quote-heavy text, so it squeezes hard: roughly **4x** here (the sizes the
+    example prints above), and more on real deliveries with repeated headings. The round-trip
     is **byte-identical**: `pack` moves bytes, it doesn't parse or normalise
     them, so a packed-then-unpacked file matches the original down to its line
     endings and trailing whitespace. That makes it safe to pack a file you

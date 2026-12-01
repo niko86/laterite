@@ -230,6 +230,9 @@
       {
         "text": "**Breaking:** `diff` pairs a KEY by its value when both files declare that column a number type (`nDP`, `nSF`, `nSCI` or `U`), as `merge` matches it. A sample at `1.5` under `1DP` and the same sample at `1.50` under `2DP` used to be one removal and one addition. They are now one row, compared field by field: a differing field makes it one changed row, and identical fields make no change. The KEY cell is compared as every other cell is, so its respelling is no change under `nDP`, `nSF` or `nSCI`, and a changed cell under `U`, which diff compares as text. A changed row is still labelled with the first file's KEY. A KEY either file types as text or leaves untyped, and a value in a number column that is not a number, still has to match exactly, and two different numbers are never paired. On every surface. In Rust, `laterite-ags4-types` adds `is_numeric_key_type`, `numeric_key_value` and `ExactDecimal`, the rule `laterite-ags4-emit` exported, which emit still exports under its own names and which diff now shares without depending on emit (#1331).",
         "breaking": true
+      },
+      {
+        "text": "**The compiled dependency set moves forward.** `arrow` 60.2 hands tables to Python, `rust_xlsxwriter` 0.104 writes the XLSX export, `zstd` 0.14.5 brings the zstd 1.6.0 library to `pack` and `lock`, and `napi` 3.16.3 binds the npm addon. `uuid`, `toml`, `rpassword`, `walkdir` and `anyhow` take patch releases. The web app moves to `solid-js` 1.9.20, `proj4` 2.23.0 and `@tanstack/solid-virtual` 3.13.55."
       }
     ],
     "deprecated": [],
