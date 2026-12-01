@@ -27,6 +27,10 @@ pub mod arrow_cols;
 // gains no parser dependency.
 #[cfg(feature = "arrow")]
 pub mod ipc;
+// The one rule for whether two KEY cells are the same number: emit's sort,
+// merge and diff all ask it (#1331).
+mod numeric_key;
+pub use numeric_key::{ExactDecimal, is_numeric_key_type, numeric_key_value};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CanonicalType {

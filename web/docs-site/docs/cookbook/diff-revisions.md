@@ -28,6 +28,12 @@ Rev A and Rev B: not a line diff, but a KEY-aware, type-aware delta.
     column is the same number and produces **no** delta, where a naive line diff
     would flag it.
 
+    A KEY is matched the same way when both files declare it a number type
+    (`nDP`, `nSF`, `nSCI` or `U`), as [merge](./merge-deliveries.md) matches it.
+    A sample at `1.5` under `1DP` and the same sample at `1.50` under `2DP` is one
+    row, not a removal and an addition. Any other KEY, and a value in a number
+    column that is not a number, must match exactly.
+
     Walk the structure to drive a review: each `group` in `delta["groups"]` carries
     `code`, `key_headings`, `keyed` (whether the group has KEYs to match on), and a
     `rows` list. Each row has a `kind` (`added` / `removed` / `changed`), its `key`,

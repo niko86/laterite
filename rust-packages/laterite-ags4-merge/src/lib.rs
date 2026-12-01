@@ -71,8 +71,9 @@
 //! row". How a KEY's cells compare is merge's own (#1317): a KEY every input
 //! declares a number type is matched by its exact value, so `1.5` and `1.50`
 //! are one record and the later file's written form survives; any other KEY,
-//! and a value there that is not a number, is matched as text. Diff and the
-//! content-addressed `_id` still compare KEY text. The merged bytes are written
+//! and a value there that is not a number, is matched as text. Diff pairs rows
+//! by the same rule (#1331); the content-addressed `_id` still compares KEY
+//! text. The merged bytes are written
 //! through [`laterite_ags4_emit`], the same byte-faithful writer every other
 //! surface uses.
 

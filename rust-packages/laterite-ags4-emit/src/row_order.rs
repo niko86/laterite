@@ -10,9 +10,13 @@
 //! The comparator is written here rather than borrowed from a crate because
 //! its rules are AGS rules: which TYPEs compare as numbers, that a numeric
 //! value compares exactly (never through `f64`, whose rounding can tie two
-//! distinct values), and where a blank or unparsable key goes.
+//! distinct values), and where a blank or unparsable key goes. The first two
+//! live in `laterite-ags4-types`, so diff shares them without depending on
+//! this crate (#1331).
 
 use std::cmp::Ordering;
+
+use laterite_ags4_types::ExactDecimal as Decimal;
 
 use laterite_ags4_reference::keychain::key_heading_names_in;
 use laterite_ags4_reference::union::registry;
@@ -229,33 +233,23 @@ pub(crate) fn sort_by_keys(
 /// Whether a KEY declared `t` compares by number: `nDP`, `nSF`, `nSCI` (any
 /// precision) and `U`. Public because merge matches rows by the same rule
 /// (#1317): a sort that ties two KEYs and a merge that keeps them as two rows
-/// would disagree about what one record is.
+/// would disagree about what one record is. The rule itself is
+/// [`laterite_ags4_types::is_numeric_key_type`], which diff also asks (#1331).
 #[must_use]
 pub fn is_numeric_key_type(t: &str) -> bool {
-    let t = t.trim();
-    if t == "U" {
-        return true;
-    }
-    ["SCI", "DP", "SF"].iter().any(|suffix| {
-        t.strip_suffix(suffix)
-            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-    })
+    laterite_ags4_types::is_numeric_key_type(t)
 }
 
 /// A numeric KEY cell's exact value, as text that is equal for two cells
 /// exactly when [`RowOrder::Key`] ties them (`1.5`, `1.50`, `15E-1`). `None`
 /// for a cell that does not parse as a number, which the sort, and merge,
 /// treat as text. Never through an `f64`, whose rounding can tie two distinct
-/// values: two KEYs that are different numbers must stay two records.
+/// values: two KEYs that are different numbers must stay two records. The
+/// value itself is [`laterite_ags4_types::numeric_key_value`], which diff
+/// also matches by (#1331).
 #[must_use]
 pub fn numeric_key_value(raw: &str) -> Option<String> {
-    let d = Decimal::parse(raw)?;
-    if d.digits.is_empty() {
-        return Some("0".to_string());
-    }
-    let digits: String = d.digits.iter().map(|&x| char::from(b'0' + x)).collect();
-    let sign = if d.negative { "-" } else { "" };
-    Some(format!("{sign}0.{digits}e{}", d.exp))
+    laterite_ags4_types::numeric_key_value(raw)
 }
 
 fn is_blank(s: &str) -> bool {
@@ -350,97 +344,6 @@ impl<'a> Iterator for Runs<'a> {
     }
 }
 
-/// An exact decimal: `±0.d₁d₂…dₙ × 10^exp`, with no leading or trailing zero
-/// digit, so equal values have one representation (`1.0` and `1.00` and
-/// `1E0` are the same). Zero has no digits. Never an `f64`: rounding would
-/// let two distinct values tie, or order them by an artefact of the float.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Decimal {
-    negative: bool,
-    exp: i64,
-    digits: Vec<u8>,
-}
-
-impl Decimal {
-    /// `[+-]digits[.digits][(e|E)[+-]digits]`, surrounding whitespace allowed,
-    /// at least one mantissa digit. Anything else is `None` (unparsable).
-    pub(crate) fn parse(s: &str) -> Option<Decimal> {
-        let s = s.trim();
-        let (negative, rest) = match s.as_bytes().first()? {
-            b'-' => (true, &s[1..]),
-            b'+' => (false, &s[1..]),
-            _ => (false, s),
-        };
-        let (mantissa, exponent) = match rest.find(['e', 'E']) {
-            Some(i) => (&rest[..i], Some(&rest[i + 1..])),
-            None => (rest, None),
-        };
-        let (int, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-        let all_digits = |p: &str| p.bytes().all(|b| b.is_ascii_digit());
-        if (int.is_empty() && frac.is_empty()) || !all_digits(int) || !all_digits(frac) {
-            return None;
-        }
-        let e10: i64 = match exponent {
-            None => 0,
-            Some(e) => {
-                let unsigned = e.strip_prefix(['+', '-']).unwrap_or(e);
-                if unsigned.is_empty() || !all_digits(unsigned) {
-                    return None;
-                }
-                e.parse().ok()?
-            }
-        };
-        let all: Vec<u8> = int.bytes().chain(frac.bytes()).map(|b| b - b'0').collect();
-        let Some(lead) = all.iter().position(|&d| d != 0) else {
-            return Some(Decimal {
-                negative: false,
-                exp: 0,
-                digits: Vec::new(),
-            });
-        };
-        let tail = all.iter().rposition(|&d| d != 0).map_or(0, |i| i + 1);
-        let int_len = i64::try_from(int.len()).ok()?;
-        let lead_i = i64::try_from(lead).ok()?;
-        Some(Decimal {
-            negative,
-            exp: int_len.checked_sub(lead_i)?.checked_add(e10)?,
-            digits: all[lead..tail].to_vec(),
-        })
-    }
-
-    fn sign(&self) -> i8 {
-        match (self.digits.is_empty(), self.negative) {
-            (true, _) => 0,
-            (false, true) => -1,
-            (false, false) => 1,
-        }
-    }
-}
-
-impl Ord for Decimal {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.sign().cmp(&other.sign()).then_with(|| {
-            // Same sign: compare magnitudes (a longer digit string with an
-            // equal prefix is the larger, which `Vec`'s order already says).
-            let magnitude = self
-                .exp
-                .cmp(&other.exp)
-                .then_with(|| self.digits.cmp(&other.digits));
-            if self.sign() < 0 {
-                magnitude.reverse()
-            } else {
-                magnitude
-            }
-        })
-    }
-}
-
-impl PartialOrd for Decimal {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -490,25 +393,8 @@ mod tests {
         assert_eq!(v, ["1.00", "2.00", "x", ""]);
     }
 
-    #[test]
-    fn decimals_compare_exactly() {
-        assert!(dec("10.00") > dec("9.50"));
-        assert_eq!(dec("1.0"), dec("1.00"));
-        assert_eq!(dec("1E0"), dec("1"));
-        assert_eq!(dec("-0.0"), dec("0"));
-        assert!(dec("-2") < dec("-1.5"));
-        assert!(dec("-0.001") < dec("0"));
-        assert!(dec("0.15") < dec("0.151"));
-        assert!(dec("1.5E-3") < dec(".0016"));
-        assert!(dec("2.0E+3") > dec("1999.999"));
-        // Distinct in exact arithmetic, equal once both are an f64.
-        assert!(dec("0.10000000000000000001") > dec("0.1"));
-        for bad in [
-            "", "-", ".", "1,000", "1.2.3", "NaN", "inf", "1e", "1e+", "0x10",
-        ] {
-            assert!(Decimal::parse(bad).is_none(), "{bad:?} should not parse");
-        }
-    }
+    // The exact comparison itself (`decimals_compare_exactly`) is tested where
+    // it lives, in `laterite-ags4-types`.
 
     #[test]
     fn numeric_key_value_is_equal_exactly_where_the_sort_ties() {

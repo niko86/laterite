@@ -12,11 +12,16 @@
 //! Fallback: a group with no dictionary KEY headings present in both files
 //! (a custom/passthrough group) is matched on its whole row tuple, so a
 //! changed row there shows as a remove + add pair (and `keyed` is false).
+//!
+//! A KEY both files declare a number type (`nDP`, `nSF`, `nSCI` or `U`) is
+//! matched by its exact value, as merge matches it (#1331): `1.5` under `1DP`
+//! and `1.50` under `2DP` are one row, compared cell by cell like any other.
+//! Any other KEY, and a value there that is not a number, is matched as text.
 
 use laterite_ags4_parse::{DataRow, ParsedFile, ParsedGroup};
 use laterite_ags4_reference::dict::Dictionary;
 use laterite_ags4_reference::keychain::key_heading_names_in;
-use laterite_ags4_types::parse_value;
+use laterite_ags4_types::{is_numeric_key_type, numeric_key_value, parse_value};
 use serde::Serialize;
 
 /// One changed cell of a matched row.
@@ -120,6 +125,53 @@ fn row_key(
     }
 }
 
+/// One part of the identity rows are paired on: a KEY matched by value
+/// carries its exact number (`numeric_key_value`); everything else, including
+/// a value in such a column that is not a number, carries its text.
+#[derive(PartialEq, Eq, Hash)]
+enum KeyPart {
+    Number(String),
+    Text(String),
+}
+
+/// What rows are paired on: a row's [`row_key`] `text`, with each KEY flagged
+/// in `by_value` replaced by its exact number where it parses as one. Only the
+/// pairing reads this; a row is still labelled with [`row_key`]'s text.
+fn row_identity(text: Vec<String>, by_value: &[bool], keyed: bool) -> Vec<KeyPart> {
+    if !keyed {
+        return text.into_iter().map(KeyPart::Text).collect();
+    }
+    text.into_iter()
+        .zip(by_value)
+        .map(
+            |(v, &num)| match num.then(|| numeric_key_value(&v)).flatten() {
+                Some(n) => KeyPart::Number(n),
+                None => KeyPart::Text(v),
+            },
+        )
+        .collect()
+}
+
+/// Whether each KEY heading is matched by value: merge's rule (#1317), over
+/// the two files diff has. Both must declare the column a number type on
+/// their own TYPE row; one typing it otherwise, or leaving it blank, keeps it
+/// exact text, since that producer did not say its KEYs are numbers.
+fn keys_by_value(
+    key_headings: &[String],
+    sides: [(&ParsedGroup, &std::collections::HashMap<&str, usize>); 2],
+) -> Vec<bool> {
+    key_headings
+        .iter()
+        .map(|h| {
+            sides.iter().all(|(g, idx)| {
+                idx.get(h.as_str())
+                    .and_then(|&i| g.types.get(i))
+                    .is_some_and(|t| is_numeric_key_type(t))
+            })
+        })
+        .collect()
+}
+
 /// Cells of a matched row that genuinely differ. A cell counts as changed
 /// only when its raw values differ AND they don't canonicalise to the same
 /// non-null typed value (so "1.0"/"1.00" is suppressed). Compared over the
@@ -214,14 +266,22 @@ fn diff_group(
 
     let idx_a = heading_index(&ga.headings);
     let idx_b = heading_index(&gb.headings);
+    // A KEY both files type as a number pairs on its value (#1331). The KEY
+    // cell is then compared like every other cell, so `1.5` → `1.50` is no
+    // change under `nDP`, as for a non-KEY cell, and a change under `U`.
+    let by_value = keys_by_value(&key_headings, [(ga, &idx_a), (gb, &idx_b)]);
 
     // Index B rows by key → queue of row indices (a queue pairs duplicate
     // keys in file order rather than collapsing them).
-    let mut b_by_key: std::collections::HashMap<Vec<String>, std::collections::VecDeque<usize>> =
+    let mut b_by_key: std::collections::HashMap<Vec<KeyPart>, std::collections::VecDeque<usize>> =
         std::collections::HashMap::new();
     for (i, row) in gb.rows.iter().enumerate() {
         b_by_key
-            .entry(row_key(row, gb, &idx_b, &key_headings, keyed))
+            .entry(row_identity(
+                row_key(row, gb, &idx_b, &key_headings, keyed),
+                &by_value,
+                keyed,
+            ))
             .or_default()
             .push_back(i);
     }
@@ -235,8 +295,9 @@ fn diff_group(
 
     for row_a in &ga.rows {
         let k = row_key(row_a, ga, &idx_a, &key_headings, keyed);
+        let id = row_identity(k.clone(), &by_value, keyed);
         if let Some(bi) = b_by_key
-            .get_mut(&k)
+            .get_mut(&id)
             .and_then(std::collections::VecDeque::pop_front)
         {
             matched_b[bi] = true;
