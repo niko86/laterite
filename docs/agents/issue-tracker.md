@@ -46,6 +46,10 @@ skill assumes about how work lands.
   public repo.
 - **Never paste real private-corpus values** into committed code, tests, or PR
   text. Grep the diff before pushing.
+- **Post an owner ruling to the issue it governs**, or to a new issue, in the
+  turn it is made, with the option chosen in the owner's words. The tracker is
+  where the next session looks; a ruling left only in a session log is lost at
+  the next compaction (#1354).
 
 ## When a skill says "publish to the issue tracker"
 
