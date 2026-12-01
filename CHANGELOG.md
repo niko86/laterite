@@ -131,6 +131,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 
 ### Fixed
 
+- **The web app's Merge tool checks the file it merged.** It called a merge clean when nothing was revised and nothing warned, without validating the result, so a merged file that carried a finding from one of its inputs was still called clean and ready to download. It now validates the merged file, says how many errors and warnings it has, and offers to open it in the Validate tab. It calls a merge clean only when there are no revisions, no warnings and no findings.
 - **The web app's Fix panel shows a removed row as removed.** A fix that deletes a whole line, such as a duplicate row, was previewed as the row followed by an empty `+` line, which read as the row being replaced with a blank one. It now shows the removed row alone.
 - **The web app's findings list no longer goes blank.** Clearing every rule filter and turning them back on left an empty box under a count that said the findings were showing, and so did loading a faulty file straight after a clean one. The list now comes back each time.
 - **The web app's dropdowns show your saved choice after a reload.** An edition or encoding you had picked was still being used, but the dropdown came back reading its first option ("Auto", "UTF-8"), so the page could say one edition and validate against another.
