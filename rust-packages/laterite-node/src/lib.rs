@@ -233,6 +233,26 @@ impl Reading {
         repeated_heading(&renamed).map(str::to_string)
     }
 
+    /// Why `code` cannot be read faithfully, or `null` where it can: the
+    /// refusal of its first DATA row with more fields than headings, in the
+    /// sentence `lat read` refuses it in, naming this surface's option.
+    /// `null` for a group not in the file. = laterite-py's
+    /// `Reading::excess_fields`.
+    #[napi]
+    #[must_use]
+    #[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
+    pub fn excess_fields(&self, code: String) -> Option<String> {
+        let g = self.parsed.groups.get(&code)?;
+        let row = g.excess_row(g.headings.len())?;
+        Some(laterite_ags4_parse::excess_fields_refusal(
+            &code,
+            row.line,
+            row.n_values(),
+            g.headings.len(),
+            "{ truncateExcessFields: true }",
+        ))
+    }
+
     /// The file's `TRAN_AGS` edition string, if present.
     #[napi(getter)]
     #[must_use]

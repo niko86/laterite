@@ -362,7 +362,12 @@ export function createEngineDispatch(engine: EngineApi, reply: Reply) {
     if (req.kind === "parse") {
       if (!read) throw absent("read");
       dataset?.free();
-      const ds = read(new Uint8Array(req.bytes), req.encoding);
+      // `truncateExcessFields` on: a DATA row wider than its headings is
+      // read without its extra values, as this tab read it before the engine
+      // refused such a row by default (#1308). The Validate tab reports it.
+      const ds = read(new Uint8Array(req.bytes), req.encoding, {
+        truncateExcessFields: true,
+      });
       dataset = ds;
       const groups: GroupMeta[] = ds.group_codes().map((code) => {
         const m = ds.meta(code);

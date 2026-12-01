@@ -42,8 +42,8 @@ non-AGS tools, then back to a compliant `.ags`.
     it is among the groups written. Leave it out of `groups` and the others are
     written; `fix(risky=True)` renames the repeat, or pass
     `recover_duplicate_headings=True` to write it with the repeat suffixed
-    `__2`. Exporting a file to a path refuses a `DATA` row with more fields than
-    its group has headings; `truncate_excess_fields=True` drops the extra fields.
+    `__2`. A `DATA` row with more fields than its group has headings raises
+    `Ags4Error` too; `truncate_excess_fields=True` drops the extra fields.
     See the [Python API](../reference/api.md).
 
 See also: [Read a group](./read-a-group.md) · [Build from frames](./build-from-frames.md)

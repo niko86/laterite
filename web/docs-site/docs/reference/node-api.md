@@ -28,7 +28,11 @@ a `read()` returns. This is the full surface; for the guided tour, see the
 `{ groups }` to keep only the groups named, and `{ recoverDuplicateHeadings }`
 to read a group whose `HEADING` row names one heading twice, with the second
 and later uses renamed `NAME__2`, `NAME__3` as `lat read
---recover-duplicate-headings` names them. `validate`/`fix` accept
+--recover-duplicate-headings` names them. A `DATA` row with more fields than
+its group has headings refuses that group's rows, and any write that includes
+them, with an `Ags4Error` (exit code `6`) naming the group and the line;
+`{ truncateExcessFields }` reads and writes the row without its extra values,
+as `lat read --truncate-excess-fields` does. `validate`/`fix` accept
 `{ warnings, fyi, checkFiles, encoding, dictVersion }`, and `validate` also takes
 `{ maxFindingsPerRule }` (see [Validate a delivery](../cookbook/validate-a-delivery.md#cap-a-large-report)).
 `diff` takes `{ maxRowsPerGroup }` to report at most that many row changes per

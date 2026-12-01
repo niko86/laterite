@@ -315,24 +315,25 @@ describe("a group that repeats a heading", () => {
 
   it("toExcel() leaves the converter's other errors as they were", () => {
     // A file read() opens and the converter refuses for another reason: a
-    // DATA row with more fields than its group has headings.
+    // workbook it cannot write. (A DATA row with more fields than headings
+    // was this example until #1308 made it the handle's refusal too.)
     const dir = mkdtempSync(join(tmpdir(), "lat-twice-"));
     try {
-      const wide = join(dir, "wide.ags");
+      const sound = join(dir, "sound.ags");
       writeFileSync(
-        wide,
+        sound,
         [
           q("GROUP", "PROJ"),
           q("HEADING", "PROJ_ID"),
           q("UNIT", ""),
           q("TYPE", "ID"),
-          q("DATA", "P1", "extra"),
+          q("DATA", "P1"),
           "",
         ].join("\r\n"),
       );
       let thrown: unknown;
       try {
-        toExcel(wide, join(dir, "never.xlsx"));
+        toExcel(sound, join(dir, "missing", "never.xlsx"));
       } catch (error) {
         thrown = error;
       }

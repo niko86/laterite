@@ -184,12 +184,21 @@ file, `group_codes` and `meta` still describe the group, and the other groups
 read as usual. `compute_fixes` offers the rename as a risky fix; apply it and
 the group reads.
 
-To read such a group as it stands, pass `true` as `read`'s third argument,
-`recover_duplicate_headings` (`read(bytes, undefined, true)`): the second and
+To read such a group as it stands, pass `read` the option
+`recoverDuplicateHeadings` (`read(bytes, undefined, { recoverDuplicateHeadings:
+true })`): the second and
 later uses of a name become `NAME__2`, `NAME__3`, …, in `meta` and in both row
 doors, as `lat read --recover-duplicate-headings` names them. They are not AGS4
 headings, so this is for getting the data out of a broken file. A group whose
 new name is already one of its headings is still refused.
+
+A `DATA` row with more fields than its group has headings cannot be read
+faithfully: the extra values belong to no heading. Both row doors throw for
+that group, naming it and the line, in the words `lat read` uses; `read` still
+opens the file and `meta` still describes the group. Pass the option
+`truncateExcessFields` (`read(bytes, undefined, { truncateExcessFields: true
+})`) to read the row without its extra values, as `lat read
+--truncate-excess-fields` does.
 
 ### Round-tripping into `build_ags4`
 

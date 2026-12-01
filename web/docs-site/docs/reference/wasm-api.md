@@ -153,12 +153,23 @@ the heading, as `arrow_ipc()` does and as the Python and Node tables do.
 group, and the other groups read as usual. `compute_fixes()` offers the rename
 as a risky fix; apply it and the group reads.
 
-To read such a group as it stands, pass `true` as `read()`'s third argument,
-`recover_duplicate_headings`: `read(data, null, true)`. The second and later
-uses of a name become `NAME__2`, `NAME__3` and so on, in `meta()` and in both
-row doors, as `lat read --recover-duplicate-headings` names them. These are
+To read such a group as it stands, pass `read()` the option
+`recoverDuplicateHeadings`: `read(data, null, { recoverDuplicateHeadings: true })`.
+The second and later uses of a name become `NAME__2`, `NAME__3` and so on, in
+`meta()` and in both row doors, as `lat read --recover-duplicate-headings`
+names them. These are
 not AGS4 headings, so use this to get the data out of a broken file. If a new
 name is already a heading of the group, the group is still refused.
+
+A `DATA` row with more fields than its group has headings cannot be read
+faithfully: the extra values belong to no heading. `rows_json()` and
+`arrow_ipc()` throw for that group, naming it and the line, in the words `lat
+read` uses. `read()` still opens the file, `meta()` still describes the group,
+and the other groups read as usual. To read the row without its extra values,
+as `lat read --truncate-excess-fields` does, pass the option
+`truncateExcessFields`: `read(data, null, { truncateExcessFields: true })`.
+`ags4_to_xlsx()` refuses such a row too, and takes the option as its third
+argument, `truncate_excess_fields`.
 
 ### Arrow IPC, and why it isn't in the package
 

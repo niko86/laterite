@@ -231,6 +231,7 @@ mod tests {
         assert_keys_match::<BuildOptions>();
         assert_keys_match::<crate::build::UncheckedBuildOptions>();
         assert_keys_match::<crate::fixes::FixOptions>();
+        assert_keys_match::<crate::read::ReadOptions>();
         #[cfg(feature = "certify")]
         assert_keys_match::<CertifyOptions>();
         #[cfg(feature = "merge")]

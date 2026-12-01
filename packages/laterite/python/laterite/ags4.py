@@ -34,8 +34,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from laterite import Ags4Error, _resolve_source, dynamic, raise_for
 from laterite import _laterite_native as _native
-from laterite import _resolve_source, dynamic, raise_for
 from laterite.ags_types import parse_value
 from laterite.registry import GROUPS, GroupDescriptor, Heading
 
@@ -55,6 +55,23 @@ _PASSTHROUGH_PARENT = "LOCA"
 _KEY_SEP = "\n\0"
 
 
+def _refuse_excess_fields(file_groups: dict[str, Any], order: list[str]) -> None:
+    """Raise for the first DATA row wider than its group's headings, as
+    [`read`][laterite.read] refuses it. The tree below binds cells by heading,
+    so such a row's extra values would be dropped without a word; this reads
+    every group, so it asks of every group, before building anything."""
+    for code in order:
+        declared = len(file_groups[code]["headings"])
+        for row in file_groups[code]["rows"]:
+            found = len(row["values"])
+            if found > declared:
+                refusal = _native.excess_fields_refusal(
+                    code, row["line"], found, declared
+                )
+                # The class `lat read` gives the row: unusable as read.
+                raise Ags4Error(refusal, exit_code=6)
+
+
 def read_typed(
     source: Any = None,
     *,
@@ -62,6 +79,7 @@ def read_typed(
     text: str | None = None,
     data: bytes | bytearray | memoryview | None = None,
     encoding: str | None = None,
+    truncate_excess_fields: bool = False,
 ) -> Any:
     """Read an AGS4 transfer — from a path, a file-like, raw bytes, or in-memory
     text — and return its typed PROJ tree.
@@ -102,6 +120,10 @@ def read_typed(
         data: Explicit raw AGS4 bytes (keyword-only).
         encoding: WHATWG encoding label for bytes / path input (keyword-only);
             defaults to UTF-8. Ignored for ``text=``.
+        truncate_excess_fields: Read a DATA row with more fields than its group
+            has headings without the extra values, as ``lat read
+            --truncate-excess-fields`` does, instead of refusing the file
+            (keyword-only); default ``False``.
 
     Returns:
         The root PROJ instance, with descendant groups attached under their
@@ -114,6 +136,10 @@ def read_typed(
         NotAgs4Error: if the input is not valid AGS4.
         RuntimeError: if the file parses but contains no PROJ row (every AGS4
             transfer must have exactly one).
+        Ags4Error: if a DATA row has more fields than its group has headings
+            and ``truncate_excess_fields`` is not set (``exit_code`` 6): the
+            extra values belong to no heading, so the row cannot be read
+            faithfully. [`read`][laterite.read] refuses the same row.
     """
     p, txt, raw = _resolve_source(source, path=path, text=text, data=data)
     parsed = raise_for(
@@ -122,6 +148,8 @@ def read_typed(
 
     file_groups: dict[str, Any] = parsed["groups"]
     order: list[str] = parsed["group_order"]
+    if not truncate_excess_fields:
+        _refuse_excess_fields(file_groups, order)
 
     # Per-group descriptor: the dictionary entry for a standard group, a
     # synthesised passthrough descriptor for the rest. Plus its Python class.
@@ -152,9 +180,10 @@ def read_typed(
         group_dedup = dedup.setdefault(code, {})
 
         for raw_row in fg["rows"]:
-            # strict=False: tolerate a ragged DATA row (fewer/more cells than
-            # headings) — a missing cell reads as absent, matching the
-            # converter's `row.get(...).unwrap_or("")`.
+            # strict=False: tolerate a ragged DATA row (fewer cells than
+            # headings, or more under `truncate_excess_fields`) — a missing
+            # cell reads as absent, matching the converter's
+            # `row.get(...).unwrap_or("")`.
             cells = dict(zip(file_headings, raw_row["values"], strict=False))
 
             content_key = tuple((n, cells.get(n, "")) for n in sorted(desc_names))

@@ -680,15 +680,14 @@ fn project(pf: ParsedFile, read_opts: ReadOptions, partial: bool) -> Result<Part
         // order, first offending row first, exactly as the eager conversion
         // did — reading span counts only.
         if read_opts.excess_fields == ExcessFields::Error {
-            for r in &pg.rows {
-                if r.n_values() > headings.len() {
-                    return Err(CliError::ExcessFields {
-                        group: code,
-                        line: r.line,
-                        found: r.n_values(),
-                        declared: headings.len(),
-                    });
-                }
+            // The parse leaf's test, which the libraries ask too.
+            if let Some(r) = pg.excess_row(headings.len()) {
+                return Err(CliError::ExcessFields {
+                    group: code,
+                    line: r.line,
+                    found: r.n_values(),
+                    declared: headings.len(),
+                });
             }
         }
         order.push(code.clone());
