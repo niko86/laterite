@@ -26,7 +26,7 @@ This register is the **I/O-form** axis of cross-surface parity — does a capabi
 ## Findings backlog (find-only — fixes are follow-ups)
 
 - **🔴 P1** (0): —
-- **🟠 P2** (3): read/cli (in.stdin); validate/cli (in.stdin); build/browser (in.text)
+- **🟠 P2** (1): build/browser (in.text)
 - **🟡 P3** (4): validate/rust (in.file-like); transport-pack/browser (in.bytes); read_typed/node (out.handle); read-output-view/python (out.table)
 - **⚪ by-design** (17): intentional absences, rationale in each cell below.
 
@@ -41,7 +41,7 @@ This register is the **I/O-form** axis of cross-surface parity — does a capabi
 
 ### read — Parse AGS4 into a read handle.
 
-*Offered anywhere — in: bytes, cert, file-like, path, text · out: handle, stdout, table, value*
+*Offered anywhere — in: bytes, cert, file-like, path, stdin, text · out: file, handle, stdout, table*
 
 **Input**
 
@@ -50,32 +50,32 @@ This register is the **I/O-form** axis of cross-surface parity — does a capabi
 | python (free) | ✓ | ✓ | ✓ | ✓ |   | ✓ |
 | node (free) | ✓ | ✓ | ✓ | — |   | ✓ |
 | rust (chained) | ✓ | ✓ | ✓ | ✓ |   | ✓ |
-| cli (free) | ✓ |   |   |   | — |   |
+| cli (free) | ✓ |   |   |   | ✓ |   |
 | browser (free) | — |   | ✓ |   |   | — |
 | duckdb (free) | ✓ | ✓ |   |   |   | ✓ |
 
 **Output**
 
-| surface (spelling) | handle | value | table | stdout |
+| surface (spelling) | file | handle | table | stdout |
 |---|---|---|---|---|
-| python (free) | ✓ |   |   |   |
-| node (free) | ✓ |   |   |   |
-| rust (chained) | ✓ |   |   |   |
-| cli (free) |   | ✓ |   | ✓ |
-| browser (free) | ✓ |   |   |   |
+| python (free) |   | ✓ |   |   |
+| node (free) |   | ✓ |   |   |
+| rust (chained) |   | ✓ |   |   |
+| cli (free) | ✓ |   |   | ✓ |
+| browser (free) |   | ✓ |   |   |
 | duckdb (free) |   |   | ✓ |   |
 
 _Findings:_
 - ⚪ by-design · **node** in.file-like — Node has no io.BytesIO-style universal file-like; a caller reads the stream to a Buffer and passes bytes.
-- 🟠 P2 · **cli** in.stdin `cli-stdin` — no '-'/stdin door — a piped .ags must be spooled to a temp file first. The shell surface's bytes form IS stdin.
 - ⚪ by-design · **browser** in.path — no filesystem in the browser — a File/upload is read to a Uint8Array, so bytes is the only sensible input door.
 
 _Notes:_
-- _rust_: Partial. `text` is `read_bytes(s.as_bytes())` behind a name. The `cert` door (2026-08-05, phase 4b) is not the python/node one: there a cert parked on the handle lets a later `.validate()` skip the engine, which this facade has no `Document::validate()` to do. Here it carries the BYTE INDEX, so `read(f).index(c).only(["LOCA"])` parses that group out of its byte range and never looks at the rest of the file — `Document::sliced()` says whether it did. It declines rather than risks: a stale cert, a group the index places in two sections, or a transcode that moved the offsets all fall back to the whole-file parse.
+- _rust_: `text` is `read_str`, its own source: the text is already decoded, so the decode step is skipped and `encoding` does not apply. The `cert` door (2026-08-05, phase 4b) is not the python/node one: there a cert parked on the handle lets a later `.validate()` skip the engine, which this facade has no `Document::validate()` to do. Here it carries the BYTE INDEX, so `read(f).index(c).only(["LOCA"])` parses that group out of its byte range and never looks at the rest of the file — `Document::sliced()` says whether it did. It declines rather than risks: a stale cert, a group the index places in two sections, or a transcode that moved the offsets all fall back to the whole-file parse.
+- _cli_: `-` as the input reads stdin (#1310). With no GROUP it lists the file's group codes; with one it prints that group's rows, as a table, `--csv` or `--json`, to stdout or to `--out`.
 
 ### validate — Run the numbered AGS4 rules and return a verdict.
 
-*Offered anywhere — in: bytes, file-like, path, text · out: stdout, value*
+*Offered anywhere — in: bytes, file-like, path, stdin, text · out: stdout, value*
 
 **Input**
 
@@ -84,7 +84,7 @@ _Notes:_
 | python (free) | ✓ | ✓ | ✓ | ✓ |   |
 | node (free) | ✓ | ✓ | ✓ | — |   |
 | rust (chained) | ✓ | ✓ | ✓ | — |   |
-| cli (free) | ✓ |   |   |   | — |
+| cli (free) | ✓ |   |   |   | ✓ |
 | browser (free) | — |   | ✓ |   |   |
 | duckdb (n/a) | — | — | — | — | — |
 
@@ -102,12 +102,12 @@ _Notes:_
 _Findings:_
 - ⚪ by-design · **node** in.file-like — same as read — no universal Node file-like; pass bytes.
 - 🟡 P3 · **rust** in.file-like — Above the facade floor — node does not offer it either — so the floor does not owe it. Recorded anyway because node's by-design reason ('no universal Node file-like') cannot be borrowed here: Rust has one, `impl std::io::Read`. Cheap to add; the floor is a minimum, not a cap on what gets built.
-- 🟠 P2 · **cli** in.stdin `cli-stdin` — no '-'/stdin door; a piped file must be spooled to disk first.
 - ⚪ by-design · **browser** in.path — no filesystem in the browser.
 
 _Notes:_
 - _python_: validate exposes only the positional source sniff + text= keyword — no explicit path=/data= keyword doors like read/fix. All input FORMS are still reachable via the sniff (_resolve_source accepts path/bytes/file-like), so this is a keyword-ergonomics inconsistency, NOT a lost modality — recorded here, deliberately not a gap.
-- _rust_: Partial. `text` is the same trivial door as read's.
+- _rust_: Partial: no file-like door (see the gap). `text` is `validate_str`, its own source, as `read_str` is on read.
+- _cli_: `-` as the input reads stdin (#1310), named `<stdin>` in the report; `--check-files` is refused with it (exit 5), as there is no directory beside stdin to check.
 - _duckdb_: **by-design.** A read-only reader. `reference/duckdb-functions.md` states it: there is no `validate_ags` in SQL. Removed deliberately in laterite-dev#446. <!-- retired: validate_ags -->
 
 ### fix — Mechanically repair AGS4.

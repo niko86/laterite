@@ -23,9 +23,9 @@ query, Arrow output and the typed group classes. It is a library for Rust
 programs rather than a door you pick from this table, so the tour below sticks
 to the five above.
 
-The **[web app](browser.md)** is built on the browser package and nothing else, so
-it is a worked example of that door rather than a sixth one. Go and use it, but you
-don't install it.
+The **[web app](browser.md)** is built on the same crate as the browser package,
+compiled from source with more of its features, so it is a worked example of that
+door rather than a sixth one. Go and use it, but you don't install it.
 
 ## What each door can do
 
@@ -37,21 +37,25 @@ browser package runs the engine in the page. This grid is the honest map:
 | --------------------------- | :----: | :--: | :----: | :-: | :-----: |
 | **validate**                |   ✅   |  ✅  |   –    | ✅  |   ✅    |
 | **read** a group's rows     |   ✅   |  ✅  |   ✅   | ✅  |   ✅    |
-| **query** across groups     |   ✅   |  ✅  |   ✅   |  –  |   ✅    |
+| **query** across groups     |   ✅   |  ✅  |   ✅   |  –  |    –    |
 | **build / emit** AGS4       |   ✅   |  ✅  |   –    |  –  |   ✅    |
 | **fix**                     |   ✅   |  ✅  |   –    | ✅  |   ✅    |
-| **diff** revisions          |   ✅   |  ✅  |   –    | ✅  |   ✅    |
-| **certify** (`.ags.idx`)    |   ✅   |  ✅  |   –    | ✅  |   ✅    |
-| **Excel** ↔ AGS4            |   ✅   |  ✅  |   –    | ✅  |   ✅    |
+| **diff** revisions          |   ✅   |  ✅  |   –    | ✅  |   ✅¹   |
+| **certify** (`.ags.idx`)    |   ✅   |  ✅  |   –    | ✅  |   ✅¹   |
+| **Excel** ↔ AGS4            |   ✅   |  ✅  |   –    | ✅  |   ✅¹   |
 | **transport** (pack / lock) |   ✅   |  ✅  |   –    | ✅  |    –    |
 | **python-ags4 compat**      |   ✅   |  –   |   –    |  –  |    –    |
 
-**✅ supported&nbsp;&nbsp;·&nbsp;&nbsp;○ planned&nbsp;&nbsp;·&nbsp;&nbsp;– by design**
+**✅ supported&nbsp;&nbsp;·&nbsp;&nbsp;✅¹ not in the npm package, only in a build from source&nbsp;&nbsp;·&nbsp;&nbsp;○ planned&nbsp;&nbsp;·&nbsp;&nbsp;– by design**
 
-Every capability is now either supported (`✅`) or a deliberate by-design blank
-(`–`). The browser package reaches **everything except transport and the
-`python-ags4` drop-in**: the former Excel and `certify` gaps are closed. _By
-design (`–`):_ transport stays out of the browser package because the age
+Every capability is supported (`✅`), supported in a browser build from source
+(`✅¹`), or a deliberate by-design blank (`–`). The npm browser package
+validates, reads, fixes and builds AGS4. Diff, `certify` and Excel are in the
+crate but not in the package; to get them,
+[build it from source](../reference/wasm-api.md#building-a-bigger-engine). _By
+design (`–`):_ the browser package has no query; it hands a group's rows to the
+page, and a build from source can frame them as Arrow IPC for duckdb-wasm.
+Transport stays out of the browser package because the age
 envelope needs `getrandom`, which does not build for wasm (the
 [web app](browser.md) packs and unpacks in a Web Worker instead, with
 independent JS libraries that speak the same envelope, so a `.zst.age` made

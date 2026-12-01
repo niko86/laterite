@@ -84,8 +84,9 @@ both. See [SQL across groups](../cookbook/sql-across-groups.md).
 
 ### A row with more fields than its group has headings
 
-Every surface refuses such a row by default, with exit code `6`, and reads it
-without the extra values when asked. They differ in how much they refuse.
+Every surface refuses such a row by default, and reads it without the extra
+values when asked. `lat` exits `6`, and the Python and Node errors carry exit
+code `6`. They differ in how much they refuse.
 `lat read` and the Rust crate refuse the whole file. The Python, Node and
 browser libraries open the file and refuse only the group that holds the row:
 its rows, and any write that includes it.
