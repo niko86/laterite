@@ -10,6 +10,7 @@ unsupported-edition, 5 bad-dict/bad-args).
 
 from __future__ import annotations
 
+import builtins
 from typing import Literal, cast
 
 #: Which refusal a [`MergeConflictError`][laterite.MergeConflictError] is, as
@@ -46,15 +47,39 @@ class _NotACertError(Ags4Error, ValueError):
     exit_code = 6
 
 
-class _UnreadableCertError(Ags4Error, FileNotFoundError):
+# Named for the builtin it extends, as Node names its own. From here down this
+# module's bare `FileNotFoundError` is this class; the builtin is spelled
+# `builtins.FileNotFoundError` wherever it is the one meant.
+class FileNotFoundError(builtins.FileNotFoundError, Ags4Error):
+    """A path laterite was given to read could not be opened.
+
+    Both the builtin ``FileNotFoundError`` and an [`Ags4Error`][laterite.Ags4Error]:
+    ``except FileNotFoundError`` written against the builtin this case raised
+    before still catches it, and ``except Ags4Error`` now catches it with the
+    rest. ``exit_code`` is ``3``, as ``lat`` exits for the same failure and Node's
+    ``FileNotFoundError`` carries.
+
+    ``laterite.compat`` does not raise it: python-ags4 raises the builtin, so
+    the drop-in does too."""
+
+    exit_code = 3
+
+    def __init__(self, *args: object, exit_code: int | None = None) -> None:
+        # The builtin's constructor rather than `Ags4Error`'s, because it is the
+        # one that reads `(errno, strerror, filename)` into the attributes an
+        # `OSError` handler looks at.
+        builtins.FileNotFoundError.__init__(self, *args)
+        if exit_code is not None:
+            self.exit_code = exit_code
+
+
+class _UnreadableCertError(FileNotFoundError):
     """``index=`` names a certificate that cannot be read.
 
     Private, and a ``FileNotFoundError`` as well as an ``Ags4Error``, for the
     reason ``_NotACertError`` is a ``ValueError``: this case was the bare builtin
     until #1288, so ``except FileNotFoundError`` still catches it, and ``except
     Ags4Error`` now does too."""
-
-    exit_code = 3
 
 
 class NotAgs4Error(Ags4Error):
@@ -140,8 +165,8 @@ class MergeConflictError(Ags4Error):
         self.kind: MergeConflictKind | None = kind
 
 
-# error_kind (from the Rust layer) → exception. "not_found" maps to the
-# builtin FileNotFoundError so callers can `except FileNotFoundError`.
+# error_kind (from the Rust layer) → exception. "not_found" and "io" are routed
+# inline by `_raise_for`, to whichever `FileNotFoundError` its caller names.
 _KIND_TO_EXC: dict[str, type[Ags4Error]] = {
     "not_ags4": NotAgs4Error,
     "not_utf8": NotAgs4Error,
@@ -169,13 +194,29 @@ _KIND_TO_EXC: dict[str, type[Ags4Error]] = {
 def raise_for(result: dict) -> dict:
     """Pass a successful native result through; raise the mapped
     exception for a failure dict."""
+    return _raise_for(result, compat=False)
+
+
+def raise_for_compat(result: dict) -> dict:
+    """``raise_for`` for ``laterite.compat``, which
+    raises the builtin ``FileNotFoundError`` for a path it cannot open.
+
+    python-ags4 raises the builtin, and its ``AGS4Error`` is not one. A drop-in
+    script may catch ``AGS4Error`` before ``FileNotFoundError``; an error that
+    was both would land in the wrong handler there."""
+    return _raise_for(result, compat=True)
+
+
+def _raise_for(result: dict, *, compat: bool) -> dict:
     if result.get("ok"):
         return result
     kind = result.get("error_kind", "")
     msg = result.get("error", "unknown error")
     code = int(result.get("exit_code", 1))
     if kind in ("not_found", "io"):
-        raise FileNotFoundError(msg)
+        if compat:
+            raise builtins.FileNotFoundError(msg)
+        raise FileNotFoundError(msg, exit_code=code)
     exc = _KIND_TO_EXC.get(kind, Ags4Error)
     if exc is MergeConflictError:
         # The token is the refusal's name; every one of them is this class.

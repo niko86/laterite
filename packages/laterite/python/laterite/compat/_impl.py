@@ -40,7 +40,8 @@ if TYPE_CHECKING:
 
 from .. import _compat_desc
 from .. import _laterite_native as _native
-from .._errors import Ags4Error, BadDictError, raise_for
+from .._errors import Ags4Error, BadDictError
+from .._errors import raise_for_compat as raise_for
 from .._frames import (
     compat_materializer,
     get_default_backend,

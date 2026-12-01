@@ -1042,6 +1042,7 @@ pub laterite::ErrorKind::BadDictionary
 pub laterite::ErrorKind::Emit
 pub laterite::ErrorKind::InvalidArgument
 pub laterite::ErrorKind::Io
+pub laterite::ErrorKind::KeyCollision
 pub laterite::ErrorKind::MissingTran
 pub laterite::ErrorKind::NotAgs4
 pub laterite::ErrorKind::Other

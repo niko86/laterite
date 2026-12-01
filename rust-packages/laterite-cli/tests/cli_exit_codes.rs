@@ -264,6 +264,43 @@ fn missing_tran_a_refused_merge_with_no_stamp() {
     );
 }
 
+/// A code rewrite that would fold two samples into one KEY. The facade took
+/// `Other` until #1361; the code matched, the kind did not.
+#[test]
+fn key_collision_a_code_rewrite_that_folds_two_rows() {
+    let delivery = |code: &str| {
+        format!(
+            "\"GROUP\",\"ABBR\"\r\n\"HEADING\",\"ABBR_HDNG\",\"ABBR_CODE\",\"ABBR_DESC\"\r\n\
+             \"UNIT\",\"\",\"\",\"\"\r\n\"TYPE\",\"X\",\"X\",\"X\"\r\n\
+             \"DATA\",\"SAMP_TYPE\",\"{code}\",\"d\"\r\n\r\n\
+             \"GROUP\",\"SAMP\"\r\n\
+             \"HEADING\",\"LOCA_ID\",\"SAMP_TOP\",\"SAMP_REF\",\"SAMP_TYPE\",\"SAMP_ID\"\r\n\
+             \"UNIT\",\"\",\"m\",\"\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"2DP\",\"X\",\"PA\",\"ID\"\r\n\
+             \"DATA\",\"BH1\",\"1.50\",\"1\",\"{code}\",\"S1\"\r\n"
+        )
+    };
+    let dir = scratch();
+    let a = write(&dir, "a.ags", &delivery("u"));
+    let b = write(&dir, "b.ags", &delivery("U"));
+    let out = dir.join("m.ags");
+    agree(
+        "SAMP_TYPE u and U rewritten to one code",
+        ErrorKind::KeyCollision,
+        ags4::merge([&a, &b])
+            .on_code_case(ags4::CodeCase::Standard)
+            .run(),
+        lat([
+            "merge".as_ref(),
+            a.as_os_str(),
+            b.as_os_str(),
+            "--out".as_ref(),
+            out.as_os_str(),
+            "--on-code-case".as_ref(),
+            "standard".as_ref(),
+        ]),
+    );
+}
+
 /// A file whose `LOCA` repeats a heading (AGS4 Rule 7). It parses; it is refused
 /// because two columns would share one name.
 const REPEATED_HEADING: &str = concat!(

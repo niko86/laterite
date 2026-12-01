@@ -62,6 +62,8 @@ recipe set. Cross-references below are clickable.
 
 ::: laterite.BadDictError
 
+::: laterite.FileNotFoundError
+
 ::: laterite.MergeConflictError
 
 ::: laterite.NotAgs4Error

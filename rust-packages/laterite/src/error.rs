@@ -92,6 +92,14 @@ pub enum ErrorKind {
     /// validating uploads can tell "drop `check_files`" from any other bad
     /// argument without reading the message.
     WorldCheckRequiresSource,
+    /// A merge [`recode`](crate::ags4::Merge::recode) would give two rows of one
+    /// group the same KEY, so the merge was refused.
+    ///
+    /// The fourth merge refusal, kept apart from the other three for the reason
+    /// they are kept apart from each other: each needs a different fix. This one
+    /// needs a different rewrite, or none. The Python, Node and `lat` surfaces
+    /// raise it under the same `key_collision` token and exit code.
+    KeyCollision,
 }
 
 impl ErrorKind {
@@ -115,6 +123,7 @@ impl ErrorKind {
             ErrorKind::UnsupportedEdition => "unsupported_edition",
             ErrorKind::StaleCertificate => "stale_cert",
             ErrorKind::WorldCheckRequiresSource => "world_check_requires_source",
+            ErrorKind::KeyCollision => "key_collision",
             ErrorKind::Other => "error",
         }
     }
@@ -144,6 +153,7 @@ impl ErrorKind {
             | ErrorKind::TypeConflict
             | ErrorKind::UnitConflict
             | ErrorKind::MissingTran
+            | ErrorKind::KeyCollision
             | ErrorKind::Other => 6,
         }
     }
