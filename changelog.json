@@ -162,6 +162,10 @@
       {
         "text": "**Breaking:** the Rust crate's exit codes are `lat`'s. `ErrorKind::exit_code` and `Error::exit_code` in `laterite` said they gave the code `lat` exits with, and every number but one was different. They now give the code `lat`, Python and Node give for the same failure: `Io` 2 to 3, `NotAgs4` 3 to 4, `BadDictionary` 3 to 5, `InvalidArgument` 3 to 5, `Emit` 4 to 6 and `Other` 1 to 6. `TypeConflict`, `UnitConflict` and `MissingTran` stay at 6. `ErrorKind` gains three kinds, each with the token the other surfaces use. `UnsupportedEdition` (`unsupported_edition`, 4) is a file declaring AGS3, which was `BadDictionary`. `WorldCheckRequiresSource` (`world_check_requires_source`, 5) is `check_files(true)` on `validate_bytes` or `validate_str`, which was `InvalidArgument`. `StaleCertificate` (`stale_cert`, 4) is not raised by the crate, whose `index` takes a certificate as a hint, as `lat validate --index` does. `certify()` on a file that cannot be validated now gives the kind `validate` gives, such as `UnsupportedEdition`, where it gave `Other`. A wrapper that exits with `exit_code()`, or matches on `BadDictionary` or `InvalidArgument` for these two failures, needs the new values (#1304).",
         "breaking": true
+      },
+      {
+        "text": "**Breaking:** `merge` writes a `UNIT` or `TYPE` cell that every file left blank as blank. It used to fill it from the dictionary, so two files that validated clean could merge into one with Rule 8 errors against a type neither file declared, and a Rule 17 error for that type. The cell is now written as the files had it, on every surface, so validating the merged file reports that column as validating the files does. Where one file declares the `UNIT` or `TYPE` and another leaves it blank, the declared one is written, as before. In Rust, `laterite-ags4-emit` adds `KeptCells::keep_blank_unit_type`, which merge uses; every other caller of emit still fills (#1316).",
+        "breaking": true
       }
     ],
     "deprecated": [],

@@ -520,8 +520,9 @@ pub fn merge_parsed(files: &[ParsedFile], opts: &MergeOpts) -> Result<MergeResul
 /// `dict` is the dictionary for everything merge asks one: which rows are the
 /// same row and which heading `round` may not touch (its KEYs), which group a
 /// revised parent's children are, the standard ABBR spellings, and, through
-/// the write, the column order, the UNIT/TYPE a blank cell is filled from, the
-/// keys `row_order` sorts by and which DICT rows `dict_rows` prunes. Its
+/// the write, the column order, the UNIT/TYPE of a synthesised TRAN, the
+/// keys `row_order` sorts by and which DICT rows `dict_rows` prunes. A UNIT or
+/// TYPE every input left blank is written blank, not filled (#1316). Its
 /// edition (`dict.version()`) stands in for `opts.edition`, which is not read:
 /// a merge-TRAN's `TRAN_AGS` names it, as it names the edition merged against.
 pub fn merge_parsed_in(
@@ -726,6 +727,13 @@ pub fn merge_parsed_in(
     // Nothing is repaired under the default `Report`. A caller who set
     // `AutoFix` gets its repairs — but not on the cells a
     // `*_value_kept_verbatim` warning has just told them were kept.
+    //
+    // A UNIT or TYPE every input left blank is written blank (#1316): filled
+    // from the dictionary, a TYPE judges values no input's TYPE judged, and
+    // the merged file reports Rule 8 findings none of its inputs had. Only
+    // the reconciled groups give blanks; a synthesised TRAN gives no UNIT or
+    // TYPE at all, so it still fills.
+    kept_cells.keep_blank_unit_type();
     let out = emit_ags4_keeping_in(&inputs, &emit_opts, &kept_cells, &dict)
         .map_err(|e| MergeError::Emit(e.to_string()))?;
     Ok(MergeResult {
@@ -915,8 +923,8 @@ fn tran_field(f: &ParsedFile, heading: &str) -> Option<String> {
 /// (b), in every mode. (laterite#501.)
 ///
 /// **Blank is not a disagreement.** An empty UNIT means "unspecified", so
-/// blank-vs-`m` resolves to `m` (and all-blank resolves to empty, letting emit
-/// fill it from the dictionary). Only two *different non-empty* units conflict.
+/// blank-vs-`m` resolves to `m` (and all-blank resolves to empty, which is
+/// written blank, #1316). Only two *different non-empty* units conflict.
 fn merged_unit(code: &str, heading: &str, declared: &[String]) -> Result<String, MergeError> {
     let distinct: BTreeSet<&str> = declared
         .iter()
@@ -1059,7 +1067,7 @@ fn merged_type(
         .filter(|t| !t.is_empty())
         .collect();
     if distinct.len() < 2 {
-        // No declared type anywhere → emit fills from the dictionary.
+        // No declared type anywhere → written blank (#1316); one → it wins.
         return Ok(plain(distinct.first().copied().unwrap_or("").to_string()));
     }
 

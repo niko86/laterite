@@ -87,7 +87,7 @@ same-content re-send collapses.
 `opts.edition`, and everything merge asks a dictionary reads it: row identity,
 the KEY `round` refuses to touch, the KEY collision guard of a code rewrite, a
 revised parent's children, the standard ABBR spellings, and, through
-`emit_ags4_keeping_in`, the column order, the blank UNIT/TYPE fill, the
+`emit_ags4_keeping_in`, the column order, a stamped TRAN's UNIT/TYPE, the
 `row_order = key` keys, the rows `dict_rows = prune` counts as restating it,
 and the findings an `AutoFix` / `Strict` write judges by. Its edition stands in
 for `opts.edition`, so a merge-TRAN's `TRAN_AGS` names it.
@@ -240,10 +240,22 @@ What the write does that is not a change to a value, and stays:
   CRLF line endings; no BOM; UTF-8.
 - a row gets a cell for every heading of the group's union: a column only one
   input has, or a cell a short row lacked, is written empty.
-- a UNIT or TYPE cell every input left blank is filled from the dictionary
-  (`resolved_meta`), or `X` for a TYPE no dictionary defines. A value under a
-  TYPE filled this way is judged against it, where its input had no TYPE to
-  judge it by.
+- a UNIT or TYPE cell every input left blank is written blank (#1316, owner
+  decision 2026-11-30). Merge used to leave it for emit to fill from the
+  dictionary (`resolved_meta`), or `X` for a TYPE no dictionary defines, so a
+  value no input's TYPE had judged was judged against one no producer
+  declared, and two inputs that validated clean could merge into a file with
+  Rule 8 (and Rule 17) findings. Merge now asks emit to keep the blank
+  (`KeptCells::keep_blank_unit_type`, [[laterite-ags4-emit]]), and the merged
+  file's findings for such a column are the union of its inputs'
+  (`rust-packages/laterite-ags4-merge/tests/blank_meta.rs`). A stamped TRAN, which merge synthesises with no
+  UNIT or TYPE of its own, still fills. `fix` fills no blank UNIT or TYPE
+  either: none of its fix kinds writes one.
+- where one input declares a UNIT or TYPE and another leaves it blank, the
+  declared one is written, in either argument order: blank states nothing, so
+  it is not a disagreement (the UNIT rule below). The blank input's values are
+  then judged against that TYPE for the first time, which can surface a Rule 8
+  finding neither input reported. #1316 found this and kept it.
 - a cell holding a line break is refused (`MergeError::Emit`): AGS4 has no
   in-field escape for one, and nothing is written.
 
@@ -340,7 +352,7 @@ where the CLI prints every way out, no mode
 can absorb a UNIT clash, so hinting one would just send the caller in a
 circle. **Blank is not a
 disagreement**: an empty `UNIT` means "unspecified", so blank-vs-`m` resolves to
-`m` and all-blank stays empty for emit to fill from the dictionary — only two
+`m` and all-blank is written blank (#1316) — only two
 *different non-empty* units conflict. (found while speccing the
 TYPE lattice in laterite-dev#500, and strictly more urgent than it.)
 

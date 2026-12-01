@@ -112,9 +112,10 @@ fn a_blank_unit_is_not_a_conflict_the_declared_one_wins() {
     );
 }
 
-/// All-blank stays blank — emit then fills UNIT from the dictionary.
+/// All-blank is not a conflict, and is written blank, not filled from the
+/// dictionary (#1316; `blank_meta.rs` has the findings side).
 #[test]
-fn all_blank_units_stay_blank_for_emit_to_fill() {
+fn all_blank_units_are_not_a_conflict_and_stay_blank() {
     let merged = merge_parsed(
         &[
             p(&loca("", "2DP", "BH01", "10.00")),
@@ -123,7 +124,8 @@ fn all_blank_units_stay_blank_for_emit_to_fill() {
         &opts(TypeClashMode::Error),
     )
     .expect("no units declared anywhere is not a conflict");
-    assert!(!merged.bytes.is_empty());
+    let out = String::from_utf8(merged.bytes).unwrap();
+    assert!(out.contains(r#""UNIT","","""#), "{out}");
 }
 
 /// Identical units are obviously fine — the fix must not fire on agreement.

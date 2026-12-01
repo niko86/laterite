@@ -151,10 +151,12 @@ report (certify / pack / unpack / lock / unlock / excel) reject them.
     as it does on the input, and `lat fix` on the merged file repairs it. merge
     changes a value only where a flag asks (--on-type-clash promote / coerce /
     round, --on-code-case, --recode) and says so in a warning.
+    A UNIT or TYPE every file left blank is written blank, not filled
+    from the dictionary.
     --json emits the {warnings, revisions} audit.
     (also honours --dict-version / --dict / --encoding — a --dict dictionary is
     the dictionary for the whole merge: KEY headings, column order, the
-    UNIT/TYPE a blank cell takes)
+    UNIT/TYPE of a stamped TRAN)
 
     --out <path>          write the merged file here (REQUIRED — never a default
                           over an input)

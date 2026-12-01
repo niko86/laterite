@@ -38,7 +38,8 @@ use crate::row_order::{DictSeen, RowOrder, sort_by_keys};
 use crate::writer::{EmitGroup, write_section_recorded};
 
 /// One group's data to emit. `units` / `types` are optional per-heading
-/// overrides — `None` (or a blank entry) means "fill from the dictionary".
+/// overrides — `None` (or a blank entry) means "fill from the dictionary",
+/// unless [`KeptCells::keep_blank_unit_type`] keeps a blank entry blank.
 /// `rows` cells are [`Cell`]s: typed (`Int` / `Float` / `Bool` / `Null`)
 /// from frames or Arrow, or `Text` from browser JSON — deliberately not
 /// `serde_json::Value`, whose feature-unified footprint dominated
@@ -415,8 +416,20 @@ pub fn emit_ags4(groups: &[GroupInput], opts: &EmitOpts) -> Result<EmitResult, E
 ///
 /// Nothing else is switched off: a kept cell's finding is still reported, and
 /// every other repair still applies to the same file.
+///
+/// It can also keep the blank UNIT and TYPE cells the caller gave
+/// ([`Self::keep_blank_unit_type`]). That one is read in every mode, since the
+/// dictionary fill it switches off runs in every mode.
 #[derive(Debug, Clone, Default)]
-pub struct KeptCells(BTreeSet<(String, String, String)>);
+pub struct KeptCells(Kept);
+
+/// [`KeptCells`]' contents, behind its one private field so the public shape
+/// stays what it was before the blank keep joined the cells.
+#[derive(Debug, Clone, Default)]
+struct Kept {
+    cells: BTreeSet<(String, String, String)>,
+    blank_unit_type: bool,
+}
 
 impl KeptCells {
     #[must_use]
@@ -427,12 +440,30 @@ impl KeptCells {
     /// Keep every `group`.`heading` cell whose text is exactly `value`.
     pub fn insert(&mut self, group: &str, heading: &str, value: &str) {
         self.0
+            .cells
             .insert((group.to_string(), heading.to_string(), value.to_string()));
     }
 
+    /// Write a UNIT or TYPE cell the caller gave blank as blank, instead of
+    /// filling it from the dictionary (or writing `X` for a blank TYPE).
+    ///
+    /// Merge is why this exists (#1316). A column every input left untyped
+    /// has values no input's TYPE judged, so a TYPE the dictionary supplies on
+    /// the way out holds them to a type no producer declared, and the merged
+    /// file reports Rule 8 findings none of its inputs had. Kept blank, the
+    /// column is judged exactly as its inputs were.
+    ///
+    /// Only a blank the caller *gave* is kept: a group passed with `units` or
+    /// `types` as `None`, or a heading past the end of either, still fills.
+    pub fn keep_blank_unit_type(&mut self) {
+        self.0.blank_unit_type = true;
+    }
+
+    /// Whether nothing is kept: no cell [`Self::insert`] named, and no blank
+    /// UNIT or TYPE.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.0.cells.is_empty() && !self.0.blank_unit_type
     }
 
     /// Whether `f` points at a kept cell of the file `parsed` describes.
@@ -454,6 +485,7 @@ impl KeptCells {
         };
         g.value_at(&g.rows[ri], ci).is_some_and(|v| {
             self.0
+                .cells
                 .contains(&(f.group.clone(), heading.clone(), v.to_string()))
         })
     }
@@ -473,8 +505,8 @@ impl KeptCells {
 
 /// [`emit_ags4`], leaving the cells in `kept` exactly as written under
 /// [`EmitMode::AutoFix`] — see [`KeptCells`]. With `kept` empty this *is*
-/// `emit_ags4`; under `Strict` and `Report`, which repair nothing, `kept` is
-/// never read.
+/// `emit_ags4`; under `Strict` and `Report`, which repair nothing, the cells
+/// it names are never read (its blank UNIT/TYPE keep is, in every mode).
 pub fn emit_ags4_keeping(
     groups: &[GroupInput],
     opts: &EmitOpts,
@@ -497,12 +529,14 @@ pub fn emit_ags4_keeping_in(
     dict: &Dictionary,
 ) -> Result<EmitResult, EmitError> {
     let mut stream = EmitStream::new(opts, dict);
+    stream.keep_blank_type = kept.0.blank_unit_type;
     look_ahead_cells(&mut stream, groups, dict);
     for g in groups {
         // Per-group: the formatted copy is written and dropped before the
         // next group formats — no whole-file OwnedGroup slab exists
         // (dec-emit-streamed-verdict).
-        stream.push(owned_group(g, dict, stream.declared()))?;
+        let og = owned_group(g, dict, stream.declared(), kept.0.blank_unit_type);
+        stream.push(og)?;
     }
     stream.finish_keeping(kept)
 }
@@ -537,16 +571,23 @@ pub fn emit_ags4_owned(groups: Vec<GroupInput>, opts: &EmitOpts) -> Result<EmitR
 /// build without a DICT does no work here.
 fn look_ahead_cells(stream: &mut EmitStream, groups: &[GroupInput], dict: &Dictionary) {
     for g in groups.iter().filter(|g| g.code == "DICT") {
-        // DICT is a standard group: its own fill never reads a DICT.
-        stream.look_ahead(&owned_group(g, dict, None));
+        // DICT is a standard group: its own fill never reads a DICT. Only its
+        // rows are recorded, so its UNIT/TYPE resolution is immaterial here.
+        stream.look_ahead(&owned_group(g, dict, None, false));
     }
 }
 
 /// Steps 1–2 for one group: resolve UNIT/TYPE (hybrid) + format every cell.
 /// `OwnedGroup` holds Strings; the writer borrows them for the write.
-/// `declared` is the stream's view of the file's DICT ([`EmitStream::declared`]).
-fn owned_group(g: &GroupInput, dict: &Dictionary, declared: Option<&EffectiveDict>) -> OwnedGroup {
-    let (units, types) = resolved_meta(g, dict, declared);
+/// `declared` is the stream's view of the file's DICT ([`EmitStream::declared`]);
+/// `keep_blank` is [`KeptCells::keep_blank_unit_type`].
+fn owned_group(
+    g: &GroupInput,
+    dict: &Dictionary,
+    declared: Option<&EffectiveDict>,
+    keep_blank: bool,
+) -> OwnedGroup {
+    let (units, types) = resolved_meta(g, dict, declared, keep_blank);
     let rows: Vec<Vec<String>> = g.rows.iter().map(|row| format_row(row, &types)).collect();
     OwnedGroup {
         code: g.code.clone(),
@@ -568,7 +609,7 @@ fn owned_group_consuming(
     dict: &Dictionary,
     declared: Option<&EffectiveDict>,
 ) -> OwnedGroup {
-    let (units, types) = resolved_meta(&g, dict, declared);
+    let (units, types) = resolved_meta(&g, dict, declared, false);
     let rows: Vec<Vec<String>> = g
         .rows
         .into_iter()
@@ -587,6 +628,7 @@ fn resolved_meta(
     g: &GroupInput,
     dict: &Dictionary,
     declared: Option<&EffectiveDict>,
+    keep_blank: bool,
 ) -> (Vec<String>, Vec<String>) {
     resolved_meta_parts(
         &g.code,
@@ -595,6 +637,7 @@ fn resolved_meta(
         g.types.as_ref(),
         dict,
         declared,
+        keep_blank,
     )
 }
 
@@ -604,7 +647,8 @@ fn resolved_meta(
 ///
 /// `declared` is `None` until the build has shown a DICT row, and then the
 /// fill is exactly the standard dictionary's: a build without a DICT writes
-/// the bytes it always did.
+/// the bytes it always did. `keep_blank` writes a blank the caller gave
+/// instead of filling it ([`KeptCells::keep_blank_unit_type`]).
 pub(crate) fn resolved_meta_parts(
     code: &str,
     headings: &[String],
@@ -612,6 +656,7 @@ pub(crate) fn resolved_meta_parts(
     types: Option<&Vec<String>>,
     dict: &Dictionary,
     declared: Option<&EffectiveDict>,
+    keep_blank: bool,
 ) -> (Vec<String>, Vec<String>) {
     let fill = |i: usize, meta: Meta| -> String {
         let heading = &headings[i];
@@ -626,10 +671,10 @@ pub(crate) fn resolved_meta_parts(
         }
     };
     let resolved_units: Vec<String> = (0..headings.len())
-        .map(|i| resolve_meta(units, i, || fill(i, Meta::Unit)))
+        .map(|i| resolve_meta(units, i, keep_blank, || fill(i, Meta::Unit)))
         .collect();
     let resolved_types: Vec<String> = (0..headings.len())
-        .map(|i| resolve_meta(types, i, || fill(i, Meta::Type)))
+        .map(|i| resolve_meta(types, i, keep_blank, || fill(i, Meta::Type)))
         .collect();
     (resolved_units, resolved_types)
 }
@@ -731,6 +776,9 @@ pub(crate) struct EmitStream<'a> {
     declared: Option<EffectiveDict<'a>>,
     /// [`RowOrder::Key`]: sort each group's rows by its keys.
     sort_rows: bool,
+    /// [`KeptCells::keep_blank_unit_type`]: write a blank TYPE cell blank
+    /// rather than as the writer's `X` default.
+    keep_blank_type: bool,
     wrote_any: bool,
 }
 
@@ -841,6 +889,7 @@ impl<'a> EmitStream<'a> {
             dict_seen: DictSeen::default(),
             declared: None,
             sort_rows: opts.row_order == RowOrder::Key,
+            keep_blank_type: false,
             wrote_any: false,
         }
     }
@@ -857,7 +906,8 @@ impl<'a> EmitStream<'a> {
             types: og.types.iter().map(String::as_str).collect(),
             rows: &og.rows,
         };
-        write_section_recorded(&mut self.builder, &view, !self.wrote_any)?;
+        let blank_type = if self.keep_blank_type { "" } else { "X" };
+        write_section_recorded(&mut self.builder, &view, !self.wrote_any, blank_type)?;
         self.wrote_any = true;
         Ok(())
     }
@@ -1073,7 +1123,7 @@ fn judge(
             // A kept cell's finding is hidden from the pricing only: `found`
             // itself is returned untouched, and the residual pass below
             // reports the cell again on the fixed bytes.
-            let withheld = (!kept.is_empty()).then(|| kept.withheld(&parsed, &found));
+            let withheld = (!kept.0.cells.is_empty()).then(|| kept.withheld(&parsed, &found));
             let safe: Vec<_> = compute_fixes(&parsed, withheld.as_ref().unwrap_or(&found), dict)
                 .into_iter()
                 .filter(|f| f.risk == FixRisk::Safe)
@@ -1184,14 +1234,16 @@ fn in_dictionary_order(mut og: OwnedGroup, dict: &Dictionary) -> OwnedGroup {
 }
 
 /// Hybrid metadata resolution: the caller's explicit non-blank value
-/// wins; otherwise the dictionary fallback (`fill`) fills.
+/// wins; otherwise the dictionary fallback (`fill`) fills — unless
+/// `keep_blank`, when a blank the caller gave is written as given.
 fn resolve_meta(
     overrides: Option<&Vec<String>>,
     i: usize,
+    keep_blank: bool,
     fill: impl FnOnce() -> String,
 ) -> String {
     match overrides.and_then(|v| v.get(i)) {
-        Some(s) if !s.trim().is_empty() => s.clone(),
+        Some(s) if keep_blank || !s.trim().is_empty() => s.clone(),
         _ => fill(),
     }
 }
@@ -1545,7 +1597,7 @@ mod tests {
         let mut stream = EmitStream::new(opts, &dict);
         for g in groups {
             stream
-                .push(owned_group(g, &dict, stream.declared()))
+                .push(owned_group(g, &dict, stream.declared(), false))
                 .expect("push");
         }
         let (built, emitted_len) = stream.assemble().expect("assemble");
@@ -2908,6 +2960,44 @@ mod tests {
             tf.contains("\"UNIT\",\"\",\"m\""),
             "blank override falls back to the dict, got:\n{tf}"
         );
+    }
+
+    /// `keep_blank_unit_type` writes a blank the caller gave as blank, TYPE
+    /// included (which the writer would otherwise write as `X`), while a
+    /// group with no overrides at all still fills (#1316).
+    #[test]
+    fn a_kept_blank_unit_or_type_is_written_blank_and_none_still_fills() {
+        let loca = |units: Option<Vec<String>>, types: Option<Vec<String>>| GroupInput {
+            code: "LOCA".into(),
+            headings: vec!["LOCA_ID".into(), "LOCA_GL".into()],
+            units,
+            types,
+            rows: vec![vec![c("BH01"), c("12.3")]],
+        };
+        let opts = EmitOpts {
+            mode: EmitMode::Report,
+            ..Default::default()
+        };
+        let mut kept = KeptCells::new();
+        kept.keep_blank_unit_type();
+        assert!(!kept.is_empty(), "a blank keep is something kept");
+        let units = || Some(vec![String::new(), String::new()]);
+        let types = || Some(vec!["ID".to_string(), String::new()]);
+        let text = |groups: &[GroupInput], kept: &KeptCells| {
+            String::from_utf8(emit_ags4_keeping(groups, &opts, kept).unwrap().bytes).unwrap()
+        };
+
+        let kept_out = text(&[proj(), loca(units(), types())], &kept);
+        assert!(kept_out.contains("\"UNIT\",\"\",\"\"\r\n"), "{kept_out}");
+        assert!(kept_out.contains("\"TYPE\",\"ID\",\"\"\r\n"), "{kept_out}");
+
+        let filled = text(&[proj(), loca(units(), types())], &KeptCells::new());
+        assert!(filled.contains("\"UNIT\",\"\",\"m\"\r\n"), "{filled}");
+        assert!(filled.contains("\"TYPE\",\"ID\",\"2DP\"\r\n"), "{filled}");
+
+        let none = text(&[proj(), loca(None, None)], &kept);
+        assert!(none.contains("\"UNIT\",\"\",\"m\"\r\n"), "{none}");
+        assert!(none.contains("\"TYPE\",\"ID\",\"2DP\"\r\n"), "{none}");
     }
 
     #[test]

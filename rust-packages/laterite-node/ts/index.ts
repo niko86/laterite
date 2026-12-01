@@ -1155,7 +1155,7 @@ export interface MergeOptions {
    *  everything merge asks one: the KEY headings that decide which rows are the
    *  same row (so a group only it defines is merged on its KEYs, not on whole
    *  rows), a revised parent's children, and, as the merged file is written,
-   *  its column order, the UNIT/TYPE a blank cell takes, the keys
+   *  its column order, the UNIT/TYPE of a stamped TRAN, the keys
    *  `rowOrder: "key"` sorts by and the rows `dictRows: "prune"` counts as
    *  restating it. The newest file's `TRAN_AGS` is then not consulted. */
   dictionary?: string | Uint8Array;

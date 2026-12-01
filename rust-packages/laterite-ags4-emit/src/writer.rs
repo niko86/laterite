@@ -328,10 +328,15 @@ fn builder_err(e: laterite_ags4_parse::ParseError) -> EmitError {
 /// authority, `aligned_cells`), the DATA rows — pinned byte-identical by the
 /// differential test below, plus the structural record the writer-built
 /// verdict is assembled from (`dec-emit-streamed-verdict`).
+///
+/// `blank_type` stands in for a missing or empty TYPE cell: `"X"`, as
+/// `write_ags4` writes, except where the caller kept its blank TYPEs blank
+/// (`KeptCells::keep_blank_unit_type`), which passes `""`.
 pub(crate) fn write_section_recorded(
     b: &mut ParsedFileBuilder,
     g: &EmitGroup<'_>,
     first: bool,
+    blank_type: &str,
 ) -> Result<(), EmitError> {
     let mut recs: Vec<RecordedCell> = Vec::new();
     if !first {
@@ -357,7 +362,8 @@ pub(crate) fn write_section_recorded(
     b.record_row(RowTag::Unit, body, &recs[1..])
         .map_err(builder_err)?;
 
-    let body = write_row_recorded(b.buf(), &aligned_cells("TYPE", &g.types, n, "X"), &mut recs)?;
+    let types = aligned_cells("TYPE", &g.types, n, blank_type);
+    let body = write_row_recorded(b.buf(), &types, &mut recs)?;
     b.record_row(RowTag::Type, body, &recs[1..])
         .map_err(builder_err)?;
 
@@ -673,7 +679,7 @@ mod tests {
             write_ags4(&mut batch, &groups[..n]).expect("batch door");
             let mut b = ParsedFileBuilder::new();
             for (i, g) in groups[..n].iter().enumerate() {
-                write_section_recorded(&mut b, g, i == 0).expect("recorded door");
+                write_section_recorded(&mut b, g, i == 0, "X").expect("recorded door");
             }
             let (built, emitted_len) = b.finish().expect("assembles");
             assert_eq!(
@@ -698,7 +704,7 @@ mod tests {
             rows: rows.as_slice(),
         };
         let mut b = ParsedFileBuilder::new();
-        write_section_recorded(&mut b, &g, true).expect("recorded door");
+        write_section_recorded(&mut b, &g, true, "X").expect("recorded door");
         let (built, _) = b.finish().expect("assembles");
         let pg = &built.groups["PROJ"];
         assert_eq!(pg.headings, ["PROJ_ID", "PROJ_NAME"]);
