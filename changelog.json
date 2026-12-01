@@ -86,6 +86,9 @@
       },
       {
         "text": "**Keys and content hash in the browser without Arrow.** The `read` handle's `keys_json(code)` and `content_hash_json(code)` give the `_id` / `_parent_id` and `_content_hash` values `arrow_ipc` carries, one per row of `rows_json`, in every build, the npm package included (#1311)."
+      },
+      {
+        "text": "**The browser engine's `compute_fixes` says which edits remove a line.** Each edit carries `removes_line`, true where applying it deletes its line (a duplicate row's removal, an ABBR row a code rewrite folded into another), so a preview need not work that out from the span. `apply_fixes` takes the fixes back as before and ignores it. The `.d.ts` also names the fix kinds once, as `FixKind`, which `Fix.kind` and `AppliedFix.kind` both use (#1346)."
       }
     ],
     "changed": [
@@ -333,6 +336,9 @@
       },
       {
         "text": "**`fix` repairs a date column written month-first, with the risky fixes.** A `DT` column whose UNIT declares another format, such as `yyyy-mm-dd`, and whose values were all written month-first (`02/18/2009`, `03/25/2009`) got nothing from `fix` at either tier, and its note called the values not readable as a date. With `risky=True` (`--risky`, `risky: true`) one fix now rewrites the column into the declared format, reading each value month-first, when every value's second number is above 12, so none could be day-first. A column that looks month-first but holds even one value that could be day-first, such as `03/05/2009`, is left as written at both tiers. Plain `fix` changes nothing, and Rule 8's errors are unchanged. With FYIs on, the column's note says it looks month-first, and whether a risky fix can read it so. On every surface (#1342)."
+      },
+      {
+        "text": "**The web app's Excel export says why a repeated heading stops it, in the app's own words.** A file with a group whose HEADING row names one heading twice failed the export with the engine's message, which told the user to call `compute_fixes()`. It now names the group and the heading and points at the rename the Fix tab offers (#1346)."
       }
     ],
     "security": []

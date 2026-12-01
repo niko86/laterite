@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fixHighlight, removesLine } from "./fixpreview";
+import { fixHighlight } from "./fixpreview";
 import type { SpanEdit } from "./validator";
 
 const edit = (
@@ -7,7 +7,14 @@ const edit = (
   end: number,
   replacement: string,
   line = 1,
-): SpanEdit => ({ line, start, end, replacement, expected: "" });
+): SpanEdit => ({
+  line,
+  start,
+  end,
+  replacement,
+  expected: "",
+  removes_line: false,
+});
 
 // The highlight spans are cell-RELATIVE (offset within the aligned cell's
 // padded text, which starts at the field's leading quote). These pin down the
@@ -74,6 +81,7 @@ describe("fixHighlight — a fix that removes the whole line", () => {
     end: Array.from(line).length,
     replacement: "",
     expected: line,
+    removes_line: true,
   };
 
   it("is flagged as a removal with nothing to highlight", () => {
@@ -84,14 +92,21 @@ describe("fixHighlight — a fix that removes the whole line", () => {
     expect(h.insHl).toBeNull();
   });
 
-  it("agrees with the engine's test, so a partial clear is not a removal", () => {
-    expect(removesLine(whole)).toBe(true);
-    // Clearing one value leaves the line in place.
-    const cleared: SpanEdit = { ...whole, start: 8, end: 12, expected: "BH01" };
-    expect(removesLine(cleared)).toBe(false);
+  it("follows the engine's removes_line, never re-deriving it", () => {
+    // Clearing one value leaves the line in place: the engine says so.
+    const cleared: SpanEdit = {
+      ...whole,
+      start: 8,
+      end: 12,
+      expected: "BH01",
+      removes_line: false,
+    };
     expect(fixHighlight(line, cleared).removesLine).toBe(false);
-    // An end-of-line append has an empty expected text and is not a removal.
-    expect(removesLine(edit(0, 0, ""))).toBe(false);
+    // The same whole-line span the engine did not call a removal is previewed
+    // as a rewrite, not a removal.
+    expect(
+      fixHighlight(line, { ...whole, removes_line: false }).removesLine,
+    ).toBe(false);
   });
 });
 

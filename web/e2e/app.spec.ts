@@ -269,6 +269,23 @@ test("Tools → Excel round-trips AGS4 → .xlsx → AGS4, client-side", async (
   expect(agsText).toContain("LOCA");
 });
 
+test("Tools → Excel says why a repeated heading stops the export, in the app's words", async ({
+  page,
+}) => {
+  await ready(page);
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles(fixture("repeated_heading.ags"));
+  await tab(page, "Tools").click();
+  await page.getByRole("button", { name: /^Excel$/ }).click();
+  await page.getByRole("button", { name: /Download as Excel/ }).click();
+  const shown = page.getByText(
+    "Conversion failed: the HEADING row of LOCA names LOCA_ID twice (AGS4 Rule 7), so it cannot be written as a worksheet. The Fix tab offers a rename as a risky fix. Apply it, then export again.",
+  );
+  await expect(shown).toBeVisible();
+  await expect(page.getByText(/compute_fixes/)).toHaveCount(0);
+});
+
 // The engine runs in TWO workers (#354, ags-wiki/design/dec-engine-tiering.md):
 // the always-on one behind Validate/Fix/Export and most of Tools, and a second
 // created only when Explore or Tools → Excel is opened — the one that carries

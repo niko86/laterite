@@ -28,20 +28,10 @@ export interface FixHighlight {
   removesLine: boolean;
 }
 
-/** Whether `edit` deletes its whole line. The same test the engine applies
- *  (`SpanEdit::removes_line`): the span starts at 0, replaces with nothing, and
- *  ends where the text it expects to find ends. */
-export function removesLine(edit: SpanEdit): boolean {
-  return (
-    edit.start === 0 &&
-    edit.replacement === "" &&
-    edit.end > 0 &&
-    edit.end === Array.from(edit.expected).length
-  );
-}
-
 export function fixHighlight(line: string, edit: SpanEdit): FixHighlight {
-  if (removesLine(edit))
+  // Whether the edit deletes its line is the engine's to say, not ours to
+  // re-derive: `removes_line` is what applying the fix will do.
+  if (edit.removes_line)
     return {
       after: "",
       changedCol: -1,

@@ -82,14 +82,12 @@ export function reportSeverity(report: ValidationReport): {
 
 // ---- Apply-Fixes (a separate engine surface from validate) ----
 // `compute_fixes` now returns `Fix[]` rather than `any`, so these are the
-// engine's own published shapes. `FixKind`/`FixRisk` were local unions here;
-// they are the members of `Fix`'s fields upstream (there is no named type to
-// import), so they stay named here — derived from `Fix` rather than retyped, so
-// a new variant in the Rust enum cannot leave this list behind.
-export type { Fix, SpanEdit } from "../wasm/ags4_wasm";
+// engine's own published shapes. `FixKind`/`FixRisk` were local unions here.
+// `FixKind` is now a named type upstream; `FixRisk` is still only the member
+// of `Fix`'s field, so it stays named here, derived from `Fix` rather than
+// retyped, so a new variant in the Rust enum cannot leave it behind.
+export type { Fix, FixKind, SpanEdit } from "../wasm/ags4_wasm";
 import type { Fix } from "../wasm/ags4_wasm";
-
-export type FixKind = Fix["kind"];
 
 /** Safe = bulk-applicable (fix-all-safe); risky = guesses intent (lossy /
  *  surprising), opt-in only. */

@@ -596,6 +596,7 @@ pub fn merge_parsed_in(
     let mut inputs: Vec<GroupInput> = Vec::with_capacity(ordered.len());
     let mut unsettled: Vec<UnsettledColumn> = Vec::new();
     let mut kept_cells = KeptCells::new();
+    let mut widened_to_u = false;
     for code in ordered {
         // TRAN is special: the merged file is a NEW transmission, so synthesise
         // its TRAN rather than reconcile the inputs' (see module note). With no
@@ -628,7 +629,7 @@ pub fn merge_parsed_in(
                 }),
             }
         }
-        inputs.push(reconcile_group(
+        let (input, widened) = reconcile_group(
             code,
             files,
             opts,
@@ -638,7 +639,9 @@ pub fn merge_parsed_in(
             &mut revisions,
             &mut unsettled,
             &mut kept_cells,
-        )?);
+        )?;
+        widened_to_u |= widened;
+        inputs.push(input);
     }
 
     // Refuse only now, with every group reconciled, so the one error names
@@ -657,7 +660,7 @@ pub fn merge_parsed_in(
     // as emit writes for a catalogue row it mints: there is no dictionary of
     // type descriptions to draw on. A file with no `TYPE` group at all is left
     // alone — it declares none of its types, which is not merge's to repair.
-    if warnings.iter().any(|w| w.kind == "type_widened_to_u")
+    if widened_to_u
         && let Some(g) = inputs.iter_mut().find(|g| g.code == "TYPE")
         && let Some(ti) = g.headings.iter().position(|h| h == "TYPE_TYPE")
         && !g
@@ -984,6 +987,9 @@ struct TypeResolution {
     /// The TYPE the merged file declares for this column.
     ty: String,
     rule: CellRule,
+    /// `widen` joined number types as `U`: the one resolution whose code no
+    /// input need have declared, so the merged `TYPE` group may lack its row.
+    widened_to_u: bool,
 }
 
 /// Where a declared TYPE code sits on the ladder's three levels.
@@ -1068,6 +1074,7 @@ fn merged_type(
     let plain = |ty: String| TypeResolution {
         ty,
         rule: CellRule::Verbatim,
+        widened_to_u: false,
     };
 
     let distinct: BTreeSet<&str> = declared
@@ -1165,6 +1172,7 @@ fn merged_type(
                         places: n,
                         coerced: has_x,
                     },
+                    widened_to_u: false,
                 });
             }
             if has_x && typed == [Level::U] {
@@ -1178,6 +1186,7 @@ fn merged_type(
                 return Ok(TypeResolution {
                     ty: "U".to_string(),
                     rule: CellRule::Finite,
+                    widened_to_u: false,
                 });
             }
             stop(if mode == TypeClashMode::Promote {
@@ -1206,6 +1215,7 @@ fn merged_type(
             Ok(TypeResolution {
                 ty: format!("{n}DP"),
                 rule: CellRule::Round { places: n },
+                widened_to_u: false,
             })
         }
         TypeClashMode::Widen => {
@@ -1223,7 +1233,10 @@ fn merged_type(
                          number type, so widened to U (any number) — no value is rewritten"
                     ),
                 );
-                return Ok(plain("U".to_string()));
+                return Ok(TypeResolution {
+                    widened_to_u: true,
+                    ..plain("U".to_string())
+                });
             }
             let non_x: Vec<&str> = distinct.iter().copied().filter(|t| *t != "X").collect();
             if let [typed] = non_x[..] {
@@ -1309,7 +1322,8 @@ fn round_decimals(raw: &str, n: usize) -> Option<(String, bool)> {
 
 /// Reconcile one group across all files into a single emit-ready `GroupInput`,
 /// appending any per-row revisions to `revisions` and every cell a rewrite
-/// could not apply to — and so kept as written — to `kept_cells`.
+/// could not apply to — and so kept as written — to `kept_cells`. The `bool`
+/// says whether any of its columns was widened to `U` (`TypeResolution::widened_to_u`).
 #[allow(clippy::too_many_arguments)]
 fn reconcile_group(
     code: &str,
@@ -1321,7 +1335,7 @@ fn reconcile_group(
     revisions: &mut Vec<RevisionNote>,
     unsettled: &mut Vec<UnsettledColumn>,
     kept_cells: &mut KeptCells,
-) -> Result<GroupInput, MergeError> {
+) -> Result<(GroupInput, bool), MergeError> {
     // The files that carry this group, paired with their argument index.
     let present: Vec<(usize, &ParsedGroup)> = files
         .iter()
@@ -1352,6 +1366,7 @@ fn reconcile_group(
     let mut units: Vec<String> = vec![String::new(); union_h.len()];
     let mut types: Vec<String> = vec![String::new(); union_h.len()];
     let mut rules: Vec<CellRule> = vec![CellRule::Verbatim; union_h.len()];
+    let mut widened_to_u = false;
     for (ui, h) in union_h.iter().enumerate() {
         let mut declared_types: Vec<String> = Vec::new();
         let mut declared_units: Vec<String> = Vec::new();
@@ -1370,6 +1385,7 @@ fn reconcile_group(
         let resolved = merged_type(code, h, &declared_types, opts, dict, warnings, unsettled)?;
         types[ui] = resolved.ty;
         rules[ui] = resolved.rule;
+        widened_to_u |= resolved.widened_to_u;
     }
 
     // Row identity: the ONE shared definition (`key_heading_names_in`), filtered to
@@ -1428,13 +1444,16 @@ fn reconcile_group(
         kept_cells,
     );
 
-    Ok(GroupInput {
-        code: code.to_string(),
-        headings: union_h,
-        units: Some(units),
-        types: Some(types),
-        rows,
-    })
+    Ok((
+        GroupInput {
+            code: code.to_string(),
+            headings: union_h,
+            units: Some(units),
+            types: Some(types),
+            rows,
+        },
+        widened_to_u,
+    ))
 }
 
 /// A resolved cell: its raw value plus the AGS type the winning file declared for

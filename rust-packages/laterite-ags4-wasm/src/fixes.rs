@@ -145,9 +145,62 @@ pub fn compute_fixes(data: &[u8], opts: Option<FixOptionsJs>) -> Result<FixesJs,
     .map_err(|m| JsError::new(&m))?;
     let serializer = serde_wasm_bindgen::Serializer::json_compatible();
     Ok(fixes
+        .iter()
+        .map(FixDto::of)
+        .collect::<Vec<_>>()
         .serialize(&serializer)
         .expect("Fixes is plain data and always serialises")
         .unchecked_into())
+}
+
+/// One `compute_fixes` fix on the wire: the engine's `Fix`, field for field,
+/// with each edit saying whether it removes its line. The engine decides that
+/// ([`Fix::removes_line`](laterite_ags4_validator::fixes::Fix::removes_line)),
+/// so a caller previewing the fix need not re-derive it. `apply_fixes` reads
+/// the plain `Fix` back and ignores the extra field.
+#[derive(Serialize)]
+pub(crate) struct FixDto<'a> {
+    kind: laterite_ags4_validator::FixKind,
+    label: &'a str,
+    rule: &'a str,
+    line: Option<u32>,
+    risk: laterite_ags4_validator::fixes::FixRisk,
+    edits: Vec<SpanEditDto<'a>>,
+}
+
+/// One `SpanEdit` on the wire, plus the engine's `removes_line` for it.
+#[derive(Serialize)]
+pub(crate) struct SpanEditDto<'a> {
+    line: u32,
+    start: u32,
+    end: u32,
+    replacement: &'a str,
+    expected: &'a str,
+    removes_line: bool,
+}
+
+impl<'a> FixDto<'a> {
+    pub(crate) fn of(fix: &'a laterite_ags4_validator::fixes::Fix) -> Self {
+        Self {
+            kind: fix.kind,
+            label: &fix.label,
+            rule: &fix.rule,
+            line: fix.line,
+            risk: fix.risk,
+            edits: fix
+                .edits
+                .iter()
+                .map(|e| SpanEditDto {
+                    line: e.line,
+                    start: e.start,
+                    end: e.end,
+                    replacement: &e.replacement,
+                    expected: &e.expected,
+                    removes_line: fix.removes_line(e),
+                })
+                .collect(),
+        }
+    }
 }
 
 /// The host-testable core of [`compute_fixes`].
@@ -271,14 +324,23 @@ fn apply_fixes_core(
     Ok(out.into_bytes())
 }
 
-// The `compute_fixes` result — `laterite-ags4-validator`'s `fixes::Fix`. The
-// `kind`/`risk` unions are the same two enums `AppliedFix` carries, and are
-// checked against the enums themselves by `fix_unions_match_the_validators_enums`
-// rather than trusted as prose.
+// The `compute_fixes` result — `laterite-ags4-validator`'s `fixes::Fix`, as
+// `FixDto` puts it on the wire. `FixKind` is declared here once and is also
+// `AppliedFix.kind`; it and the `risk` union are checked against the enums
+// themselves by `fix_unions_match_the_validators_enums` rather than trusted as
+// prose.
 ts_section! {
     TS_FIXES_RESULT,
     TS_FIXES_RESULT_SECTION,
     r#"
+/** Which kind of fix: what `compute_fixes` offers and `build_ags4` reports it
+ *  applied. */
+export type FixKind = "normalize_crlf" | "strip_bom" | "strip_embedded_cr"
+  | "rename_duplicate_heading" | "insert_tran_dlim" | "insert_tran_rcon"
+  | "reformat_numeric" | "canonicalize_datetime" | "normalize_typography"
+  | "pad_short_row" | "quote_unquoted_row" | "trim_abbreviation"
+  | "recode_abbreviation" | "remove_duplicate_row" | "rewrite_datetime_unit";
+
 /** One in-line text edit: replace the half-open char range `[start, end)` on a
  *  1-based line. */
 export interface SpanEdit {
@@ -290,15 +352,14 @@ export interface SpanEdit {
    *  not match, so a stale fix computed against older bytes cannot corrupt the
    *  file — it simply does nothing. */
   expected: string;
+  /** Whether applying this edit deletes its line outright rather than
+   *  rewriting it. Decided by the engine; `apply_fixes` ignores it. */
+  removes_line: boolean;
 }
 
 /** One fix the engine can apply. */
 export interface Fix {
-  kind: "normalize_crlf" | "strip_bom" | "strip_embedded_cr"
-      | "rename_duplicate_heading" | "insert_tran_dlim" | "insert_tran_rcon"
-      | "reformat_numeric" | "canonicalize_datetime" | "normalize_typography"
-      | "pad_short_row" | "quote_unquoted_row" | "trim_abbreviation"
-      | "recode_abbreviation" | "remove_duplicate_row" | "rewrite_datetime_unit";
+  kind: FixKind;
   label: string;
   /** The exact rule label (`"AGS Format Rule 8"`, …), for cross-linking back to
    *  the finding it resolves. */
@@ -310,7 +371,8 @@ export interface Fix {
   /** EMPTY for the byte-level kinds (`normalize_crlf`, `strip_bom`), which
    *  operate on the whole document rather than a span. On a
    *  `recode_abbreviation` or `remove_duplicate_row` fix, an edit spanning a
-   *  whole line with an empty `replacement` removes that line. On a
+   *  whole line with an empty `replacement` removes that line, and its
+   *  `removes_line` is true. On a
    *  `rewrite_datetime_unit` fix, an edit at the end of a line whose
    *  `replacement` starts with a line break adds the row that follows it. */
   edits: SpanEdit[];
@@ -656,6 +718,122 @@ mod tests {
         assert!(
             text.contains('\u{00B0}'),
             "the degree sign did not survive the re-encode: {text}"
+        );
+    }
+
+    /// The web app used to decide for itself whether an edit removes its line
+    /// (`web/src/lib/fixpreview.ts`, before #1346). It now reads the engine's
+    /// `removes_line`; this is that old test, kept only to show the switch
+    /// changed no answer the engine gives.
+    fn the_apps_old_test(e: &laterite_ags4_validator::fixes::SpanEdit) -> bool {
+        e.start == 0
+            && e.replacement.is_empty()
+            && e.end > 0
+            && e.end as usize == e.expected.chars().count()
+    }
+
+    /// For a fix of every kind, `removes_line` on the wire equals the app's old
+    /// answer, and is true on the two kinds that drop a row.
+    #[test]
+    fn removes_line_agrees_with_the_apps_old_test_for_every_fix_kind() {
+        let proj = |data: &str| {
+            format!(
+                "\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\"\r\n\"UNIT\",\"\"\r\n\"TYPE\",\"ID\"\r\n{data}"
+            )
+        };
+        let loca = |types: &str, data: &str| {
+            format!(
+                "\"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\"LOCA_GL\"\r\n\"UNIT\",\"\",\"m\"\r\n\
+                 \"TYPE\",{types}\r\n{data}"
+            )
+        };
+        let tran = |data: &str| {
+            format!(
+                "\"GROUP\",\"TRAN\"\r\n\"HEADING\",\"TRAN_DLIM\",\"TRAN_RCON\"\r\n\"UNIT\",\"\",\"\"\r\n\
+                 \"TYPE\",\"X\",\"X\"\r\n{data}"
+            )
+        };
+        let files: Vec<Vec<u8>> = vec![
+            [&b"\xEF\xBB\xBF"[..], proj("\"DATA\",\"P1\"\r\n").as_bytes()].concat(),
+            proj("\"DATA\",\"P1\"\r\n").replace("\r\n", "\n").into_bytes(),
+            proj("\"DATA\",\"a\rb\"\r\n").into_bytes(),
+            proj("\"DATA\",\"O\u{2019}Brien\"\r\n").into_bytes(),
+            loca("\"ID\",\"ID\"", "\"DATA\",\"BH1\",\"BH1\"\r\n")
+                .replace("\"LOCA_ID\",\"LOCA_GL\"", "\"LOCA_ID\",\"LOCA_ID\"")
+                .into_bytes(),
+            loca("\"ID\",\"2DP\"", "\"DATA\",\"BH1\",\"1.0\"\r\n").into_bytes(),
+            loca("\"ID\",\"2DP\"", "\"DATA\",\"BH1\"\r\n").into_bytes(),
+            loca("\"ID\",\"2DP\"", "DATA,BH1,1.00\r\n").into_bytes(),
+            loca(
+                "\"ID\",\"2DP\"",
+                "\"DATA\",\"BH1\",\"10.00\"\r\n\"DATA\",\"BH1\",\"10.00\"\r\n",
+            )
+            .into_bytes(),
+            tran("\"DATA\",\"\",\"+\"\r\n").into_bytes(),
+            tran("\"DATA\",\"|\",\"\"\r\n").into_bytes(),
+            b"\"GROUP\",\"SAMP\"\r\n\"HEADING\",\"SAMP_ID\",\"SAMP_TYPE\"\r\n\"UNIT\",\"\",\"\"\r\n\
+              \"TYPE\",\"ID\",\"PA\"\r\n\"DATA\",\"S1\",\" D\"\r\n\r\n\
+              \"GROUP\",\"ABBR\"\r\n\"HEADING\",\"ABBR_HDNG\",\"ABBR_CODE\",\"ABBR_DESC\"\r\n\
+              \"UNIT\",\"\",\"\",\"\"\r\n\"TYPE\",\"X\",\"X\",\"X\"\r\n\
+              \"DATA\",\"SAMP_TYPE\",\"D\",\"Disturbed\"\r\n"
+                .to_vec(),
+        ];
+        let mut fixes: Vec<laterite_ags4_validator::fixes::Fix> =
+            files.iter().flat_map(|f| core(f, None, None)).collect();
+        fixes.extend(dated(&FixOptions::default()).expect("computes"));
+        fixes.extend(
+            dated(&FixOptions {
+                on_date_mismatch: Some("unit".into()),
+                ..Default::default()
+            })
+            .expect("computes"),
+        );
+        fixes.extend(
+            rewrite(FixOptions {
+                on_code_case: Some("standard".into()),
+                ..Default::default()
+            })
+            .expect("computes"),
+        );
+
+        let mut kinds: Vec<&str> = fixes.iter().map(|f| f.kind.as_str()).collect();
+        kinds.sort_unstable();
+        kinds.dedup();
+        let every: Vec<String> = serde_json::from_str::<laterite_ags4_validator::FixKind>("\"_\"")
+            .expect_err("a bogus kind does not deserialise")
+            .to_string()
+            .split('`')
+            .skip(3)
+            .step_by(2)
+            .map(str::to_string)
+            .collect();
+        let mut every: Vec<&str> = every.iter().map(String::as_str).collect();
+        every.sort_unstable();
+        assert_eq!(kinds, every, "a fixture for every fix kind");
+
+        let mut removals = Vec::new();
+        for fix in &fixes {
+            let wire = serde_json::to_value(FixDto::of(fix)).expect("plain data");
+            for (edit, sent) in fix
+                .edits
+                .iter()
+                .zip(wire["edits"].as_array().expect("edits"))
+            {
+                let sent = sent["removes_line"].as_bool().expect("a bool");
+                assert_eq!(sent, the_apps_old_test(edit), "{:?}: {edit:?}", fix.kind);
+                if sent {
+                    removals.push(fix.kind);
+                }
+            }
+        }
+        removals.sort_by_key(|k| k.as_str());
+        removals.dedup();
+        assert_eq!(
+            removals,
+            [
+                laterite_ags4_validator::FixKind::RecodeAbbreviation,
+                laterite_ags4_validator::FixKind::RemoveDuplicateRow
+            ]
         );
     }
 }

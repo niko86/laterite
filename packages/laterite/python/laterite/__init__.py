@@ -141,6 +141,22 @@ def _any_of(tests: list[str]) -> str:
     return f"({_any_of(tests[:half])} OR {_any_of(tests[half:])})"
 
 
+def _finite_double_select(cols: list[str]) -> str:
+    """``* REPLACE (...)`` casting each of ``cols`` to DOUBLE, or ``*`` when
+    there are none. A float cast reads ``nan`` and ``inf`` as numbers and rounds
+    an over-large literal to infinity; neither XN nor U calls those a number, so
+    they give null, as any other cell that is not a number does.
+    ``isfinite(NULL)`` is NULL, so the CASE falls through for those too."""
+    if not cols:
+        return "*"
+    replace = ", ".join(
+        f'CASE WHEN isfinite(TRY_CAST("{c}" AS DOUBLE)) '
+        f'THEN TRY_CAST("{c}" AS DOUBLE) END AS "{c}"'
+        for c in cols
+    )
+    return f"* REPLACE ({replace})"
+
+
 # Text that reads as a plain decimal number, with or without an exponent, and
 # text that is digits alone. The engine's own cast accepts more (`inf`, `nan`,
 # digit separators) and rounds a fraction given for a whole number; a match
@@ -1064,16 +1080,9 @@ class Ags4File:
                 for row in con.execute(f'DESCRIBE SELECT * FROM "{tmp}"').fetchall()
             }
             cols += sorted(c for c in present & xn_headings if c not in cols)
-        if not cols:
-            return "*"
         # `nan` and `inf` in an XN cell are text, like any other qualifier,
         # though a float cast reads them as numbers: null, as `_u_select` gives.
-        replace = ", ".join(
-            f'CASE WHEN isfinite(TRY_CAST("{c}" AS DOUBLE)) '
-            f'THEN TRY_CAST("{c}" AS DOUBLE) END AS "{c}"'
-            for c in cols
-        )
-        return f"* REPLACE ({replace})"
+        return _finite_double_select(cols)
 
     def _u_select(self, code: str) -> str:
         """The projection for ``u="numeric"``: ``* REPLACE (...)`` casting this
@@ -1089,18 +1098,8 @@ class Ags4File:
             for heading, ags_type in zip(g["headings"], g["types"], strict=False)
             if ags_type.strip() == "U"
         ]
-        if not cols:
-            return "*"
-        # A float cast reads `nan` and `inf` as numbers and rounds an
-        # over-large literal to infinity. Rule 8 calls none of those a U
-        # value, so the read gives null for them, as for any other cell that
-        # is not a number. `isfinite(NULL)` is NULL, so the CASE falls through.
-        replace = ", ".join(
-            f'CASE WHEN isfinite(TRY_CAST("{c}" AS DOUBLE)) '
-            f'THEN TRY_CAST("{c}" AS DOUBLE) END AS "{c}"'
-            for c in cols
-        )
-        return f"* REPLACE ({replace})"
+        # Rule 8 calls neither `nan`, `inf` nor an over-large literal a U value.
+        return _finite_double_select(cols)
 
     def _register_all(self) -> None:
         for code in self._p["group_order"]:

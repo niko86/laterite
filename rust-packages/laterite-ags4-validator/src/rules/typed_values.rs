@@ -34,7 +34,8 @@ const RULE_8: &str = "AGS Format Rule 8";
 // A laterite-only label (python-ags4 emits nothing under it), kept apart from
 // RULE_8 so the declared-vs-dictionary advisory can never be counted as a Rule 8
 // error — compat's severity classifier reads the label, not the Severity (O-59).
-const RULE_8_FYI: &str = "FYI (Related to Rule 8)";
+// `date_columns`' per-column DT note files under it too (O-62).
+pub(crate) const RULE_8_FYI: &str = "FYI (Related to Rule 8)";
 // The same advisory on a KEY heading, one tier up and shown by default. A KEY
 // column is a join column: typed differently from the dictionary it is one edit
 // away from disagreeing with its parent's TYPE row, and python-ags4's Rule 10c

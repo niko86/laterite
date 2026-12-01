@@ -21,7 +21,7 @@ use crate::censor::{CensorDto, TS_CENSOR_RESULT};
 use crate::dictionary::TS_DICT_RESULT;
 #[cfg(feature = "diff")]
 use crate::diff::TS_DIFF_RESULT;
-use crate::fixes::TS_FIXES_RESULT;
+use crate::fixes::{FixDto, TS_FIXES_RESULT};
 use crate::read::{GroupMeta, TS_GROUP_META};
 use crate::validate::{FindingDto, RuleGroup, TS_VALIDATE_RESULT, ValErr, ValidationReport};
 
@@ -289,23 +289,38 @@ fn ts_interfaces_match_the_serde_structs() {
         replacement: "b".into(),
         expected: "a".into(),
     };
+    let fix = fixes::Fix {
+        kind: fixes::FixKind::StripBom,
+        label: "l".into(),
+        rule: "AGS Format Rule 1".into(),
+        line: Some(1),
+        risk: fixes::FixRisk::Safe,
+        edits: vec![edit()],
+    };
+    let dto = serde_json::to_value(FixDto::of(&fix)).expect("plain data");
+    let dto_edit = &dto["edits"][0];
+    let dto_edit_keys: Vec<String> = dto_edit
+        .as_object()
+        .expect("an edit serialises as an object")
+        .keys()
+        .cloned()
+        .collect();
     assert_same(
         "SpanEdit",
         declared_fields(TS_FIXES_RESULT, "SpanEdit"),
-        serde_keys(&edit()),
+        dto_edit_keys.clone(),
     );
     assert_same(
         "Fix",
         declared_fields(TS_FIXES_RESULT, "Fix"),
-        serde_keys(&fixes::Fix {
-            kind: fixes::FixKind::StripBom,
-            label: "l".into(),
-            rule: "AGS Format Rule 1".into(),
-            line: Some(1),
-            risk: fixes::FixRisk::Safe,
-            edits: vec![edit()],
-        }),
+        serde_keys(&dto),
     );
+    // The wire shape is the engine's `Fix` with one field added to each edit:
+    // a field the engine grows reaches the published shape or fails here.
+    assert_same("Fix (wire vs engine)", serde_keys(&dto), serde_keys(&fix));
+    let mut engine_edit = serde_keys(&edit());
+    engine_edit.push("removes_line".into());
+    assert_same("SpanEdit (wire vs engine)", dto_edit_keys, engine_edit);
 }
 
 /// The parser must be able to fail. Without this, a `declared_fields` that
@@ -370,22 +385,35 @@ fn fix_unions_match_the_validators_enums() {
             .collect()
     }
 
+    // The kind union is written once, as `FixKind`, and both interfaces name it.
+    let mut declared = union_members(TS_FIXES_RESULT, "export type FixKind =");
+    let mut actual = variants::<fixes::FixKind>();
+    declared.sort();
+    actual.sort();
+    assert_eq!(
+        declared, actual,
+        "TS `FixKind` union and the validator's enum have drifted"
+    );
+
     // Both blocks: `AppliedFix` (what `build_ags4` reports it did) and `Fix`
-    // (what `compute_fixes` offers) publish the SAME two unions from the same
-    // two enums, in two separately-written strings. Checking only one leaves
-    // the other free to drift.
+    // (what `compute_fixes` offers) publish the SAME risk union from the same
+    // enum, in two separately-written strings. Checking only one leaves the
+    // other free to drift.
     for (block, what) in [(TS_BUILD_RESULT, "AppliedFix"), (TS_FIXES_RESULT, "Fix")] {
-        for (field, mut actual) in [
-            ("kind:", variants::<fixes::FixKind>()),
-            ("risk:", variants::<fixes::FixRisk>()),
-        ] {
-            let mut declared = union_members(block, field);
-            declared.sort();
-            actual.sort();
-            assert_eq!(
-                declared, actual,
-                "TS `{what}.{field}` union and the validator's enum have drifted"
-            );
-        }
+        let at = block
+            .find(&format!("export interface {what} {{"))
+            .expect("interface is declared");
+        assert!(
+            block[at..].contains("kind: FixKind;"),
+            "TS `{what}.kind` must name `FixKind`, not spell the union again"
+        );
+        let mut declared = union_members(&block[at..], "risk:");
+        let mut actual = variants::<fixes::FixRisk>();
+        declared.sort();
+        actual.sort();
+        assert_eq!(
+            declared, actual,
+            "TS `{what}.risk:` union and the validator's enum have drifted"
+        );
     }
 }
