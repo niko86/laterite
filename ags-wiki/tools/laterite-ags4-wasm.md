@@ -156,7 +156,7 @@ none. [[tech-stack-wasm]] carries the split and the measurements:
   dictionary's base; without it that base is detected from the dictionary.
   This is the data-model-aware diff the front-end's pure-text line diff
   (`FileDiff`, Fix tab) cannot be.
-- `merge(a, b, { dictVersion, encoding, onTypeClash, tran, dictionary, dictReplace, … })` → a `MergeResult`
+- `merge(a, b, { dictVersion, encoding, onTypeClash, onMissingTran, tran, dictRows, rowOrder, onCodeCase, recode, dictionary, dictReplace })` → a `MergeResult`
   (the **Tools → Merge** tab, 2026-07-12; the 3-way `onTypeClash` string replaced
   the original `lenient: bool` param, before either had shipped a release). The
   five `tran_*` parameters this used to take are now the fields of one nested
