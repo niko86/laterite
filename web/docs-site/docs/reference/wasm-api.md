@@ -219,7 +219,9 @@ crate from source with the `arrow` feature (it is on by default; see
 
 `compute_fixes` and `apply_fixes` are separate calls so you can show the user
 what will change before anything is rewritten. Each fix carries its `kind`, the
-`rule` it answers, the `line` and a `risk`. And because `apply_fixes` takes the
+`rule` it answers, the `line` and a `risk`. Each of its `edits` says in
+`removes_line` whether applying it deletes its line, so a preview need not work
+that out. And because `apply_fixes` takes the
 ledger back, you can hand it a **subset**: whatever the user actually ticked.
 
 `compute_fixes(bytes, { dictVersion?, encoding?, onCodeCase?, recode?, onDateMismatch?, dictionary?, dictReplace? })`

@@ -215,6 +215,19 @@ impl SpanEdit {
     }
 }
 
+impl Fix {
+    /// Whether applying `edit`, one of this fix's own, deletes its line
+    /// outright rather than rewriting it: the test [`apply_fixes`] applies, so
+    /// a preview that asks here shows what applying will do.
+    #[must_use]
+    pub fn removes_line(&self, edit: &SpanEdit) -> bool {
+        matches!(
+            self.kind,
+            FixKind::RecodeAbbreviation | FixKind::RemoveDuplicateRow
+        ) && edit.removes_line()
+    }
+}
+
 // Rule-label consts. Kept local (the rule modules' own consts are
 // private) — these must stay string-identical to them; the compute tests
 // exercise each so drift is caught.
@@ -1674,7 +1687,7 @@ pub fn apply_fixes(text: &str, has_bom: bool, selected: &[Fix]) -> String {
             FixKind::NormalizeCrlf => normalize_crlf = true,
             FixKind::RecodeAbbreviation | FixKind::RemoveDuplicateRow => {
                 for ed in &fix.edits {
-                    if ed.removes_line() {
+                    if fix.removes_line(ed) {
                         removals.push(ed);
                     } else {
                         by_line.entry(ed.line).or_default().push(ed);

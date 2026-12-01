@@ -17,13 +17,11 @@
 
 use chrono::{Datelike, NaiveDate, NaiveDateTime, Timelike};
 
-use super::typed_values::{dt_conforms, dt_moment};
+// `RULE_8_FYI` is shared with `typed_values`' declared-type advisory: one
+// laterite-only label, which python-ags4 never emits and compat withholds (O-59).
+use super::typed_values::{RULE_8_FYI, dt_conforms, dt_moment};
 use crate::findings::{Location, Severity, Sink, Target, add_at};
 use crate::parse::{ParsedFile, ParsedGroup};
-
-// Shared with `typed_values`' declared-type advisory: one laterite-only label,
-// which python-ags4 never emits and compat withholds (O-59).
-const RULE_8_FYI: &str = "FYI (Related to Rule 8)";
 
 /// Which family of layout a loose date parsed as: decides whether reading it
 /// is a *guess* (see [`is_ambiguous`]).

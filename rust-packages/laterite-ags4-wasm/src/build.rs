@@ -98,11 +98,8 @@ export interface EmitFinding {
  *  `Fix`: the `edits` spans describe how a fix *would* be applied and say
  *  nothing once it has been. */
 export interface AppliedFix {
-  kind: "normalize_crlf" | "strip_bom" | "strip_embedded_cr"
-      | "rename_duplicate_heading" | "insert_tran_dlim" | "insert_tran_rcon"
-      | "reformat_numeric" | "canonicalize_datetime" | "normalize_typography"
-      | "pad_short_row" | "quote_unquoted_row" | "trim_abbreviation"
-      | "recode_abbreviation" | "remove_duplicate_row" | "rewrite_datetime_unit";
+  /** Declared once, beside `compute_fixes`' `Fix`. */
+  kind: FixKind;
   label: string;
   /** The exact rule label (`"AGS Format Rule 8"`, …), for cross-linking back
    *  to the originating finding. */

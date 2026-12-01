@@ -19,7 +19,7 @@ import {
 
 import { highlightSpan, SEVERITY_CHIP } from "./FindingsView";
 import { fixBlock, alignBlock, type AlignedRow } from "../../lib/agsline";
-import { fixHighlight, removesLine } from "../../lib/fixpreview";
+import { fixHighlight } from "../../lib/fixpreview";
 
 // A fix wears the SAME chip as the finding it resolves — the map is imported,
 // not copied, so the two cannot drift. Until #412 these were three tints of one
@@ -77,7 +77,7 @@ const EditDiff: Component<{ edit: SpanEdit; lines: () => string[] }> = (
       </div>
       {/* A removed line has no after: an empty `+` row would read as
           "replaced with a blank line". */}
-      <Show when={!removesLine(props.edit)}>
+      <Show when={!props.edit.removes_line}>
         <div class="flex items-start gap-2">
           <span class="select-none text-xs text-ok">+</span>
           <span class="min-w-0 break-all">{afterLine(raw(), props.edit)}</span>

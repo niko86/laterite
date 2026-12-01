@@ -9,6 +9,7 @@ import {
 } from "../../lib/validatorClient";
 import { downloadBlob, baseName } from "../../lib/download";
 import { engineFailureMessage } from "../../lib/engineFailure";
+import { repeatedHeadingExportFailure } from "../../lib/excelFailure";
 
 const XLSX_MIME =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -63,7 +64,7 @@ export const ExcelConverter: Component = () => {
     const text = engineFailureMessage(
       e,
       "The converter's engine",
-      `Conversion failed: ${String(e)}`,
+      repeatedHeadingExportFailure(e) ?? `Conversion failed: ${String(e)}`,
     );
     setErr({
       text:

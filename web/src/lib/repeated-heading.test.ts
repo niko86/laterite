@@ -18,6 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { tableFromIPC } from "apache-arrow";
+import { repeatedHeadingExportFailure } from "./excelFailure";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const wasmRequired = process.env.LATERITE_REQUIRE_BUILT_WASM === "1";
@@ -157,6 +158,13 @@ describe.each(BUILDS)(
         const error = refusal(() => glue.ags4_to_xlsx(BYTES));
         expect(error).toBeInstanceOf(Error);
         expect((error as Error).message).toBe(REFUSAL);
+        // The Excel tool meets it after the worker crossing (`String(err)`
+        // there, `new Error(msg)` here) and says it in the app's words.
+        const shown = repeatedHeadingExportFailure(new Error(String(error)));
+        expect(shown).toBe(
+          "Conversion failed: the HEADING row of LOCA names LOCA_ID twice (AGS4 Rule 7), so it cannot be written as a worksheet. The Fix tab offers a rename as a risky fix. Apply it, then export again.",
+        );
+        expect(shown).not.toContain("compute_fixes");
         // The recovery read is this surface's own, and still there.
         const recovered = glue.ags4_to_xlsx(BYTES, true);
         expect(recovered.sheets).toBe(2);

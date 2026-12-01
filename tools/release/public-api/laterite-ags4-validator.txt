@@ -365,6 +365,8 @@ pub laterite_ags4_validator::fixes::Fix::label: alloc::string::String
 pub laterite_ags4_validator::fixes::Fix::line: core::option::Option<u32>
 pub laterite_ags4_validator::fixes::Fix::risk: laterite_ags4_validator::fixes::FixRisk
 pub laterite_ags4_validator::fixes::Fix::rule: alloc::string::String
+impl laterite_ags4_validator::fixes::Fix
+pub fn laterite_ags4_validator::fixes::Fix::removes_line(&self, &laterite_ags4_validator::fixes::SpanEdit) -> bool
 impl core::clone::Clone for laterite_ags4_validator::fixes::Fix
 pub fn laterite_ags4_validator::fixes::Fix::clone(&self) -> Self
 impl core::cmp::PartialEq for laterite_ags4_validator::fixes::Fix
@@ -761,6 +763,8 @@ pub laterite_ags4_validator::Fix::label: alloc::string::String
 pub laterite_ags4_validator::Fix::line: core::option::Option<u32>
 pub laterite_ags4_validator::Fix::risk: laterite_ags4_validator::fixes::FixRisk
 pub laterite_ags4_validator::Fix::rule: alloc::string::String
+impl laterite_ags4_validator::fixes::Fix
+pub fn laterite_ags4_validator::fixes::Fix::removes_line(&self, &laterite_ags4_validator::fixes::SpanEdit) -> bool
 impl core::clone::Clone for laterite_ags4_validator::fixes::Fix
 pub fn laterite_ags4_validator::fixes::Fix::clone(&self) -> Self
 impl core::cmp::PartialEq for laterite_ags4_validator::fixes::Fix
