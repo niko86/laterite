@@ -20,7 +20,10 @@ with a green tick on it: this gate reads the human forms of `validate`,
 a pair of flags, a missing input, a row it cannot read or a group that repeats
 a heading with, and the line it notes an unused `--index` with. For a file
 holding such a group it also reads what `read` prints for the groups beside it
-and the workbook `excel --recover-duplicate-headings` writes. And it reads the
+and the workbook `excel --recover-duplicate-headings` writes. It reads what
+`read --encoding`, `diff --json --max-rows-per-group` and `fix --only` /
+`--exclude` print, and the workbook `excel --groups` / `--encoding` writes
+(#1310). And it reads the
 line `excel` and `validate --out` / `--json-out` and `read --out` confirm what
 they wrote with, and the `merge --json` report under a custom `--dict`, the one
 merge fact a dropped dictionary changes. Other machine forms (`--json`/`--ndjson`/`--csv`) are the
@@ -76,6 +79,9 @@ _XTRA_DICT = _XTRA + "xtra.dict.json"
 #: 2DP with a different remark: diff pairs it by value, as merge does (#1331).
 _NUMKEY = "rust-packages/laterite-ags4-xcheck/cases/inputs/merge_numeric_key_"
 _NUMKEY_A, _NUMKEY_B = _NUMKEY + "a.ags", _NUMKEY + "b.ags"
+#: Two groups whose text cells hold cp1252 bytes that are not UTF-8: read only
+#: under `--encoding cp1252`, and refused without it (#1310).
+_CP1252 = "rust-packages/laterite-ags4-xcheck/cases/inputs/cp1252_cell.ags"
 
 
 # --- extractors --------------------------------------------------------------
@@ -523,6 +529,121 @@ CHECKS: list[tuple[str, str, list[str]]] = [
         ["validate", "clean_minimal.ags", "--json-out", "o.json", "--quiet"],
     ),
     ("read.out_note", "noted", ["read", "clean_minimal.ags", "--out", "o.txt"]),
+    # The flags #1310 added. Each refusal is one the parser or the verb makes
+    # before anything is opened; the ones that would write if a launcher let
+    # them through run in a temp dir.
+    ("read.encoding_listing", "printed", ["read", _CP1252, "--encoding", "cp1252"]),
+    (
+        "read.encoding_csv",
+        "printed",
+        ["read", _CP1252, "PROJ", "--encoding", "cp1252", "--csv"],
+    ),
+    # What `--encoding` is for: without it the file is refused.
+    ("refusal.read_not_utf8", "refusal", ["read", _CP1252, "PROJ"]),
+    ("refusal.read_encoding_unknown", "refusal", ["read", _CLEAN, "--encoding", "x"]),
+    (
+        "excel.groups",
+        "workbook",
+        ["excel", "diff_base.ags", "out.xlsx", "--groups", "LOCA,NOPE,PROJ"],
+    ),
+    # The group the file lacks is named in a warning under the counts.
+    (
+        "excel.groups_line",
+        "noted",
+        ["excel", "diff_base.ags", "out.xlsx", "--groups", "LOCA,NOPE,PROJ"],
+    ),
+    (
+        "excel.encoding",
+        "workbook",
+        ["excel", "cp1252_cell.ags", "out.xlsx", "--encoding", "cp1252"],
+    ),
+    # Only a group asked for is refused for repeating a heading.
+    (
+        "refusal.excel_groups_repeated_heading",
+        "refusal",
+        ["excel", _REPEAT, "never.xlsx", "--groups", "SAMP,LOCA"],
+    ),
+    (
+        "refusal.excel_groups_empty_item",
+        "refusal",
+        ["excel", _CLEAN, "never.xlsx", "--groups", "PROJ,"],
+    ),
+    (
+        "refusal.excel_groups_twice",
+        "refusal",
+        ["excel", _CLEAN, "never.xlsx", "--groups", "PROJ", "--groups=LOCA"],
+    ),
+    (
+        "refusal.excel_groups_on_import",
+        "refusal",
+        ["excel", _CLEAN, "never.ags", "--groups", "PROJ"],
+    ),
+    (
+        "refusal.excel_encoding_on_import",
+        "refusal",
+        ["excel", _CLEAN, "never.ags", "--encoding", "cp1252"],
+    ),
+    (
+        "refusal.excel_encoding_unknown",
+        "refusal",
+        ["excel", _CLEAN, "never.xlsx", "--encoding", "cp1252x"],
+    ),
+    ("fix.only", "fix", ["fix", "rule8_dp_wrong_precision.ags", "--only", "4,8"]),
+    (
+        "fix.exclude_json",
+        "printed",
+        ["fix", "rule8_dp_wrong_precision.ags", "--exclude", "8", "--json"],
+    ),
+    # A label outside the fixable set, one item of a list; and a near miss,
+    # so the suggestion is there to compare.
+    ("refusal.fix_only_unknown", "refusal", ["fix", _CLEAN, "--only", "8,9"]),
+    ("refusal.fix_exclude_near_miss", "refusal", ["fix", _CLEAN, "--exclude=1a"]),
+    ("refusal.fix_only_empty_item", "refusal", ["fix", _CLEAN, "--only", "8,"]),
+    ("refusal.fix_only_no_value", "refusal", ["fix", _CLEAN, "--only"]),
+    (
+        "refusal.fix_only_twice",
+        "refusal",
+        ["fix", _CLEAN, "--only", "8", "--only", "4"],
+    ),
+    # A repair asked for while the selection leaves its rule out.
+    (
+        "refusal.fix_recode_left_out",
+        "refusal",
+        ["fix", "clean_minimal.ags", "--only", "8", "--on-code-case", "standard"],
+    ),
+    (
+        "refusal.fix_unit_left_out",
+        "refusal",
+        [
+            "fix",
+            "clean_minimal.ags",
+            "--exclude",
+            "8",
+            "--on-date-mismatch",
+            "unit",
+            "--risky",
+        ],
+    ),
+    (
+        "diff.max_rows_json",
+        "printed",
+        ["diff", _DIFF_A, _DIFF_B, "--json", "--max-rows-per-group", "1"],
+    ),
+    (
+        "refusal.diff_max_rows_negative",
+        "refusal",
+        ["diff", _DIFF_A, _DIFF_B, "--max-rows-per-group", "-1"],
+    ),
+    (
+        "refusal.diff_max_rows_not_a_number",
+        "refusal",
+        ["diff", _DIFF_A, _DIFF_B, "--max-rows-per-group=1.5"],
+    ),
+    (
+        "refusal.diff_max_rows_no_value",
+        "refusal",
+        ["diff", _DIFF_A, _DIFF_B, "--max-rows-per-group"],
+    ),
 ]
 
 #: Fixtures a check needs copied beside it when it runs in a temp dir (the ops
@@ -538,6 +659,13 @@ TEMPDIR_FIXTURES = {
     "validate.json_out_note": [_CLEAN],
     "read.out_note": [_CLEAN],
     "merge.dict_json": [_XTRA_A, _XTRA_B, _XTRA_DICT],
+    "excel.groups": [_DIFF_A],
+    "excel.groups_line": [_DIFF_A],
+    "excel.encoding": [_CP1252],
+    "fix.only": [_DIRTY],
+    "fix.exclude_json": [_DIRTY],
+    "refusal.fix_recode_left_out": [_CLEAN],
+    "refusal.fix_unit_left_out": [_CLEAN],
 }
 
 
@@ -561,7 +689,9 @@ def main() -> None:
         f"`--dict`, `diff --json` on a numeric KEY, the refusal / "
         f"`--index` note line, `read` / `excel` on a file with a repeated "
         f"heading, and the line `excel`, `--out` and `--json-out` confirm a "
-        f"write with, across {len(present)} leg(s); "
+        f"write with, the flags #1310 added (`read --encoding`, `excel --groups` "
+        f"/ `--encoding`, `fix --only` / `--exclude`, `diff --max-rows-per-group`), "
+        f"across {len(present)} leg(s); "
         "other machine forms, what the four transport verbs say on success "
         "(the binary's line carries a timing) and the other verbs' human output "
         "are NOT examined here (the byte tier is emit_cli.py + xcheck's)"

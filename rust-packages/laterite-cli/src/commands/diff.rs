@@ -50,7 +50,8 @@ pub fn run(args: &DiffArgs, json: bool, quiet: bool) -> ! {
                 .map_or(FALLBACK, |(dv, _)| dv),
         ),
     };
-    let delta = laterite_ags4_diff::diff_parsed(&pa, &pb, &dict, None);
+    // The cap bounds the rows listed in `--json`; the counts stay true totals.
+    let delta = laterite_ags4_diff::diff_parsed(&pa, &pb, &dict, args.max_rows_per_group);
 
     if json {
         // The shared render, printed verbatim — the same string the other two

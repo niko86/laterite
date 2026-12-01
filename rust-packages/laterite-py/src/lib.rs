@@ -58,6 +58,18 @@ mod registry_fns;
 mod transport_fns;
 mod typed_graph;
 
+/// `raw` decoded from the `encoding` label into the UTF-8 the read codec
+/// takes; left alone without one, as the facade's `Read::encoding` leaves it.
+pub(crate) fn decoded(raw: Vec<u8>, encoding: Option<&str>) -> PyResult<Vec<u8>> {
+    let Some(label) = encoding else {
+        return Ok(raw);
+    };
+    let enc = laterite_ags4_parse::resolve_encoding(Some(label)).ok_or_else(|| {
+        pyo3::exceptions::PyValueError::new_err(format!("unknown encoding {label:?}"))
+    })?;
+    Ok(enc.decode(&raw).0.into_owned().into_bytes())
+}
+
 /// Map an `laterite-ags4-core` `CliError` to a `PyRuntimeError`, preserving the
 /// exit-code label python callers may surface in error messages.
 /// Previously lived in a DuckDB-bound function module; that module
@@ -2163,8 +2175,11 @@ fn dict_group_unit_type<'py>(
 /// A group whose HEADING row repeats a name is listed in `order`, left out of
 /// `groups` and named in `refused` (`{code: heading}`), as the binary's own
 /// `read` sets it aside: the caller refuses that group, not the file.
+///
+/// `encoding` decodes the file from that label first (the read codec takes
+/// UTF-8), as the binary's `lat read --encoding` does.
 #[pyfunction]
-#[pyo3(signature = (path, recover_duplicate_headings = false, truncate_excess_fields = false))]
+#[pyo3(signature = (path, recover_duplicate_headings = false, truncate_excess_fields = false, encoding = None))]
 // PyO3 boundary: owns the deserialized input
 #[allow(clippy::needless_pass_by_value)]
 fn read_groups_raw(
@@ -2172,14 +2187,18 @@ fn read_groups_raw(
     path: String,
     recover_duplicate_headings: bool,
     truncate_excess_fields: bool,
+    encoding: Option<String>,
 ) -> PyResult<Bound<'_, PyDict>> {
-    let read_opts = laterite_ags4_core::ags4_codec::ReadOptions::from_flags(
-        recover_duplicate_headings,
-        truncate_excess_fields,
-    );
-    let read =
-        laterite_ags4_core::ags4_codec::read_ags4_partial(std::path::Path::new(&path), read_opts)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    use laterite_ags4_core::ags4_codec::{ReadOptions, read_ags4_bytes_partial};
+    let read_opts = ReadOptions::from_flags(recover_duplicate_headings, truncate_excess_fields);
+    // The words `read_ags4_partial` refuses a file it cannot open with: the
+    // bytes are read here so they can be decoded first.
+    let raw = std::fs::read(&path)
+        .map_err(|e| CliError::Schema(format!("open AGS4 file: {e}")))
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let bytes = decoded(raw, encoding.as_deref())?;
+    let read = read_ags4_bytes_partial(&bytes, read_opts)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
     let parsed = read.sound();
     let d = PyDict::new(py);
     d.set_item("order", PyList::new(py, read.order())?)?;

@@ -2404,3 +2404,278 @@ fn excel_missing_input_exits_3_in_both_directions() {
         assert!(!output.exists());
     }
 }
+
+// --- the flags #1310 added ----------------------------------------------------
+
+/// The xcheck case inputs, which the content gate runs the three launchers on.
+fn case_input(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../laterite-ags4-xcheck/cases/inputs")
+        .join(name)
+}
+
+#[test]
+fn read_encoding_reads_a_file_the_default_refuses() {
+    let file = case_input("cp1252_cell.ags");
+    let file = file.to_str().unwrap();
+    // Not UTF-8, so the default read refuses it, as the codec refuses any file
+    // it cannot read.
+    let o = lat(["read", file, "PROJ", "--csv"]);
+    assert_eq!(o.status.code(), Some(6), "stderr: {}", stderr(&o));
+    assert_eq!(
+        stderr(&o),
+        "error: schema error: input is not valid UTF-8\n"
+    );
+
+    let o = lat(["read", file, "PROJ", "--csv", "--encoding", "cp1252"]);
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+    assert_eq!(stdout(&o), "PROJ_ID,PROJ_NAME\nP1,Café at 5°\n");
+
+    // An unknown label is refused before the file is opened, in the words the
+    // dictionary verbs use.
+    let o = lat(["read", "no-such.ags", "--encoding", "cp1252x"]);
+    assert_eq!(o.status.code(), Some(5), "stderr: {}", stderr(&o));
+    assert!(
+        stderr(&o).starts_with("error: --encoding \"cp1252x\" not recognised"),
+        "{}",
+        stderr(&o)
+    );
+}
+
+#[test]
+fn excel_groups_writes_only_the_named_groups_in_their_order() {
+    let dir = scratch();
+    let xlsx = dir.join("out.xlsx");
+    let src = case_input("diff_base.ags");
+    let o = lat([
+        "excel",
+        src.to_str().unwrap(),
+        xlsx.to_str().unwrap(),
+        "--groups",
+        "LOCA,NOPE,PROJ",
+    ]);
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+    // Two sheets, LOCA's two rows and PROJ's one; the group the file lacks is
+    // named, not fatal.
+    assert!(
+        stderr(&o)
+            .contains("(2 sheet(s), 3 row(s))\n  warning: skip NOPE: not in parsed AGS4 input"),
+        "{}",
+        stderr(&o)
+    );
+    // Read back: the sheets in the order asked for.
+    let back = dir.join("back.ags");
+    let o = lat(["excel", xlsx.to_str().unwrap(), back.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+    let body = std::fs::read_to_string(&back).unwrap();
+    let (loca, proj) = (
+        body.find("\"LOCA\"").unwrap(),
+        body.find("\"PROJ\"").unwrap(),
+    );
+    assert!(loca < proj, "{body}");
+
+    // A group that repeats a heading stops only an export that names it.
+    let twice = repeated_heading_file();
+    let o = lat([
+        "excel",
+        twice.to_str().unwrap(),
+        xlsx.to_str().unwrap(),
+        "--groups",
+        "PROJ,SAMP",
+    ]);
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+    let o = lat([
+        "excel",
+        twice.to_str().unwrap(),
+        xlsx.to_str().unwrap(),
+        "--groups",
+        "SAMP,LOCA",
+    ]);
+    assert_eq!(o.status.code(), Some(6), "stderr: {}", stderr(&o));
+    assert!(stderr(&o).starts_with("error: group 'LOCA' repeats the heading"));
+
+    // An empty item is no group, refused as clap refuses a value not given.
+    let o = lat([
+        "excel",
+        src.to_str().unwrap(),
+        xlsx.to_str().unwrap(),
+        "--groups",
+        "LOCA,",
+    ]);
+    assert_eq!(o.status.code(), Some(5), "stderr: {}", stderr(&o));
+    assert!(
+        stderr(&o)
+            .starts_with("error: a value is required for '--groups <CODES>' but none was supplied")
+    );
+}
+
+#[test]
+fn excel_encoding_decodes_the_source_before_export() {
+    let dir = scratch();
+    let xlsx = dir.join("out.xlsx");
+    let src = case_input("cp1252_cell.ags");
+    let o = lat(["excel", src.to_str().unwrap(), xlsx.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(6), "stderr: {}", stderr(&o));
+    let o = lat([
+        "excel",
+        src.to_str().unwrap(),
+        xlsx.to_str().unwrap(),
+        "--encoding",
+        "cp1252",
+    ]);
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+    let back = dir.join("back.ags");
+    let o = lat(["excel", xlsx.to_str().unwrap(), back.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+    let body = std::fs::read_to_string(&back).unwrap();
+    assert!(
+        body.contains("Café at 5°") && body.contains("½ m below"),
+        "{body}"
+    );
+}
+
+#[test]
+fn excel_refuses_the_export_flags_on_an_import() {
+    // A workbook has no encoding and is imported whole: on an import either
+    // flag would be dropped without a word.
+    let dir = scratch();
+    let xlsx = dir.join("out.xlsx");
+    let src = case_input("diff_base.ags");
+    let o = lat(["excel", src.to_str().unwrap(), xlsx.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+    let back = dir.join("back.ags");
+    for (flag, value) in [("--groups", "LOCA"), ("--encoding", "cp1252")] {
+        let o = lat([
+            "excel",
+            xlsx.to_str().unwrap(),
+            back.to_str().unwrap(),
+            flag,
+            value,
+        ]);
+        assert_eq!(o.status.code(), Some(5), "stderr: {}", stderr(&o));
+        assert_eq!(
+            stderr(&o),
+            format!(
+                "error: {flag} applies only to an export (→ .xlsx), and this is an import (→ .ags)\n"
+            )
+        );
+        assert!(!back.exists());
+    }
+}
+
+#[test]
+fn fix_only_and_exclude_choose_the_rules_fixed() {
+    // One Rule 8 fix on offer, and findings of other rules no fix repairs.
+    let dir = scratch();
+    let src = dir.join("dirty.ags");
+    std::fs::copy(fixture("rule8_dp_wrong_precision.ags"), &src).unwrap();
+    let out = dir.join("out.ags");
+    let applied = |extra: &[&str]| -> usize {
+        let mut args = vec![
+            "fix",
+            src.to_str().unwrap(),
+            "--fix-out",
+            out.to_str().unwrap(),
+            "--json",
+        ];
+        args.extend_from_slice(extra);
+        let o = lat(&args);
+        assert_eq!(o.status.code(), Some(1), "stderr: {}", stderr(&o));
+        let v: Value = serde_json::from_str(&stdout(&o)).unwrap();
+        v["applied"].as_array().unwrap().len()
+    };
+    assert_eq!(applied(&[]), 1);
+    assert_eq!(applied(&["--only", "8"]), 1);
+    assert_eq!(applied(&["--only", "4,16"]), 0);
+    assert_eq!(applied(&["--exclude", "8"]), 0);
+    assert_eq!(applied(&["--exclude", "4"]), 1);
+
+    // A label outside the fixable set is refused as clap refuses any value
+    // outside a closed set, naming the item.
+    let o = lat(["fix", src.to_str().unwrap(), "--only", "8,9"]);
+    assert_eq!(o.status.code(), Some(5), "stderr: {}", stderr(&o));
+    assert!(
+        stderr(&o).starts_with(
+            "error: invalid value '9' for '--only <RULES>'\n  [possible values: 1, 2a, 4, 5, 6, \
+             7, 8, 10a, 11a, 11b, 16]\n"
+        ),
+        "{}",
+        stderr(&o)
+    );
+
+    // A repair asked for while the selection leaves its rule out.
+    let o = lat([
+        "fix",
+        src.to_str().unwrap(),
+        "--only",
+        "8",
+        "--on-code-case",
+        "standard",
+    ]);
+    assert_eq!(o.status.code(), Some(5), "stderr: {}", stderr(&o));
+    assert_eq!(
+        stderr(&o),
+        "error: --recode / --on-code-case standard ask for an ABBR code rewrite, which is a \
+         rule \"16\" repair, but --only / --exclude leave rule \"16\" out\n"
+    );
+    let o = lat([
+        "fix",
+        src.to_str().unwrap(),
+        "--exclude",
+        "8",
+        "--on-date-mismatch",
+        "unit",
+        "--risky",
+    ]);
+    assert_eq!(o.status.code(), Some(5), "stderr: {}", stderr(&o));
+    assert_eq!(
+        stderr(&o),
+        "error: --on-date-mismatch unit is a rule \"8\" repair, but --only / --exclude leave \
+         rule \"8\" out\n"
+    );
+    // Neither refusal wrote a sibling.
+    assert!(!dir.join("dirty.fixed.ags").exists());
+}
+
+#[test]
+fn diff_max_rows_per_group_caps_the_rows_listed_not_the_counts() {
+    let (a, b) = (
+        case_input("diff_base.ags"),
+        case_input("diff_rev_facts.ags"),
+    );
+    let loca = |extra: &[&str]| -> Value {
+        let mut args = vec!["diff", a.to_str().unwrap(), b.to_str().unwrap(), "--json"];
+        args.extend_from_slice(extra);
+        let o = lat(&args);
+        assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+        let v: Value = serde_json::from_str(&stdout(&o)).unwrap();
+        v["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["code"] == "LOCA")
+            .unwrap()
+            .clone()
+    };
+    let whole = loca(&[]);
+    assert_eq!(whole["rows"].as_array().unwrap().len(), 3);
+    for (cap, listed) in [("1", 1), ("0", 0)] {
+        let capped = loca(&["--max-rows-per-group", cap]);
+        assert_eq!(capped["rows"].as_array().unwrap().len(), listed);
+        for count in ["added", "removed", "changed"] {
+            assert_eq!(capped[count], whole[count], "{count} under a cap of {cap}");
+        }
+    }
+
+    let o = lat([
+        "diff",
+        a.to_str().unwrap(),
+        b.to_str().unwrap(),
+        "--max-rows-per-group",
+        "-1",
+    ]);
+    assert_eq!(o.status.code(), Some(5), "stderr: {}", stderr(&o));
+    assert!(stderr(&o).starts_with(
+        "error: invalid value '-1' for '--max-rows-per-group <N>': invalid digit found in string\n"
+    ));
+}

@@ -1340,15 +1340,25 @@ pub fn merge(
 /// A group whose HEADING row repeats a name is listed in `order`, left out of
 /// `groups` and named in `refused` (`{code: heading}`), as the binary's own
 /// `read` sets it aside: the caller refuses that group, not the file.
+///
+/// `encoding` decodes the file from that label first (the read codec takes
+/// UTF-8), as the binary's `lat read --encoding` does.
 #[napi]
 #[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
 pub fn read_groups_raw(
     path: String,
     recover_duplicate_headings: Option<bool>,
     truncate_excess_fields: Option<bool>,
+    encoding: Option<String>,
 ) -> Result<String> {
-    let read = laterite_ags4_core::ags4_codec::read_ags4_partial(
-        Path::new(&path),
+    // The words `read_ags4_partial` refuses a file it cannot open with: the
+    // bytes are read here so they can be decoded first.
+    let raw = std::fs::read(&path)
+        .map_err(|e| laterite_ags4_core::error::CliError::Schema(format!("open AGS4 file: {e}")))
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let bytes = decoded(raw, encoding.as_deref())?;
+    let read = laterite_ags4_core::ags4_codec::read_ags4_bytes_partial(
+        &bytes,
         read_opts_from(recover_duplicate_headings, truncate_excess_fields),
     )
     .map_err(|e| Error::from_reason(e.to_string()))?;
@@ -2036,6 +2046,16 @@ fn resolve_encoding(
         .ok_or_else(|| format!("unknown encoding {:?}", label.unwrap_or("")))
 }
 
+/// `raw` decoded from the `encoding` label into the UTF-8 the read codec
+/// takes; left alone without one, as the facade's `Read::encoding` leaves it.
+fn decoded(raw: Vec<u8>, encoding: Option<&str>) -> Result<Vec<u8>> {
+    let Some(label) = encoding else {
+        return Ok(raw);
+    };
+    let enc = resolve_encoding(Some(label)).map_err(|m| bad_encoding(&m))?;
+    Ok(enc.decode(&raw).0.into_owned().into_bytes())
+}
+
 /// The `kind␟code␟message` shape TS's `fromNativeError` maps to a typed error.
 // Internal helper (not a napi boundary) — the message is only ever formatted,
 // never owned, so each call site borrows the `String` `resolve_encoding` returns.
@@ -2131,7 +2151,8 @@ pub struct ExcelBytesResult {
 
 /// AGS4 bytes → `.xlsx` workbook bytes (one worksheet per group). `orderedKeys`
 /// forces the worksheet order; otherwise AGS4 source order. The bytes twin of
-/// `ags4ToExcel`.
+/// `ags4ToExcel`. `encoding` decodes `data` from that label first, as `lat
+/// excel --encoding` does on the binary; the converter takes UTF-8.
 #[napi]
 #[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
 pub fn ags4_bytes_to_xlsx(
@@ -2139,8 +2160,10 @@ pub fn ags4_bytes_to_xlsx(
     ordered_keys: Option<Vec<String>>,
     recover_duplicate_headings: Option<bool>,
     truncate_excess_fields: Option<bool>,
+    encoding: Option<String>,
 ) -> Result<ExcelBytesResult> {
     let opts = read_opts_from(recover_duplicate_headings, truncate_excess_fields);
+    let data = decoded(data.to_vec(), encoding.as_deref())?;
     let (xlsx, stats) = laterite_ags4_excel::ags4_bytes_to_xlsx_with(&data, ordered_keys, opts)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     // Bounded the same way as `ExcelStats::from` above (group count /

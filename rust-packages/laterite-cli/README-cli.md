@@ -82,6 +82,8 @@ report (certify / pack / unpack / lock / unlock / excel) reject them.
 
     --csv                CSV output (RFC-4180 quoting) instead of the table
     --out <path>         write to <path> instead of stdout
+    --encoding <name>    source encoding: utf-8 (default) | cp1252 | latin1 |
+                         iso-8859-1 | iso-8859-15 (latin1 ≈ Windows-1252)
     --recover-duplicate-headings
                          read a group that repeats a heading, each repeat
                          suffixed `__2`, `__3`, …. This recovers the data; it
@@ -129,6 +131,14 @@ report (certify / pack / unpack / lock / unlock / excel) reject them.
                                     --risky (exit 5 without it) and a column
                                     whose every value shares one form
                           A value that is no real date is never changed
+    --only <RULES>        apply only the fixes for these rules, a comma-separated
+                          list of the rule labels `lat rules` marks fixable
+                          (e.g. --only 8,4). --risky still decides whether a
+                          risky fix among them is applied
+    --exclude <RULES>     apply every fix but those for these rules, as for
+                          --only. --recode, --on-code-case standard and
+                          --on-date-mismatch unit are refused (exit 5) when
+                          --only / --exclude leave their rule (16, 8) out
 
 ## diff <a> <b>
 
@@ -136,6 +146,11 @@ report (certify / pack / unpack / lock / unlock / excel) reject them.
     +added -removed ~changed summary, or the full RevisionDelta with --json.
     (also honours --dict-version / --dict / --encoding — a --dict dictionary
     supplies the KEY headings rows are matched on)
+
+    --max-rows-per-group <N>
+                         list at most N added, removed or changed rows per group
+                         in --json; the counts still cover every row. 0 lists
+                         none
 
 ## merge <files...>
 
@@ -272,6 +287,12 @@ report (certify / pack / unpack / lock / unlock / excel) reject them.
                          `__3`, …, as `lat read` reads it. Without it such a
                          file is refused (exit 6). This recovers the data; it
                          does not repair the file (`lat fix --risky` does)
+    --groups <CODES>     (export) write only these groups, one sheet each, in
+                         this order: a comma-separated list (e.g. LOCA,SAMP). A
+                         group the file lacks is skipped with a warning; a group
+                         that repeats a heading is refused only when named here
+    --encoding <name>    (export) source encoding, as for validate
+                         --groups and --encoding are refused (exit 5) on an import
 
 ## Dictionary auto-selection
 

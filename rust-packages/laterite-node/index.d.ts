@@ -158,9 +158,10 @@ export declare class Sidecar {
 /**
  * AGS4 bytes → `.xlsx` workbook bytes (one worksheet per group). `orderedKeys`
  * forces the worksheet order; otherwise AGS4 source order. The bytes twin of
- * `ags4ToExcel`.
+ * `ags4ToExcel`. `encoding` decodes `data` from that label first, as `lat
+ * excel --encoding` does on the binary; the converter takes UTF-8.
  */
-export declare function ags4BytesToXlsx(data: Uint8Array, orderedKeys?: Array<string> | undefined | null, recoverDuplicateHeadings?: boolean | undefined | null, truncateExcessFields?: boolean | undefined | null): ExcelBytesResult
+export declare function ags4BytesToXlsx(data: Uint8Array, orderedKeys?: Array<string> | undefined | null, recoverDuplicateHeadings?: boolean | undefined | null, truncateExcessFields?: boolean | undefined | null, encoding?: string | undefined | null): ExcelBytesResult
 
 /**
  * Write an AGS4 file's groups to an `.xlsx` — one worksheet per group.
@@ -495,8 +496,11 @@ export declare function parseValue(raw: string | undefined | null, agsType: stri
  * A group whose HEADING row repeats a name is listed in `order`, left out of
  * `groups` and named in `refused` (`{code: heading}`), as the binary's own
  * `read` sets it aside: the caller refuses that group, not the file.
+ *
+ * `encoding` decodes the file from that label first (the read codec takes
+ * UTF-8), as the binary's `lat read --encoding` does.
  */
-export declare function readGroupsRaw(path: string, recoverDuplicateHeadings?: boolean | undefined | null, truncateExcessFields?: boolean | undefined | null): string
+export declare function readGroupsRaw(path: string, recoverDuplicateHeadings?: boolean | undefined | null, truncateExcessFields?: boolean | undefined | null, encoding?: string | undefined | null): string
 
 /**
  * The bundled standard abbreviation list for `edition` as JSON, in the

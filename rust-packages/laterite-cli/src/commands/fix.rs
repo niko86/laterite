@@ -6,13 +6,26 @@
 use std::process::exit;
 
 use laterite_ags4_validator::{
-    CheckOptions, CodeRewrite, FixError, SkippedRewrite, findings, fix_document_directed,
+    CheckOptions, CodeRewrite, DateMismatchMode, FixError, SkippedRewrite, findings,
+    fix_document_directed,
 };
 use laterite_cliutil::{Spinner, write_atomic};
 use serde_json::json;
 
 use crate::cli::FixArgs;
 use crate::commands::common::{apply_dict_args, read_recode, sibling_fixed_path};
+
+/// Why a code rewrite is refused under a rule selection that leaves its rule
+/// out. The libraries refuse it in their own registers; the wheel's and the
+/// Node launcher's `lat fix` print this one, held equal by
+/// `tools/xcheck/check_cli_content.py`.
+const RECODE_LEFT_OUT: &str = "--recode / --on-code-case standard ask for an ABBR code \
+     rewrite, which is a rule \"16\" repair, but --only / --exclude leave rule \"16\" out";
+
+/// Why `--on-date-mismatch unit` is refused under a selection that leaves its
+/// rule out. Held equal across the launchers as the sentence above is.
+const UNIT_LEFT_OUT: &str = "--on-date-mismatch unit is a rule \"8\" repair, but --only / \
+     --exclude leave rule \"8\" out";
 
 /// One applied fix as the `--json` report carries it: the whole `Fix` serialised
 /// (`{kind, label, rule, line, risk}`, serde `snake_case` — the shape the Node
@@ -43,10 +56,28 @@ pub fn run(args: &FixArgs, json: bool, quiet: bool) -> ! {
         recode: read_recode(args.recode.as_deref()),
         on_code_case: args.on_code_case,
     };
-    // A usage error, before the file is read: the unit direction offers only
-    // risky fixes, so without --risky it could do nothing.
+    // A rule left out by --only / --exclude.
+    let leaves_out = |rule: &str| {
+        args.only
+            .as_ref()
+            .is_some_and(|only| !only.iter().any(|r| r == rule))
+            || args.exclude.iter().flatten().any(|r| r == rule)
+    };
+    // Usage errors, before the file is read, in the order the libraries
+    // refuse them: each asks for a repair the run itself rules out, which
+    // would hand back the file untouched with no word why.
+    if rewrite.is_requested() && leaves_out("16") {
+        eprintln!("error: {RECODE_LEFT_OUT}");
+        exit(5);
+    }
+    // The unit direction offers only risky fixes, so without --risky it could
+    // do nothing.
     if let Some(why) = args.on_date_mismatch.refusal(args.risky) {
         eprintln!("error: {why}");
+        exit(5);
+    }
+    if args.on_date_mismatch == DateMismatchMode::Unit && leaves_out("8") {
+        eprintln!("error: {UNIT_LEFT_OUT}");
         exit(5);
     }
     let path = args.file.as_path();
@@ -65,8 +96,8 @@ pub fn run(args: &FixArgs, json: bool, quiet: bool) -> ! {
         &raw,
         &opts,
         args.risky,
-        None,
-        &[],
+        args.only.as_deref(),
+        args.exclude.as_deref().unwrap_or_default(),
         &rewrite,
         args.on_date_mismatch,
     ) {
