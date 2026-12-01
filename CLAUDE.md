@@ -115,7 +115,8 @@ tracked-file scanners (`check_doc_refs.py`, `check_issue_refs.py`, the generator
 green over it. Then the touched surfaces' full sets — lint AND format AND types AND
 tests, not whichever one seems relevant. Derive that list from the workflows rather
 than from the diff: a default-feature clippy cannot see a broken `#[cfg]`, and node
-carries its own prettier.
+carries its own prettier. `uv run --no-sync python tools/local_gates.py` derives it
+(changelog gate first; `--run` runs it; `--help` for the rest).
 
 The changelog gate **refuses to report success on an empty diff** ("a gate that sees
 no diff has checked nothing"), so run it against a commit, not a dirty tree — a pass
