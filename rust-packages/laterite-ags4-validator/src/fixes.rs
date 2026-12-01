@@ -3551,6 +3551,44 @@ mod tests {
         assert!(out.applied.is_empty());
     }
 
+    /// #1332: two SAMP rows whose only differences are `u`/`U` and `1.5`/`1.50`
+    /// under `2DP`. Settling the case leaves one number written two ways, and
+    /// the Rule 8 reformat in the same pass writes it one way, so the two rows
+    /// would leave `fix` with one KEY. The guard compares the number by value
+    /// and skips the set.
+    #[test]
+    fn a_rewrite_leaving_one_number_key_written_two_ways_is_skipped() {
+        let src = "\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\"\r\n\"UNIT\",\"\"\r\n\
+                   \"TYPE\",\"ID\"\r\n\"DATA\",\"P1\"\r\n\r\n\
+                   \"GROUP\",\"ABBR\"\r\n\"HEADING\",\"ABBR_HDNG\",\"ABBR_CODE\",\"ABBR_DESC\"\r\n\
+                   \"UNIT\",\"\",\"\",\"\"\r\n\"TYPE\",\"X\",\"X\",\"X\"\r\n\
+                   \"DATA\",\"SAMP_TYPE\",\"U\",\"d\"\r\n\"DATA\",\"SAMP_TYPE\",\"u\",\"d\"\r\n\r\n\
+                   \"GROUP\",\"SAMP\"\r\n\
+                   \"HEADING\",\"LOCA_ID\",\"SAMP_TOP\",\"SAMP_REF\",\"SAMP_TYPE\",\"SAMP_ID\"\r\n\
+                   \"UNIT\",\"\",\"m\",\"\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"2DP\",\"X\",\"PA\",\"ID\"\r\n\
+                   \"DATA\",\"BH1\",\"1.5\",\"1\",\"u\",\"S1\"\r\n\
+                   \"DATA\",\"BH1\",\"1.50\",\"1\",\"U\",\"S1\"\r\n";
+        for rewrite in [standard(), recode("SAMP_TYPE", "u", "U")] {
+            let out = fix_with(src, &rewrite);
+            assert!(!duplicate_keys(&out.residual), "{:?}", out.residual);
+            assert_eq!(out.skipped.len(), 1, "{:?}", out.skipped);
+            assert_eq!(
+                (
+                    out.skipped[0].heading.as_str(),
+                    out.skipped[0].group.as_str()
+                ),
+                ("SAMP_TYPE", "SAMP")
+            );
+            let text = String::from_utf8(out.fixed).expect("utf-8");
+            assert!(text.contains("\"1\",\"u\",\"S1\""), "{text}");
+            assert!(
+                out.applied
+                    .iter()
+                    .all(|f| f.kind != FixKind::RecodeAbbreviation)
+            );
+        }
+    }
+
     #[test]
     fn a_recode_the_file_cannot_honour_is_refused_by_name() {
         let e = fix_document_recoding(

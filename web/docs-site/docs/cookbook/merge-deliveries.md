@@ -353,7 +353,8 @@ decides whether it also settles the spelling.
 
 The rewrite happens before the deliveries are reconciled, so a settled case
 difference is not a revision. A rewrite that would give two rows the same KEY is
-refused (exit `6` / `MergeConflictError`).
+refused (exit `6` / `MergeConflictError`), a number KEY compared by its value as
+above, so `1.5` and `1.50` are the same KEY here too.
 
 === "CLI"
 

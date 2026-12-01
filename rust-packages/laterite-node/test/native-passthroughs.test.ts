@@ -234,6 +234,34 @@ describe("MergeConflictError.kind", () => {
     });
   }
 
+  // #1332: once `u` is `U` the rows differ only in 1.5 / 1.50, one value to
+  // merge. The guard compared the KEY as text and the merge wrote one row.
+  it("a code rewrite folding two rows by value is a key_collision", () => {
+    const top = (value: string, code: string) =>
+      Buffer.from(
+        ags(
+          '"GROUP","ABBR"',
+          '"HEADING","ABBR_HDNG","ABBR_CODE","ABBR_DESC"',
+          '"UNIT","","",""',
+          '"TYPE","X","X","X"',
+          `"DATA","SAMP_TYPE","${code}","d"`,
+          '"GROUP","SAMP"',
+          '"HEADING","LOCA_ID","SAMP_TOP","SAMP_REF","SAMP_TYPE","SAMP_ID"',
+          '"UNIT","","m","","",""',
+          '"TYPE","ID","2DP","X","PA","ID"',
+          `"DATA","BH1","${value}","1","${code}","S1"`,
+        ),
+      );
+    let caught: unknown;
+    try {
+      merge([top("1.5", "u"), top("1.50", "U")], { onCodeCase: "standard" });
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(MergeConflictError);
+    expect((caught as MergeConflictError).kind).toBe("key_collision");
+  });
+
   it("a recode the inputs cannot honour is still a BadDictError", () => {
     expect(() =>
       merge([samp("U"), samp("D")], { recode: { SAMP_TYPE: { Q: "U" } } }),

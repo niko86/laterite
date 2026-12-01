@@ -336,6 +336,50 @@ fn merge_matches_a_numeric_key_by_value() {
     );
 }
 
+/// A code rewrite that leaves the same number written two ways as the only
+/// difference between two samples would fold them into one, so `lat merge`
+/// refuses it as a key collision, exit 6, and writes nothing (#1332). The
+/// guard compared the KEY as text, and the merge wrote one sample.
+#[test]
+fn merge_refuses_a_code_rewrite_that_folds_two_samples_by_value() {
+    let delivery = |top: &str, code: &str| {
+        format!(
+            "\"GROUP\",\"ABBR\"\r\n\"HEADING\",\"ABBR_HDNG\",\"ABBR_CODE\",\"ABBR_DESC\"\r\n\
+             \"UNIT\",\"\",\"\",\"\"\r\n\"TYPE\",\"X\",\"X\",\"X\"\r\n\
+             \"DATA\",\"SAMP_TYPE\",\"{code}\",\"d\"\r\n\r\n\
+             \"GROUP\",\"SAMP\"\r\n\
+             \"HEADING\",\"LOCA_ID\",\"SAMP_TOP\",\"SAMP_REF\",\"SAMP_TYPE\",\"SAMP_ID\"\r\n\
+             \"UNIT\",\"\",\"m\",\"\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"2DP\",\"X\",\"PA\",\"ID\"\r\n\
+             \"DATA\",\"BH1\",\"{top}\",\"1\",\"{code}\",\"S1\"\r\n"
+        )
+    };
+    let d = scratch();
+    let (a, b, out) = (
+        d.join("fold-a.ags"),
+        d.join("fold-b.ags"),
+        d.join("fold-out.ags"),
+    );
+    std::fs::write(&a, delivery("1.5", "u")).unwrap();
+    std::fs::write(&b, delivery("1.50", "U")).unwrap();
+    let _ = std::fs::remove_file(&out);
+    let o = Command::new(env!("CARGO_BIN_EXE_lat"))
+        .args(["merge"])
+        .args([&a, &b])
+        .arg("--out")
+        .arg(&out)
+        .args(["--on-code-case", "standard"])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(6), "stderr: {err}");
+    assert!(err.contains("key collision in SAMP"), "stderr: {err}");
+    assert!(
+        err.contains("\"1.5\"") && err.contains("\"1.50\""),
+        "names both rows as written: {err}"
+    );
+    assert!(!out.exists(), "nothing is written");
+}
+
 /// With no clash to settle, every value is written as its delivery had it: one
 /// that does not fit its TYPE is not rounded on the way out, and `lat validate`
 /// reports it on the merged file (#1302). Both were rewritten before, with

@@ -224,6 +224,42 @@ def test_each_refusal_names_its_kind_and_is_still_a_merge_conflict(kind):
     assert isinstance(ei.value, laterite.Ags4Error)
 
 
+def _samp_top(top: str, code: str) -> bytes:
+    """One SAMP row, SAMP_TOP under 2DP written as ``top``, SAMP_TYPE ``code``."""
+    return _ags(
+        '"GROUP","ABBR"',
+        '"HEADING","ABBR_HDNG","ABBR_CODE","ABBR_DESC"',
+        '"UNIT","","",""',
+        '"TYPE","X","X","X"',
+        f'"DATA","SAMP_TYPE","{code}","d"',
+        '"GROUP","SAMP"',
+        '"HEADING","LOCA_ID","SAMP_TOP","SAMP_REF","SAMP_TYPE","SAMP_ID"',
+        '"UNIT","","m","","",""',
+        '"TYPE","ID","2DP","X","PA","ID"',
+        f'"DATA","BH1","{top}","1","{code}","S1"',
+    ).encode()
+
+
+def test_a_code_rewrite_folding_two_rows_by_value_is_a_key_collision(tmp_path, capsys):
+    # #1332: once `u` is `U`, the rows differ only in 1.5 / 1.50, one value
+    # to merge. The guard compared the KEY as text and the merge wrote one row.
+    a, b = _samp_top("1.5", "u"), _samp_top("1.50", "U")
+    with pytest.raises(laterite.MergeConflictError) as ei:
+        laterite.merge(a, b, on_code_case="standard")
+    assert ei.value.kind == "key_collision"
+    assert "1.50" in str(ei.value)
+
+    from laterite import _cli
+
+    pa, pb, out = tmp_path / "a.ags", tmp_path / "b.ags", tmp_path / "m.ags"
+    pa.write_bytes(a)
+    pb.write_bytes(b)
+    argv = ["merge", str(pa), str(pb), "--out", str(out), "--on-code-case", "standard"]
+    assert _cli.main(argv) == 6
+    assert "key collision in SAMP" in capsys.readouterr().err
+    assert not out.exists()
+
+
 def test_a_hand_built_merge_conflict_has_no_kind():
     e = laterite.MergeConflictError("x")
     assert e.kind is None and e.exit_code == 6

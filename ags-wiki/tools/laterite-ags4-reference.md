@@ -173,7 +173,9 @@ case-variant sets in the inputs' ABBR rows and turns a caller's `Recode` and
 standard match from `abbr_codes_ignoring_case`, never on input order;
 `plan_rewrite` turns a mapping into cell edits (every `PA` cell, part by part on
 the input's `TRAN_RCON`) and collapsed ABBR rows, and reports the KEY collisions
-it would cause, keyed by `key_heading_names`. It edits nothing itself, so each
+it would cause, keyed by `key_heading_names` and compared as merge reconciles
+rows: a KEY every input types as a number by its value (#1332, through
+[[laterite-ags4-types]]' `numeric_key_value`). It edits nothing itself, so each
 caller applies its own collision policy: merge refuses, `fix` skips the
 set and says so.
 

@@ -297,6 +297,9 @@
       },
       {
         "text": "**Node `sql()` returns a time of day as written.** A `DT` column whose UNIT is a time of day, such as `hh:mm`, was created `TIMESTAMP` in the query engine, so `10:30` came back as a date-time in 1971. `sqlTypes` now gives it `TIME`, as Python's `sql_types` and the web app do, and `sql()` returns `10:30:00`."
+      },
+      {
+        "text": "**A code rewrite that would join two rows on a number KEY is refused.** The ABBR code rewrite `merge` and `fix` make on request (`recode`, `on_code_case=\"standard\"`) must not give two rows the same KEY, and checked that by comparing the KEY as text. `merge` matches a number KEY by its value, so two samples that differed only in `u` and `U` and in `1.5` and `1.50` under `2DP` passed the check and were merged into one row, with nothing said. `fix` wrote both rows with one KEY, because its Rule 8 repair in the same pass writes `1.5` as `1.50`. The check now compares a number KEY by its value, by the rule `merge` matches with. `merge` refuses with `MergeConflictError`, `kind` `\"key_collision\"` (exit `6` from `lat merge`), and `fix` leaves that set of codes as written and reports it in `skipped`. On every surface (#1332)."
       }
     ],
     "security": []

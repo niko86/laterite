@@ -1491,6 +1491,43 @@ describe("cli (in-process): merge", () => {
     expect(existsSync(out)).toBe(false);
   });
 
+  // #1332: once `u` is `U` the two samples differ only in 1.5 / 1.50, one
+  // value to merge. The guard compared the KEY as text and wrote one sample.
+  it("--on-code-case standard folding two samples by value → exit 6, nothing written", () => {
+    const dir = tmp();
+    const delivery = (top: string, code: string) =>
+      [
+        '"GROUP","ABBR"',
+        '"HEADING","ABBR_HDNG","ABBR_CODE","ABBR_DESC"',
+        '"UNIT","","",""',
+        '"TYPE","X","X","X"',
+        `"DATA","SAMP_TYPE","${code}","d"`,
+        '"GROUP","SAMP"',
+        '"HEADING","LOCA_ID","SAMP_TOP","SAMP_REF","SAMP_TYPE","SAMP_ID"',
+        '"UNIT","","m","","",""',
+        '"TYPE","ID","2DP","X","PA","ID"',
+        `"DATA","BH1","${top}","1","${code}","S1"`,
+        "",
+      ].join("\r\n");
+    const a = join(dir, "a.ags");
+    const b = join(dir, "b.ags");
+    const out = join(dir, "m.ags");
+    writeFileSync(a, delivery("1.5", "u"));
+    writeFileSync(b, delivery("1.50", "U"));
+    const { code, stderr } = runCli([
+      "merge",
+      a,
+      b,
+      "--out",
+      out,
+      "--on-code-case",
+      "standard",
+    ]);
+    expect(code).toBe(6);
+    expect(stderr).toContain("key collision in SAMP");
+    expect(existsSync(out)).toBe(false);
+  });
+
   it("--on-type-clash round rounds an all-nDP clash and reports the count", () => {
     const dir = tmp();
     const gl = (ty: string, id: string, v: string): string =>
