@@ -1935,6 +1935,35 @@ fn dict_overlay_makes_a_bespoke_group_known_without_tripping_the_conflict_guard(
     );
 }
 
+/// `fix --dict` judges the file against the dictionary, as `validate --dict`
+/// does (#1306). The delivery writes its one XTRA row twice, and only the
+/// custom dictionary gives XTRA a KEY, so only with it is the repeat a
+/// duplicate to remove.
+#[test]
+fn fix_dict_changes_the_fixes_offered() {
+    let delivery = fixture("custom_dict/delivery_with_xtra_twice.ags");
+    let dict = fixture("custom_dict/xtra.dict.ags");
+    let out = scratch().join("fixed.ags");
+    let applied = |extra: &[&str]| -> Vec<(String, Value)> {
+        let mut args = vec!["fix", delivery.to_str().unwrap()];
+        args.extend_from_slice(extra);
+        args.extend(["--json", "--fix-out", out.to_str().unwrap()]);
+        let o = lat(&args);
+        let report: Value = serde_json::from_str(&stdout(&o)).expect("fix --json");
+        report["applied"]
+            .as_array()
+            .expect("applied")
+            .iter()
+            .map(|a| (a["kind"].as_str().unwrap().to_string(), a["line"].clone()))
+            .collect()
+    };
+    assert_eq!(applied(&[]), vec![]);
+    assert_eq!(
+        applied(&["--dict", dict.to_str().unwrap()]),
+        vec![("remove_duplicate_row".to_string(), Value::from(26))]
+    );
+}
+
 /// `--encoding` resolves a valid label and rejects an unknown one (exit 5). A
 /// clean file read as utf-8 still validates clean; a bogus label is named and
 /// refused. Guards `resolve_encoding` against returning a blanket `None`, which

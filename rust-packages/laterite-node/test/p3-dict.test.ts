@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { BadDictError, read, validate } from "../ts/index";
+import { BadDictError, fix, read, validate } from "../ts/index";
 
 const pkgDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const BIN = join(pkgDir, "bin.mjs");
@@ -23,6 +23,9 @@ const DICT_JSON = join(custom, "xtra.dict.json");
 const DICT_AGS = join(custom, "xtra.dict.ags");
 // TRAN_AGS 4.2, validates error-clean — the file the cert round-trip mints over.
 const CLEAN = join(fixtures, "clean_minimal.ags");
+// The delivery with its one XTRA row written twice. Only the custom dictionary
+// gives XTRA a KEY, so only with it is the repeat a Rule 10a duplicate to remove.
+const TWICE = join(custom, "delivery_with_xtra_twice.ags");
 
 const xtra = (report: ReturnType<typeof validate>): number =>
   report.findings.filter((f) => f.group === "XTRA").length;
@@ -185,5 +188,65 @@ describe("lat node CLI — --dict / --dict-replace", () => {
     const r = cli("fix", DELIVERY, "--dict", DICT_JSON, "--fix-out", out);
     expect([0, 1]).toContain(r.status);
     expect(readFileSync(out).length).toBeGreaterThan(0);
+  });
+});
+
+describe("lat node — fix is judged against the same dictionary as validate (#1306)", () => {
+  const removed = (
+    r: ReturnType<typeof fix> | undefined,
+  ): (number | undefined)[] =>
+    (r?.applied ?? [])
+      .filter((a) => a.kind === "remove_duplicate_row")
+      .map((a) => a.line);
+
+  it("fix takes the dictionary validate takes", () => {
+    expect(removed(fix(TWICE))).toEqual([]);
+    expect(removed(fix(TWICE, { dictionary: DICT_AGS }))).toEqual([26]);
+    expect(
+      removed(fix(TWICE, { dictionary: readFileSync(DICT_JSON) })),
+    ).toEqual([26]);
+  });
+
+  it("dictReplace cannot be combined with dictVersion on fix", () => {
+    expect(() =>
+      fix(TWICE, {
+        dictionary: DICT_JSON,
+        dictReplace: true,
+        dictVersion: "4.1",
+      }),
+    ).toThrow(BadDictError);
+  });
+
+  it("Ags4File.fix takes the dictionary", () => {
+    const ags = read(TWICE);
+    expect(removed(ags.fix().fixReport)).toEqual([]);
+    expect(removed(ags.fix({ dictionary: DICT_AGS }).fixReport)).toEqual([26]);
+  });
+
+  it("Ags4File.fix uses the dictionary the handle was validated against", () => {
+    const ags = read(TWICE).validate({ dictionary: DICT_AGS });
+    expect(removed(ags.fix().fixReport)).toEqual([26]);
+    // A later validate without one is what the handle then carries.
+    expect(removed(ags.validate().fix().fixReport)).toEqual([]);
+  });
+
+  it("lat fix --dict changes the fixes", () => {
+    const dir = mkdtempSync(join(tmpdir(), "laterite-dict-fix-"));
+    const applied = (...extra: string[]) => {
+      const r = cli(
+        "fix",
+        TWICE,
+        ...extra,
+        "--json",
+        "--fix-out",
+        join(dir, "fixed.ags"),
+      );
+      const report = JSON.parse(r.stdout) as {
+        applied: { kind: string; line: number | null }[];
+      };
+      return report.applied.map((a) => [a.kind, a.line]);
+    };
+    expect(applied()).toEqual([]);
+    expect(applied("--dict", DICT_AGS)).toEqual([["remove_duplicate_row", 26]]);
   });
 });

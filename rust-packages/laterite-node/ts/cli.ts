@@ -1094,9 +1094,9 @@ function runFix(p: Parsed, json: boolean): number {
   );
   const recode = readRecode(p);
   const dateSide = mode<string>(p, "on-date-mismatch", "values");
-  // Native `fixFile` directly (not the library `fix()`): the `--dict` custom overlay
-  // (laterite-dev#568) is a CLI flag, not a public `FixOptions` knob — mirrors the uvx launcher,
-  // which likewise reaches `_native.fix_file(dict_path=…)` past the library `fix()`.
+  // Native `fixFile` directly (not the library `fix()`), as the uvx launcher reaches
+  // `_native.fix_file(dict_path=…)` past its library `fix()`. That was once the only
+  // way to the `--dict` overlay (laterite-dev#568); `FixOptions` carries it since #1306.
   const r = fixFile(
     file,
     undefined,

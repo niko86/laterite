@@ -182,9 +182,12 @@ what will change before anything is rewritten. Each fix carries its `kind`, the
 `rule` it answers, the `line` and a `risk`. And because `apply_fixes` takes the
 ledger back, you can hand it a **subset**: whatever the user actually ticked.
 
-`compute_fixes(bytes, { dictVersion?, encoding?, onCodeCase?, recode?, onDateMismatch? })`
-takes its settings as one options object. `onCodeCase: "standard"` and `recode`
-ask for an ABBR code rewrite, with the same meaning as on `merge`. It comes back
+`compute_fixes(bytes, { dictVersion?, encoding?, onCodeCase?, recode?, onDateMismatch?, dictionary?, dictReplace? })`
+takes its settings as one options object. `dictionary` and `dictReplace` are
+`validate`'s: pass the custom dictionary the report was validated with, and
+the fixes are computed against it too. One that will not load throws.
+
+`onCodeCase: "standard"` and `recode` ask for an ABBR code rewrite, with the same meaning as on `merge`. It comes back
 as one safe `recode_abbreviation` fix. A set whose rewrite would give two rows
 the same KEY is left as written.
 

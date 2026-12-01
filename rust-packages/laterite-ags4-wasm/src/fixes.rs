@@ -5,7 +5,7 @@
 //! parse, resolve the dictionary, run the rules — so a fix is computed against
 //! exactly the findings the report shows.
 use crate::boundary::{WasmOptions, decode_opts};
-use crate::resolve::{resolve_dict_override, resolve_encoding};
+use crate::resolve::{build_custom_dict, resolve_dict_override, resolve_encoding};
 use laterite_ags4_parse::parse_bytes;
 use laterite_ags4_validator::fixes::{DateMismatchMode, Recode, compute_recode_fix};
 use laterite_ags4_validator::{CheckOptions, CodeRewrite, WorldScope, check_parsed_with_dict};
@@ -31,6 +31,10 @@ pub(crate) struct FixOptions {
     /// `"values"` (default) | `"unit"`, parsed by the engine's `FromStr` like
     /// `on_code_case`.
     on_date_mismatch: Option<String>,
+    /// A custom dictionary as raw bytes, as `validate` takes it (#1306).
+    #[serde(with = "serde_bytes")]
+    dictionary: Option<Vec<u8>>,
+    dict_replace: Option<bool>,
 }
 
 impl WasmOptions for FixOptions {
@@ -40,6 +44,8 @@ impl WasmOptions for FixOptions {
         "onCodeCase",
         "recode",
         "onDateMismatch",
+        "dictionary",
+        "dictReplace",
     ];
     const WHAT: &'static str = "fix options";
 }
@@ -81,6 +87,13 @@ export interface FixOptions {
    *  value shares one form, one risky `rewrite_datetime_unit` fix that changes
    *  the UNIT to declare the values as they stand. */
   onDateMismatch?: "values" | "unit";
+  /** A custom AGS4 dictionary (`.ags` or JSON) as raw bytes, as `validate`
+   *  takes it. The fixes are computed against it, so pass the one the report
+   *  was validated with. One that will not load throws. */
+  dictionary?: Uint8Array;
+  /** With `dictionary`, replace the bundled base entirely rather than
+   *  overlaying on it. Contradicts `dictVersion`; both throws. */
+  dictReplace?: boolean;
 }
 "#;
 
@@ -105,8 +118,12 @@ extern "C" {
 /// `onCodeCase` / `recode` ask for an ABBR code rewrite (#1024): it comes back
 /// as one `recode_abbreviation` fix, safe, under Rule 16. A set whose rewrite
 /// would give two rows one KEY is left out of it. Throws only on the caller's
-/// own mistake — an unknown option or mode, or a `recode` the file cannot
-/// honour — since those are arguments to correct, not a file to give up on.
+/// own mistake — an unknown option or mode, a `recode` the file cannot
+/// honour, or a `dictionary` that will not load — since those are arguments to
+/// correct, not a file to give up on.
+///
+/// `dictionary` / `dictReplace` (#1306) are `validate`'s: the fixes are
+/// computed against that dictionary, as the report was.
 ///
 /// `onDateMismatch: "unit"` (#1241) swaps the date rewrites for the fixes that
 /// change a column's UNIT instead; each is risky, under Rule 8.
@@ -120,6 +137,8 @@ pub fn compute_fixes(data: &[u8], opts: Option<FixOptionsJs>) -> Result<FixesJs,
         data,
         o.dict_version.as_deref(),
         o.encoding.as_deref(),
+        o.dictionary.as_deref(),
+        o.dict_replace.unwrap_or(false),
         &rewrite,
         dates,
     )
@@ -141,12 +160,16 @@ pub fn compute_fixes(data: &[u8], opts: Option<FixOptionsJs>) -> Result<FixesJs,
 /// had to collapse to the same empty answer, and none of them could be reached
 /// from a test while they lived behind a `FixesJs` return type.
 ///
-/// A requested rewrite the file cannot honour is the one `Err`: it is the
-/// caller's argument, and an empty list would read as "nothing to rewrite".
+/// A requested rewrite the file cannot honour is an `Err`: it is the caller's
+/// argument, and an empty list would read as "nothing to rewrite". So is a
+/// `dictionary` that will not load or contradicts `dict_replace` (#1306): an
+/// empty list would read as "nothing to fix" when nothing was judged against it.
 fn compute_fixes_core(
     data: &[u8],
     dict_version: Option<&str>,
     encoding_label: Option<&str>,
+    dictionary: Option<&[u8]>,
+    dict_replace: bool,
     rewrite: &CodeRewrite,
     dates: DateMismatchMode,
 ) -> Result<Vec<laterite_ags4_validator::fixes::Fix>, String> {
@@ -159,6 +182,14 @@ fn compute_fixes_core(
     let Ok(encoding) = resolve_encoding(encoding_label) else {
         return Ok(Vec::new());
     };
+    let custom = build_custom_dict(dictionary, dict_replace, dict_over, encoding)?;
+    // The fixes read KEYs from the dictionary as well as the findings do, so they
+    // need the same layered view the check builds from it.
+    let delta = custom
+        .as_ref()
+        .map(laterite_ags4_validator::overlay::CustomDict::build_delta)
+        .transpose()
+        .map_err(|e| e.to_string())?;
     let Ok(parsed) = parse_bytes(data, encoding) else {
         return Ok(Vec::new());
     };
@@ -166,6 +197,7 @@ fn compute_fixes_core(
     opts.dict_version = dict_over;
     opts.include_fyi = true;
     opts.encoding = encoding;
+    opts.custom_dict = custom;
     // Through the door, so the fixes offered in the browser are computed against the
     // same dictionary `lat fix` would use on the same bytes (the O-42 guard included).
     let Ok((
@@ -178,7 +210,10 @@ fn compute_fixes_core(
     else {
         return Ok(Vec::new());
     };
-    let dict = laterite_ags4_validator::dict::Dictionary::bundled(dv);
+    let dict = delta.as_ref().map_or_else(
+        || laterite_ags4_validator::dict::Dictionary::bundled(dv),
+        laterite_ags4_validator::dict::Dictionary::layered,
+    );
     let mut fixes =
         laterite_ags4_validator::fixes::compute_fixes_directed(&parsed, &found, dict, dates);
     if rewrite.is_requested() {
@@ -315,6 +350,8 @@ mod tests {
             data,
             dict_version,
             encoding_label,
+            None,
+            false,
             &CodeRewrite::default(),
             DateMismatchMode::Values,
         )
@@ -338,6 +375,8 @@ mod tests {
             CASE_PAIR,
             Some("4.1.1"),
             None,
+            None,
+            false,
             &opts.rewrite()?,
             DateMismatchMode::Values,
         )
@@ -356,6 +395,8 @@ mod tests {
             DAY_FIRST,
             None,
             None,
+            None,
+            false,
             &CodeRewrite::default(),
             opts.date_mismatch()?,
         )
@@ -507,6 +548,62 @@ mod tests {
     #[test]
     fn unparseable_bytes_yield_no_fixes() {
         assert!(core(b"not an ags file at all", None, None).is_empty());
+    }
+
+    /// The delivery with its one XTRA row written twice, and the dictionary that
+    /// defines XTRA. Only that dictionary gives XTRA a KEY, so only with it is the
+    /// repeat a Rule 10a duplicate to remove (#1306).
+    const XTRA_TWICE: &[u8] = include_bytes!(
+        "../../laterite-ags4-validator/tests/fixtures/custom_dict/delivery_with_xtra_twice.ags"
+    );
+    const XTRA_DICT: &[u8] =
+        include_bytes!("../../laterite-ags4-validator/tests/fixtures/custom_dict/xtra.dict.ags");
+
+    /// The lines whose duplicate row `compute_fixes` offers to remove.
+    fn rows_removed(opts: &FixOptions) -> Result<Vec<Option<u32>>, String> {
+        let fixes = compute_fixes_core(
+            XTRA_TWICE,
+            opts.dict_version.as_deref(),
+            None,
+            opts.dictionary.as_deref(),
+            opts.dict_replace.unwrap_or(false),
+            &CodeRewrite::default(),
+            DateMismatchMode::Values,
+        )?;
+        Ok(fixes
+            .iter()
+            .filter(|f| f.kind == laterite_ags4_validator::FixKind::RemoveDuplicateRow)
+            .map(|f| f.line)
+            .collect())
+    }
+
+    #[test]
+    fn compute_fixes_uses_the_custom_dictionary_it_is_given() {
+        assert_eq!(rows_removed(&FixOptions::default()), Ok(vec![]));
+        let with = FixOptions {
+            dictionary: Some(XTRA_DICT.to_vec()),
+            ..Default::default()
+        };
+        assert_eq!(rows_removed(&with), Ok(vec![Some(26)]));
+    }
+
+    #[test]
+    fn a_dictionary_that_cannot_be_used_is_refused_not_ignored() {
+        // An empty list would read as "nothing to fix" when the fixes were never
+        // computed against the dictionary asked for.
+        let broken = FixOptions {
+            dictionary: Some(b"{ not a dictionary".to_vec()),
+            ..Default::default()
+        };
+        assert!(rows_removed(&broken).is_err());
+        let contradicted = FixOptions {
+            dictionary: Some(XTRA_DICT.to_vec()),
+            dict_replace: Some(true),
+            dict_version: Some("4.1".into()),
+            ..Default::default()
+        };
+        let e = rows_removed(&contradicted).expect_err("refused");
+        assert!(e.contains("replace"), "{e}");
     }
 
     // ---------------------------------------------------------------

@@ -1913,13 +1913,19 @@ pub fn fix_document_directed(
 ) -> Result<FixOutcome, FixError> {
     let has_bom = raw.starts_with(&[0xEF, 0xBB, 0xBF]);
     let pf = crate::parse::parse_bytes(raw, opts.encoding)?;
-    let tran = crate::tran_ags_of(&pf);
-    let (dv, res) = crate::resolve_dict_version(opts.dict_version, tran.as_deref())?;
-    let dict = crate::Dictionary::bundled(dv);
-    // Uncapped whatever `opts` asks: `compute_fixes` reads every finding.
-    let mut found = crate::findings::Collector::new(None);
-    crate::rules::run_all(&pf, &dict, opts, &mut found);
-    let found = found.finish().findings;
+    let delta = opts
+        .custom_dict
+        .as_ref()
+        .map(|custom| {
+            custom
+                .build_delta()
+                .map_err(|e| crate::ValidatorError::BadDict {
+                    path: std::path::PathBuf::from(&custom.name),
+                    reason: e.to_string(),
+                })
+        })
+        .transpose()?;
+    let (found, dict, dv, res) = judge(&pf, opts, delta.as_ref())?;
 
     let mut selected = compute_fixes_directed(&pf, &found, dict, on_date_mismatch);
     let mut skipped = Vec::new();
@@ -1987,12 +1993,7 @@ pub fn fix_document_directed(
 
     // Residual findings on the fixed (UTF-8, BOM-stripped) output.
     let pf2 = crate::parse::parse_bytes(&fixed, encoding_rs::UTF_8)?;
-    let tran2 = crate::tran_ags_of(&pf2);
-    let (dv2, res2) = crate::resolve_dict_version(opts.dict_version, tran2.as_deref())?;
-    let dict2 = crate::Dictionary::bundled(dv2);
-    let mut residual = crate::findings::Collector::new(None);
-    crate::rules::run_all(&pf2, &dict2, opts, &mut residual);
-    let residual = residual.finish().findings;
+    let (residual, _, dv2, res2) = judge(&pf2, opts, delta.as_ref())?;
 
     Ok(FixOutcome {
         fixed,
@@ -2003,6 +2004,46 @@ pub fn fix_document_directed(
         risky_available,
         skipped,
     })
+}
+
+/// Run the rules over `pf` against the dictionary `opts` names, uncapped
+/// whatever `opts` asks, since `compute_fixes` reads every finding.
+///
+/// A custom dictionary judges the file as it does in
+/// [`crate::check_parsed_with_dict`], override findings included (#1306). Its
+/// KEYs decide which rows are duplicates, so a fix judged against the bundled
+/// edition instead answers a different report from the one that prompted it.
+/// Without one, the bundled edition `TRAN_AGS` resolves to.
+fn judge<'a>(
+    pf: &ParsedFile,
+    opts: &crate::CheckOptions,
+    delta: Option<&'a laterite_ags4_reference::overlay::OwnedDelta>,
+) -> Result<
+    (
+        Findings,
+        Dictionary<'a>,
+        crate::DictVersion,
+        crate::DictResolution,
+    ),
+    crate::ValidatorError,
+> {
+    let mut found = crate::findings::Collector::new(None);
+    let (dict, dv, res) = if let (Some(custom), Some(delta)) = (&opts.custom_dict, delta) {
+        (
+            Dictionary::layered(delta),
+            custom.base_version,
+            custom.resolution,
+        )
+    } else {
+        let tran = crate::tran_ags_of(pf);
+        let (dv, res) = crate::resolve_dict_version(opts.dict_version, tran.as_deref())?;
+        (Dictionary::bundled(dv), dv, res)
+    };
+    crate::rules::run_all(pf, &dict, opts, &mut found);
+    if let (Some(custom), Some(delta)) = (&opts.custom_dict, delta) {
+        crate::emit_override_findings(custom, delta, opts, &mut found);
+    }
+    Ok((found.finish().findings, dict, dv, res))
 }
 
 #[cfg(test)]
