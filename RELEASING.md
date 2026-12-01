@@ -148,7 +148,9 @@ turns on, so it is *declared* on the entry rather than inferred from its prose:
 
 The `breaking` flag drives `--advise`; the `**Breaking:**` marker tells the
 reader. `gen_changelog.py` fails if one is present without the other, so neither
-can be added or removed alone. (It used to be a `\bbreaking\b` search over the
+can be added or removed alone. The PR that adds the entry also carries `!` in
+its title (`fix!:`, `feat(scope)!:`): `tools/check_changelog.py` fails a PR whose
+title and new entries disagree, in either direction. (It used to be a `\bbreaking\b` search over the
 entry text, which counted "a non-breaking change" and "this is not a breaking
 change" as breaks — the flag exists because a wrong answer here becomes a wrong
 version on an append-only registry.)

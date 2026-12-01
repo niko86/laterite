@@ -5,7 +5,8 @@
 # only consumer is `bump-version.sh`, at RELEASE time — so the omission surfaced
 # days later as "the release refuses to cut", with the notes for two breaking
 # changes still unwritten and the authors' context gone. See
-# `tools/check_changelog.py` for the rule and the four ways to pass.
+# `tools/check_changelog.py` for the rule and the ways to pass, and for the
+# second check it makes: the PR title's `!` and a `"breaking": true` entry agree.
 #
 # There is deliberately NO trigger-level `paths:` filter, for the reason
 # wiki-lint.yml records at length and paid for once: a required check behind a
@@ -28,8 +29,10 @@ on:
     # `labeled`/`unlabeled` are load-bearing, not tidiness: the `no-changelog`
     # escape hatch is read from the PR's labels at run time, so without these a
     # contributor adding the label would have no way to re-run the gate short of
-    # pushing an empty commit.
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    # pushing an empty commit. `edited` is the same argument for the title: the
+    # breaking cross-check reads it, and retitling a PR to add or drop a `!`
+    # must re-run the gate that asked for it.
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited]
   workflow_dispatch:
 
 concurrency:
@@ -75,8 +78,12 @@ jobs:
           # forge it into looking like Dependabot. The script only ever compares
           # it against `_BOT_ACTORS`.
           ACTOR: ${{ github.event.pull_request.user.login }}
+          # The squash subject, held against the changelog's breaking flag. A
+          # title is free text any contributor writes, so it reaches the script
+          # only through this variable, never interpolated into `run:`.
+          TITLE: ${{ github.event.pull_request.title }}
         run: |
-          args=(--base "origin/${{ github.base_ref }}" --actor "$ACTOR")
+          args=(--base "origin/${{ github.base_ref }}" --actor "$ACTOR" --title "$TITLE")
           if [ "$SKIP" = "true" ]; then
             args+=(--allow-empty)
           fi

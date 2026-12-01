@@ -47,8 +47,14 @@ or the diff comes back empty, that is an error, not a green run — the same tra
 and printed a clean result. A gate that cannot see the diff has not checked
 anything, and must say so.
 
+A second check runs on every PR, whichever of those five it took: **the subject
+and the changelog agree on whether the change breaks anything** — a new
+`"breaking": true` entry needs a `!` subject, and a `!` subject needs one. See
+`breaking_check`. Only a release roll skips it, and says so.
+
 Usage:
-    tools/check_changelog.py --base origin/main
+    tools/check_changelog.py --base origin/main                 # local: commit subjects
+    tools/check_changelog.py --base origin/main --title "$TITLE"  # CI: the PR title
     tools/check_changelog.py --base origin/main --allow-empty   # the label opt-out
 """
 
@@ -382,6 +388,119 @@ def at_base(base: str) -> dict:
     return json.loads(raw)
 
 
+# --- the second question: does the subject say what the entries say? ----------
+#
+# An entry answers "what changed"; nothing made the PR's subject agree with it.
+# Twice in the 2026-12-01 queue a breaking change was filed without `!` (#1314)
+# or without saying so (#1338), and both were caught by hand. The subject is the
+# history a reader scans for breaks, so the two must agree in BOTH directions: a
+# breaking entry needs a `!` subject, and a `!` subject needs a breaking entry.
+#
+# Which subject: in CI, the PR title, because it becomes the squash commit's
+# subject — passed as `--title` from the event, never read from the branch.
+# Locally there is no PR, so the branch's own commit subjects stand in, and any
+# one carrying `!` counts.
+#
+# The entry side reads only the `"breaking": true` FLAG. Whether its text carries
+# the `**Breaking:**` marker is `gen_changelog.py`'s question (`_breaking_check`,
+# exit 4), and asking it twice would give the rule two homes to drift between.
+_BANG = re.compile(r"^[A-Za-z]+(?:\([^()]*\))?!:")
+
+
+def has_bang(subject: str) -> bool:
+    """`type!:` or `type(scope)!:` — the conventional-commit breaking marker."""
+    return bool(_BANG.match(subject.strip()))
+
+
+def breaking_entries(data: dict) -> list[str]:
+    """The `declarable` entries that set `"breaking": true`, as `cat:text`."""
+    head_rel = (data.get("releases") or [{}])[0]
+    return [
+        f"{cat}:{e.get('text', '')}"
+        for block in (data.get("unreleased", {}), head_rel)
+        for cat in CATEGORIES
+        for e in block.get(cat) or []
+        if e.get("breaking") is True
+    ]
+
+
+def breaking_delta(base: dict, head: dict) -> tuple[list[str], list[str]]:
+    """`(arrived, gone)`: breaking entries in head and not base, and the reverse.
+
+    Entries carry no ID, so an edit to an earlier breaking entry reads as one of
+    each. The verdict nets the two (`len(arrived) > len(gone)`) so a rewording
+    neither demands `!` of a PR that breaks nothing nor satisfies one that does.
+    """
+    was, now = breaking_entries(base), breaking_entries(head)
+    return [e for e in now if e not in was], [e for e in was if e not in now]
+
+
+def commit_subjects(merge_base: str) -> list[str]:
+    return [
+        s for s in _git("log", "--format=%s", f"{merge_base}..HEAD").splitlines() if s
+    ]
+
+
+def breaking_check(title: str | None, merge_base: str, base: dict, head: dict) -> bool:
+    """Print what was compared; return False when subject and entries disagree."""
+    if title is not None:
+        source, subjects = "the PR title", [title]
+    else:
+        subjects = commit_subjects(merge_base)
+        source = f"{len(subjects)} commit subject(s) in {merge_base[:12]}..HEAD"
+    banged = [s for s in subjects if has_bang(s)]
+
+    arrived, gone = breaking_delta(base, head)
+    breaking = len(arrived) > len(gone)
+
+    print(f"check_changelog: breaking cross-check over {source}:")
+    for s in subjects:
+        print(f"    {'!' if has_bang(s) else ' '} {s}")
+    print(
+        f"  {len(arrived)} new breaking entry/entries, {len(gone)} earlier breaking "
+        f"entry/entries edited or removed (net {len(arrived) - len(gone)})"
+    )
+    for e in arrived:
+        cat, _, text = e.partition(":")
+        print(f"    {cat:<10} {text[:90]}{'…' if len(text) > 90 else ''}")
+
+    if bool(banged) == breaking:
+        print(f"  OK — {'breaking' if breaking else 'not breaking'} on both sides.")
+        return True
+
+    if breaking:
+        print(
+            f"\ncheck_changelog: the changelog gains a breaking entry but no subject "
+            f"carries `!` ({source}):\n",
+            file=sys.stderr,
+        )
+        for s in subjects:
+            print(f"    {s}", file=sys.stderr)
+        print("\n  Breaking entry/entries:", file=sys.stderr)
+        for e in arrived:
+            print(f"    {e.partition(':')[2][:120]}", file=sys.stderr)
+        print(
+            "\n  Mark the subject breaking — `type!:` or `type(scope)!:` — or, if the\n"
+            '  change does not break anything, drop `"breaking": true` and the\n'
+            "  **Breaking:** marker from the entry.",
+            file=sys.stderr,
+        )
+    else:
+        print(
+            f"\ncheck_changelog: a subject carries `!` but the changelog gains no "
+            f'`"breaking": true` entry ({source}):\n',
+            file=sys.stderr,
+        )
+        for s in banged:
+            print(f"    {s}", file=sys.stderr)
+        print(
+            '\n  Add an entry with `"breaking": true` and a **Breaking:** marker saying\n'
+            "  what breaks, or drop the `!` if nothing does.",
+            file=sys.stderr,
+        )
+    return False
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--base", required=True, help="base ref, e.g. origin/main")
@@ -399,7 +518,22 @@ def main() -> None:
             "comes from the event payload rather than from the branch."
         ),
     )
+    ap.add_argument(
+        "--title",
+        default=None,
+        help=(
+            "the PR title (github.event.pull_request.title), which becomes the "
+            "squash subject. Omitted locally: the commit subjects in base..HEAD "
+            "stand in. Passed but empty is an error."
+        ),
+    )
     args = ap.parse_args()
+    if args.title is not None and not args.title.strip():
+        die(
+            "--title was passed empty. CI passes the PR title here, so an empty\n"
+            "  one means the event carried no pull request (a manual dispatch?) and\n"
+            "  there is no subject to hold the changelog against."
+        )
 
     # Resolve the base first. An unreachable ref is an ERROR — silently treating
     # it as "no changes" would make this gate pass on every PR forever.
@@ -418,6 +552,39 @@ def main() -> None:
             "  (In CI this usually means a shallow clone: give actions/checkout fetch-depth: 0.)"
         )
 
+    head = json.loads(JSON_PATH.read_text())
+    base = at_base(rev)
+
+    # Runs on every PR, shipped or not: a `!` subject is a claim about the change
+    # whatever it touched. Reported before the entry verdict, failed after it, so
+    # one run says everything wrong with the PR rather than the first thing.
+    if _release(head) != _release(base):
+        print(
+            "check_changelog: breaking cross-check SKIPPED — this PR rolls a "
+            "release, which moves every queued entry (breaking ones included) and "
+            "makes no claim about them in its subject."
+        )
+        agreed = True
+    else:
+        agreed = breaking_check(args.title, merge_base, base, head)
+
+    entry_gate(args, changed, merge_base, head, base)
+    if not agreed:
+        sys.exit(1)
+
+
+def _release(data: dict) -> str | None:
+    return (data.get("releases") or [{}])[0].get("version")
+
+
+def entry_gate(
+    args: argparse.Namespace,
+    changed: list[str],
+    merge_base: str,
+    head: dict,
+    base: dict,
+) -> None:
+    """The first question: did a shipped change say so? Exits 1 if not."""
     candidates = sorted(p for p in changed if shipped(p))
 
     # Second pass over the manifests: a dev-tooling bump changes a shipped FILE
@@ -455,13 +622,10 @@ def main() -> None:
         )
         return
 
-    head = json.loads(JSON_PATH.read_text())
-    base = at_base(rev)
-
     # A release roll drains `unreleased` into a version block. The release PR
     # must not then be asked to refill it.
-    head_rel = (head.get("releases") or [{}])[0].get("version")
-    base_rel = (base.get("releases") or [{}])[0].get("version")
+    head_rel = _release(head)
+    base_rel = _release(base)
     if head_rel != base_rel:
         print(
             f"check_changelog: OK — this PR rolls [{base_rel}] -> [{head_rel}]; "
@@ -532,8 +696,9 @@ def main() -> None:
     print(
         "\n  Add an entry to changelog.json's `unreleased`, then regenerate:\n"
         "      uv run --no-project python tools/gen_changelog.py\n"
-        "  Mark a breaking change with a **Breaking:** in its text — "
-        "`--advise` counts those to pick the next bump.\n\n"
+        '  Mark a breaking change with `"breaking": true` and a **Breaking:** marker\n'
+        "  in its text — `--advise` counts the flag to pick the next bump — and with\n"
+        "  a `!` on the PR title, which this gate holds the flag against.\n\n"
         "  If this genuinely changes nothing a consumer can observe, put the\n"
         "  `no-changelog` label on the PR. That records the decision ON the PR instead\n"
         "  of leaving a silence nobody notices — which is exactly how #178-#182 reached\n"

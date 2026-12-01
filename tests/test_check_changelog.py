@@ -17,8 +17,15 @@ The gate's own history is the argument for testing it: it exists because
 
 from __future__ import annotations
 
+import json
+import sys
+from typing import TYPE_CHECKING
+
 import pytest
 from _tools import load_tool
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 cc = load_tool("check_changelog")
 
@@ -400,3 +407,229 @@ def test_only_the_two_bot_actors_qualify() -> None:
     waiver like this stops being narrow."""
     assert set(cc._BOT_ACTORS) == {"dependabot[bot]", "app/dependabot"}
     assert "niko86" not in cc._BOT_ACTORS
+
+
+# --- a breaking entry and a `!` subject say the same thing (#1352) ------------
+#
+# Twice in one queue a breaking change was filed without `!` on its subject, or a
+# `!` subject without the entry saying so, and both were caught by hand. These
+# drive `main()` end to end over a faked git, so they exercise the same path CI
+# does: the subject source (the PR title, or the branch's commit subjects), the
+# entries counted, and the verdict.
+
+_SHIPPED = "rust-packages/laterite-ags4-core/src/lib.rs"
+_BASE_LOG: dict = {
+    "unreleased": {
+        "added": [{"text": "an earlier entry"}],
+        "changed": [{"text": "**Breaking:** an earlier break", "breaking": True}],
+    },
+    "releases": [{"version": "0.17.0"}],
+}
+
+
+def _with(extra: dict | None = None, **blocks: list[dict]) -> dict:
+    """The base log plus new entries per category, optionally overriding keys."""
+    data = json.loads(json.dumps(_BASE_LOG))
+    for cat, items in blocks.items():
+        data["unreleased"].setdefault(cat, []).extend(items)
+    data.update(extra or {})
+    return data
+
+
+_BREAKING = {"text": "**Breaking:** callers must pass the flag", "breaking": True}
+_PLAIN = {"text": "**A new flag.** It does a thing."}
+
+
+def _run(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    head: dict,
+    *argv: str,
+    subjects: tuple[str, ...] = ("chore: unrelated",),
+    changed: tuple[str, ...] = (_SHIPPED,),
+) -> list[tuple[str, ...]]:
+    """Run `main()` with git answered from memory. Returns the git calls made."""
+    calls: list[tuple[str, ...]] = []
+
+    def fake_git(*args: str) -> str:
+        calls.append(args)
+        answers = {
+            "rev-parse": "b" * 40 + "\n",
+            "merge-base": "m" * 40 + "\n",
+            "diff": "".join(f"{p}\n" for p in changed),
+            "log": "".join(f"{s}\n" for s in subjects),
+            "show": json.dumps(_BASE_LOG),
+        }
+        return answers[args[0]]
+
+    monkeypatch.setattr(cc, "_git", fake_git)
+    path = tmp_path / "changelog.json"
+    path.write_text(json.dumps(head))
+    monkeypatch.setattr(cc, "JSON_PATH", path)
+    monkeypatch.setattr(
+        sys, "argv", ["check_changelog.py", "--base", "origin/main", *argv]
+    )
+    cc.main()
+    return calls
+
+
+def _fails(monkeypatch, tmp_path, head, *argv, **kw) -> int | str | None:
+    with pytest.raises(SystemExit) as exc:
+        _run(monkeypatch, tmp_path, head, *argv, **kw)
+    return exc.value.code
+
+
+@pytest.mark.parametrize(
+    ("subject", "bang"),
+    [
+        ("fix!: a refusal exits 6", True),
+        ("fix(rust)!: a refusal exits 6", True),
+        ("feat(merge)!: on_type_clash is a ladder", True),
+        ("fix: a refusal exits 6", False),
+        ("fix(rust): a refusal exits 6", False),
+        ("docs: why fix!: is breaking", False),  # a `!:` later in the text
+        ("release: 0.17.0", False),
+        ("", False),
+    ],
+)
+def test_has_bang(subject: str, *, bang: bool) -> None:
+    assert cc.has_bang(subject) is bang
+
+
+def test_a_breaking_entry_with_a_bang_title_passes(
+    monkeypatch, tmp_path, capsys
+) -> None:
+    title = "fix(rust)!: callers must pass the flag (#1)"
+    _run(monkeypatch, tmp_path, _with(changed=[_BREAKING]), "--title", title)
+    out = capsys.readouterr().out
+    assert title in out
+    assert "1 new breaking" in out
+
+
+def test_a_breaking_entry_without_a_bang_fails_naming_both(
+    monkeypatch, tmp_path, capsys
+) -> None:
+    title = "fix(rust): callers must pass the flag (#1)"
+    code = _fails(monkeypatch, tmp_path, _with(changed=[_BREAKING]), "--title", title)
+    err = capsys.readouterr().err
+    assert code == 1
+    assert title in err
+    assert "callers must pass the flag" in err
+    assert "!" in err
+
+
+def test_a_bang_title_without_a_breaking_entry_fails(
+    monkeypatch, tmp_path, capsys
+) -> None:
+    title = "feat!: a new flag (#1)"
+    code = _fails(monkeypatch, tmp_path, _with(added=[_PLAIN]), "--title", title)
+    err = capsys.readouterr().err
+    assert code == 1
+    assert title in err
+    assert '"breaking": true' in err
+
+
+def test_neither_passes(monkeypatch, tmp_path, capsys) -> None:
+    _run(monkeypatch, tmp_path, _with(added=[_PLAIN]), "--title", "feat: a flag")
+    out = capsys.readouterr().out
+    assert "feat: a flag" in out
+    assert "0 new breaking" in out
+
+
+def test_local_mode_reads_the_branch_commit_subjects(
+    monkeypatch, tmp_path, capsys
+) -> None:
+    """No PR title outside CI, so the branch's own subjects stand in, and any
+    one of them carrying `!` counts."""
+    calls = _run(
+        monkeypatch,
+        tmp_path,
+        _with(changed=[_BREAKING]),
+        subjects=("test: cover it", "fix(core)!: callers must pass the flag"),
+    )
+    assert ("log", "--format=%s", f"{'m' * 40}..HEAD") in calls
+    out = capsys.readouterr().out
+    assert "2 commit subject(s)" in out
+    assert "fix(core)!: callers must pass the flag" in out
+
+
+def test_local_mode_without_a_bang_fails(monkeypatch, tmp_path, capsys) -> None:
+    code = _fails(
+        monkeypatch,
+        tmp_path,
+        _with(changed=[_BREAKING]),
+        subjects=("test: cover it", "fix(core): callers must pass the flag"),
+    )
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "fix(core): callers must pass the flag" in err
+    assert "callers must pass the flag" in err
+
+
+def test_an_empty_title_is_an_error_not_a_skip(monkeypatch, tmp_path) -> None:
+    """CI passes the PR title; an empty one means the event had no PR (a manual
+    dispatch) and the gate has nothing to compare, so it must not go green."""
+    assert _fails(monkeypatch, tmp_path, _with(added=[_PLAIN]), "--title", "") == 2
+
+
+def test_an_edited_breaking_entry_is_not_a_new_break(
+    monkeypatch, tmp_path, capsys
+) -> None:
+    """Entries carry no ID, so an edit reads as one text gone and one arrived.
+    Netting the two keeps a wording fix to an earlier break from demanding `!`
+    of a PR that breaks nothing — and keeps it from satisfying one that does."""
+    head = _with(added=[_PLAIN])
+    head["unreleased"]["changed"][0]["text"] = (
+        "**Breaking:** an earlier break, reworded"
+    )
+    _run(monkeypatch, tmp_path, head, "--title", "docs: reword an entry")
+    out = capsys.readouterr().out
+    assert "1 earlier breaking entry/entries edited or removed (net 0)" in out
+
+    code = _fails(monkeypatch, tmp_path, head, "--title", "docs!: reword an entry")
+    assert code == 1
+
+
+def test_the_no_changelog_label_does_not_waive_a_bang(
+    monkeypatch, tmp_path, capsys
+) -> None:
+    """The label says there is nothing to declare; a `!` says there is. A break
+    with no entry is the #178-#182 failure this gate was built for."""
+    code = _fails(
+        monkeypatch, tmp_path, _BASE_LOG, "--allow-empty", "--title", "fix!: x"
+    )
+    assert code == 1
+    # ...while a label with no `!` still passes exactly as before.
+    _run(monkeypatch, tmp_path, _BASE_LOG, "--allow-empty", "--title", "fix: x")
+    assert "SKIPPED by the `no-changelog` label" in capsys.readouterr().out
+
+
+def test_a_bang_on_a_tooling_only_pr_still_needs_its_entry(
+    monkeypatch, tmp_path
+) -> None:
+    """The entry gate stands down when nothing shipped; the cross-check does not,
+    because a `!` subject is a claim about the change whatever it touched."""
+    code = _fails(
+        monkeypatch,
+        tmp_path,
+        _BASE_LOG,
+        "--title",
+        "chore!: x",
+        changed=("tools/x.py",),
+    )
+    assert code == 1
+
+
+def test_a_release_roll_skips_the_cross_check_and_says_so(
+    monkeypatch, tmp_path, capsys
+) -> None:
+    """A roll moves every queued entry, breaking ones included, into the new
+    version block; its `release:` subject is not a claim about them."""
+    head = {
+        "unreleased": {},
+        "releases": [{"version": "0.18.0", **_BASE_LOG["unreleased"]}],
+    }
+    _run(monkeypatch, tmp_path, head, "--title", "release: 0.18.0")
+    out = capsys.readouterr().out
+    assert "breaking cross-check SKIPPED" in out
+    assert "rolls a release" in out
