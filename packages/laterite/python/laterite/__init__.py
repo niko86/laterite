@@ -12,6 +12,7 @@ AGS4``. For the CLI use ``lat`` (byte-faithful to the Rust binary).
 
 from __future__ import annotations
 
+import builtins
 import dataclasses
 import math
 import os
@@ -34,6 +35,11 @@ from . import groups as _groups  # noqa: F401
 from ._errors import (
     Ags4Error,
     BadDictError,
+    # Shadows the builtin in this module, which is what every bare
+    # `FileNotFoundError` below means; the builtin is `builtins.FileNotFoundError`.
+    # Public as `laterite.FileNotFoundError` but kept out of `__all__`, so that
+    # `from laterite import *` cannot shadow the builtin in the caller's module.
+    FileNotFoundError,
     MergeConflictError,
     MergeConflictKind,
     NotAgs4Error,
@@ -49,7 +55,6 @@ from .registry import GROUPS as _GROUPS
 from .registry import child_groups as _child_groups
 
 if TYPE_CHECKING:
-    import builtins
     from collections.abc import Callable, Container, Iterable
 
     import duckdb
@@ -456,6 +461,19 @@ def _resolve_source(
     raise TypeError(f"unsupported source type {type(source).__name__}")
 
 
+def _read_input(path: str | os.PathLike[str]) -> bytes:
+    """The bytes of an input path, read here rather than by the engine.
+
+    A missing one raises laterite's [`FileNotFoundError`][laterite.FileNotFoundError],
+    as a path the engine reads does, not the builtin ``read_bytes`` raises. The
+    OS's ``errno`` / ``strerror`` / ``filename`` carry over, so its message
+    does too."""
+    try:
+        return Path(path).read_bytes()
+    except builtins.FileNotFoundError as e:
+        raise FileNotFoundError(e.errno, e.strerror, e.filename) from None
+
+
 def _source_bytes(source: Any) -> bytes:
     """Resolve any diff input — a path, AGS4 text, raw bytes, file-like, or an
     [`Ags4File`][laterite.Ags4File] — to the raw bytes the native ``diff_files`` parses."""
@@ -466,10 +484,8 @@ def _source_bytes(source: Any) -> bytes:
         return raw
     if txt is not None:
         return txt.encode("utf-8")
-    from pathlib import Path
-
     assert p is not None  # raw/txt both None => the source resolved to a path
-    return Path(p).read_bytes()
+    return _read_input(p)
 
 
 class Report:
@@ -1487,7 +1503,7 @@ class Ags4File:
             return self.bytes
         path, text, data = self._src
         if path is not None:
-            return Path(path).read_bytes()
+            return _read_input(path)
         if data is not None:
             return data
         assert (
@@ -2473,7 +2489,11 @@ def _load_cert(index: str | os.PathLike[str]) -> _native.Sidecar:
         # A missing certificate is named in words, not the OS's: `lat validate
         # --index` prints this in its note, and the three launchers' runtimes each
         # phrase that one error differently.
-        why = "not found" if isinstance(e, FileNotFoundError) else e.strerror or e
+        why = (
+            "not found"
+            if isinstance(e, builtins.FileNotFoundError)
+            else e.strerror or e
+        )
         raise _UnreadableCertError(f"cannot read certificate {name}: {why}") from e
     try:
         return _native.Sidecar.from_json(data)

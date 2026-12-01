@@ -9,6 +9,8 @@ idiom.
 
 from __future__ import annotations
 
+import builtins
+import errno
 from pathlib import Path
 
 import laterite as L
@@ -84,7 +86,8 @@ _ALL = {**_PRODUCER, **_CONSUMER_ONLY, **_MERGE}
 def test_python_kind_table_matches_canonical():
     """`_errors.py`'s kind → exception → exit_code equals the canonical table.
     `not_found`/`io` are routed inline by `raise_for` to FileNotFoundError (3)."""
-    got = {"not_found": 3, "io": 3}
+    not_found = _errors.FileNotFoundError.exit_code
+    got = {"not_found": not_found, "io": not_found}
     for kind, exc in _errors._KIND_TO_EXC.items():
         got[kind] = exc.exit_code
     assert got == _ALL
@@ -100,6 +103,124 @@ def test_python_error_probes_hit_the_right_exit_codes():
     with pytest.raises(_errors.Ags4Error) as not_ags4:
         L.validate(text="this is not an ags4 file at all\r\n")
     assert not_ags4.value.exit_code == 4  # not_ags4 / unsupported
+
+
+_PROJ_ONLY = '"GROUP","PROJ"\r\n"HEADING","PROJ_ID"\r\n"UNIT",""\r\n"TYPE","ID"\r\n"DATA","P1"\r\n'
+
+
+def _certify_a_deleted_source(d: Path) -> object:
+    """A handle re-reads its source path to certify it; that path is gone."""
+    src = d / "gone.ags"
+    src.write_text(_PROJ_ONLY, encoding="utf-8")
+    handle = L.read(src)
+    src.unlink()
+    return handle.certify(d / "gone.ags.idx")
+
+
+def _missing_path_doors(d: Path) -> dict[str, object]:
+    """Every door of the wheel's own API that reads an input path, aimed at one
+    that is not there. Some reach the engine, which reports `not_found`; diff,
+    merge and certify read the path in Python first."""
+    from laterite.ags4 import read_typed
+
+    missing = d / "missing.ags"
+    present = d / "present.ags"
+    present.write_text(_PROJ_ONLY, encoding="utf-8")
+    return {
+        "read": lambda: L.read(missing),
+        "validate": lambda: L.validate(missing),
+        "dict_for": lambda: L.dict_for(missing),
+        "fix": lambda: L.fix(path=missing),
+        "diff": lambda: L.diff(missing, present),
+        "merge": lambda: L.merge(missing, present),
+        "to_excel": lambda: L.to_excel(path=missing, output=d / "out.xlsx"),
+        "to_duckdb": lambda: L.to_duckdb(path=missing, output=d / "out.duckdb"),
+        "from_excel": lambda: L.from_excel(d / "missing.xlsx"),
+        "ags4.read_typed": lambda: read_typed(path=missing),
+        "read(index=)": lambda: L.read(present, index=d / "missing.ags.idx"),
+        "certify": lambda: _certify_a_deleted_source(d),
+    }
+
+
+_DOORS = (
+    "read",
+    "validate",
+    "dict_for",
+    "fix",
+    "diff",
+    "merge",
+    "to_excel",
+    "to_duckdb",
+    "from_excel",
+    "ags4.read_typed",
+    "read(index=)",
+    "certify",
+)
+
+
+@pytest.mark.parametrize("door", _DOORS)
+def test_a_missing_path_is_laterites_file_not_found_error(door, tmp_path):
+    """A missing input path raises `laterite.FileNotFoundError` from every door
+    (#1361): an `Ags4Error` with exit code 3, as `lat` and Node give, that is
+    still the builtin, so `except FileNotFoundError` written before still
+    catches it."""
+    call = _missing_path_doors(tmp_path)[door]
+    try:
+        call()
+    # The builtin, spelled out: this is the handler existing code has.
+    except builtins.FileNotFoundError as caught:
+        err = caught
+    else:
+        pytest.fail(f"{door}: a missing path raised nothing")
+    assert isinstance(err, L.FileNotFoundError), f"{door}: {type(err)!r}"
+    assert isinstance(err, L.Ags4Error)
+    assert err.exit_code == 3
+
+
+def test_file_not_found_error_keeps_the_builtins_shape():
+    """Constructed as the builtin is, it reads as the builtin does: an `OSError`
+    handler that looks at `errno` / `filename` sees what it saw before."""
+    err = L.FileNotFoundError(errno.ENOENT, "No such file or directory", "x.ags")
+    assert (err.errno, err.filename) == (errno.ENOENT, "x.ags")
+    assert str(err) == str(
+        builtins.FileNotFoundError(errno.ENOENT, "No such file or directory", "x.ags")
+    )
+    assert L.FileNotFoundError("gone", exit_code=7).exit_code == 7
+
+
+def test_file_not_found_error_stays_out_of_star_imports():
+    """Reachable as `laterite.FileNotFoundError`, never through `import *`: in
+    `__all__` it would shadow the builtin in the importing module, and that
+    module's `except FileNotFoundError` would stop catching `open()`'s."""
+    assert L.FileNotFoundError is _errors.FileNotFoundError
+    assert "FileNotFoundError" not in L.__all__
+    star: dict[str, object] = {}
+    exec("from laterite import *", star)
+    assert "FileNotFoundError" not in star
+
+
+def test_file_not_found_error_is_named_and_numbered_as_nodes():
+    """Node's class of the same name carries the same exit code. Read from its
+    source, as the other surface checks here are."""
+    node = _src("rust-packages", "laterite-node", "ts", "errors.ts")
+    body = node.split("export class FileNotFoundError extends Ags4Error")[1]
+    ctor = body.split("}")[0]
+    assert f"exitCode = {L.FileNotFoundError.exit_code}" in ctor
+    assert 'this.name = "FileNotFoundError"' in ctor
+    assert L.FileNotFoundError.__name__ == "FileNotFoundError"
+
+
+def test_compat_keeps_python_ags4s_builtin_file_not_found_error(tmp_path):
+    """`laterite.compat` raises the builtin, and only the builtin, for a missing
+    path. python-ags4's `AGS4Error` is not a `FileNotFoundError`, so a drop-in
+    script may catch `AGS4Error` first; an error that was both would land there."""
+    from laterite import compat as AGS4
+
+    missing = tmp_path / "missing.ags"
+    for door in (AGS4.AGS4_to_dataframe, AGS4.check_file):
+        with pytest.raises(builtins.FileNotFoundError) as caught:
+            door(missing)
+        assert type(caught.value) is builtins.FileNotFoundError, door.__name__
 
 
 def test_the_error_domain_lives_only_in_the_validator_producer():

@@ -344,6 +344,34 @@ fn a_unit_clash_is_refused_even_when_a_resolution_was_chosen() {
     assert!(msg.contains("LOCA_GL"), "{msg}");
 }
 
+/// A recode that would give two rows one KEY refuses the merge under its own
+/// kind, `key_collision`, the token Python and Node raise for it (#1361). It was
+/// `Other` before, which routed it with errors nothing classifies.
+#[test]
+fn a_recode_that_folds_two_rows_into_one_key_is_a_key_collision() {
+    let delivery = |code: &str| {
+        format!(
+            "\"GROUP\",\"ABBR\"\r\n\"HEADING\",\"ABBR_HDNG\",\"ABBR_CODE\",\"ABBR_DESC\"\r\n\
+             \"UNIT\",\"\",\"\",\"\"\r\n\"TYPE\",\"X\",\"X\",\"X\"\r\n\
+             \"DATA\",\"SAMP_TYPE\",\"{code}\",\"d\"\r\n\r\n\
+             \"GROUP\",\"SAMP\"\r\n\
+             \"HEADING\",\"LOCA_ID\",\"SAMP_TOP\",\"SAMP_REF\",\"SAMP_TYPE\",\"SAMP_ID\"\r\n\
+             \"UNIT\",\"\",\"m\",\"\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"2DP\",\"X\",\"PA\",\"ID\"\r\n\
+             \"DATA\",\"BH1\",\"1.50\",\"1\",\"{code}\",\"S1\"\r\n"
+        )
+    };
+
+    let err = ags4::merge_bytes([delivery("u"), delivery("U")])
+        .recode("SAMP_TYPE", "u", "U")
+        .run()
+        .expect_err("the rewrite leaves two SAMP rows with one KEY");
+
+    assert_eq!(err.kind(), ErrorKind::KeyCollision, "{err:#}");
+    assert_eq!(err.kind_str(), "key_collision");
+    assert_eq!(err.exit_code(), 6, "a merge refusal, like the other three");
+    assert!(err.to_string().contains("SAMP"), "{err}");
+}
+
 /// A merged file is a NEW transmission, so an unstamped merge that had TRANs to
 /// reconcile says so rather than passing one off as the merge's own.
 ///

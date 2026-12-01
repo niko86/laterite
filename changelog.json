@@ -89,6 +89,12 @@
       },
       {
         "text": "**The browser engine's `compute_fixes` says which edits remove a line.** Each edit carries `removes_line`, true where applying it deletes its line (a duplicate row's removal, an ABBR row a code rewrite folded into another), so a preview need not work that out from the span. `apply_fixes` takes the fixes back as before and ignores it. The `.d.ts` also names the fix kinds once, as `FixKind`, which `Fix.kind` and `AppliedFix.kind` both use (#1346)."
+      },
+      {
+        "text": "**The Rust crate names a merge key collision.** `laterite`'s `ErrorKind` gains `KeyCollision` (token `key_collision`, exit code 6), which `ags4::Merge::run` returns when a `recode` or `on_code_case` rewrite would give two rows of one group the same KEY. It was `ErrorKind::Other`, so `kind_str()` gave `error`; it now gives the token Python and Node already raise for it. The exit code is unchanged (#1361)."
+      },
+      {
+        "text": "**Python raises `laterite.FileNotFoundError` for a missing input path.** It is both the builtin `FileNotFoundError` and an `Ags4Error`, with `exit_code` 3, as Node's `FileNotFoundError` is. `except FileNotFoundError` still catches it, and `except Ags4Error` now does too. It comes from every door that reads a path: `read`, `validate`, `fix`, `diff`, `merge`, `dict_for`, `to_excel`, `to_duckdb`, `from_excel`, certifying a handle whose source has gone, and a missing `index=` certificate. `laterite.compat` still raises the builtin alone, as python-ags4 does (#1361)."
       }
     ],
     "changed": [

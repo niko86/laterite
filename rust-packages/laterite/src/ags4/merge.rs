@@ -492,7 +492,8 @@ impl<'a> Merge<'a> {
     /// Refused with [`ErrorKind::InvalidArgument`] when no input types
     /// `heading` as `PA` or uses `from` under it, rather than ignored: a
     /// rewrite that silently did nothing would look like one that worked. A
-    /// rewrite that would give two rows one KEY refuses the merge.
+    /// rewrite that would give two rows one KEY refuses the merge with
+    /// [`ErrorKind::KeyCollision`].
     #[must_use]
     pub fn recode(
         mut self,
@@ -575,11 +576,9 @@ impl<'a> Merge<'a> {
                 MergeError::UnitConflict { .. } => ErrorKind::UnitConflict,
                 MergeError::MissingTran => ErrorKind::MissingTran,
                 // A recode naming what the inputs do not have is the caller's
-                // argument, as the other surfaces class it. A rewrite that would
-                // fold two rows into one is a merge refusal with no kind of its
-                // own here; `Other` shares its exit code with the others.
+                // argument, as the other surfaces class it.
                 MergeError::Recode(_) => ErrorKind::InvalidArgument,
-                MergeError::KeyCollision { .. } => ErrorKind::Other,
+                MergeError::KeyCollision { .. } => ErrorKind::KeyCollision,
                 MergeError::Emit(_) => ErrorKind::Emit,
             };
             // The engine's own message carries the remedy — which mode settles a
