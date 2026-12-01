@@ -520,6 +520,40 @@ fn diff_json_carries_the_group_delta() {
     assert_eq!(added.iter().filter(|g| *g == "LOCA").count(), 1, "{v}");
 }
 
+/// A KEY both files type as a number pairs by value, as merge matches it
+/// (#1331): the SAMP sample at `1.5` under 1DP and at `1.50` under 2DP, with a
+/// different remark, is one changed row whose one changed cell is the remark.
+/// It used to be a removal and an addition.
+#[test]
+fn diff_pairs_a_numeric_key_by_value() {
+    let inputs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../laterite-ags4-xcheck/cases/inputs");
+    let base = inputs.join("merge_numeric_key_a.ags");
+    let rev = inputs.join("merge_numeric_key_b.ags");
+    let (base, rev) = (base.to_str().unwrap(), rev.to_str().unwrap());
+    let human = lat(["diff", base, rev]);
+    assert_eq!(human.status.code(), Some(0), "stderr: {}", stderr(&human));
+    let out = stdout(&human);
+    let words: Vec<&str> = out.split_whitespace().collect();
+    let at = words.iter().position(|w| *w == "SAMP").expect("SAMP line");
+    assert_eq!(words[at + 1..at + 4], ["+0", "-0", "~1"], "{out}");
+
+    let json = lat(["diff", "--json", base, rev]);
+    let delta: Value = serde_json::from_str(&stdout(&json)).expect("diff --json");
+    let samp = delta["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["code"] == "SAMP")
+        .expect("SAMP");
+    let cells: Vec<&str> = samp["rows"][0]["cells"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["heading"].as_str().unwrap())
+        .collect();
+    assert_eq!(cells, ["SAMP_REM"], "{delta}");
+}
+
 #[test]
 fn diff_missing_file_exits_3() {
     let (_d, base, _plus) = write_pair();

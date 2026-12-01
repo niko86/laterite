@@ -64,9 +64,9 @@ Three load-bearing decisions (the full rationale is
 Row identity comes from the ONE shared definition
 (`laterite_ags4_reference::keychain::key_heading_names`) that
 [[laterite-ags4-diff]] also consumes — merge never re-derives "what identifies a
-row". How a KEY's cells compare is merge's own: a KEY every input types as a
-number is matched by exact value (#1317), by the rule `row_order = key` sorts
-with; see [[dec-ags4-merge-semantics]].
+row". A KEY every input types as a number is matched by exact value (#1317),
+by the rule `row_order = key` sorts with and [[laterite-ags4-diff]] pairs rows
+with (#1331); see [[dec-ags4-merge-semantics]].
 
 ## Inputs / outputs
 

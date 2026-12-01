@@ -84,6 +84,24 @@ def test_ags4file_diff_method_and_bytes_input():
     assert (d["total_changed"], d["total_added"], d["total_removed"]) == (1, 1, 1)
 
 
+def test_a_numeric_key_is_paired_by_value():
+    """A KEY both files type as a number pairs by value, as merge matches it
+    (#1331): `1.5` under 1DP and `1.50` under 2DP, with a different remark,
+    is one changed row whose one changed cell is the remark. It was a removal
+    and an addition."""
+    from pathlib import Path
+
+    inputs = (
+        Path(__file__).resolve().parents[3]
+        / "rust-packages/laterite-ags4-xcheck/cases/inputs"
+    )
+    a = (inputs / "merge_numeric_key_a.ags").read_bytes()
+    b = (inputs / "merge_numeric_key_b.ags").read_bytes()
+    samp = next(g for g in laterite.diff(a, b)["groups"] if g["code"] == "SAMP")
+    assert (samp["added"], samp["removed"], samp["changed"]) == (0, 0, 1)
+    assert [c["heading"] for c in samp["rows"][0]["cells"]] == ["SAMP_REM"]
+
+
 def test_cli_diff(tmp_path, capsys):
     """`lat diff <a> <b>` via the Python `_cli` — the summary + `--json`."""
     import json

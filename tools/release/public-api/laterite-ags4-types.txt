@@ -93,6 +93,26 @@ impl core::marker::Unpin for laterite_ags4_types::Cell
 impl core::marker::UnsafeUnpin for laterite_ags4_types::Cell
 impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_types::Cell
 impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_types::Cell
+pub struct laterite_ags4_types::ExactDecimal
+impl laterite_ags4_types::ExactDecimal
+pub fn laterite_ags4_types::ExactDecimal::parse(&str) -> core::option::Option<laterite_ags4_types::ExactDecimal>
+impl core::cmp::Eq for laterite_ags4_types::ExactDecimal
+impl core::cmp::Ord for laterite_ags4_types::ExactDecimal
+pub fn laterite_ags4_types::ExactDecimal::cmp(&self, &Self) -> core::cmp::Ordering
+impl core::cmp::PartialEq for laterite_ags4_types::ExactDecimal
+pub fn laterite_ags4_types::ExactDecimal::eq(&self, &Self) -> bool
+impl core::cmp::PartialOrd for laterite_ags4_types::ExactDecimal
+pub fn laterite_ags4_types::ExactDecimal::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
+impl core::fmt::Debug for laterite_ags4_types::ExactDecimal
+pub fn laterite_ags4_types::ExactDecimal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite_ags4_types::ExactDecimal
+impl core::marker::Freeze for laterite_ags4_types::ExactDecimal
+impl core::marker::Send for laterite_ags4_types::ExactDecimal
+impl core::marker::Sync for laterite_ags4_types::ExactDecimal
+impl core::marker::Unpin for laterite_ags4_types::ExactDecimal
+impl core::marker::UnsafeUnpin for laterite_ags4_types::ExactDecimal
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_types::ExactDecimal
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_types::ExactDecimal
 pub fn laterite_ags4_types::ags4_str(&laterite_ags4_types::Cell, &str) -> alloc::string::String
 pub fn laterite_ags4_types::canonical_type(&str) -> core::option::Option<laterite_ags4_types::CanonicalType>
 pub fn laterite_ags4_types::decimal_places(&str) -> core::option::Option<usize>
@@ -102,7 +122,9 @@ pub fn laterite_ags4_types::dt_to_unit_precision(&str, &str) -> core::option::Op
 pub fn laterite_ags4_types::format_ndp(f64, usize) -> alloc::string::String
 pub fn laterite_ags4_types::format_nsci(f64, usize) -> alloc::string::String
 pub fn laterite_ags4_types::format_nsf(f64, usize) -> alloc::string::String
+pub fn laterite_ags4_types::is_numeric_key_type(&str) -> bool
 pub fn laterite_ags4_types::is_time_of_day_unit(&str) -> bool
+pub fn laterite_ags4_types::numeric_key_value(&str) -> core::option::Option<alloc::string::String>
 pub fn laterite_ags4_types::pad_decimals(&str, usize) -> core::option::Option<alloc::string::String>
 pub fn laterite_ags4_types::parse_ags_decimal(&str) -> core::option::Option<f64>
 pub fn laterite_ags4_types::parse_ags_integer(&str) -> core::option::Option<i64>

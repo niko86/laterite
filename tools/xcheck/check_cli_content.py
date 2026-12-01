@@ -72,6 +72,10 @@ _EXCESS = "rust-packages/laterite-ags4-validator/tests/fixtures/rule4_field_coun
 _XTRA = "rust-packages/laterite-ags4-validator/tests/fixtures/custom_dict/"
 _XTRA_A, _XTRA_B = _XTRA + "xtra_rev_a.ags", _XTRA + "xtra_rev_b.ags"
 _XTRA_DICT = _XTRA + "xtra.dict.json"
+#: One SAMP sample whose `SAMP_TOP` KEY is `1.5` under 1DP, then `1.50` under
+#: 2DP with a different remark: diff pairs it by value, as merge does (#1331).
+_NUMKEY = "rust-packages/laterite-ags4-xcheck/cases/inputs/merge_numeric_key_"
+_NUMKEY_A, _NUMKEY_B = _NUMKEY + "a.ags", _NUMKEY + "b.ags"
 
 
 # --- extractors --------------------------------------------------------------
@@ -341,6 +345,11 @@ CHECKS: list[tuple[str, str, list[str]]] = [
     # say the same thing with it". merge prints its `--json` report, which
     # names the revised XTRA row only when the dictionary keyed it.
     ("diff.dict", "diff", ["diff", _XTRA_A, _XTRA_B, "--dict", _XTRA_DICT]),
+    # A numeric KEY paired by value (#1331). The tests own "one changed row";
+    # this owns the three launchers agreeing on it, in the counts and in the
+    # `--json` document that names the changed cell.
+    ("diff.numeric_key", "diff", ["diff", _NUMKEY_A, _NUMKEY_B]),
+    ("diff.numeric_key_json", "printed", ["diff", _NUMKEY_A, _NUMKEY_B, "--json"]),
     (
         "merge.dict_json",
         "printed",
@@ -549,7 +558,7 @@ def main() -> None:
         print(f"leg {name}: UNAVAILABLE (executable not built) — not compared")
     print(
         f"scope: human `validate` + `diff` + `fix` facts, `merge --json` under "
-        f"`--dict`, the refusal / "
+        f"`--dict`, `diff --json` on a numeric KEY, the refusal / "
         f"`--index` note line, `read` / `excel` on a file with a repeated "
         f"heading, and the line `excel`, `--out` and `--json-out` confirm a "
         f"write with, across {len(present)} leg(s); "

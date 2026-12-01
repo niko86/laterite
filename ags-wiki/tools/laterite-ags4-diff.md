@@ -40,6 +40,13 @@ understands the data model:
   registry, while a custom dictionary (a layered overlay, every surface's
   `--dict` / `dictionary`) answers for the groups it defines or redefines — so
   a group only it keys is matched on those KEYs (#1305).
+- **A KEY both files type as a number is paired by value (#1331).** Where both
+  files declare a KEY heading `nDP`, `nSF`, `nSCI` or `U`, its cells pair on
+  their exact value, by the rule merge matches with
+  (`laterite_ags4_types::numeric_key_value`), so `1.5` under `1DP` and `1.50`
+  under `2DP` are one row. Any other KEY, and a value there that is not a
+  number, pairs as text. A row is still labelled with the baseline's KEY text;
+  see [[dec-ags4-merge-semantics]].
 - **Matched cells are compared through `laterite_ags4_types::parse_value.`** A
   formatting-only change — `"1.0" → "1.00"`, trailing whitespace, an equivalent
   datetime spelling — is **not** reported; only a genuine *typed* change is.

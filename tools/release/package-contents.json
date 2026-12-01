@@ -142,7 +142,8 @@
     "README.md",
     "src/arrow_cols.rs",
     "src/ipc.rs",
-    "src/lib.rs"
+    "src/lib.rs",
+    "src/numeric_key.rs"
   ],
   "laterite-ags4-validator": [
     ".cargo_vcs_info.json",

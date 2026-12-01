@@ -108,9 +108,18 @@ Rules, each held by `rust-packages/laterite-ags4-merge/tests/numeric_key.rs`:
   was. Rule 10a compares the text, so such a file can pass Rule 10a; one of the
   two spellings fails Rule 8 under any fixed-form TYPE.
 
-Not shared, and unchanged: `laterite-ags4-diff` still pairs rows on KEY text
-(the same pair is a removal and an addition there), the content-addressed
-`_id` hashes the KEY's trimmed bytes by design
+`laterite-ags4-diff` pairs rows by the same rule since #1331 (owner decision
+2026-12-01): a KEY both files declare a number type is paired on its value, so
+the pair above is one row there too. The rule now lives in
+`laterite-ags4-types` (`is_numeric_key_type`, `numeric_key_value`,
+`ExactDecimal`), which emit re-exports under its old names, so diff shares it
+without depending on emit and through it the validator. Diff then compares the
+paired row cell by cell, the KEY cell included, as it compares any cell: a
+respelled KEY is no change under `nDP`, `nSF` or `nSCI`, and a changed cell
+under `U`, which diff compares as text everywhere.
+
+Not shared, and unchanged: the content-addressed `_id` hashes the KEY's
+trimmed bytes by design
 (`repo:rust-packages/laterite-ags4-reference/src/keychain.rs`), and the
 `recode` KEY collision guard and the validator's Rules 10a and 10c compare
 text. A child row elsewhere that repeats the parent KEY in the form that did

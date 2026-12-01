@@ -44,6 +44,13 @@ which buckets `2DP`/`3SF`/`2SCI` together — and `pad_decimals` zero-pads a raw
 string to `n` places *without* going through `f64` (an f64 round-trip can
 perturb a value past 2^53; `pad_decimals` instead returns `None`, "cannot pad
 losslessly", for anything it won't touch). See [[dec-ags4-merge-semantics]].
+`is_numeric_key_type`, `numeric_key_value` and `ExactDecimal`
+(`repo:rust-packages/laterite-ags4-types/src/numeric_key.rs`) are the one rule
+for whether two KEY cells are the same number: emit's `row_order = key` sorts
+by it, merge matches rows by it and [[laterite-ags4-diff]] pairs rows by it.
+They moved here from `laterite-ags4-emit`, which still exports the first two
+under their old names, so diff could share them without depending on emit
+(#1331).
 Read-side casting has a write-side mirror: `ags4_str` (typed value → AGS4
 wire form, laterite-dev#528) — since #790 it takes this crate's own `Cell`
 enum (`Null | Text | Int | Float | Bool`, the emit-side cell representation;
