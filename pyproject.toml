@@ -126,8 +126,8 @@ docs = [
     # caps `mkdocs<2` and uv.lock pins 1.6.1. The successor we'd actually follow
     # is Material's own Zensical, not properdocs — so freezing these two plugins
     # costs us nothing. Lift a cap only if a release drops the properdocs dep.)
-    "mkdocs-gen-files>=0.5,<0.6.1",
-    "mkdocs-literate-nav>=0.6,<0.6.3",
+    "mkdocs-gen-files>=0.5,<0.6.2",
+    "mkdocs-literate-nav>=0.6,<0.6.4",
 ]
 
 [tool.pytest.ini_options]
