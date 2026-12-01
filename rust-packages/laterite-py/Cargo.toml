@@ -116,7 +116,7 @@ laterite-ags4-merge = { path = "../laterite-ags4-merge", version = "0.22.0" }
 # Direct dep for the shared typed-Arrow column builder (`arrow_cols`, behind
 # the `arrow` feature). Phase 1 of the 1.0 redesign emits typed Arrow per
 # group on the read path — the SAME emitter the wasm explorer frames as IPC.
-laterite-ags4-types = { path = "../laterite-ags4-types", version = "0.15.1", features = ["arrow"] }
+laterite-ags4-types = { path = "../laterite-ags4-types", version = "0.16.0", features = ["arrow"] }
 # arrow 59 (matching pyo3-arrow 0.18) for the emit *consume* direction:
 # read each cell out of the RecordBatch DuckDB streams in. ArrayFormatter
 # (default features) is the robust fallback for temporal/decimal columns.

@@ -21,12 +21,11 @@ use arrow::array::{
 use arrow::datatypes::{DataType, Field, Schema, TimeUnit};
 use arrow::error::ArrowError;
 use arrow::record_batch::RecordBatch;
-use chrono::Timelike;
 use serde_json::Value;
 
 use crate::{
-    CanonicalType, canonical_type, is_time_of_day_unit, parse_ags_decimal, parse_ags_integer,
-    parse_datetime, parse_datetime_for_unit, parse_time, parse_value,
+    CanonicalType, canonical_type, dt_micros_for_unit, is_time_of_day_unit, parse_ags_decimal,
+    parse_ags_integer, parse_datetime, parse_value,
 };
 
 /// Caller-computed synthetic columns folded into a batch in ONE place, rather
@@ -379,14 +378,11 @@ where
     if canonical_type(ags_type) != Some(CanonicalType::Datetime) {
         return build_column(n_rows, ags_type, cell);
     }
+    let micros = |row| cell(row).and_then(|s| dt_micros_for_unit(s, unit));
     if is_time_of_day_unit(unit) {
         let mut b = Time64MicrosecondBuilder::with_capacity(n_rows);
         for row in 0..n_rows {
-            let micros = cell(row).and_then(parse_time).map(|t| {
-                i64::from(t.num_seconds_from_midnight()) * 1_000_000
-                    + i64::from(t.nanosecond() / 1_000)
-            });
-            b.append_option(micros);
+            b.append_option(micros(row));
         }
         return (
             Arc::new(b.finish()) as ArrayRef,
@@ -395,11 +391,7 @@ where
     }
     let mut b = TimestampMicrosecondBuilder::with_capacity(n_rows);
     for row in 0..n_rows {
-        let micros = cell(row)
-            .filter(|s| !s.trim().is_empty())
-            .and_then(|s| parse_datetime_for_unit(s, unit))
-            .map(|dt| dt.and_utc().timestamp_micros());
-        b.append_option(micros);
+        b.append_option(micros(row));
     }
     (
         Arc::new(b.finish()) as ArrayRef,

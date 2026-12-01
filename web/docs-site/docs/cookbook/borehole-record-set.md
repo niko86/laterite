@@ -46,7 +46,10 @@ single borehole's whole story, not one group at a time.
     column's own type and matches a cell only when the two are equal; nothing
     is rounded. Text matches a text key as written. A number matches a text
     cell written as that number in plain decimal: `12.5` finds `12.50`, `13`
-    does not. Text written as a plain decimal number matches a numeric key. A
+    does not. Text written as a plain decimal number matches a numeric key.
+    Text matches a date or time key (`DT`) when it reads as the same date or
+    time as the cell, read the way the cell is: `"2024-01-02T00:00"` finds a
+    cell written `2024-01-02`, and `"10:30:15"` does not find `10:30`. A
     value that cannot be compared (`"abc"` against a numeric key) matches no
     row and is named with the values not found. Each call in
     a chain is checked against the file, not against what the earlier calls
@@ -101,7 +104,10 @@ single borehole's whole story, not one group at a time.
     column's own type and matches a cell only when the two are equal; nothing
     is rounded. Text matches a text key as written. A number matches a text
     cell written as that number in plain decimal: `12.5` finds `12.50`, `13`
-    does not. Text written as a plain decimal number matches a numeric key. A
+    does not. Text written as a plain decimal number matches a numeric key.
+    Text matches a date or time key (`DT`) when it reads as the same date or
+    time as the cell, read the way the cell is: `"2024-01-02T00:00"` finds a
+    cell written `2024-01-02`, and `"10:30:15"` does not find `10:30`. A
     value that cannot be compared (`"abc"` against a numeric key) matches no
     row and is named with the values not found.
 

@@ -15,7 +15,9 @@ vi.setConfig({ testTimeout: 60_000 });
 
 interface Case {
   type: string;
+  unit?: string;
   cells: string[];
+  values?: unknown[];
   rows: number[];
   missing: number[];
 }
@@ -29,11 +31,11 @@ const TABLE = JSON.parse(
 
 const q = (...cells: string[]) => cells.map((c) => `"${c}"`).join(",");
 
-const keyed = (agsType: string, cells: string[]): string =>
+const keyed = (agsType: string, cells: string[], unit: string): string =>
   [
     q("GROUP", "LOCA"),
     q("HEADING", "LOCA_ID", "LOCA_FDEP"),
-    q("UNIT", "", "m"),
+    q("UNIT", unit, "m"),
     q("TYPE", agsType, "2DP"),
     ...cells.map((cell, row) => q("DATA", cell, `${row}.00`)),
     "",
@@ -62,9 +64,12 @@ describe("at() answers as the table it shares with Python says", () => {
   it.each(
     TABLE.cases.map((c) => [c.type, JSON.stringify(c.cells), c] as const),
   )("a %s key column holding %s", async (_type, _cells, c) => {
-    using ags = read(undefined, { text: keyed(c.type, c.cells) });
+    using ags = read(undefined, {
+      text: keyed(c.type, c.cells, c.unit ?? ""),
+    });
+    const values = c.values ?? TABLE.values;
     const missing: number[] = [];
-    for (const [position, value] of TABLE.values.entries()) {
+    for (const [position, value] of values.entries()) {
       const { rows, warned } = await ask(ags, [value]);
       // A value is reported not found exactly when it selects no row.
       expect([position, warned.length > 0]).toEqual([
@@ -74,9 +79,9 @@ describe("at() answers as the table it shares with Python says", () => {
       if (warned.length > 0) missing.push(position);
     }
     expect(missing).toEqual(c.missing);
-    const { rows, warned } = await ask(ags, TABLE.values);
+    const { rows, warned } = await ask(ags, values);
     expect(rows).toEqual(c.rows);
-    const count = `: ${missing.length} of ${TABLE.values.length} values matched no row`;
+    const count = `: ${missing.length} of ${values.length} values matched no row`;
     expect(warned.map((m) => m.includes(count))).toEqual(
       missing.length > 0 ? [true] : [],
     );

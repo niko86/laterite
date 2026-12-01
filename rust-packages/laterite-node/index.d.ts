@@ -231,6 +231,16 @@ export declare function diff(a: Uint8Array, b: Uint8Array, dictVersion?: string 
 export declare function displayHint(agsType: string): string | null
 
 /**
+ * The value a `DT` cell `s` under UNIT `unit` holds once typed, in
+ * microseconds: since midnight under a time-of-day UNIT, else since the epoch.
+ * `null` where it types as null. A `bigint`, as the engine's `BIGINT` is: a
+ * date late enough is more microseconds than a JS number holds exactly.
+ * `at()` reads a requested date or time through this, the one reading of a
+ * `DT` cell (#1314).
+ */
+export declare function dtMicrosForUnit(s: string, unit: string): bigint | null
+
+/**
  * The bundled AGS4 editions, oldest first — `["4.0.3", … "4.2"]`.
  *
  * GENERATED all the way down: `DictVersion::ALL` is emitted by the reference leaf's

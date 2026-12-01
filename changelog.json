@@ -63,6 +63,10 @@
     ],
     "changed": [
       {
+        "text": "**Breaking: `.at()` matches a date or time key as a date or time.** A key column typed `DT` had no rule of its own. Python left the comparison to DuckDB, which found a time of day `10:30` for `2024-01-02T10:30` and could not read a month written `2024-01`, and Node could warn that a value matched no row for a row it returned. Text now matches a `DT` key when it reads as the same date or time as the cell, read the way the cell is under its UNIT: `\"2024-01-02T00:00\"` finds a cell written `2024-01-02`, `\"10:30:00\"` finds `10:30`, and `\"10:30:15\"` does not. Text that is not a date or time, and any number, matches no row and is reported not found. In Python, `\"2024-01-02T10:30\"` no longer finds a time-of-day key `10:30`, and `\"2024-01-01\"` no longer finds a month `2024-01`. Python and Node follow one rule, and the table of cases both run covers it (#1314).",
+        "breaking": true
+      },
+      {
         "text": "**Breaking:** plain `fix` no longer rewrites a lone odd date. A single day-first value such as `18/02/2009` among ISO dates in an ISO column used to be rewritten by `fix()` with no options. A column where only some values are off is now left for you to look at, and each readable odd value is converted only with `risky=True` (`{ risky: true }`, `lat fix --risky`). Pass that to get the old result. A column whose every value is off in the same way is still repaired by plain `fix`. In the browser, `compute_fixes` now offers such a value as a risky fix instead of a safe one.",
         "breaking": true
       },

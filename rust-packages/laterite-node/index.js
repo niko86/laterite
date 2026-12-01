@@ -846,6 +846,7 @@ module.exports.dateMismatchModes = nativeBinding.dateMismatchModes
 module.exports.dictRowsModes = nativeBinding.dictRowsModes
 module.exports.diff = nativeBinding.diff
 module.exports.displayHint = nativeBinding.displayHint
+module.exports.dtMicrosForUnit = nativeBinding.dtMicrosForUnit
 module.exports.editions = nativeBinding.editions
 module.exports.emitAgs4FromIpc = nativeBinding.emitAgs4FromIpc
 module.exports.emitAgs4FromIpcUnchecked = nativeBinding.emitAgs4FromIpcUnchecked
