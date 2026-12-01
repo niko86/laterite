@@ -339,6 +339,10 @@
       },
       {
         "text": "**The web app's Excel export says why a repeated heading stops it, in the app's own words.** A file with a group whose HEADING row names one heading twice failed the export with the engine's message, which told the user to call `compute_fixes()`. It now names the group and the heading and points at the rename the Fix tab offers (#1346)."
+      },
+      {
+        "text": "**Breaking:** the Rust crate's read refusals exit as `lat read` does. A group that repeats a heading and a DATA row with more fields than its headings were `ErrorKind::NotAgs4` in `laterite`, so `exit_code()` gave 4 where `lat read` exits 6. Both are now `ErrorKind::Other`, which gives 6, from `read`, `read_bytes`, `read_str`, `read_reader` and `Read::only`, and from `to_excel` and `to_excel_bytes`, which refuse them as `lat excel` does. Every other read failure keeps its kind. Code that matches `NotAgs4` to catch either refusal needs to match `Other` (#1344).",
+        "breaking": true
       }
     ],
     "security": []

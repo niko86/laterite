@@ -175,7 +175,9 @@ fn debug_renders_shape_and_settings_never_contents() {
 #[test]
 fn a_doubled_heading_is_refused_unless_recovery_is_asked_for() {
     let err = ags4::to_excel_bytes(DOUBLED_HEADING).run().unwrap_err();
-    assert_eq!(err.kind(), ErrorKind::NotAgs4);
+    // The kind `read` gives the same refusal, and `lat excel`'s exit code
+    // (#1344).
+    assert_eq!(err.kind(), ErrorKind::Other);
 
     let workbook = ags4::to_excel_bytes(DOUBLED_HEADING)
         .recover_duplicate_headings(true)

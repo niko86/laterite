@@ -564,7 +564,9 @@ fn a_row_with_more_fields_than_headings_is_refused_by_default() {
         "\"DATA\",\"P1\",Old, name\r\n",
     );
     let err = ags4::read_bytes(AMBIGUOUS.as_bytes()).run().unwrap_err();
-    assert_eq!(err.kind(), laterite::ErrorKind::NotAgs4);
+    // Not `NotAgs4`: the file parses, and is refused because it cannot be read
+    // faithfully, which `lat read` exits 6 for (#1344).
+    assert_eq!(err.kind(), laterite::ErrorKind::Other);
     // `{:#}` is the form documented to append the cause; the terse `{}` stays a
     // wrapper's job. The detail a reader has to act on lives there.
     let msg = format!("{err:#}");

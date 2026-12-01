@@ -21,6 +21,7 @@ mod report;
 use std::path::{Path, PathBuf};
 
 use laterite_ags4_core::ags4_codec::{ReadOptions, read_ags4_bytes_partial, read_ags4_bytes_with};
+use laterite_ags4_core::error::CliError;
 use laterite_ags4_emit::{EmitMode, EmitOpts, GroupInput, TranStamp, emit_ags4};
 use laterite_ags4_reference::dict::DictVersion;
 use laterite_ags4_validator::parse::parse_bytes;
@@ -100,6 +101,23 @@ fn validator_kind(token: &str) -> ErrorKind {
         "unsupported_edition" => ErrorKind::UnsupportedEdition,
         "world_check_requires_source" => ErrorKind::WorldCheckRequiresSource,
         _ => ErrorKind::Other,
+    }
+}
+
+/// The kind a refused read takes, from the read codec's own variant.
+///
+/// A group that repeats a heading (AGS4 Rule 7) and a DATA row wider than its
+/// headings parse; they are refused because the file cannot be read faithfully
+/// as it is, and `lat read` exits 6 for both. No kind in the vocabulary shared
+/// with Python and Node names them (those raise their base error with 6), so
+/// they take `Other`, the kind that shares the code. Everything else the codec
+/// refuses stays `NotAgs4`. Matched exhaustively so a new codec refusal is a
+/// decision here, not a silent `NotAgs4`. One function for every door that reads
+/// through the codec, so no door can number a refusal differently (#1344).
+pub(crate) fn read_refusal_kind(e: &CliError) -> ErrorKind {
+    match e {
+        CliError::DuplicateHeading { .. } | CliError::ExcessFields { .. } => ErrorKind::Other,
+        CliError::FileNotFound(_) | CliError::Schema(_) => ErrorKind::NotAgs4,
     }
 }
 
@@ -391,7 +409,7 @@ impl Read {
                     )
                     .map_err(|e| {
                         Error::with_source(
-                            ErrorKind::NotAgs4,
+                            read_refusal_kind(&e),
                             format!("cannot read group `{code}` from its byte range"),
                             e,
                         )
@@ -436,7 +454,7 @@ impl Read {
                 }
                 doc
             })
-            .map_err(|e| Error::with_source(ErrorKind::NotAgs4, "cannot read as AGS4", e))
+            .map_err(|e| Error::with_source(read_refusal_kind(&e), "cannot read as AGS4", e))
     }
 }
 
