@@ -61,7 +61,8 @@ describe("the error-kind map is not behind its producers", () => {
     // Zero scraped kinds would make the guard below pass vacuously.
     expect(kinds.length).toBeGreaterThanOrEqual(6);
     expect(kinds).toContain("not_found");
-    expect(kinds).toContain("merge_conflict");
+    // Merge throws each refusal under its own token since #1309.
+    expect(kinds).toContain("key_collision");
   });
 
   it("maps every produced kind to a SPECIFIC class, never the base", () => {
@@ -92,6 +93,10 @@ describe("makeError", () => {
     ["bad_args", BadDictError],
     ["world_check_requires_source", WorldCheckRequiresSourceError],
     ["merge_conflict", MergeConflictError],
+    ["type_conflict", MergeConflictError],
+    ["unit_conflict", MergeConflictError],
+    ["missing_tran", MergeConflictError],
+    ["key_collision", MergeConflictError],
     ["emit_error", MergeConflictError],
   ])("maps %s", (kind, cls) => {
     const e = makeError(kind, 7, "boom");

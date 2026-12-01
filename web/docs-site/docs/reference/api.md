@@ -44,6 +44,10 @@ recipe set. Cross-references below are clickable.
 
 ::: laterite.FixableRule
 
+## Dictionary editions
+
+::: laterite.editions
+
 ## Querying
 
 ::: laterite.AgsQuery
@@ -83,3 +87,5 @@ test suite against its source of truth.
 ::: laterite.UMode
 
 ::: laterite.BuildMode
+
+::: laterite.MergeConflictKind

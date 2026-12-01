@@ -917,6 +917,7 @@ fn diff_core(
     dvr: Option<&str>,
     encoding: Option<&str>,
     custom: (Option<&str>, Option<&[u8]>, bool),
+    max_rows_per_group: Option<usize>,
 ) -> Result<String, (i32, String, String)> {
     let over = parse_dv(dvr).map_err(|m| (5, "bad_dict".to_string(), m))?;
     let enc = laterite_ags4_parse::resolve_encoding(encoding).ok_or_else(|| {
@@ -945,7 +946,8 @@ fn diff_core(
                 .map_or(laterite_ags4_validator::dict::FALLBACK, |(dv, _)| dv),
         )
     };
-    let delta = laterite_ags4_diff::diff_parsed(&pa, &pb, &dict, None);
+    // The cap bounds the per-row detail only; the counts stay true totals.
+    let delta = laterite_ags4_diff::diff_parsed(&pa, &pb, &dict, max_rows_per_group);
     // The shared pretty render, NOT a local to_string: `_cli.py` prints this
     // string verbatim (its json.loads → json.dumps round trip escaped non-ASCII,
     // #542), and the Python API's json.loads is indifferent to layout.
@@ -956,7 +958,7 @@ fn diff_core(
 /// delta_json}` (the serialised `RevisionDelta`, which the Python layer parses)
 /// or the `{ok:false, error_kind, exit_code, error}` failure dict.
 #[pyfunction]
-#[pyo3(signature = (a, b, dict_version=None, encoding=None, dict_path=None, dict_bytes=None, dict_replace=false))]
+#[pyo3(signature = (a, b, dict_version=None, encoding=None, dict_path=None, dict_bytes=None, dict_replace=false, max_rows_per_group=None))]
 // PyO3 boundary: owns the deserialized input
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 fn diff_files(
@@ -968,9 +970,17 @@ fn diff_files(
     dict_path: Option<String>,
     dict_bytes: Option<Vec<u8>>,
     dict_replace: bool,
+    max_rows_per_group: Option<usize>,
 ) -> PyResult<Bound<'_, PyDict>> {
     let custom = (dict_path.as_deref(), dict_bytes.as_deref(), dict_replace);
-    match diff_core(&a, &b, dict_version.as_deref(), encoding.as_deref(), custom) {
+    match diff_core(
+        &a,
+        &b,
+        dict_version.as_deref(),
+        encoding.as_deref(),
+        custom,
+        max_rows_per_group,
+    ) {
         Err((code, kind, msg)) => err_dict(py, code, &kind, &msg),
         Ok(delta_json) => {
             let d = PyDict::new(py);
@@ -1002,6 +1012,7 @@ fn merge_core(
     row_order: &str,
     on_code_case: &str,
     recode: laterite_ags4_merge::Recode,
+    mode: &str,
     dvr: Option<&str>,
     encoding: Option<&str>,
     custom: (Option<&str>, Option<&[u8]>, bool),
@@ -1048,6 +1059,10 @@ fn merge_core(
     let on_code_case: CodeCaseMode = on_code_case
         .parse()
         .map_err(|m: String| (5, "bad_args".to_string(), m))?;
+    // The write mode `build_ags4` takes, from the same `hostopts` parser. The
+    // Python default is `"report"`, the engine's for merge (#1302).
+    let emit_mode = laterite_ags4_hostopts::write_mode(Some(mode))
+        .map_err(|e| (5, "bad_args".to_string(), e.message))?;
     let over = parse_dv(dvr).map_err(|m| (5, "bad_dict".to_string(), m))?;
     let enc = laterite_ags4_parse::resolve_encoding(encoding).ok_or_else(|| {
         (
@@ -1101,12 +1116,12 @@ fn merge_core(
         on_type_clash: clash,
         on_missing_tran: missing_tran,
         edition: dict.version(),
+        emit_mode,
         tran,
         dict_rows,
         row_order,
         on_code_case,
         recode,
-        ..Default::default()
     };
 
     match merge_parsed_in(&parsed, &opts, &dict) {
@@ -1154,7 +1169,7 @@ fn merge_core(
 /// warnings_json, revisions_json}` — the Python layer parses the two JSON
 /// strings — or the `{ok:false, error_kind, exit_code, error}` failure dict.
 #[pyfunction]
-#[pyo3(signature = (files, on_type_clash="error", on_missing_tran="reconcile", dict_version=None, encoding=None, tran_issue=None, tran_date=None, tran_producer=None, tran_recipient=None, tran_status=None, tran_description=None, tran_remarks=None, dict_rows="keep", row_order="input", on_code_case="keep", recode=None, dict_path=None, dict_bytes=None, dict_replace=false))]
+#[pyo3(signature = (files, on_type_clash="error", on_missing_tran="reconcile", dict_version=None, encoding=None, tran_issue=None, tran_date=None, tran_producer=None, tran_recipient=None, tran_status=None, tran_description=None, tran_remarks=None, dict_rows="keep", row_order="input", on_code_case="keep", recode=None, dict_path=None, dict_bytes=None, dict_replace=false, mode="report"))]
 #[allow(clippy::too_many_arguments)]
 // PyO3 boundary: owns the deserialized input
 #[allow(clippy::needless_pass_by_value)]
@@ -1179,6 +1194,7 @@ fn merge_files<'py>(
     dict_path: Option<String>,
     dict_bytes: Option<Vec<u8>>,
     dict_replace: bool,
+    mode: &str,
 ) -> PyResult<Bound<'py, PyDict>> {
     let tran = (
         tran_issue.as_deref(),
@@ -1197,6 +1213,7 @@ fn merge_files<'py>(
         row_order,
         on_code_case,
         recode.unwrap_or_default(),
+        mode,
         dict_version.as_deref(),
         encoding.as_deref(),
         (dict_path.as_deref(), dict_bytes.as_deref(), dict_replace),
@@ -1533,6 +1550,24 @@ impl Reading {
     fn line_numbers(&self, code: &str) -> Option<Vec<u32>> {
         let g = self.parsed.groups.get(code)?;
         Some(g.rows.iter().map(|r| r.line).collect())
+    }
+
+    /// The SQL type each heading of `code` lands as, or `None` if `code` isn't
+    /// in the file. Asked of `sql_type_for_unit` with the same per-column
+    /// fallbacks `table_for`'s batch builder uses (a missing TYPE is `X`, a
+    /// missing UNIT blank), so a `DT` column with a time-of-day UNIT reads
+    /// `TIME`, as its table column is.
+    fn sql_types(&self, code: &str) -> Option<Vec<String>> {
+        let g = self.parsed.groups.get(code)?;
+        Some(
+            (0..self.headings_of(code, g).len())
+                .map(|i| {
+                    let ags_type = g.types.get(i).map_or("X", String::as_str);
+                    let unit = g.units.get(i).map_or("", String::as_str);
+                    laterite_ags4_types::sql_type_for_unit(ags_type, unit).to_string()
+                })
+                .collect(),
+        )
     }
 
     /// The heading that stops `code` being a table, or `None` where nothing

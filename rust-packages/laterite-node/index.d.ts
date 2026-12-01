@@ -219,8 +219,10 @@ export declare function dictRowsModes(): Array<string>
  * parses. Parse failure throws the mapped error (`NotAgs4Error`, …). A custom
  * dictionary (`dict_path` or `dict_bytes`, `dict_replace`) supplies the KEY
  * headings instead, and `TRAN_AGS` is not consulted (#1305).
+ * `max_rows_per_group` caps each group's per-row detail; the counts stay the
+ * true totals.
  */
-export declare function diff(a: Uint8Array, b: Uint8Array, dictVersion?: string | undefined | null, encoding?: string | undefined | null, dictPath?: string | undefined | null, dictBytes?: Uint8Array | undefined | null, dictReplace?: boolean | undefined | null): string
+export declare function diff(a: Uint8Array, b: Uint8Array, dictVersion?: string | undefined | null, encoding?: string | undefined | null, dictPath?: string | undefined | null, dictBytes?: Uint8Array | undefined | null, dictReplace?: boolean | undefined | null, maxRowsPerGroup?: number | undefined | null): string
 
 /**
  * Presentation hint for a numeric AGS type: `"2DP"` → `"%.2f"`, `"3SF"` →
@@ -416,7 +418,7 @@ export declare function listRules(): string
  * `dict_bytes`, `dict_replace`) is the dictionary for the whole merge (#1305).
  * Parse failure throws the mapped error.
  */
-export declare function merge(files: Array<Uint8Array>, onTypeClash?: string | undefined | null, onMissingTran?: string | undefined | null, dictVersion?: string | undefined | null, encoding?: string | undefined | null, tran?: TranInput | undefined | null, dictRows?: string | undefined | null, rowOrder?: string | undefined | null, onCodeCase?: string | undefined | null, recode?: Record<string, Record<string, string>> | undefined | null, dictPath?: string | undefined | null, dictBytes?: Uint8Array | undefined | null, dictReplace?: boolean | undefined | null): MergeOutput
+export declare function merge(files: Array<Uint8Array>, onTypeClash?: string | undefined | null, onMissingTran?: string | undefined | null, dictVersion?: string | undefined | null, encoding?: string | undefined | null, tran?: TranInput | undefined | null, dictRows?: string | undefined | null, rowOrder?: string | undefined | null, onCodeCase?: string | undefined | null, recode?: Record<string, Record<string, string>> | undefined | null, dictPath?: string | undefined | null, dictBytes?: Uint8Array | undefined | null, dictReplace?: boolean | undefined | null, mode?: string | undefined | null): MergeOutput
 
 export interface MergeOutput {
   bytes: Buffer
@@ -539,6 +541,14 @@ export declare function renderReadCsv(headings: Array<string>, rows: Array<Array
  * on `read` output (laterite-dev#530).
  */
 export declare function renderReadJson(headings: Array<string>, rows: Array<Array<string>>): string
+
+/**
+ * `[edition, resolution]` — the bundled edition the engine resolves for a file
+ * declaring `tran_ags` (`None` for no `TRAN_AGS`), and how it chose it. The
+ * ladder is `resolve_dict_version`, the one laterite-py's `resolve_dict` and
+ * `dict_for` ask. An AGS3 declaration throws `unsupported_edition`.
+ */
+export declare function resolveDict(tranAgs?: string | undefined | null): Array<string>
 
 /**
  * What THIS SURFACE resolves an encoding label to — the canonical `encoding_rs`

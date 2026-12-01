@@ -16,6 +16,9 @@ a `read()` returns. This is the full surface; for the guided tour, see the
 | `diff`      | `diff(a, b, opts?)`                                       | `RevisionDelta` |
 | `merge`     | `merge(sources, opts?)`                                   | `MergeResult` (two or more sources) |
 | `listRules` | `listRules()`                                             | `RuleMeta[]`    |
+| `fixableRules` | `fixableRules()`                                       | `RuleMeta[]`: the entries `fix` can repair |
+| `editions`  | `editions()`                                              | `string[]`: the bundled dictionary editions, oldest first |
+| `dictFor`   | `dictFor(source?, { text? })`                             | `[edition, resolution]`: the edition `validate` would use, and how it was chosen |
 | `toExcel`   | `toExcel(agsPath, xlsxPath, { groups?, recoverDuplicateHeadings?, truncateExcessFields? })` | `ExcelStats`    |
 | `fromExcel` | `fromExcel(xlsxPath, agsPath, { formatNumericColumns? })` | `ExcelStats`    |
 | `toDuckdb`  | `toDuckdb(source, output, { groups? })`                   | `Promise<DuckdbStats>` (needs the `@duckdb/node-api` peer) |
@@ -28,6 +31,16 @@ and later uses renamed `NAME__2`, `NAME__3` as `lat read
 --recover-duplicate-headings` names them. `validate`/`fix` accept
 `{ warnings, fyi, checkFiles, encoding, dictVersion }`, and `validate` also takes
 `{ maxFindingsPerRule }` (see [Validate a delivery](../cookbook/validate-a-delivery.md#cap-a-large-report)).
+`diff` takes `{ maxRowsPerGroup }` to report at most that many row changes per
+group, with each group's counts still the true totals. `merge` takes `{ mode }`,
+the write mode `buildAgs4` takes: `"report"` (the default for `merge`) writes
+every value as merge left it, `"autofix"` also applies the safe repairs, and
+`"strict"` refuses a merged file with an error.
+
+When `merge` refuses, it throws `MergeConflictError`, and its `kind` says why:
+`"type_conflict"`, `"unit_conflict"`, `"missing_tran"`, `"key_collision"` or
+`"emit_error"`. Every kind is that one class with `exitCode` `6`, so a
+`catch` that tests `instanceof MergeConflictError` still catches all of them.
 
 ```js
 import { read, validate, buildAgs4 } from "laterite";

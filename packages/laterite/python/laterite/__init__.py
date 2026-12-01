@@ -35,6 +35,7 @@ from ._errors import (
     Ags4Error,
     BadDictError,
     MergeConflictError,
+    MergeConflictKind,
     NotAgs4Error,
     StaleCertError,
     UnsupportedEditionError,
@@ -73,6 +74,7 @@ __all__ = [
     "FixResult",
     "FixableRule",
     "MergeConflictError",
+    "MergeConflictKind",
     "MergeResult",
     "NotAgs4Error",
     "Report",
@@ -86,6 +88,7 @@ __all__ = [
     "build_ags4_unchecked",
     "dict_for",
     "diff",
+    "editions",
     "engine_fingerprint",
     "engine_version",
     "fix",
@@ -271,6 +274,8 @@ UMode = Literal["string", "numeric"]
 #: How [`build_ags4`][laterite.build_ags4] handles findings on the emitted bytes:
 #: `"autofix"` (default — apply safe fixes), `"report"` (emit unchanged + return
 #: findings), `"strict"` (raise on any violation). Matches the engine's `EmitMode`.
+#: [`merge`][laterite.merge] takes the same values as `mode=`, defaulting to
+#: `"report"`.
 #: Metadata synthesis is separate: `synthesise_metadata=` decides it in every mode.
 BuildMode = Literal["autofix", "report", "strict"]
 
@@ -864,6 +869,15 @@ class Ags4File:
         heading (raises ``KeyError`` if the group is not in the file). Pure metadata —
         no engine spin-up."""
         return list(self._g(code)["types"])
+
+    def sql_types(self, code: str) -> list[str]:
+        """The SQL type each heading of group ``code`` lands as in its table
+        (``"DOUBLE"``, ``"BIGINT"``, ``"TIMESTAMP"``, ``"TIME"``, ``"VARCHAR"``, …),
+        one entry per heading (raises ``KeyError`` if the group is not in the
+        file). Read from the TYPE and UNIT rows, so a ``DT`` column with a
+        time-of-day UNIT is ``"TIME"``. Pure metadata: no engine spin-up."""
+        self._g(code)  # the KeyError for a group not in the file
+        return self._p["_handle"].sql_types(code)
 
     def line_numbers(self, code: str) -> list[int]:
         """The source line number of each DATA row of group ``code`` — what validator
@@ -1779,13 +1793,14 @@ class Ags4File:
         encoding: str | None = None,
         dictionary: str | Path | builtins.bytes | None = None,
         dict_replace: bool = False,
+        max_rows_per_group: int | None = None,
     ) -> dict:
         """Compare this file (the **baseline**) against ``other`` (the **revision** —
         a path, AGS4 text, bytes, or another [`Ags4File`][laterite.Ags4File]); returns the
         [`diff`][laterite.diff] ``RevisionDelta`` dict. Rows are matched by the group's KEY
         headings, cells compared through the typed value. ``encoding`` defaults to the
-        one this handle was [`read`][laterite.read] with; ``dictionary`` and
-        ``dict_replace`` are [`diff`][laterite.diff]'s."""
+        one this handle was [`read`][laterite.read] with; ``dictionary``,
+        ``dict_replace`` and ``max_rows_per_group`` are [`diff`][laterite.diff]'s."""
         return diff(
             self,
             other,
@@ -1793,6 +1808,7 @@ class Ags4File:
             encoding=encoding if encoding is not None else self._encoding,
             dictionary=dictionary,
             dict_replace=dict_replace,
+            max_rows_per_group=max_rows_per_group,
         )
 
     def __repr__(self) -> str:
@@ -2933,6 +2949,14 @@ def dict_for(source: Any = None, *, text: str | None = None) -> tuple[str, str]:
     return _native.resolve_dict(p.get("tran_ags"), None)
 
 
+def editions() -> list[str]:
+    """The AGS4 dictionary editions this build bundles, oldest first (``"4.0.3"``
+    … ``"4.2"``): the values every ``dict_version=`` argument accepts. Read from
+    the bundled dictionary, the same list the Rust crate's ``ags4::editions()``,
+    Node's ``editions()`` and ``lat``'s ``--dict-version`` choices give."""
+    return list(_native.registry_editions())
+
+
 def list_rules() -> list[dict]:
     """The rule catalogue the engine enforces — one dict per AGS4 rule with
     ``rule`` (e.g. ``"10c"``), ``title``, ``checks`` (a plain-English summary),
@@ -4068,6 +4092,7 @@ def diff(
     encoding: str | None = None,
     dictionary: str | Path | builtins.bytes | None = None,
     dict_replace: bool = False,
+    max_rows_per_group: int | None = None,
 ) -> dict:
     """Compare two AGS4 documents and return their **revision diff**.
 
@@ -4109,14 +4134,26 @@ def diff(
         dict_replace: Treat ``dictionary`` as a full replacement — no bundled edition
             contributes (default ``False``). Cannot be combined with
             ``dict_version``.
+        max_rows_per_group: Report at most this many row changes in each group's
+            ``rows`` list. The group's ``added`` / ``removed`` / ``changed`` counts
+            and the ``total_*`` counts stay the true totals, so a group with tens
+            of thousands of changed rows can be summarised without building a
+            record for each. Defaults to ``None``, which reports every row.
 
     Returns:
         A ``RevisionDelta`` dict: ``groups`` (per-group row/heading deltas),
         ``groups_added`` / ``groups_removed``, and the ``total_added`` /
         ``total_removed`` / ``total_changed`` counts.
+
+    Raises:
+        ValueError: ``max_rows_per_group`` is negative.
     """
     import json
 
+    if max_rows_per_group is not None and max_rows_per_group < 0:
+        raise ValueError(
+            f"max_rows_per_group must be 0 or more, got {max_rows_per_group}"
+        )
     dict_path, dict_bytes = _split_dict(dictionary)
     r = _native.diff_files(
         _source_bytes(a),
@@ -4126,6 +4163,7 @@ def diff(
         dict_path=dict_path,
         dict_bytes=dict_bytes,
         dict_replace=dict_replace,
+        max_rows_per_group=max_rows_per_group,
     )
     return json.loads(raise_for(r)["delta_json"])
 
@@ -4221,6 +4259,7 @@ def merge(
     recode: Mapping[str, Mapping[str, str]] | None = None,
     dictionary: str | Path | builtins.bytes | None = None,
     dict_replace: bool = False,
+    mode: BuildMode = "report",
 ) -> MergeResult:
     """Reconcile two or more AGS4 deliveries of one project into a single file.
 
@@ -4241,7 +4280,8 @@ def merge(
     merged file repairs it and lists what it changed. ``merge`` changes a value
     only where you asked: the padding or rounding ``on_type_clash`` names, a
     ``recode`` or ``on_code_case`` rewrite, and the ``tran`` stamp, each
-    reported in ``warnings``.
+    reported in ``warnings``. Passing ``mode="autofix"`` also asks for the
+    validator's safe repairs, which are not reported there.
 
     Columns are reconciled per heading. When two files declare the same heading with
     **different TYPEs**, ``on_type_clash`` decides — and the default (``"error"``)
@@ -4388,22 +4428,34 @@ def merge(
         dict_replace: Treat ``dictionary`` as a full replacement — no bundled edition
             contributes (default ``False``). Cannot be combined with
             ``dict_version``.
+        mode: What the write that ends the merge does about findings on the
+            merged file, as in [`build_ags4`][laterite.build_ags4] but with
+            another default. ``"report"`` (default) writes every value as merge
+            left it. ``"autofix"`` also applies the validator's safe repairs,
+            and nothing in ``warnings`` or ``revisions`` lists what they
+            changed; [`fix`][laterite.fix] on the merged file does. ``"strict"``
+            refuses a merged file with an error-severity finding, writing
+            nothing.
 
     Returns:
         A [`MergeResult`][laterite.MergeResult]: the merged ``bytes`` and the
         ``warnings`` / ``revisions`` audit.
 
     Raises:
-        MergeConflictError: A heading was typed differently by two files and
+        MergeConflictError: Its ``kind`` names the refusal. ``"type_conflict"``:
+            a heading was typed differently by two files and
             ``on_type_clash="error"`` (the default) refused to settle it, or
-            ``"promote"``, ``"coerce"`` or ``"round"`` could not; two files
-            declared conflicting UNITs (fatal in every mode); no ``tran`` was given
-            and ``on_missing_tran="error"`` refused rather than warned; a code
-            rewrite (``recode`` or ``on_code_case="standard"``) would give two
-            rows the same KEY they did not share, so merging them would lose a
-            row; or the merged output failed to emit.
+            ``"promote"``, ``"coerce"`` or ``"round"`` could not.
+            ``"unit_conflict"``: two files declared conflicting UNITs (fatal in
+            every mode). ``"missing_tran"``: no ``tran`` was given and
+            ``on_missing_tran="error"`` refused rather than warned.
+            ``"key_collision"``: a code rewrite (``recode`` or
+            ``on_code_case="standard"``) would give two rows the same KEY they
+            did not share, so merging them would lose a row. ``"emit_error"``:
+            the merged output failed to emit, or ``mode="strict"`` refused it.
         BadDictError: ``on_code_case`` is not ``"keep"`` or ``"standard"`` (the
-            same refusal as an unknown ``on_type_clash``), a ``recode`` entry
+            same refusal as an unknown ``on_type_clash``), ``mode`` is not
+            ``"autofix"``, ``"report"`` or ``"strict"``, a ``recode`` entry
             names a heading no input types ``PA`` or a code no input uses, or
             ``dictionary`` cannot be read or is not a dictionary.
         ValueError: Fewer than two sources were given, ``dict_rows`` is not
@@ -4439,6 +4491,7 @@ def merge(
         dict_path=dict_path,
         dict_bytes=dict_bytes,
         dict_replace=dict_replace,
+        mode=mode,
     )
     r = raise_for(r)
     return MergeResult(

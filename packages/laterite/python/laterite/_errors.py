@@ -10,6 +10,20 @@ unsupported-edition, 5 bad-dict/bad-args).
 
 from __future__ import annotations
 
+from typing import Literal, cast
+
+#: Which refusal a [`MergeConflictError`][laterite.MergeConflictError] is, as
+#: its ``kind``: ``"type_conflict"`` (two files typed a heading differently and
+#: ``on_type_clash`` did not settle it), ``"unit_conflict"`` (two files gave a
+#: heading different UNITs, fatal in every mode), ``"missing_tran"`` (no
+#: ``tran`` and ``on_missing_tran="error"``), ``"key_collision"`` (a code
+#: rewrite would give two rows one KEY) or ``"emit_error"`` (the merged file
+#: could not be written, which includes ``mode="strict"`` refusing it). The
+#: same tokens the native layer reports, and Node's ``MergeConflictError.kind``.
+MergeConflictKind = Literal[
+    "type_conflict", "unit_conflict", "missing_tran", "key_collision", "emit_error"
+]
+
 
 class Ags4Error(Exception):
     """Base for every laterite error. Carries the validator exit code."""
@@ -105,9 +119,25 @@ class MergeConflictError(Ags4Error):
     fatal in every mode (no mode can absorb it — see below); or a requested ABBR
     code rewrite (``recode`` / ``on_code_case="standard"``) would give two rows the
     same KEY, so merging them would lose one; or the merged output failed the
-    emitter's own re-validation."""
+    emitter's own re-validation.
+
+    ``kind`` says which of these it was, as a
+    [`MergeConflictKind`][laterite.MergeConflictKind] token, so a caller can
+    route on it without matching the message. It is ``None`` only on an
+    instance built by hand. Every kind is this one class with exit code ``6``,
+    so ``except MergeConflictError`` catches them all."""
 
     exit_code = 6
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        exit_code: int | None = None,
+        kind: MergeConflictKind | None = None,
+    ) -> None:
+        super().__init__(message, exit_code=exit_code)
+        self.kind: MergeConflictKind | None = kind
 
 
 # error_kind (from the Rust layer) → exception. "not_found" maps to the
@@ -147,4 +177,9 @@ def raise_for(result: dict) -> dict:
     if kind in ("not_found", "io"):
         raise FileNotFoundError(msg)
     exc = _KIND_TO_EXC.get(kind, Ags4Error)
+    if exc is MergeConflictError:
+        # The token is the refusal's name; every one of them is this class.
+        raise MergeConflictError(
+            msg, exit_code=code, kind=cast("MergeConflictKind", kind)
+        )
     raise exc(msg, exit_code=code)
