@@ -386,7 +386,7 @@ export interface GroupMeta {
   types: Array<string>
   /**
    * The SQL/DuckDB column type each heading lands as ("DOUBLE", "BIGINT",
-   * "TIMESTAMP", "VARCHAR", …).
+   * "TIMESTAMP", "TIME", "VARCHAR", …).
    */
   sqlTypes: Array<string>
   /** 1-indexed source line of each DATA row (parallel to the group's rows). */
