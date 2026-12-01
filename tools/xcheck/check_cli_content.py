@@ -23,7 +23,7 @@ holding such a group it also reads what `read` prints for the groups beside it
 and the workbook `excel --recover-duplicate-headings` writes. It reads what
 `read --encoding`, `diff --json --max-rows-per-group` and `fix --only` /
 `--exclude` print, and the workbook `excel --groups` / `--encoding` writes
-(#1310), and what `validate`, `read`, `fix` and `certify` print with a file
+(#1310), what `fix --risky` prints for a month-first date column (#1342), and what `validate`, `read`, `fix` and `certify` print with a file
 piped to stdin as `-`, and each refusal of `-`. And it reads the
 line `excel` and `validate --out` / `--json-out` and `read --out` confirm what
 they wrote with, and the `merge --json` report under a custom `--dict`, the one
@@ -83,6 +83,9 @@ _NUMKEY_A, _NUMKEY_B = _NUMKEY + "a.ags", _NUMKEY + "b.ags"
 #: Two groups whose text cells hold cp1252 bytes that are not UTF-8: read only
 #: under `--encoding cp1252`, and refused without it (#1310).
 _CP1252 = "rust-packages/laterite-ags4-xcheck/cases/inputs/cp1252_cell.ags"
+#: A `DT` column under `yyyy-mm-dd` whose every value is month-first with a
+#: second number above 12: `fix --risky` rewrites it in one fix (#1342).
+_MONTH_FIRST = "rust-packages/laterite-ags4-xcheck/cases/inputs/month_first_dates.ags"
 
 
 # --- extractors --------------------------------------------------------------
@@ -595,6 +598,18 @@ CHECKS: list[tuple[str, str, list[str]]] = [
         "printed",
         ["fix", "rule8_dp_wrong_precision.ags", "--exclude", "8", "--json"],
     ),
+    # A month-first date column, read so only by a risky fix (#1342): the
+    # human facts, and the JSON whose label names the month-first reading.
+    (
+        "fix.month_first_risky",
+        "fix",
+        ["fix", "month_first_dates.ags", "--fix-out", "o.ags", "--risky"],
+    ),
+    (
+        "fix.month_first_risky_json",
+        "printed",
+        ["fix", "month_first_dates.ags", "--fix-out", "o.ags", "--risky", "--json"],
+    ),
     # A label outside the fixable set, one item of a list; and a near miss,
     # so the suggestion is there to compare.
     ("refusal.fix_only_unknown", "refusal", ["fix", _CLEAN, "--only", "8,9"]),
@@ -698,6 +713,8 @@ TEMPDIR_FIXTURES = {
     "excel.encoding": [_CP1252],
     "fix.only": [_DIRTY],
     "fix.exclude_json": [_DIRTY],
+    "fix.month_first_risky": [_MONTH_FIRST],
+    "fix.month_first_risky_json": [_MONTH_FIRST],
     "refusal.fix_recode_left_out": [_CLEAN],
     "refusal.fix_unit_left_out": [_CLEAN],
     # The stdin checks that write, or would if a launcher let them through.
@@ -765,6 +782,7 @@ def main() -> None:
         f"heading, and the line `excel`, `--out` and `--json-out` confirm a "
         f"write with, the flags #1310 added (`read --encoding`, `excel --groups` "
         f"/ `--encoding`, `fix --only` / `--exclude`, `diff --max-rows-per-group`), "
+        f"`fix --risky` on a month-first date column, "
         f"{len(STDIN_FIXTURES)} check(s) piped a file to stdin as `-`, "
         f"across {len(present)} leg(s); "
         "other machine forms, what the four transport verbs say on success "

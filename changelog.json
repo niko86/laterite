@@ -330,6 +330,9 @@
       },
       {
         "text": "**A code rewrite that would join two rows on a number KEY is refused.** The ABBR code rewrite `merge` and `fix` make on request (`recode`, `on_code_case=\"standard\"`) must not give two rows the same KEY, and checked that by comparing the KEY as text. `merge` matches a number KEY by its value, so two samples that differed only in `u` and `U` and in `1.5` and `1.50` under `2DP` passed the check and were merged into one row, with nothing said. `fix` wrote both rows with one KEY, because its Rule 8 repair in the same pass writes `1.5` as `1.50`. The check now compares a number KEY by its value, by the rule `merge` matches with. `merge` refuses with `MergeConflictError`, `kind` `\"key_collision\"` (exit `6` from `lat merge`), and `fix` leaves that set of codes as written and reports it in `skipped`. On every surface (#1332)."
+      },
+      {
+        "text": "**`fix` repairs a date column written month-first, with the risky fixes.** A `DT` column whose UNIT declares another format, such as `yyyy-mm-dd`, and whose values were all written month-first (`02/18/2009`, `03/25/2009`) got nothing from `fix` at either tier, and its note called the values not readable as a date. With `risky=True` (`--risky`, `risky: true`) one fix now rewrites the column into the declared format, reading each value month-first, when every value's second number is above 12, so none could be day-first. A column that looks month-first but holds even one value that could be day-first, such as `03/05/2009`, is left as written at both tiers. Plain `fix` changes nothing, and Rule 8's errors are unchanged. With FYIs on, the column's note says it looks month-first, and whether a risky fix can read it so. On every surface (#1342)."
       }
     ],
     "security": []

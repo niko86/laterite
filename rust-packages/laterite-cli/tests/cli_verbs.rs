@@ -1354,6 +1354,47 @@ fn fix_on_date_mismatch_picks_which_side_of_a_date_column_moves() {
 }
 
 #[test]
+fn fix_risky_reads_a_month_first_column_and_plain_fix_leaves_it() {
+    // #1342: every second number is above 12, so no value can be day-first.
+    // The file the content gate runs every launcher on.
+    let src = case_input("month_first_dates.ags");
+    let text = std::fs::read_to_string(&src).unwrap();
+    let dir = scratch();
+    let run = |extra: &[&str], name: &str| {
+        let out = dir.join(name);
+        let mut args = vec![
+            "fix",
+            src.to_str().unwrap(),
+            "--fix-out",
+            out.to_str().unwrap(),
+            "--json",
+        ];
+        args.extend(extra);
+        let o = lat(&args);
+        let v: Value = serde_json::from_str(&stdout(&o)).unwrap();
+        (v, std::fs::read_to_string(&out).unwrap_or_default())
+    };
+
+    let (v, plain) = run(&[], "plain.ags");
+    assert_eq!(v["applied"], serde_json::json!([]), "{v}");
+    assert_eq!(plain, text);
+
+    let (v, risky) = run(&["--risky"], "risky.ags");
+    assert_eq!(v["applied"][0]["kind"], "canonicalize_datetime", "{v}");
+    assert_eq!(
+        v["applied"][0]["label"],
+        "Rewrite the 2 dates in LOCA.LOCA_STAR from mm/dd/yyyy to yyyy-mm-dd, reading each \
+         month-first (Rule 8)",
+        "{v}"
+    );
+    assert_eq!(
+        risky,
+        text.replace("02/18/2009", "2009-02-18")
+            .replace("03/25/2009", "2009-03-25")
+    );
+}
+
+#[test]
 fn merge_dict_rows_prune_drops_the_restating_rows() {
     // Both deliveries restate a standard heading in DICT and declare one the
     // merged file never carries — the #1011 shape. `keep` (the default) writes

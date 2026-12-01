@@ -1045,13 +1045,17 @@ O-N below is an internal decision or behavioural note, not for external circulat
   8)` per `DT` column with at least one value that fails Rule 8, on the
   group's UNIT row, never one per value and none on a column Rule 8 passes.
   The declared UNIT is the reference whatever format it names, and blanks
-  are not judged. Three variants. Every non-blank value shares one other
+  are not judged. Four variants. Every non-blank value shares one other
   form and each reads with certainty (a day above 12, a day equal to its
   month, a year-first form, or a spelled month): the note says a fix
   rewrites the values, and that the UNIT can be changed instead. Every
   value shares one other form but day and month cannot be told apart in at
   least one of them: the note says so, counts them, and says a plain fix
-  leaves the column. Anything else (some values follow the UNIT, the odd
+  leaves the column. Every value reads month-first in one form and at
+  least one has a second number above 12, so it cannot be day-first
+  (#1342): the note says the column looks month-first, and says whether a
+  risky fix can read it so or how many values could still be day-first.
+  Anything else (some values follow the UNIT, the odd
   ones differ among themselves, or one is no real date): the note counts
   the odd values by form and leaves them for review. A column whose UNIT
   is empty ([[O-31]]), carries a timezone, or names no full date is out of
@@ -1067,7 +1071,12 @@ O-N below is an internal decision or behavioural note, not for external circulat
   with certainty and risky (reading each day-first) when any does not. A
   column that is not uniform gets nothing safe; with the risky fixes on,
   each odd value that reads as a date is converted on its own. One value
-  is never used as evidence for another. A value that is no real date is
+  is never used as evidence for another, with one narrow exception
+  (#1342): a column whose every value is month-first with a second number
+  above 12 is rewritten by one risky fix, reading each month-first, and a
+  column that looks month-first but holds even one value that could be
+  day-first is left whole at both tiers. No value is read month-first on
+  its own, and no UNIT is offered to declare month-first values. A value that is no real date is
   never changed, and a rewrite that would lose something (a time under a
   date-only UNIT) is not offered. `on_date_mismatch="unit"` settles a
   uniform column the other way, as a risky fix: the UNIT cell is rewritten

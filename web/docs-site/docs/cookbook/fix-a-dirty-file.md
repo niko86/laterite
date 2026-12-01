@@ -84,12 +84,16 @@ reference, whatever format it names, and blank cells are ignored.
 | --- | --- | --- |
 | Every value shares one other form, and each reads one way only | One fix rewrites all the values into the declared format | Same |
 | Every value shares one other form, but day and month cannot be told apart | Nothing | Rewrites the values, reading each day-first |
+| Every value is month-first, such as `02/18/2009`, and each second number is above 12 | Nothing | Rewrites the values, reading each month-first |
+| The values look month-first, but one could be day-first, such as `03/05/2009` | Nothing | Nothing |
 | Only some values are off | Nothing | Converts each readable odd value on its own |
 | A value that is no real date, such as `2009-18-02` | Nothing | Nothing |
 
 A value reads one way only when its day is above 12, its day equals its month,
 it is written year first, or its month is spelled out. One value is never used
-to settle another. A rewrite that would lose something, such as a time under a
+to settle another. A month-first column is the one exception: when every second
+number is above 12, no value can be read day-first, so the column as a whole
+reads month-first. A rewrite that would lose something, such as a time under a
 date-only UNIT, is not offered.
 
 ```python

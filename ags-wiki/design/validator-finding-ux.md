@@ -433,6 +433,11 @@ reading the per-column Rule 8 note uses ([[O-62]]), and offers:
 - **one fix for the whole column**, all or nothing, when every non-blank value
   shares one other form: `safe` when each value reads with certainty, `risky`
   (reading each day-first) when any does not;
+- **one `risky` fix for a month-first column**, reading each value
+  month-first, when every value's second number is above 12 so none could be
+  day-first; a column that looks month-first with even one value that could
+  be day-first gets nothing at either tier (#1342). No value is read
+  month-first on its own;
 - **one `risky` fix per readable odd value** for any other column, and nothing
   safe. One value is never used as evidence for another;
 - **nothing** for a value that is no real date, or where the rewrite would lose
