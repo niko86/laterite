@@ -76,7 +76,14 @@ pub fn run(args: &ExcelArgs) -> ! {
         // The codec's words for this point at "recovery mode"; the flag has a
         // name here, and so does the repair.
         Err(CliError::DuplicateHeading { group, heading }) => {
-            eprintln!("error: {}", repeated_heading_refusal(&group, &heading));
+            eprintln!(
+                "error: {}",
+                if args.recover_duplicate_headings {
+                    suffix_taken_refusal(&group, &heading)
+                } else {
+                    repeated_heading_refusal(&group, &heading)
+                }
+            );
             exit(6);
         }
         Err(e) => {
@@ -95,6 +102,19 @@ fn repeated_heading_refusal(group: &str, heading: &str) -> String {
          cannot be written as a worksheet: two columns would share one name. `lat \
          fix --risky` renames the repeat, and --recover-duplicate-headings writes \
          the workbook with the repeat suffixed __2."
+    )
+}
+
+/// Why a file is refused although the recovery flag was given: the name the
+/// flag gives a repeat is a heading of the group already, so `heading` is that
+/// suffixed name. The sentence above would offer the flag already in use, so
+/// this one offers only the repair. Held equal across the launchers as it is.
+fn suffix_taken_refusal(group: &str, heading: &str) -> String {
+    format!(
+        "group '{group}' cannot be written as a worksheet even with \
+         --recover-duplicate-headings: the name that flag gives a repeated \
+         heading, '{heading}', is already a heading of the group (AGS4 Rule 7). \
+         `lat fix --risky` renames the repeat."
     )
 }
 

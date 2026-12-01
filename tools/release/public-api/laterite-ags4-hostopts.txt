@@ -42,4 +42,5 @@ pub fn laterite_ags4_hostopts::edition(core::option::Option<&str>) -> core::resu
 pub fn laterite_ags4_hostopts::edition_or_fallback(core::option::Option<&str>) -> core::result::Result<laterite_ags4_reference::dict::dict_data::DictVersion, laterite_ags4_hostopts::OptError>
 pub fn laterite_ags4_hostopts::staged_write(&std::path::Path, &[u8]) -> core::result::Result<(), laterite_ags4_hostopts::OptError>
 pub fn laterite_ags4_hostopts::staged_write_io(&std::path::Path, &[u8]) -> core::io::error::Result<()>
+pub fn laterite_ags4_hostopts::unknown_encoding(&str, &str) -> laterite_ags4_hostopts::OptError
 pub fn laterite_ags4_hostopts::write_mode(core::option::Option<&str>) -> core::result::Result<laterite_ags4_emit::emit::EmitMode, laterite_ags4_hostopts::OptError>

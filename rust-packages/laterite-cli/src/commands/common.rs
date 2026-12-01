@@ -37,16 +37,11 @@ pub fn apply_dict_args(mut opts: CheckOptions, d: &DictArgs) -> CheckOptions {
         if let Some(enc) = resolve_encoding(label) {
             opts.encoding = enc;
         } else {
-            // Name the labels AGS4 files actually turn up in, then say what the
-            // real rule is. The accepted set is every WHATWG label (via
-            // `Encoding::for_label`) plus the leaf's extra aliases, which is far
-            // too long to list and would rot the moment it was written down.
-            eprintln!(
-                "error: --encoding {label:?} not recognised \
-                 (common: utf-8 / cp1252 / latin1 / iso-8859-1 / latin-9; \
-                 any WHATWG encoding label is accepted)"
-            );
-            exit(5);
+            // The sentence is `hostopts`', so the wheel's and the Node `lat`
+            // print the same one (#1296).
+            let e = laterite_ags4_hostopts::unknown_encoding("--encoding", label);
+            eprintln!("error: {e}");
+            exit(e.code);
         }
     }
     if let Some(p) = d.dict.as_ref() {

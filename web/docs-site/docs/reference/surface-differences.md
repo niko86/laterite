@@ -32,7 +32,8 @@ arguments.
 
 A refused flag *value* is not on this list. A value that is not a number, is out
 of range, is not one of the modes a flag takes, or is missing or empty gets the
-same message from every launcher.
+same message from every launcher. So does a flag given twice, and so do two
+flags that cannot be used together, such as `--json` with `--ndjson`.
 
 ### Two mistakes in one command line
 

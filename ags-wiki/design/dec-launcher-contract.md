@@ -156,8 +156,8 @@ behind the flag's name on every launcher. The two refusals left unconverged are
 accepted, and are written down for readers in
 `web/docs-site/docs/reference/surface-differences.md`, with one this change
 exposed: a command line with two mistakes reports whichever its parser meets
-first, so the three can name different ones. Not examined: a flag given twice,
-which clap refuses and the other two resolve to the last.
+first, so the three can name different ones. Not examined then: a flag given
+twice, which clap refuses and the other two resolved to the last (see below).
 
 **A group that repeats a heading is refused by name, in one sentence (#1296).**
 `lat read` and `lat excel` on a file holding such a group failed whole, with the
@@ -171,6 +171,36 @@ That sentence names what a shell has (`lat fix --risky`,
 `fix(risky=True)`, so it is written out in each launcher and the content gate
 holds the three equal. `lat excel` takes the recovery flag its refusal names;
 the gate compares the workbook the three write with it, part by part.
+
+**A flag given twice, a refused pair, and the leftovers (#1296).** Every flag
+`lat` has is single-use to clap: none appends or counts. The wheel's `lat` and
+the Node `lat` kept the last and ran the verb, so `--out a --out b` wrote `b`
+with the file's own exit code. Both now refuse it, exit 5, in clap's text. The
+same for the pairs clap declares as unusable together (`--json` / `--ndjson`,
+the two warning dials, `read`'s `--json` / `--csv`, `fix`'s two destinations,
+`excel`'s two directions): one of them was three sentences, and three ran the
+verb on a launcher or two. Under both refusals clap prints a `Usage:` line, and
+there it is content: the verb's general form under a repeated flag, the command
+line read back less one of the pair under a conflict. So each launcher builds
+it from its own flag table, and the gate compares it. `--quiet` ahead of a
+written verb belongs to the root command, so once there and once after the verb
+is not a repeat; the Node `lat` counts the two apart as clap does, and the
+wheel's still refuses any flag ahead of a written verb (unconverged).
+
+Closed in the same change, each with a gate check: an unknown `--encoding`
+label is one sentence, written once in `laterite-ags4-hostopts`
+(`unknown_encoding`) and asked for by all three; a `--dict` that cannot be read
+names the flag on the Node `lat` as on the other two (the Node binding now
+spells that knob as the Python binding does); the wheel's `lat read` exits 6
+for any file the codec refuses, not only a repeated heading; `lat excel`
+prints the converter's sheet and row counts and its warnings on all three;
+`validate --out` confirms with one line on stdout and `--json-out` and `read
+--out` with one note on stderr; and a refusal under
+`--recover-duplicate-headings` (the suffixed name is already a heading) no
+longer ends by offering that flag. Left as it was: what `pack`, `unpack`, `lock`
+and `unlock` say on success. The binary's line carries the time the run took,
+so the three cannot print one line, and the gate says on every run that it does
+not read them.
 
 ## Related
 

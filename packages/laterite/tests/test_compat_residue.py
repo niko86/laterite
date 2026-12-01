@@ -516,6 +516,26 @@ def test_excel_to_ags4_reraises_non_xlsx() -> None:
         AGS4.excel_to_AGS4(str(d / "garbage.xlsx"), str(d / "out.ags"))
 
 
+@pytest.mark.parametrize(
+    ("convert", "missing", "out"),
+    [
+        ("AGS4_to_excel", "missing.ags", "out.xlsx"),
+        ("excel_to_AGS4", "missing.xlsx", "out.ags"),
+    ],
+)
+def test_excel_conversion_of_a_missing_input_is_file_not_found(
+    convert: str, missing: str, out: str
+) -> None:
+    # The exception type python-ags4 raises for the same call (observed on
+    # 1.2.0), so a script's `except FileNotFoundError` keeps working. This
+    # raised the converter's RuntimeError (#1296).
+    d = Path(tempfile.mkdtemp())
+    with pytest.raises(FileNotFoundError) as e:
+        getattr(AGS4, convert)(str(d / missing), str(d / out))
+    assert e.value.filename == str(d / missing)
+    assert not (d / out).exists()
+
+
 # --- remaining odds and ends ------------------------------------------------
 
 

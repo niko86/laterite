@@ -146,7 +146,7 @@ def test_the_uvx_cli_rejects_a_typod_label(
     f = tmp_path / "ambig.ags"
     f.write_bytes(_AMBIGUOUS)
     assert _cli.main(["validate", str(f), "--encoding", "cp1252x"]) == 5
-    assert "unknown encoding" in capsys.readouterr().err
+    assert '--encoding "cp1252x" not recognised' in capsys.readouterr().err
 
 
 def test_the_uvx_cli_honours_a_valid_label(

@@ -172,6 +172,13 @@ export interface AppliedFix {
 export declare function canonicalType(agsType: string): string | null
 
 /**
+ * What the Node `lat` says to an `--encoding` label, or `null` for one it
+ * takes: the sentence the Rust binary prints, from the one place it is
+ * written (`hostopts`), asked of the same resolver as the function above.
+ */
+export declare function cliEncodingRefusal(label: string): string | null
+
+/**
  * The `--on-code-case` values merge accepts, in declaration order —
  * `["keep", "standard"]` (#1010). Generated from `CodeCaseMode::ALL`, as
  * `rowOrderModes` is, so the launcher's check and the census read one set.

@@ -24,6 +24,7 @@ import { StaleCertError } from "./errors";
 import { FixResult } from "./fix-result";
 import {
   ags4BytesToXlsx,
+  cliEncodingRefusal,
   editions as nativeEditions,
   engineFingerprint,
   fallbackEdition,
@@ -82,6 +83,13 @@ interface Spec {
    *  that reads one path where clap requires two takes a command line the other two
    *  reject, and no amount of flag-name agreement would show it. */
   positionals?: readonly string[];
+  /** The pairs of `flags` clap refuses together on this verb: its
+   *  `conflicts_with` and its two-flag `ArgGroup`s in `cli.rs`. */
+  conflicts?: readonly (readonly [string, string])[];
+  /** The verb's operands as clap writes them in a usage line, where that is not
+   *  just `positionals` in capitals: a flag the verb requires, an optional
+   *  operand in square brackets, an operand that repeats. */
+  operands?: readonly string[];
 }
 
 /** A flag's closed value set, where it has one. Keyed by flag long-name (without
@@ -146,6 +154,12 @@ const SPECS: Record<string, Spec> = {
       "out",
     ],
     positionals: ["<file>"],
+    // The two severity dials contradict each other: one hides the warning
+    // tier, the other makes it fatal (#321).
+    conflicts: [
+      ["json", "ndjson"],
+      ["no-warnings", "warnings-as-errors"],
+    ],
   },
   read: {
     run: (p, json) => runRead(p, json),
@@ -158,6 +172,8 @@ const SPECS: Record<string, Spec> = {
     ],
     valued: ["out"],
     positionals: ["<file>", "<group>"],
+    conflicts: [["json", "csv"]],
+    operands: ["<FILE>", "[GROUP]"],
   },
   fix: {
     run: (p, json) => runFix(p, json),
@@ -181,6 +197,7 @@ const SPECS: Record<string, Spec> = {
       "recode",
     ],
     positionals: ["<file>"],
+    conflicts: [["in-place", "fix-out"]],
   },
   diff: {
     run: (p, json) => runDiff(p, json),
@@ -228,6 +245,7 @@ const SPECS: Record<string, Spec> = {
       "tran-status",
     ],
     positionals: ["<files>"],
+    operands: ["--out <PATH>", "<FILES>", "<FILES>..."],
   },
   certify: {
     run: (p) => runCertify(p),
@@ -272,6 +290,7 @@ const SPECS: Record<string, Spec> = {
       "recover-duplicate-headings",
     ],
     positionals: ["<input>", "<output>"],
+    conflicts: [["export", "import"]],
   },
 };
 const SUBCOMMANDS = new Set(Object.keys(SPECS));
@@ -306,9 +325,12 @@ const VALUE_NAMES: Record<string, string> = {
   "tran-status": "STATUS",
 };
 
-/** A flag as clap names it in an error: `--level <LEVEL>`. */
+/** A flag as clap names it in an error: `--level <LEVEL>`, or `--json` for one
+ *  that takes no value. */
 const shown = (name: string): string =>
-  `--${name} <${VALUE_NAMES[name] ?? name.toUpperCase().replace(/-/g, "_")}>`;
+  ANY_VALUED.has(name)
+    ? `--${name} <${VALUE_NAMES[name] ?? name.toUpperCase().replace(/-/g, "_")}>`
+    : `--${name}`;
 
 /** Every valued flag across every verb.
  *
@@ -410,11 +432,19 @@ export function census(): unknown {
 interface Parsed {
   positionals: string[];
   flags: Record<string, string | boolean>;
+  /** Every flag as written, in order and with its repeats: `flags` keeps only
+   *  the last of a flag given twice, and neither that nor the order the usage
+   *  line under a refused pair lists them in can be read back off it. */
+  given: string[];
+  /** How many of `given` were written before the first operand. */
+  lead: number;
 }
 
 function parseArgs(argv: string[], valued: Set<string>): Parsed {
   const positionals: string[] = [];
   const flags: Record<string, string | boolean> = {};
+  const given: string[] = [];
+  let lead = 0;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === undefined) continue;
@@ -426,10 +456,12 @@ function parseArgs(argv: string[], valued: Set<string>): Parsed {
       const eq = a.indexOf("=");
       if (eq >= 0) {
         flags[a.slice(2, eq)] = a.slice(eq + 1);
+        given.push(a.slice(2, eq));
         continue;
       }
       const key = a.slice(2);
       const next = argv[i + 1];
+      given.push(key);
       if (valued.has(key) && next !== undefined && !next.startsWith("--")) {
         flags[key] = next;
         i++;
@@ -437,10 +469,11 @@ function parseArgs(argv: string[], valued: Set<string>): Parsed {
         flags[key] = true;
       }
     } else {
+      if (positionals.length === 0) lead = given.length;
       positionals.push(a);
     }
   }
-  return { positionals, flags };
+  return { positionals, flags, given, lead };
 }
 
 /** Which verb is this argv running? Decided BEFORE the real parse, because the
@@ -492,10 +525,58 @@ function fail(msg: string, code: number): never {
 /** Refuse the command line in the Rust binary's words, exit 5.
  *
  *  The three launchers agreed these cases are exit 5 and each said so in its own
- *  parser's voice (#1288). clap is the reference, so its line and its closing tip
- *  are written out here. */
-function usageError(firstLine: string): never {
-  fail(`${firstLine}\n\nFor more information, try '--help'.`, 5);
+ *  parser's voice (#1288). clap is the reference, so its line, the usage line it
+ *  prints under some refusals and its closing tip are written out here. */
+function usageError(firstLine: string, usage?: string): never {
+  const under = usage === undefined ? "" : `\n\nUsage: ${usage}`;
+  fail(`${firstLine}${under}\n\nFor more information, try '--help'.`, 5);
+}
+
+/** A verb's operands as clap writes them in a usage line. An optional one is in
+ *  angle brackets once `positionals` holds it, as under a refused pair of flags. */
+function operands(spec: Spec, positionals?: string[]): string[] {
+  const written =
+    spec.operands ?? (spec.positionals ?? []).map((n) => n.toUpperCase());
+  return written.map((o, i) =>
+    positionals?.[i] === undefined ? o : o.replace(/^\[(.*)\]$/, "<$1>"),
+  );
+}
+
+/** Refuse a flag given a second time, as clap does (#1296).
+ *
+ *  `parseArgs` keeps the last and says nothing, so `--out a.json --out b.json`
+ *  wrote `b.json` and a script could not tell. Every flag `lat` has is
+ *  single-use on the binary; none appends or counts. */
+function rejectRepeatedFlags(given: string[], usage: string): void {
+  const seen = new Set<string>();
+  for (const name of given) {
+    if (seen.has(name))
+      usageError(
+        `the argument '${shown(name)}' cannot be used multiple times`,
+        usage,
+      );
+    seen.add(name);
+  }
+}
+
+/** Refuse two flags clap will not take together, in clap's words (#1296).
+ *
+ *  The first flag written that has its partner on the line is the one named,
+ *  and the usage line under it is the command line as written, less the
+ *  partner: both as on the binary. Each pair had its own check and its own
+ *  sentence, or none: `read --json --csv` printed JSON, `fix --in-place
+ *  --fix-out` overwrote the source, and `excel --export --import` exported. */
+function rejectConflicts(p: Parsed, verb: string, spec: Spec): void {
+  for (const name of p.given) {
+    const pair = (spec.conflicts ?? []).find((c) => c.includes(name));
+    const other = pair?.find((n) => n !== name && p.given.includes(n));
+    if (other === undefined) continue;
+    const kept = p.given.filter((n) => n !== other).map(shown);
+    usageError(
+      `the argument '${shown(name)}' cannot be used with '${shown(other)}'`,
+      ["lat", verb, ...kept, ...operands(spec, p.positionals)].join(" "),
+    );
+  }
 }
 
 /** A value flag given no value is refused, as clap refuses it.
@@ -604,6 +685,12 @@ function rejectRefusedValues(p: Parsed): void {
       }
     }
   }
+  // After every other value, as the binary orders it, and before anything is
+  // opened. The sentence is the one the binary prints; each verb used to pass
+  // on the binding's shorter one.
+  const label = str(p.flags["encoding"]);
+  const why = label === undefined ? null : cliEncodingRefusal(label);
+  if (why !== null) fail(why, 5);
 }
 
 const note = (msg: string): void => void process.stderr.write(`${msg}\n`);
@@ -652,11 +739,11 @@ function exitCodeFor(e: unknown): number {
   return 6;
 }
 
-// Write to `--out <path>` (returning a note) or stdout.
+// Write to `--out <path>` (with the note the other two launchers print) or stdout.
 function emit(body: string, out: string | undefined): void {
   if (out) {
     writeFileSync(out, body);
-    note(`written to ${out}`);
+    note(`note: written to ${out}`);
   } else {
     process.stdout.write(body);
   }
@@ -709,6 +796,17 @@ function runRead(p: Parsed, json: boolean): number {
     return 0;
   }
   const repeated = raw.refused[group];
+  if (repeated !== undefined && p.flags["recover-duplicate-headings"])
+    // The flag is in use and the name it gives the repeat is taken, so the
+    // sentence below would offer what the caller already did.
+    fail(
+      `group '${group}' cannot be read as a table even with ` +
+        "--recover-duplicate-headings: the name that flag gives a repeated " +
+        `heading, '${repeated}', is already a heading of the group (AGS4 ` +
+        "Rule 7). `lat fix --risky` renames the repeat; the other groups in " +
+        "this file read as usual.",
+      6,
+    );
   if (repeated !== undefined)
     fail(
       `group '${group}' repeats the heading '${repeated}' (AGS4 Rule 7), so ` +
@@ -835,11 +933,6 @@ function runValidate(p: Parsed, json: boolean, ndjson: boolean): number {
   const file = p.positionals[0];
   if (!file) fail("validate needs a file", 5);
   if (!existsSync(file)) fail(`${file}: not found`, 3);
-  // The two dials contradict each other — one hides the warning tier, the other
-  // makes it fatal — so refuse rather than silently pick a winner. `lat`'s clap
-  // spells this `conflicts_with`; argparse's is `add_mutually_exclusive_group`.
-  if (p.flags["no-warnings"] && p.flags["warnings-as-errors"])
-    fail("--no-warnings and --warnings-as-errors cannot be used together", 5);
   const opts: ValidateOptions = {
     warnings: !p.flags["no-warnings"],
     fyi: !!p.flags["show-fyi"],
@@ -872,13 +965,24 @@ function runValidate(p: Parsed, json: boolean, ndjson: boolean): number {
   }
   const out = str(p.flags["out"]);
   const jsonOut = str(p.flags["json-out"]);
-  if (jsonOut) writeFileSync(jsonOut, report.toJson());
+  if (jsonOut) {
+    writeFileSync(jsonOut, report.toJson());
+    note(`note: JSON written to ${jsonOut}`);
+  }
+  // `--out`: the active format goes to the file, and the one line the other
+  // two launchers confirm it with goes to stdout. It is the total, as theirs
+  // is, whatever `--max-findings-per-rule` kept.
+  const put = (body: string): void => {
+    if (!out) return void process.stdout.write(body);
+    writeFileSync(out, body);
+    process.stdout.write(`wrote ${report.count} finding(s) to ${out}\n`);
+  };
   if (json) {
     // The report's `toJson()` omits the trailing newline the Rust binary prints;
     // add it so `lat validate --json` is byte-identical across surfaces.
-    emit(`${report.toJson()}\n`, out);
+    put(`${report.toJson()}\n`);
   } else if (ndjson) {
-    emit(report.toNdjson(), out);
+    put(report.toNdjson());
   } else {
     const head = `${file} — ${report.dictVersion} (${report.resolution})`;
     // What the report SHOWS is a question about findings, not about the verdict
@@ -909,7 +1013,7 @@ function runValidate(p: Parsed, json: boolean, ndjson: boolean): number {
     }
     for (const [rule, t] of Object.entries(report.truncated))
       lines.push(`  truncated: ${rule} — ${t.shown} of ${t.total} shown`);
-    emit(`${lines.join("\n")}\n`, out);
+    put(`${lines.join("\n")}\n`);
   }
   return report.exitCode;
 }
@@ -1356,11 +1460,16 @@ function runTransport(verb: string, p: Parsed): number {
 
 // ---- excel -----------------------------------------------------------
 /** The first group of the file that repeats a heading, with the heading, or
- *  `undefined` where no group does or the file does not read. Asked only once
- *  an export has failed, so a file that exports is read once. */
-function firstRepeatedHeading(file: string): [string, string] | undefined {
+ *  `undefined` where no group does or the file does not read. Under `recover`
+ *  it is the first group the recovery flag cannot read either, with the
+ *  suffixed name that is taken. Asked only once an export has failed, so a
+ *  file that exports is read once. */
+function firstRepeatedHeading(
+  file: string,
+  recover: boolean,
+): [string, string] | undefined {
   try {
-    const raw = JSON.parse(readGroupsRaw(file)) as {
+    const raw = JSON.parse(readGroupsRaw(file, recover)) as {
       refused: Record<string, string>;
     };
     return Object.entries(raw.refused)[0];
@@ -1383,21 +1492,32 @@ function runExcel(p: Parsed): number {
       `can't infer direction from output ${output} — pass --export (→ .xlsx) or --import (→ .ags)`,
       5,
     );
+  const recover = Boolean(p.flags["recover-duplicate-headings"]);
+  let done: { sheetsWritten: number; rowsWritten: number; warnings: string[] };
   try {
-    if (exp && p.flags["recover-duplicate-headings"])
+    if (exp && recover) {
       // The library's `toExcel` has no recovery option; the engine's bytes
       // door does, and is what the binary's flag reaches.
-      writeFileSync(
-        output,
-        ags4BytesToXlsx(readFileSync(input), undefined, true).bytes,
-      );
-    else if (exp) toExcel(input, output);
+      const book = ags4BytesToXlsx(readFileSync(input), undefined, true);
+      writeFileSync(output, book.bytes);
+      done = book;
+    } else if (exp) done = toExcel(input, output);
     else
-      fromExcel(input, output, {
+      done = fromExcel(input, output, {
         formatNumericColumns: !p.flags["no-format-numeric"],
       });
   } catch (e) {
-    const refused = exp ? firstRepeatedHeading(input) : undefined;
+    const refused = exp ? firstRepeatedHeading(input, recover) : undefined;
+    if (refused !== undefined && recover)
+      // The flag is in use and the name it gives the repeat is taken, so the
+      // sentence below would offer what the caller already did.
+      fail(
+        `group '${refused[0]}' cannot be written as a worksheet even with ` +
+          "--recover-duplicate-headings: the name that flag gives a repeated " +
+          `heading, '${refused[1]}', is already a heading of the group (AGS4 ` +
+          "Rule 7). `lat fix --risky` renames the repeat.",
+        6,
+      );
     if (refused !== undefined)
       // The library says this in its own words and points at its own
       // `fix({ risky: true })`; a shell is owed the flags, as the binary gives.
@@ -1411,7 +1531,13 @@ function runExcel(p: Parsed): number {
       );
     fail((e as Error).message, 6);
   }
-  note(`${exp ? "exported" : "imported"} ${input} → ${output}`);
+  // The converter's own counts and warnings, as the binary prints them: a
+  // column the import dropped is named here and nowhere else.
+  note(
+    `${exp ? "exported" : "imported"} ${input} → ${output} ` +
+      `(${done.sheetsWritten} sheet(s), ${done.rowsWritten} row(s))`,
+  );
+  for (const w of done.warnings) note(`  warning: ${w}`);
   return 0;
 }
 
@@ -1523,14 +1649,25 @@ export function main(argv: string[] = process.argv.slice(2)): number {
   const p = parseArgs(argv, new Set(spec.valued ?? []));
   // Drop the verb itself from the positionals when it was written out explicitly;
   // a bare `lat <file>` never put one there.
-  if (p.positionals[0] === verb) p.positionals.shift();
+  let ahead: string[] = [];
+  if (p.positionals[0] === verb) {
+    p.positionals.shift();
+    // Flags ahead of a written verb are the root command's to clap, counted
+    // apart from the verb's: `lat --quiet validate f --quiet` is each once.
+    ahead = p.given.splice(0, p.lead);
+  }
 
   const json = !!p.flags["json"];
   const ndjson = !!p.flags["ndjson"];
-  if (json && ndjson) fail("--json and --ndjson are mutually exclusive", 5);
   rejectUnknownFlags(p, verb, spec);
   rejectMissingValues(p, spec);
+  rejectRepeatedFlags(ahead, "lat [OPTIONS] <COMMAND>");
+  rejectRepeatedFlags(
+    p.given,
+    ["lat", verb, "[OPTIONS]", ...operands(spec)].join(" "),
+  );
   rejectRefusedValues(p);
+  rejectConflicts(p, verb, spec);
 
   if (p.positionals.length === 0 && verb === "validate" && argv.length === 0) {
     fail("a subcommand or input file is required", 5);

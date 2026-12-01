@@ -19,7 +19,7 @@ mod report;
 
 use std::path::{Path, PathBuf};
 
-use laterite_ags4_core::ags4_codec::{ReadOptions, read_ags4_bytes_with};
+use laterite_ags4_core::ags4_codec::{ReadOptions, read_ags4_bytes_partial, read_ags4_bytes_with};
 use laterite_ags4_emit::{EmitMode, EmitOpts, GroupInput, TranStamp, emit_ags4};
 use laterite_ags4_reference::dict::DictVersion;
 use laterite_ags4_validator::parse::parse_bytes;
@@ -260,6 +260,10 @@ impl Read {
     /// Combined with [`Read::index`] it becomes a *slice*: the named sections are
     /// parsed straight out of their byte ranges and the rest of the file is never
     /// looked at. [`Document::sliced`] reports which of the two happened.
+    ///
+    /// A group that repeats a heading (AGS4 Rule 7) is refused only when it is
+    /// one of the groups named: left out, it does not stop the read of the
+    /// others.
     #[must_use]
     pub fn only<I, S>(mut self, codes: I) -> Read
     where
@@ -385,7 +389,25 @@ impl Read {
             }
         }
 
-        read_ags4_bytes_with(&bytes, opts)
+        let parsed = if self.only.is_empty() {
+            read_ags4_bytes_with(&bytes, opts)
+        } else {
+            // Group by group: a HEADING row repeated in a group the caller did
+            // not name is no reason to withhold the ones it did. A file that
+            // repeats none comes back through `into_whole` as the whole read.
+            read_ags4_bytes_partial(&bytes, opts).and_then(|partial| {
+                let named = partial
+                    .refused()
+                    .find(|(code, _)| self.only.iter().any(|c| c == code))
+                    .and_then(|(code, _)| partial.refusal(code));
+                match named {
+                    Some(refusal) => Err(refusal),
+                    None if partial.refused().next().is_none() => partial.into_whole(),
+                    None => Ok(partial.sound().clone()),
+                }
+            })
+        };
+        parsed
             // `raw`, not `bytes`: a certificate minted from this handle must hash
             // what the file actually holds, not what we decoded it into. See
             // `Document::source_bytes`.

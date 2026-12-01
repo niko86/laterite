@@ -773,6 +773,71 @@ fn read_refuses_the_group_that_repeats_a_heading_and_says_what_reads_it() {
     assert_eq!(stdout(&o), "LOCA_ID,LOCA_ID__2,LOCA_FDEP\nBH01,BH02,1.00\n");
 }
 
+/// The repeated-heading file, with `LOCA_FDEP` renamed to the very name the
+/// recovery flag would give the second `LOCA_ID`.
+fn suffix_taken_file() -> PathBuf {
+    let path = scratch().join("taken.ags");
+    std::fs::write(&path, REPEATED_HEADING.replace("LOCA_FDEP", "LOCA_ID__2")).unwrap();
+    path
+}
+
+#[test]
+fn a_refusal_under_the_recovery_flag_does_not_offer_that_flag() {
+    // The flag cannot read this group, and the refusal used to end by offering
+    // it. Without the flag the sentence is the usual one.
+    let file = suffix_taken_file();
+    let o = lat([
+        "read",
+        file.to_str().unwrap(),
+        "LOCA",
+        "--recover-duplicate-headings",
+    ]);
+    assert_eq!(o.status.code(), Some(6), "stderr: {}", stderr(&o));
+    assert_eq!(
+        stderr(&o),
+        "error: group 'LOCA' cannot be read as a table even with \
+         --recover-duplicate-headings: the name that flag gives a repeated heading, \
+         'LOCA_ID__2', is already a heading of the group (AGS4 Rule 7). `lat fix \
+         --risky` renames the repeat; the other groups in this file read as usual.\n"
+    );
+    let o = lat(["read", file.to_str().unwrap(), "LOCA"]);
+    assert_eq!(o.status.code(), Some(6), "stderr: {}", stderr(&o));
+    assert!(
+        stderr(&o).contains("repeats the heading 'LOCA_ID' "),
+        "{}",
+        stderr(&o)
+    );
+
+    let xlsx = scratch().join("taken.xlsx");
+    let o = lat([
+        "excel",
+        file.to_str().unwrap(),
+        xlsx.to_str().unwrap(),
+        "--recover-duplicate-headings",
+    ]);
+    assert_eq!(o.status.code(), Some(6), "stderr: {}", stderr(&o));
+    assert_eq!(
+        stderr(&o),
+        "error: group 'LOCA' cannot be written as a worksheet even with \
+         --recover-duplicate-headings: the name that flag gives a repeated heading, \
+         'LOCA_ID__2', is already a heading of the group (AGS4 Rule 7). `lat fix \
+         --risky` renames the repeat.\n"
+    );
+    assert!(!xlsx.exists(), "a refused export wrote a workbook");
+
+    // What the refusal offers does make the group readable.
+    let fixed = scratch().join("taken.fixed.ags");
+    lat([
+        "fix",
+        file.to_str().unwrap(),
+        "--risky",
+        "--fix-out",
+        fixed.to_str().unwrap(),
+    ]);
+    let o = lat(["read", fixed.to_str().unwrap(), "LOCA", "--csv"]);
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+}
+
 // --- merge ------------------------------------------------------------------
 
 /// A base file and a revision of it: the revision changes PROJ P1's `PROJ_NAME`
@@ -1888,11 +1953,78 @@ fn encoding_flag_accepts_a_valid_label_and_rejects_an_unknown_one() {
         clean.to_str().unwrap(),
     ]);
     assert_eq!(bad.status.code(), Some(5), "stderr: {}", stderr(&bad));
-    assert!(
-        stderr(&bad).contains("not recognised"),
-        "the unknown label should be named: {}",
-        stderr(&bad)
+    // The whole line: the wheel's and the Node `lat` print it too (#1296).
+    assert_eq!(
+        stderr(&bad),
+        "error: --encoding \"no-such-encoding\" not recognised (common: utf-8 / cp1252 \
+         / latin1 / iso-8859-1 / latin-9; any WHATWG encoding label is accepted)\n"
     );
+}
+
+/// clap's text for a flag given twice and for two flags it will not take
+/// together. Nothing here words either, but the wheel's `lat` and the Node `lat`
+/// print these lines by hand (#1296), so a clap that words them differently, or
+/// a flag that becomes repeatable, has to show up where the reference is.
+#[test]
+fn a_repeated_flag_and_a_refused_pair_are_refused_in_claps_words() {
+    let clean = fixture("clean_minimal.ags");
+    let f = clean.to_str().unwrap();
+    let tip = "\n\nFor more information, try '--help'.\n";
+    for (args, first, usage) in [
+        (
+            vec!["validate", f, "--out", "a.json", "--out", "b.json"],
+            "the argument '--out <PATH>' cannot be used multiple times",
+            "lat validate [OPTIONS] <FILE>".to_string(),
+        ),
+        (
+            vec!["read", f, "--csv", "--csv"],
+            "the argument '--csv' cannot be used multiple times",
+            "lat read [OPTIONS] <FILE> [GROUP]".to_string(),
+        ),
+        (
+            vec!["merge", f, f, "--out", "m.ags", "--out=n.ags"],
+            "the argument '--out <PATH>' cannot be used multiple times",
+            "lat merge [OPTIONS] --out <PATH> <FILES> <FILES>...".to_string(),
+        ),
+        (
+            vec!["validate", f, "--quiet", "--ndjson", "--json"],
+            "the argument '--ndjson' cannot be used with '--json'",
+            "lat validate --quiet --ndjson <FILE>".to_string(),
+        ),
+        (
+            vec!["validate", f, "--warnings-as-errors", "--no-warnings"],
+            "the argument '--warnings-as-errors' cannot be used with '--no-warnings'",
+            "lat validate --warnings-as-errors <FILE>".to_string(),
+        ),
+        (
+            vec!["read", f, "PROJ", "--csv", "--json"],
+            "the argument '--csv' cannot be used with '--json'",
+            "lat read --csv <FILE> <GROUP>".to_string(),
+        ),
+        (
+            vec!["fix", f, "--fix-out", "o.ags", "--in-place", "--risky"],
+            "the argument '--fix-out <PATH>' cannot be used with '--in-place'",
+            "lat fix --fix-out <PATH> --risky <FILE>".to_string(),
+        ),
+        (
+            vec!["excel", f, "o.dat", "--export", "--import"],
+            "the argument '--export' cannot be used with '--import'",
+            "lat excel --export <INPUT> <OUTPUT>".to_string(),
+        ),
+    ] {
+        let o = lat(&args);
+        assert_eq!(o.status.code(), Some(5), "{args:?}: {}", stderr(&o));
+        assert!(stdout(&o).is_empty(), "{args:?}: {}", stdout(&o));
+        assert_eq!(
+            stderr(&o),
+            format!("error: {first}\n\nUsage: {usage}{tip}"),
+            "{args:?}"
+        );
+    }
+    // `--quiet` ahead of a written verb is the root command's, so once there
+    // and once after the verb is not a repeat.
+    let o = lat(["--quiet", "validate", f, "--quiet"]);
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
 }
 
 // --- excel (AGS4 <-> XLSX round-trip) ---------------------------------------

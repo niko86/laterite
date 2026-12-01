@@ -16,14 +16,17 @@ is REPORTED on every run — never silently skipped — and `--require-legs all`
 
 Scope — printed on every run, because a filter nobody can see is a blind spot
 with a green tick on it: this gate reads the human forms of `validate`,
-`diff` and `fix`, the line a launcher refuses a flag value, a missing input
-or a group that repeats a heading with, and the line it notes an unused
-`--index` with. For a file holding such a group it also reads what `read`
-prints for the groups beside it and the workbook `excel
---recover-duplicate-headings` writes. Other machine forms
-(`--json`/`--ndjson`/`--csv`) are the byte-exact tier, held by `emit_cli.py` +
-`xcheck`; the other verbs' human facts have no recorded divergence and no
-extractor yet.
+`diff` and `fix`, the line a launcher refuses a flag value, a repeated flag,
+a pair of flags, a missing input, a row it cannot read or a group that repeats
+a heading with, and the line it notes an unused `--index` with. For a file
+holding such a group it also reads what `read` prints for the groups beside it
+and the workbook `excel --recover-duplicate-headings` writes. And it reads the
+line `excel` and `validate --out` / `--json-out` and `read --out` confirm what
+they wrote with. Other machine forms (`--json`/`--ndjson`/`--csv`) are the
+byte-exact tier, held by `emit_cli.py` + `xcheck`. Not read: what `pack`,
+`unpack`, `lock` and `unlock` say on success (the binary's line carries the
+time it took, which no two runs share), and the other verbs' human facts,
+which have no recorded divergence and no extractor yet.
 
     python tools/xcheck/check_cli_content.py [--repo-root <dir>] [--require-legs all|present]
 """
@@ -57,6 +60,11 @@ _DIFF_B = "rust-packages/laterite-ags4-xcheck/cases/inputs/diff_rev_facts.ags"
 #: A sound group either side of one whose HEADING row names a heading twice:
 #: the group `read` refuses, beside the ones it must still print (#1296).
 _REPEAT = "rust-packages/laterite-ags4-xcheck/cases/inputs/repeated_heading.ags"
+#: The same file with its third LOCA heading renamed `LOCA_ID__2`: the name the
+#: recovery flag would give the repeat, so the flag cannot read the group either.
+_TAKEN = "rust-packages/laterite-ags4-xcheck/cases/inputs/suffix_taken.ags"
+#: A DATA row with one field more than its HEADING row.
+_EXCESS = "rust-packages/laterite-ags4-validator/tests/fixtures/rule4_field_count.ags"
 
 
 # --- extractors --------------------------------------------------------------
@@ -206,7 +214,10 @@ def refusal_facts(stderr: str) -> dict:
     prints them: the closed set a mode flag takes, and the near miss it
     suggests. A value outside the set gets the same first line with or without
     them, so the line alone would agree over a launcher that dropped either
-    (#1296). The rest (clap's closing `--help` tip, a usage block) is layout.
+    (#1296). So is clap's `Usage:` line: under a flag given twice it is the
+    verb's general form, and under a pair of flags that cannot be used together
+    it is the command line read back, less one of the pair. The rest (clap's
+    closing `--help` tip, argparse's lower-case usage block) is layout.
     """
     lines = [ln.strip() for ln in stderr.splitlines()]
 
@@ -217,7 +228,15 @@ def refusal_facts(stderr: str) -> dict:
         "line": first("error: ", "note: "),
         "possible": first("[possible values: "),
         "similar": first("tip: "),
+        "usage": first("Usage: "),
     }
+
+
+def noted_facts(stderr: str) -> dict:
+    """What a launcher said on stderr, whole: the line a verb confirms what it
+    wrote with, and any warning under it. Compared whole because that line is
+    one format on every launcher. An empty stderr is no fact."""
+    return {"stderr": stderr or None}
 
 
 def printed_facts(stdout: str) -> dict:
@@ -245,7 +264,7 @@ def workbook_facts(xlsx: bytes | None) -> dict:
 
 
 #: Families read off stderr rather than stdout.
-STDERR_FAMILIES = frozenset({"refusal"})
+STDERR_FAMILIES = frozenset({"refusal", "noted"})
 #: Families read off the file a launcher wrote, by the name the check gives it.
 #: One reader for every launcher: the file is the same format from each.
 FILE_FAMILIES = {"workbook": "out.xlsx"}
@@ -279,6 +298,11 @@ _EXTRACTORS = {
         "cli-uvx": printed_facts,
         "cli-npx": printed_facts,
     },
+    "noted": {
+        "cli-native": noted_facts,
+        "cli-uvx": noted_facts,
+        "cli-npx": noted_facts,
+    },
 }
 
 #: Facts a launcher's output must actually CARRY, per family. Guards the gate's
@@ -292,6 +316,7 @@ REQUIRED_FACTS = {
     "fix": ("applied", "kinds", "dest", "residual"),
     "refusal": ("line",),
     "printed": ("stdout",),
+    "noted": ("stderr",),
     "workbook": ("parts",),
 }
 
@@ -363,6 +388,95 @@ CHECKS: list[tuple[str, str, list[str]]] = [
     # A missing input is "not found", exit 3, in both directions.
     ("refusal.excel_missing_ags", "refusal", ["excel", "no-such.ags", "never.xlsx"]),
     ("refusal.excel_missing_xlsx", "refusal", ["excel", "no-such.xlsx", "never.ags"]),
+    # A flag given twice was the last one's value on two launchers, and the verb
+    # ran. A flag that takes a value, one that takes none, and the verb whose
+    # usage line carries a required flag and a repeating operand.
+    (
+        "refusal.flag_twice",
+        "refusal",
+        ["validate", _CLEAN, "--out", "never.txt", "--out", "never-2.txt"],
+    ),
+    ("refusal.flag_twice_no_value", "refusal", ["read", _CLEAN, "--csv", "--csv"]),
+    (
+        "refusal.flag_twice_merge",
+        "refusal",
+        ["merge", _CLEAN, _CLEAN, "--out", "never.ags", "--out=never-2.ags"],
+    ),
+    # Every pair clap declares as unusable together, each among other flags so
+    # the usage line has something to read back. The two that would write if a
+    # launcher let the pair through run in a temp dir, on a copy.
+    (
+        "refusal.conflict_json_ndjson",
+        "refusal",
+        ["validate", _CLEAN, "--quiet", "--ndjson", "--json"],
+    ),
+    (
+        "refusal.conflict_warning_dials",
+        "refusal",
+        ["validate", _CLEAN, "--no-warnings", "--warnings-as-errors", "--json"],
+    ),
+    (
+        "refusal.conflict_read_json_csv",
+        "refusal",
+        ["read", _CLEAN, "PROJ", "--csv", "--json"],
+    ),
+    (
+        "refusal.conflict_fix_destination",
+        "refusal",
+        ["fix", "clean_minimal.ags", "--fix-out", "o.ags", "--in-place", "--risky"],
+    ),
+    (
+        "refusal.conflict_excel_direction",
+        "refusal",
+        ["excel", "clean_minimal.ags", "out.dat", "--export", "--import"],
+    ),
+    # Exit 5 on all three already, in two sets of words each.
+    (
+        "refusal.encoding_unknown",
+        "refusal",
+        ["validate", _CLEAN, "--encoding", "cp1252x"],
+    ),
+    (
+        "refusal.dict_unreadable",
+        "refusal",
+        ["validate", _CLEAN, "--dict", "no-such-dict.ags"],
+    ),
+    # A row with more fields than headings is the codec's refusal, exit 6, for
+    # the listing as for the group. The wheel said 4.
+    ("refusal.read_excess_fields", "refusal", ["read", _EXCESS]),
+    ("refusal.read_excess_fields_group", "refusal", ["read", _EXCESS, "PROJ"]),
+    # Under the recovery flag the refusal must not offer the recovery flag.
+    (
+        "refusal.read_suffix_taken",
+        "refusal",
+        ["read", _TAKEN, "LOCA", "--recover-duplicate-headings"],
+    ),
+    (
+        "refusal.excel_suffix_taken",
+        "refusal",
+        ["excel", _TAKEN, "never.xlsx", "--recover-duplicate-headings"],
+    ),
+    # What a verb says once it has written: the counts `excel` wrote, and the
+    # line `--out` / `--json-out` confirm with. Relative paths, so the line names
+    # the same file on each launcher. `--quiet`, so the binary's progress line is
+    # not in what is compared.
+    ("excel.export_line", "noted", ["excel", "clean_minimal.ags", "out.xlsx"]),
+    (
+        "excel.export_line_recovered",
+        "noted",
+        ["excel", "repeated_heading.ags", "out.xlsx", "--recover-duplicate-headings"],
+    ),
+    (
+        "validate.out_line",
+        "printed",
+        ["validate", "rule8_dp_wrong_precision.ags", "--out", "o.txt", "--quiet"],
+    ),
+    (
+        "validate.json_out_note",
+        "noted",
+        ["validate", "clean_minimal.ags", "--json-out", "o.json", "--quiet"],
+    ),
+    ("read.out_note", "noted", ["read", "clean_minimal.ags", "--out", "o.txt"]),
 ]
 
 #: Fixtures a check needs copied beside it when it runs in a temp dir (the ops
@@ -370,6 +484,13 @@ CHECKS: list[tuple[str, str, list[str]]] = [
 TEMPDIR_FIXTURES = {
     "fix.result_line": [_DIRTY],
     "excel.recover_duplicate_headings": [_REPEAT],
+    "refusal.conflict_fix_destination": [_CLEAN],
+    "refusal.conflict_excel_direction": [_CLEAN],
+    "excel.export_line": [_CLEAN],
+    "excel.export_line_recovered": [_REPEAT],
+    "validate.out_line": [_DIRTY],
+    "validate.json_out_note": [_CLEAN],
+    "read.out_note": [_CLEAN],
 }
 
 
@@ -390,10 +511,12 @@ def main() -> None:
         print(f"leg {name}: UNAVAILABLE (executable not built) — not compared")
     print(
         f"scope: human `validate` + `diff` + `fix` facts, the refusal / "
-        f"`--index` note line, and `read` / `excel` on a file with a repeated "
-        f"heading, across {len(present)} leg(s); "
-        "other machine forms and the other verbs' human output are NOT examined "
-        "here (the byte tier is emit_cli.py + xcheck's)"
+        f"`--index` note line, `read` / `excel` on a file with a repeated "
+        f"heading, and the line `excel`, `--out` and `--json-out` confirm a "
+        f"write with, across {len(present)} leg(s); "
+        "other machine forms, what the four transport verbs say on success "
+        "(the binary's line carries a timing) and the other verbs' human output "
+        "are NOT examined here (the byte tier is emit_cli.py + xcheck's)"
     )
 
     failures = 0

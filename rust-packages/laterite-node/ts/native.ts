@@ -22,6 +22,7 @@ export {
   dateMismatchModes,
   fallbackEdition,
   resolveEncodingLabel,
+  cliEncodingRefusal,
   registryDictionaryJson,
   registryAbbreviationsJson,
   registryAncestorChain,
