@@ -209,7 +209,11 @@ back as JS rows/cols, not Arrow. (The legacy `duckdb` package has a
 built-in Arrow API but **segfaults** on current Node + ships high-severity
 vulns.) So each group's born-typed arrow-js Table is ingested via a typed
 `CREATE TABLE` (from `meta.sqlTypes`) + the **Appender** — type-faithful
-(typed nulls, timestamps, booleans), zero-network, no temp files. `sql()`/
+(typed nulls, timestamps, times of day, booleans), zero-network, no temp files.
+`sqlTypes` is unit-aware, as Python's `sql_types` and the browser's are: a `DT`
+heading with a time-of-day UNIT is `TIME`, matching its Time64 column. Until
+#1327 Node asked the unit-blind `sql_type` and created it `TIMESTAMP`, so `sql()`
+returned each time of day as an instant near the epoch. `sql()`/
 `at()` return **plain JS row objects** by default (`getRowObjectsJS`), are
 **async** (Neo is promise-based), and lazy-import the optional peer (absent
 → a helpful install error). `table()` stays arrow-js columnar.

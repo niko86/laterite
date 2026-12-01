@@ -101,6 +101,64 @@ describe("the AGS type → DuckDB column mapping", () => {
   });
 });
 
+/** Python's `_TYPED` in `test_native_passthroughs.py`, row for row, so the two
+ *  surfaces are asked the same question. `LOCA_ETIM` is a `DT` whose UNIT is a
+ *  time of day; `LOCA_STAR` is a `DT` that is a date. */
+const TIME_OF_DAY =
+  '"GROUP","PROJ"\r\n' +
+  '"HEADING","PROJ_ID"\r\n' +
+  '"UNIT",""\r\n' +
+  '"TYPE","ID"\r\n' +
+  '"DATA","P1"\r\n' +
+  '"GROUP","LOCA"\r\n' +
+  '"HEADING","LOCA_ID","LOCA_GL","LOCA_NUM","LOCA_STAR","LOCA_ETIM","LOCA_CKD"\r\n' +
+  '"UNIT","","m","","yyyy-mm-dd","hh:mm",""\r\n' +
+  '"TYPE","ID","2DP","0DP","DT","DT","YN"\r\n' +
+  '"DATA","BH1","1.00","3","2024-01-02","10:30","Y"\r\n';
+
+describe("a DT column whose UNIT is a time of day (#1327)", () => {
+  it("is TIME in sqlTypes, as Python's sql_types has it", () => {
+    using ags = read(undefined, { text: TIME_OF_DAY });
+    // The list Python's `test_sql_types_name_each_headings_column_type`
+    // asserts for the same file.
+    expect(ags.sqlTypes("LOCA")).toEqual([
+      "VARCHAR",
+      "DOUBLE",
+      "BIGINT",
+      "TIMESTAMP",
+      "TIME",
+      "BOOLEAN",
+    ]);
+  });
+
+  it("is the type the table is built with", async () => {
+    using ags = read(undefined, { text: TIME_OF_DAY });
+    const described = await ags.sql("DESCRIBE LOCA");
+    const byName = new Map(
+      described.map((r) => [r.column_name, r.column_type] as const),
+    );
+    expect(ags.headings("LOCA").map((h) => byName.get(h))).toEqual(
+      ags.sqlTypes("LOCA"),
+    );
+  });
+
+  it("returns the time as written, not an instant", async () => {
+    // Python's `f.sql(...)` on this file gives LOCA_ETIM as `time` 10:30:00
+    // and LOCA_STAR as `timestamp` 2024-01-02 00:00:00. Typed TIMESTAMP, the
+    // time of day became a date-time near the epoch instead.
+    using ags = read(undefined, { text: TIME_OF_DAY });
+    const [row] = (await ags.sql(
+      `SELECT CAST(LOCA_ETIM AS VARCHAR) AS etim, LOCA_ETIM AS raw,
+              LOCA_STAR AS star
+       FROM LOCA`,
+    )) as [{ etim: unknown; raw: unknown; star: unknown }];
+    expect(row.etim).toBe("10:30:00");
+    // `getRowObjectsJS` hands a TIME back as microseconds since midnight.
+    expect(row.raw).toBe(37_800_000_000n);
+    expect((row.star as Date).getTime()).toBe(Date.UTC(2024, 0, 2));
+  });
+});
+
 describe("arrow output", () => {
   it("returns a born-typed table whose schema matches the SQL types", async () => {
     using ags = read(undefined, { text: TYPED });

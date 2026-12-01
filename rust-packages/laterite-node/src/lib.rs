@@ -25,7 +25,7 @@ use laterite_ags4_validator::verdict::Verdict;
 // #168 Phase 3: text/bytes parse through the leaf directly; the FS entry
 // (`parse_file_with_encoding`) stays in the validator (it owns NotFound/Io).
 use laterite_ags4_parse::{ParsedFile, parse_bytes, parse_str};
-use laterite_ags4_types::sql_type;
+use laterite_ags4_types::sql_type_for_unit;
 use laterite_ags4_validator::parse::parse_file_with_encoding;
 use laterite_ags4_validator::{
     CheckOptions, CodeRewrite, DateMismatchMode, DictVersion, FixError, ValidatorError, WorldScope,
@@ -116,7 +116,7 @@ pub struct GroupMeta {
     /// AGS TYPE codes from the file's TYPE row (e.g. "2DP", "DT", "ID").
     pub types: Vec<String>,
     /// The SQL/DuckDB column type each heading lands as ("DOUBLE", "BIGINT",
-    /// "TIMESTAMP", "VARCHAR", …).
+    /// "TIMESTAMP", "TIME", "VARCHAR", …).
     pub sql_types: Vec<String>,
     /// 1-indexed source line of each DATA row (parallel to the group's rows).
     pub line_numbers: Vec<u32>,
@@ -257,12 +257,21 @@ impl Reading {
                     .unwrap_or_else(|| "X".to_string())
             })
             .collect();
+        let units: Vec<String> = (0..n)
+            .map(|i| group.units.get(i).cloned().unwrap_or_default())
+            .collect();
+        // Unit-aware, as the table's column is: a `DT` declared `hh:mm` is
+        // Time64 in the batch, and creating its DuckDB column TIMESTAMP turned
+        // each time of day into an instant near the epoch (#1327).
+        let sql_types = types
+            .iter()
+            .zip(&units)
+            .map(|(t, u)| sql_type_for_unit(t, u).to_string())
+            .collect();
         Some(GroupMeta {
             headings: self.headings_of(&code, group).to_vec(),
-            units: (0..n)
-                .map(|i| group.units.get(i).cloned().unwrap_or_default())
-                .collect(),
-            sql_types: types.iter().map(|t| sql_type(t).to_string()).collect(),
+            units,
+            sql_types,
             types,
             line_numbers: group.rows.iter().map(|r| r.line).collect(),
         })

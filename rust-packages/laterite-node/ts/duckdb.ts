@@ -58,6 +58,7 @@ interface DuckAppender {
   appendBigInt(v: bigint): void;
   appendBoolean(v: boolean): void;
   appendTimestamp(v: unknown): void;
+  appendTime(v: unknown): void;
   endRow(): void;
   flushSync(): void;
   closeSync(): void;
@@ -80,6 +81,7 @@ interface DuckInstance {
 interface DuckModule {
   DuckDBInstance: { create(path: string): Promise<DuckInstance> };
   timestampValue: (micros: bigint) => unknown;
+  timeValue: (micros: bigint) => unknown;
 }
 
 /** Quote a SQL identifier (group code / heading), doubling embedded quotes. */
@@ -132,6 +134,7 @@ function loadDuck(): Promise<DuckModule> {
 export class DuckEngine {
   readonly #con: DuckConnection;
   readonly #timestampValue: (micros: bigint) => unknown;
+  readonly #timeValue: (micros: bigint) => unknown;
   /** Group codes already loaded into the engine (CTAS'd once). */
   readonly registered = new Set<string>();
   // The `arrow` community extension is loaded lazily, once, on the first
@@ -141,16 +144,18 @@ export class DuckEngine {
   private constructor(
     con: DuckConnection,
     timestampValue: (m: bigint) => unknown,
+    timeValue: (m: bigint) => unknown,
   ) {
     this.#con = con;
     this.#timestampValue = timestampValue;
+    this.#timeValue = timeValue;
   }
 
   static async create(): Promise<DuckEngine> {
     const m = await loadDuck();
     const instance = await m.DuckDBInstance.create(":memory:");
     const con = (await instance.connect()) as DuckConnection;
-    return new DuckEngine(con, m.timestampValue);
+    return new DuckEngine(con, m.timestampValue, m.timeValue);
   }
 
   /** The raw `@duckdb/node-api` connection — the escape hatch for every engine
@@ -291,6 +296,11 @@ export class DuckEngine {
         break;
       case "TIMESTAMP":
         appender.appendTimestamp(this.#timestampValue(toMicros(value)));
+        break;
+      case "TIME":
+        // A time-of-day `DT` is Time64(µs): arrow-js yields µs since midnight
+        // as a bigint, which is what DuckDB's `timeValue` takes (#1327).
+        appender.appendTime(this.#timeValue(value as bigint));
         break;
       default: // VARCHAR + any unmapped type
         appender.appendVarchar(scalarString(value));
