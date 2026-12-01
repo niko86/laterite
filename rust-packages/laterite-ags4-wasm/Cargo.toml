@@ -172,7 +172,7 @@ laterite-ags4-excel = { path = "../laterite-ags4-excel", version = "0.16.0", fea
 # shared typed-column/record-batch builder both hosts emit through — is gated,
 # by ours, so the browser and the native PyCapsule path still cast
 # byte-identically wherever Arrow is in play.
-laterite-ags4-types = { path = "../laterite-ags4-types", version = "0.15.1" }
+laterite-ags4-types = { path = "../laterite-ags4-types", version = "0.16.0" }
 # Arrow IPC framing only. The typed columns are built by the shared emitter
 # in laterite-ags4-types (arrow_cols); here we just StreamWriter that batch into an
 # IPC stream for duckdb-wasm (the native side hands the same batch to

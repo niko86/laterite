@@ -115,9 +115,19 @@ fn parse_value<'py>(
     }
 }
 
+/// The value a `DT` cell `s` under UNIT `unit` holds once typed, in
+/// microseconds: since midnight under a time-of-day UNIT, else since the epoch.
+/// `None` where it types as null. `.at()` reads a requested date or time
+/// through this, the one reading of a `DT` cell (#1314).
+#[pyfunction]
+fn dt_micros_for_unit(s: &str, unit: &str) -> Option<i64> {
+    laterite_ags4_types::dt_micros_for_unit(s, unit)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(canonical_type, m)?)?;
     m.add_function(wrap_pyfunction!(display_hint, m)?)?;
     m.add_function(wrap_pyfunction!(parse_value, m)?)?;
+    m.add_function(wrap_pyfunction!(dt_micros_for_unit, m)?)?;
     Ok(())
 }

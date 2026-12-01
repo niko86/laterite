@@ -150,10 +150,10 @@ _NUMBER = re.compile(r"^ *[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)? 
 _WHOLE = re.compile(r"^ *[+-]?[0-9]+ *$")
 
 
-def _comparand(sql_type: str, value: object) -> tuple[str, Any] | None:
-    """How ``value`` is compared with a key column of engine type ``sql_type``:
-    what it is compared as, and the value in that form. ``None`` where it
-    cannot be compared, and so matches no row.
+def _comparand(sql_type: str, value: object, unit: str) -> tuple[str, Any] | None:
+    """How ``value`` is compared with a key column of engine type ``sql_type``
+    declaring ``unit``: what it is compared as, and the value in that form.
+    ``None`` where it cannot be compared, and so matches no row.
 
     This is the one statement of what a value matches, and laterite-node's
     ``comparand`` is the same statement for Node; one table of cases is run
@@ -167,10 +167,16 @@ def _comparand(sql_type: str, value: object) -> tuple[str, Any] | None:
       as one, as a number: ``"7"`` finds ``7``. ``7.5`` is no whole number, so
       no ``BIGINT`` cell.
     - A ``BOOLEAN`` column compares a boolean.
+    - A ``TIMESTAMP`` or ``TIME`` column (a ``DT`` heading) compares text read
+      as a cell of that column is (``dt_micros_for_unit``, the one reading of
+      a ``DT`` cell), as the microseconds the column holds:
+      ``"2024-01-02T00:00"`` finds a cell written ``2024-01-02``, and
+      ``"10:30:15"`` no cell written ``10:30``. Text that does not read as
+      one, or any other value, is no date or time.
     - Anything that is not text, a number or a boolean is compared with
       nothing.
-    - ``engine`` is a column type with no rule here (a date or time), left to
-      the engine's own comparison."""
+    - ``engine`` is a column type with no rule here, which no AGS4 column is
+      read as, left to the engine's own comparison."""
     if not isinstance(value, (str, int, float)):
         return None
     truth = isinstance(value, bool)
@@ -209,6 +215,11 @@ def _comparand(sql_type: str, value: object) -> tuple[str, Any] | None:
         return bigint(int(number)) if number.is_integer() else None
     if sql_type == "BOOLEAN":
         return ("boolean", value) if truth else None
+    if sql_type in ("TIMESTAMP", "TIME"):
+        micros = (
+            _native.dt_micros_for_unit(value, unit) if isinstance(value, str) else None
+        )
+        return None if micros is None else ("micros", micros)
     # No rule: the value goes to the engine as given, unless it is a whole
     # number wider than the engine can be given.
     if isinstance(value, int) and not truth and bigint(value) is None:
@@ -216,18 +227,18 @@ def _comparand(sql_type: str, value: object) -> tuple[str, Any] | None:
     return ("engine", value)
 
 
-def _at_test(key: str, sql_type: str, values: list) -> tuple[str, list]:
+def _at_test(key: str, sql_type: str, values: list, unit: str) -> tuple[str, list]:
     """The SQL test an ``.at()`` narrows column ``key`` (of engine type
-    ``sql_type``) to ``values`` with, and its parameters: ``_comparand`` for
-    each value, as the engine is to make it. A value with no comparand is left
-    out, and a list of none is ``FALSE``.
+    ``sql_type``, declaring ``unit``) to ``values`` with, and its parameters:
+    ``_comparand`` for each value, as the engine is to make it. A value with no
+    comparand is left out, and a list of none is ``FALSE``.
 
     The filter runs this over the rows, and the not-found check asks the
     engine the same test of one value at a time, so the two cannot disagree
     about what a value matches (#1267)."""
     by: dict[str, list] = {}
     for value in values:
-        compared = _comparand(sql_type, value)
+        compared = _comparand(sql_type, value, unit)
         if compared is not None:
             by.setdefault(compared[0], []).append(compared[1])
     tests: list[str] = []
@@ -241,6 +252,8 @@ def _at_test(key: str, sql_type: str, values: list) -> tuple[str, list]:
             tests.append(f'"{key}" IN ({marks("?")})')
         elif kind == "bigint":
             tests.append(f'"{key}" IN ({marks("CAST(? AS BIGINT)")})')
+        elif kind == "micros":
+            tests.append(f'epoch_us("{key}") IN ({marks("CAST(? AS BIGINT)")})')
         elif kind == "double" and sql_type == "DOUBLE":
             tests.append(f'"{key}" IN ({marks("CAST(? AS DOUBLE)")})')
         elif kind == "double":
@@ -2054,10 +2067,11 @@ class AgsQuery:
         # one value at a time. One with no comparand is not asked: it matches
         # nothing.
         sql_type = "VARCHAR" if text else self._columns(code)[column]
+        unit = self._unit(code, column)
         rest = [
             v
             for v in wanted
-            if id(v) not in matched and _comparand(sql_type, v) is not None
+            if id(v) not in matched and _comparand(sql_type, v, unit) is not None
         ]
         if rest:
             p = self._parent
@@ -2065,7 +2079,7 @@ class AgsQuery:
             asks: list[str] = []
             params: list = []
             for value in rest:
-                test, bound = _at_test(column, sql_type, [value])
+                test, bound = _at_test(column, sql_type, [value], unit)
                 asks.append(f'(SELECT coalesce(bool_or({test}), FALSE) FROM "{code}")')
                 params.extend(bound)
             (flags,) = (
@@ -2169,10 +2183,23 @@ class AgsQuery:
             if not values or key not in cols:
                 clauses.append("FALSE")  # an empty selection matches nothing
             else:
-                test, bound = _at_test(key, cols[key], values)
+                # A `.query()` base names no group: the key's own group
+                # declares its UNIT.
+                unit = self._unit(group if code is None else code, key)
+                test, bound = _at_test(key, cols[key], values, unit)
                 clauses.append(test)
                 params.extend(bound)
         return (" AND ".join(clauses) if clauses else "TRUE"), params
+
+    def _unit(self, code: str, column: str) -> str:
+        """The UNIT of ``column`` of ``code``, ``""`` for one that is no heading
+        (``_id``). A ``DT`` key's UNIT decides how an ``.at()`` value is read as
+        a date or time."""
+        p = self._parent
+        if code not in p:
+            return ""
+        # Not strict: a UNIT row short of its HEADING row reads as no UNIT.
+        return dict(zip(p.headings(code), p.units(code), strict=False)).get(column, "")
 
     def _columns(self, code: str) -> dict[str, str]:
         # The table's own columns, not the headings: `by="_id"` filters the

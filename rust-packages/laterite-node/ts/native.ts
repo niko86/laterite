@@ -40,6 +40,7 @@ export {
   canonicalType,
   displayHint,
   parseValue,
+  dtMicrosForUnit,
   transportPack,
   transportUnpack,
   transportLock,

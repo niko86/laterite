@@ -952,6 +952,25 @@ pub fn parse_datetime_for_unit(s: &str, unit: &str) -> Option<NaiveDateTime> {
     }
 }
 
+/// The value a `DT` cell `s` under UNIT `unit` holds once typed: microseconds
+/// since midnight under a time-of-day UNIT, else microseconds since the epoch
+/// (no zone). `None` is a cell that types as null.
+///
+/// This is the one reading of a `DT` cell. The typed column
+/// (`arrow_cols::build_column_for_unit`) is built from it, and a host matching
+/// a caller's text to such a column reads that text through it too, so the
+/// text matches exactly the cells written as the same date or time (#1314).
+#[must_use]
+pub fn dt_micros_for_unit(s: &str, unit: &str) -> Option<i64> {
+    use chrono::Timelike;
+    if is_time_of_day_unit(unit) {
+        return parse_time(s).map(|t| {
+            i64::from(t.num_seconds_from_midnight()) * 1_000_000 + i64::from(t.nanosecond() / 1_000)
+        });
+    }
+    parse_datetime_for_unit(s, unit).map(|dt| dt.and_utc().timestamp_micros())
+}
+
 /// Parse an AGS4 DATE cell into a `NaiveDate`, trying the same
 /// `DATE_FORMATS` `parse_value` uses. `None` when no format matches.
 /// The typed twin of `parse_value`'s Date arm — shared with laterite-py's
@@ -1620,6 +1639,32 @@ mod tests {
         }
         assert!(is_time_of_day_unit("hh:mm") && is_time_of_day_unit(" hh:mm:ss "));
         assert!(!is_time_of_day_unit("yyyy-mm-ddThh:mm") && !is_time_of_day_unit("h"));
+    }
+
+    #[test]
+    fn a_dt_cell_types_to_micros_by_its_unit() {
+        // 2024-01-02 00:00 UTC, and 10:30 after midnight, in microseconds.
+        let day = 1_704_153_600_000_000;
+        let half_ten = 37_800_000_000;
+        for (value, unit, want) in [
+            ("2024-01-02", "yyyy-mm-dd", Some(day)),
+            ("2024-01-02T00:00", "yyyy-mm-dd", Some(day)), // the same instant
+            ("2024-01-02T10:30", "yyyy-mm-ddThh:mm", Some(day + half_ten)),
+            ("2024-01", "yyyy-mm", Some(day - 86_400_000_000)),
+            ("2024-01-02", "yyyy-mm", None), // only under its own UNIT
+            ("10:30", "hh:mm", Some(half_ten)),
+            ("10:30:00", "hh:mm", Some(half_ten)),
+            ("10:30:00.000001", "hh:mm:ss.sss", Some(half_ten + 1)),
+            ("10:30", "yyyy-mm-dd", None), // a time is not a date
+            ("2024-01-02", "hh:mm", None), // nor a date a time
+            ("", "yyyy-mm-dd", None),
+        ] {
+            assert_eq!(
+                dt_micros_for_unit(value, unit),
+                want,
+                "{value:?} under {unit:?}"
+            );
+        }
     }
 
     #[test]

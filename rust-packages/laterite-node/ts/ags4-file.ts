@@ -1,6 +1,12 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { type Table, tableFromIPC } from "apache-arrow";
+import {
+  type Data,
+  DataType,
+  type Table,
+  type Timestamp,
+  tableFromIPC,
+} from "apache-arrow";
 import {
   columnSqlType,
   DuckEngine,
@@ -755,6 +761,14 @@ export class Ags4File {
     return columnSqlType(this.#meta(code), column);
   }
 
+  /** @internal — the UNIT of one column of `code`, `""` for a column that is
+   * no heading (`_id`). A `DT` key's UNIT decides how an `at()` value is read
+   * as a date or time. */
+  _unit(code: string, column: string): string {
+    const meta = this.#meta(code);
+    return meta.units[meta.headings.indexOf(column)] ?? "";
+  }
+
   /** @internal — the cells of one column of `code`, for `at()`'s not-found
    * check; none where the group has no such column (a keyless group's ids).
    *
@@ -769,7 +783,18 @@ export class Ags4File {
       : (this.#framesKeyless.get(code) ??
         this.#tables.get(code) ??
         this.#buildKeyless(code, false));
-    return table.getChild(column) ?? [];
+    const vector = table.getChild(column);
+    if (vector === null) return [];
+    // arrow-js reads a timestamp back as milliseconds in a JS number, which
+    // cannot hold every microsecond of a late enough date. The check compares
+    // the microseconds the engine holds, as a time of day already reads.
+    if (DataType.isTimestamp(vector.type))
+      return (vector.data as Data<Timestamp>[]).flatMap((chunk) =>
+        Array.from({ length: chunk.length }, (_, i) =>
+          chunk.getValid(i) ? chunk.values[i] : null,
+        ),
+      );
+    return vector;
   }
 
   /** The raw `@duckdb/node-api` connection — every engine feature — seeded with
@@ -819,7 +844,12 @@ export class Ags4File {
       if (values.length === 0 || !cols.has(key)) {
         clauses.push("FALSE"); // an empty selection matches nothing
       } else {
-        const test = keyTest(key, this._sqlType(code, key), values);
+        const test = keyTest(
+          key,
+          this._sqlType(code, key),
+          values,
+          this._unit(code, key),
+        );
         clauses.push(test.sql);
         params.push(...test.params);
       }

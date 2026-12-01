@@ -24,12 +24,12 @@ _TABLE = json.loads((Path(__file__).parent / "fixtures" / "at_cases.json").read_
 _VALUES = _TABLE["values"]
 
 
-def _keyed(ags_type: str, cells: list[str]) -> str:
+def _keyed(ags_type: str, cells: list[str], unit: str) -> str:
     return "\r\n".join(
         [
             '"GROUP","LOCA"',
             '"HEADING","LOCA_ID","LOCA_FDEP"',
-            '"UNIT","","m"',
+            f'"UNIT","{unit}","m"',
             f'"TYPE","{ags_type}","2DP"',
             *(f'"DATA","{cell}","{row}.00"' for row, cell in enumerate(cells)),
             "",
@@ -64,18 +64,21 @@ def _ask(h: lat.Ags4File, values: list) -> tuple[list[int], list[str]]:
 
 @pytest.mark.parametrize(("ags_type", "read_options", "case"), _runs())
 def test_at_answers_as_the_shared_table_says(ags_type, read_options, case):
-    h = lat.read(text=_keyed(ags_type, case["cells"]), **read_options)
+    h = lat.read(
+        text=_keyed(ags_type, case["cells"], case.get("unit", "")), **read_options
+    )
+    values = case.get("values", _VALUES)
     missing = []
-    for position, value in enumerate(_VALUES):
+    for position, value in enumerate(values):
         rows, warned = _ask(h, [value])
         # A value is reported not found exactly when it selects no row.
         assert bool(warned) == (not rows), repr(value)
         if warned:
             missing.append(position)
     assert missing == case["missing"]
-    rows, warned = _ask(h, _VALUES)
+    rows, warned = _ask(h, values)
     assert rows == case["rows"]
-    count = f": {len(missing)} of {len(_VALUES)} values matched no row"
+    count = f": {len(missing)} of {len(values)} values matched no row"
     assert [count in message for message in warned] == [True] * bool(missing)
 
 

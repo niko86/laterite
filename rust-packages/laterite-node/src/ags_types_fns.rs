@@ -33,6 +33,18 @@ pub fn parse_value(raw: Option<String>, ags_type: String) -> serde_json::Value {
     laterite_ags4_types::parse_value(raw.as_deref(), &ags_type)
 }
 
+/// The value a `DT` cell `s` under UNIT `unit` holds once typed, in
+/// microseconds: since midnight under a time-of-day UNIT, else since the epoch.
+/// `null` where it types as null. A `bigint`, as the engine's `BIGINT` is: a
+/// date late enough is more microseconds than a JS number holds exactly.
+/// `at()` reads a requested date or time through this, the one reading of a
+/// `DT` cell (#1314).
+#[napi]
+#[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
+pub fn dt_micros_for_unit(s: String, unit: String) -> Option<napi::bindgen_prelude::BigInt> {
+    laterite_ags4_types::dt_micros_for_unit(&s, &unit).map(napi::bindgen_prelude::BigInt::from)
+}
+
 // These `#[napi]` fns live in a private module, so in a `cargo test` build —
 // where the napi registration glue that references them isn't emitted — the
 // dead_code lint flags them. Exercising them here both clears that noise and
@@ -68,5 +80,15 @@ mod tests {
         // empty / None → null (permissive)
         assert!(parse_value(Some(String::new()), "2DP".to_string()).is_null());
         assert!(parse_value(None, "2DP".to_string()).is_null());
+    }
+
+    #[test]
+    fn dt_micros_for_unit_reads_as_the_typed_column() {
+        let micros = |s: &str, unit: &str| {
+            dt_micros_for_unit(s.to_string(), unit.to_string()).map(|b| b.get_i64().0)
+        };
+        assert_eq!(micros("10:30", "hh:mm"), Some(37_800_000_000));
+        assert_eq!(micros("1970-01-02", "yyyy-mm-dd"), Some(86_400_000_000));
+        assert!(micros("not a date", "yyyy-mm-dd").is_none());
     }
 }

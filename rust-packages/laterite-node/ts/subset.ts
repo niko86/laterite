@@ -3,6 +3,7 @@ import type { Ags4File } from "./ags4-file";
 import type { QueryOptions, Row } from "./duckdb";
 import { quoteId } from "./duckdb";
 import { Ags4Error } from "./errors";
+import { dtMicrosForUnit } from "./native";
 
 /** What an `at()` filter keys on: `undefined` (the default) is the group's
  * `{group}_ID` heading; `"_id"` is the synthetic row identity — the group's own
@@ -41,19 +42,21 @@ const NUMBER = /^ *[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)? *$/;
 const WHOLE = /^ *[+-]?[0-9]+ *$/;
 
 /** What one `at()` value is compared as against a key column, and so what a
- * cell must equal for the value to be found. `engine` is a column type this
- * module has no rule for (a date or time), left to the engine's own
- * comparison: there the check has only the cell as read to go on, and can
- * still disagree with what the engine selects. */
+ * cell must equal for the value to be found. `micros` is a date or time, as
+ * the microseconds the typed column holds. `engine` is a column type this
+ * module has no rule for, which no AGS4 column is read as, left to the
+ * engine's own comparison: there the check has only the cell as read to go
+ * on, and can still disagree with what the engine selects. */
 type Comparand =
   | { as: "text"; is: string }
   | { as: "double"; is: number }
   | { as: "bigint"; is: bigint }
   | { as: "boolean"; is: boolean }
+  | { as: "micros"; is: bigint }
   | { as: "engine"; is: string | number | bigint | boolean };
 
-/** How `value` is compared with a key column of `sqlType`, or `undefined`
- * where it cannot be: it then matches no row.
+/** How `value` is compared with a key column of `sqlType` declaring `unit`,
+ * or `undefined` where it cannot be: it then matches no row.
  *
  * This is the one statement of what a value matches. `at()` is synchronous
  * and the engine is not, so the not-found check cannot ask the engine what the
@@ -70,9 +73,18 @@ type Comparand =
  *   one, as a number: `"7"` finds `7`. `7.5` is no whole number, so no
  *   `BIGINT` cell.
  * - A `BOOLEAN` column compares a boolean.
+ * - A `TIMESTAMP` or `TIME` column (a `DT` heading) compares text read as a
+ *   cell of that column is (`dtMicrosForUnit`, the one reading of a `DT`
+ *   cell): `"2024-01-02T00:00"` finds a cell written `2024-01-02`, and
+ *   `"10:30:15"` no cell written `10:30`. Text that does not read as one, or
+ *   any other value, is no date or time.
  * - Anything that is not a string, number, bigint or boolean is no value the
  *   engine can be given at all. */
-function comparand(sqlType: string, value: unknown): Comparand | undefined {
+function comparand(
+  sqlType: string,
+  value: unknown,
+  unit: string,
+): Comparand | undefined {
   if (
     typeof value !== "string" &&
     typeof value !== "number" &&
@@ -108,25 +120,32 @@ function comparand(sqlType: string, value: unknown): Comparand | undefined {
       return typeof value === "boolean"
         ? { as: "boolean", is: value }
         : undefined;
+    case "TIMESTAMP":
+    case "TIME": {
+      const micros =
+        typeof value === "string" ? dtMicrosForUnit(value, unit) : null;
+      return micros === null ? undefined : { as: "micros", is: micros };
+    }
     default:
       return { as: "engine", is: value };
   }
 }
 
-/** The SQL test an `at()` narrows `key` (a column of `sqlType`) to `values`
- * with, and its parameters: {@link comparand} for each value, as the engine is
- * to make it. A value with no comparand is left out, and a list of none is
- * `FALSE`.
+/** The SQL test an `at()` narrows `key` (a column of `sqlType` declaring
+ * `unit`) to `values` with, and its parameters: {@link comparand} for each
+ * value, as the engine is to make it. A value with no comparand is left out,
+ * and a list of none is `FALSE`.
  * @internal */
 export function keyTest(
   key: string,
   sqlType: string,
   values: unknown[],
+  unit: string,
 ): { sql: string; params: unknown[] } {
   const column = quoteId(key);
   const by = new Map<Comparand["as"], Comparand["is"][]>();
   for (const value of values) {
-    const c = comparand(sqlType, value);
+    const c = comparand(sqlType, value, unit);
     if (c === undefined) continue;
     const same = by.get(c.as);
     if (same === undefined) by.set(c.as, [c.is]);
@@ -140,6 +159,8 @@ export function keyTest(
       tests.push(`${column} IN (${marks("?")})`);
     } else if (as === "bigint") {
       tests.push(`${column} IN (${marks("CAST(? AS BIGINT)")})`);
+    } else if (as === "micros") {
+      tests.push(`epoch_us(${column}) IN (${marks("CAST(? AS BIGINT)")})`);
     } else if (as === "double" && sqlType === "DOUBLE") {
       tests.push(`${column} IN (${marks("CAST(? AS DOUBLE)")})`);
     } else if (as === "double") {
@@ -159,7 +180,9 @@ export function keyTest(
     // refuses a whole number past 64 bits; its shortest text is read back as
     // the same double whatever the client would have made of it.
     params.push(
-      ...(as === "double" || as === "bigint" ? same.map(String) : same),
+      ...(as === "double" || as === "bigint" || as === "micros"
+        ? same.map(String)
+        : same),
     );
   }
   return {
@@ -210,11 +233,12 @@ function notFound(
   for (const [code, column] of sources) {
     if (open.size === 0) break;
     const sqlType = parent._sqlType(code, column);
+    const unit = parent._unit(code, column);
     // The values still open, under what a cell must equal to be one of them.
     const sought = new Map<Comparand["is"], unknown[]>();
     let numbers = false;
     for (const value of open) {
-      const c = comparand(sqlType, value);
+      const c = comparand(sqlType, value, unit);
       if (c === undefined) continue;
       numbers ||= c.as === "double";
       const same = sought.get(c.is);
