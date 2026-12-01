@@ -36,7 +36,13 @@ laterite-ags4-validator = { path = "../laterite-ags4-validator" }
 laterite-ags4-core = { path = "../laterite-ags4-core" }
 laterite-ags4-emit = { path = "../laterite-ags4-emit" }
 laterite-ags4-parse = { path = "../laterite-ags4-parse" }
-serde = { version = "1", features = ["derive"] }
+# The published facade, for the `rust-facade` leg alone (#1372). Not a lean
+# leaf: it adds the diff, merge and trust engines to this crate's build. A leg
+# that drove those engines directly would check the engines again, and the
+# facade's own error mapping, which is what this leg exists for, would go
+# unchecked.
+laterite = { path = "../laterite" }
+serde ={ version = "1", features = ["derive"] }
 serde_json = "1"
 
 # The AUTHORITY leg — emits one observation file (`rust-leaf.json`) by driving the
@@ -44,6 +50,12 @@ serde_json = "1"
 [[bin]]
 name = "emit-cases"
 path = "src/bin/emit_cases.rs"
+
+# The FACADE leg — emits `rust-facade.json` for the refusal cases by driving the
+# published `laterite` crate, whose `ErrorKind` tokens the other legs map onto.
+[[bin]]
+name = "emit-facade"
+path = "src/bin/emit_facade.rs"
 
 # The COMPARATOR — loads the case manifest + every leg's observation file, runs
 # N-way equality with leaf authority + the spec invariants; exits non-zero on any

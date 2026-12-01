@@ -69,7 +69,61 @@ OP_VERBS: dict[str, str] = {
     "merge_json": "merge",
     "pack_out": "pack",
     "unpack_roundtrip": "unpack",
+    "refuse_read": "read",
+    "refuse_validate": "validate",
+    "refuse_merge": "merge",
 }
+
+#: `lat`'s exit codes that are results, not refusals: 0 clean, 1 findings.
+_RESULT_CODES = (0, 1)
+
+#: The case's options as `lat` flags. A key with no flag here stops the run
+#: rather than being dropped, so a case cannot quietly test the default.
+_REFUSAL_FLAGS = {
+    "dict_version": "--dict-version",
+    "dictionary": "--dict",
+    "on_type_clash": "--on-type-clash",
+    "on_missing_tran": "--on-missing-tran",
+    "on_code_case": "--on-code-case",
+}
+
+
+def refusal(argv0: list[str], case: dict, repo_root: Path) -> dict:
+    """`lat read|validate|merge …` for a `refuse_*` case (#1372), as the shared
+    `{refused, kind, exit_code}`. `lat` has an exit code and nothing else, so
+    `kind` is always null and the comparator holds this leg to the code alone
+    (#1360's ruling). A result code (0 or 1) is not a refusal, and then there
+    is no code to compare either: a call that succeeded has none on any leg.
+
+    Run from the repo root with repo-relative inputs, so a path in a message
+    is the same on every launcher; the merged file goes to a temp dir."""
+    inp = case["input"]
+    flags: list[str] = []
+    for key, value in inp.get("opts", {}).items():
+        if key == "dict_replace":
+            if value:
+                flags.append("--dict-replace")
+            continue
+        if key not in _REFUSAL_FLAGS:
+            raise SystemExit(f"emit_cli: no `lat` flag for option {key!r}")
+        flags += [_REFUSAL_FLAGS[key], value]
+    verb = OP_VERBS[case["op"]]
+    with tempfile.TemporaryDirectory() as tmp:
+        if verb == "merge":
+            args = [*inp["files"], "--out", str(Path(tmp) / "merged.ags")]
+        else:
+            args = [inp["fixture"]]
+            if verb == "read" and "group" in inp:
+                args.append(inp["group"])
+        r = subprocess.run(
+            [*argv0, verb, *args, *flags],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+        )
+    if r.returncode in _RESULT_CODES:
+        return {"ok": {"refused": False, "kind": None, "exit_code": None}}
+    return {"ok": {"refused": True, "kind": None, "exit_code": r.returncode}}
 
 
 def fix_dest(argv0: list[str], case: dict, repo_root: Path) -> dict:
@@ -368,6 +422,8 @@ def observe(argv0: list[str], case: dict, repo_root: Path) -> dict | None:
         return pack_out(argv0, case, repo_root)
     if op == "unpack_roundtrip":
         return unpack_roundtrip(argv0, case, repo_root)
+    if op in ("refuse_read", "refuse_validate", "refuse_merge"):
+        return refusal(argv0, case, repo_root)
     return None
 
 

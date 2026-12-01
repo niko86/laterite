@@ -2421,6 +2421,7 @@ dependencies = [
 name = "laterite-ags4-xcheck"
 version = "0.11.0"
 dependencies = [
+ "laterite",
  "laterite-ags4-core",
  "laterite-ags4-emit",
  "laterite-ags4-parse",

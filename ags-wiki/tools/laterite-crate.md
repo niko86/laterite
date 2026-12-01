@@ -27,7 +27,7 @@ sources: []
 
 <!-- BEGIN GENERATED: crate-card — DO NOT EDIT BY HAND. Regenerate: uv run --no-project python tools/gen_crate_graph.py -->
 > [!note] **Cleared for crates.io** — `laterite` declares `publish = true`, so it is a public API under semver, not an internal detail. It is versioned on its own line.
-> **Used by** — nothing else in this workspace.
+> **Used by** — [[laterite-ags4-xcheck]].
 <!-- END GENERATED: crate-card -->
 
 ## What it is

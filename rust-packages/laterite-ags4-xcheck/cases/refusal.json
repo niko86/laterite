@@ -1,0 +1,343 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "id": "refuse.read.empty",
+      "op": "refuse_read",
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_empty.ags"
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "kind_unknown": {
+        "wasm-engine": "#1298: the browser engine's read throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
+      },
+      "expect": {
+        "refused": true,
+        "kind": "not_ags4",
+        "exit_code": 4
+      },
+      "spec_ref": "An empty file: no GROUP row, so nothing to read as AGS4. `validate` refuses it as not AGS4 on every surface, which is what both verbs are held to."
+    },
+    {
+      "id": "refuse.read.ags3",
+      "op": "refuse_read",
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_ags3.ags"
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "kind_unknown": {
+        "wasm-engine": "#1298: the browser engine's read throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
+      },
+      "expect": {
+        "refused": true,
+        "kind": "unsupported_edition",
+        "exit_code": 4
+      },
+      "spec_ref": "A file in AGS3's own syntax (`**` group markers): a known edition this build refuses rather than judges against an AGS4 dictionary (O-30)."
+    },
+    {
+      "id": "refuse.read.not_utf8",
+      "op": "refuse_read",
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_not_utf8.ags"
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "kind_unknown": {
+        "wasm-engine": "#1298: the browser engine's read throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
+      },
+      "expect": {
+        "refused": true,
+        "kind": "not_ags4",
+        "exit_code": 4
+      },
+      "spec_ref": "An AGS4-shaped file with bytes in one cell that are not UTF-8. `validate` decodes them lossily and reports Rule 1, so it is not expected to refuse; `read` is, because reading on would hand back text the file does not hold."
+    },
+    {
+      "id": "refuse.read.text_before_group",
+      "op": "refuse_read",
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_text_before_group.ags"
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "expect": {
+        "refused": false,
+        "kind": null,
+        "exit_code": null
+      },
+      "spec_ref": "A line of text before the first GROUP row. No surface refuses it: it is a finding, not a refusal, and the case holds every surface to that."
+    },
+    {
+      "id": "refuse.read.missing_path",
+      "op": "refuse_read",
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_missing_path.ags"
+      },
+      "legs": ["rust-facade", "python", "node", "cli-native", "cli-uvx", "cli-npx"],
+      "cannot_run": {
+        "wasm-engine": "The browser engine takes bytes, never a path: it has no filesystem, so a missing path cannot be asked of it."
+      },
+      "expect": {
+        "refused": true,
+        "kind": "io",
+        "exit_code": 3
+      },
+      "spec_ref": "A path that does not exist (the fixture is absent on purpose)."
+    },
+    {
+      "id": "refuse.validate.empty",
+      "op": "refuse_validate",
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_empty.ags"
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "expect": {
+        "refused": true,
+        "kind": "not_ags4",
+        "exit_code": 4
+      },
+      "spec_ref": "An empty file: no GROUP row, so nothing to read as AGS4. `validate` refuses it as not AGS4 on every surface, which is what both verbs are held to."
+    },
+    {
+      "id": "refuse.validate.ags3",
+      "op": "refuse_validate",
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_ags3.ags"
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "expect": {
+        "refused": true,
+        "kind": "unsupported_edition",
+        "exit_code": 4
+      },
+      "spec_ref": "A file in AGS3's own syntax (`**` group markers): a known edition this build refuses rather than judges against an AGS4 dictionary (O-30)."
+    },
+    {
+      "id": "refuse.validate.not_utf8",
+      "op": "refuse_validate",
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_not_utf8.ags"
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "expect": {
+        "refused": false,
+        "kind": null,
+        "exit_code": null
+      },
+      "spec_ref": "An AGS4-shaped file with bytes in one cell that are not UTF-8. `validate` decodes them lossily and reports Rule 1, so it is not expected to refuse; `read` is, because reading on would hand back text the file does not hold."
+    },
+    {
+      "id": "refuse.validate.text_before_group",
+      "op": "refuse_validate",
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_text_before_group.ags"
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "expect": {
+        "refused": false,
+        "kind": null,
+        "exit_code": null
+      },
+      "spec_ref": "A line of text before the first GROUP row. No surface refuses it: it is a finding, not a refusal, and the case holds every surface to that."
+    },
+    {
+      "id": "refuse.validate.missing_path",
+      "op": "refuse_validate",
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_missing_path.ags"
+      },
+      "legs": ["rust-facade", "python", "node", "cli-native", "cli-uvx", "cli-npx"],
+      "cannot_run": {
+        "wasm-engine": "The browser engine takes bytes, never a path: it has no filesystem, so a missing path cannot be asked of it."
+      },
+      "expect": {
+        "refused": true,
+        "kind": "io",
+        "exit_code": 3
+      },
+      "spec_ref": "A path that does not exist (the fixture is absent on purpose)."
+    },
+    {
+      "id": "refuse.read.excess_fields",
+      "op": "refuse_read",
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/excess_fields.ags",
+        "group": "LOCA"
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "kind_unknown": {
+        "wasm-engine": "#1298: the browser engine's row doors throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
+      },
+      "expect": {
+        "refused": true,
+        "kind": "error",
+        "exit_code": 6
+      },
+      "spec_ref": "A LOCA row with more fields than LOCA has headings, refused by default since #1308. The case reads LOCA's rows, where every surface refuses it."
+    },
+    {
+      "id": "refuse.read.repeated_heading",
+      "op": "refuse_read",
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/repeated_heading.ags",
+        "group": "LOCA"
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "kind_unknown": {
+        "wasm-engine": "#1298: the browser engine's row doors throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
+      },
+      "expect": {
+        "refused": true,
+        "kind": "error",
+        "exit_code": 6
+      },
+      "spec_ref": "A LOCA HEADING row that names LOCA_ID twice (AGS4 Rule 7). The case reads LOCA's rows, where every surface refuses it."
+    },
+    {
+      "id": "refuse.validate.dictionary_missing",
+      "op": "refuse_validate",
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-validator/tests/fixtures/clean_minimal.ags",
+        "opts": {
+          "dictionary": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_missing_dictionary.ags"
+        }
+      },
+      "legs": ["rust-facade", "python", "node", "cli-native", "cli-uvx", "cli-npx"],
+      "cannot_run": {
+        "wasm-engine": "The browser engine takes a dictionary as bytes, never a path: it has no filesystem, so a missing dictionary path cannot be asked of it."
+      },
+      "expect": {
+        "refused": true,
+        "kind": "bad_dict",
+        "exit_code": 5
+      },
+      "spec_ref": "A custom dictionary path that does not exist (absent on purpose)."
+    },
+    {
+      "id": "refuse.validate.dictionary_unparseable",
+      "op": "refuse_validate",
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-validator/tests/fixtures/clean_minimal.ags",
+        "opts": {
+          "dictionary": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_bad_dict.json"
+        }
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "expect": {
+        "refused": true,
+        "kind": "bad_dict",
+        "exit_code": 5
+      },
+      "spec_ref": "A custom dictionary that is neither an AGS4 DICT file nor dictionary JSON."
+    },
+    {
+      "id": "refuse.validate.unknown_edition",
+      "op": "refuse_validate",
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-validator/tests/fixtures/clean_minimal.ags",
+        "opts": {
+          "dict_version": "9.9"
+        }
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "expect": {
+        "refused": true,
+        "kind": "bad_dict",
+        "exit_code": 5
+      },
+      "spec_ref": "An edition no build carries."
+    },
+    {
+      "id": "refuse.validate.dict_replace_with_edition",
+      "op": "refuse_validate",
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-validator/tests/fixtures/clean_minimal.ags",
+        "opts": {
+          "dictionary": "rust-packages/laterite-ags4-validator/tests/fixtures/custom_dict/xtra.dict.ags",
+          "dict_replace": true,
+          "dict_version": "4.1.1"
+        }
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "expect": {
+        "refused": true,
+        "kind": "bad_dict",
+        "exit_code": 5
+      },
+      "spec_ref": "A full-replacement dictionary with a forced edition: the edition names a base the replacement says not to use, and every surface documents the pair as contradictory."
+    },
+    {
+      "id": "refuse.merge.type_conflict",
+      "op": "refuse_merge",
+      "input": {
+        "files": ["rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_merge_x.ags", "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_merge_m2.ags"]
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "kind_unknown": {
+        "wasm-engine": "#1298: the browser engine's merge throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
+      },
+      "expect": {
+        "refused": true,
+        "kind": "type_conflict",
+        "exit_code": 6
+      },
+      "spec_ref": "LOCA_GL typed X in one delivery and 2DP in the other, with no type-clash resolution chosen."
+    },
+    {
+      "id": "refuse.merge.unit_conflict",
+      "op": "refuse_merge",
+      "input": {
+        "files": ["rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_merge_ft.ags", "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_merge_m2.ags"]
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "kind_unknown": {
+        "wasm-engine": "#1298: the browser engine's merge throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
+      },
+      "expect": {
+        "refused": true,
+        "kind": "unit_conflict",
+        "exit_code": 6
+      },
+      "spec_ref": "LOCA_GL in ft in one delivery and m in the other: fatal in every mode."
+    },
+    {
+      "id": "refuse.merge.missing_tran",
+      "op": "refuse_merge",
+      "input": {
+        "files": ["rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_merge_m1.ags", "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_merge_m2.ags"],
+        "opts": {
+          "on_missing_tran": "error"
+        }
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "kind_unknown": {
+        "wasm-engine": "#1298: the browser engine's merge throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
+      },
+      "expect": {
+        "refused": true,
+        "kind": "missing_tran",
+        "exit_code": 6
+      },
+      "spec_ref": "No transmission stamp, with the merge asked to refuse rather than reconcile TRAN."
+    },
+    {
+      "id": "refuse.merge.key_collision",
+      "op": "refuse_merge",
+      "input": {
+        "files": ["rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_merge_code_lower.ags", "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_merge_code_upper.ags"],
+        "opts": {
+          "on_code_case": "standard"
+        }
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "kind_unknown": {
+        "wasm-engine": "#1298: the browser engine's merge throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
+      },
+      "expect": {
+        "refused": true,
+        "kind": "key_collision",
+        "exit_code": 6
+      },
+      "spec_ref": "SAMP_TYPE `u` and `U` rewritten to one standard code, which gives two SAMP rows one KEY (#1010)."
+    }
+  ]
+}
