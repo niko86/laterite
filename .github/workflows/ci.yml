@@ -1129,6 +1129,52 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
 
+      # The suite above runs on the LOCKED @duckdb/node-api, which sits inside
+      # the peer range rather than at either end of it, so nothing ran the
+      # oldest or the newest version a consumer may install (#1313). That
+      # includes `sql()`'s missing-table translation, which matches the SENTENCE
+      # DuckDB words the error in (repeated-heading.test.ts): a release worded
+      # differently would hand the caller the engine's error with every job
+      # green. The ends are read from the published version list and the
+      # manifest's range rather than restated here, and each run fails unless
+      # the version installed IS that end: an overlay that did not take would
+      # otherwise re-run the locked version and call it two. Last in the job,
+      # so every step above runs on the locked tree. Every DuckDB release is a
+      # prerelease, which a range admits only on a line it names, so a newer
+      # line the range leaves out is printed on every run, not dropped silently.
+      - name: vitest on the oldest and newest DuckDB the peer range admits
+        run: |
+          set -uo pipefail
+          published=$(npm view @duckdb/node-api versions --json) || exit 1
+          # shellcheck disable=SC2016 # the ${...} below are JavaScript's, not the shell's
+          ends=$(node -e '
+            const semver = require("semver");
+            const range = require("./package.json").peerDependencies["@duckdb/node-api"];
+            const all = JSON.parse(process.argv[1]).sort(semver.compare);
+            const admitted = all.filter((v) => semver.satisfies(v, range));
+            if (admitted.length === 0) throw new Error(`"${range}" admits no published version`);
+            const [oldest, newest] = [admitted[0], admitted[admitted.length - 1]];
+            const left = all.filter((v) => semver.gt(v, oldest) && !admitted.includes(v));
+            console.error(`peer range "${range}" admits ${oldest} .. ${newest}`);
+            console.error(`published after ${oldest} and not admitted: ${left.length}${left.length ? ` (${left.join(", ")})` : ""}`);
+            console.log(oldest, newest);
+          ' "$published") || exit 1
+          read -r oldest newest <<< "$ends"
+          failed=""
+          for v in "$oldest" "$newest"; do
+            echo "::group::@duckdb/node-api@$v"
+            npm install --no-save --no-audit --no-fund "@duckdb/node-api@$v"
+            got=$(node -p 'require("@duckdb/node-api/package.json").version' || echo "nothing")
+            if [ "$got" != "$v" ]; then
+              echo "::error::asked for @duckdb/node-api@$v, installed $got"
+              failed="$failed $v"
+            elif ! npm test; then
+              failed="$failed $v"
+            fi
+            echo "::endgroup::"
+          done
+          [ -z "$failed" ] || { echo "::error::the node suite failed on @duckdb/node-api:$failed"; exit 1; }
+
       # Packaging smoke: `npm pack` the package and run read/table/validate/emit
       # against the PACKED dist + native binary — the thing `npm install laterite`
       # ships. CI builds the addon itself, so a publish-only gap (the npm-publish

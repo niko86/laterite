@@ -29,6 +29,15 @@
 // This asserts the one thing that would have caught it, offline and without the
 // registry: THE RANGE WE PUBLISH MUST ADMIT THE VERSION WE DEVELOP AGAINST. If
 // those two disagree, the range cannot be right — whatever else it may match.
+//
+// The same rule is why the range names each DuckDB release line it admits
+// (`>=1.5.5-0 || >=1.5.6-0 || …`, #1313): a `>=1.5.5-0` alone admitted no
+// 1.5.6 or 2.x prerelease, so npm refused DuckDB 2 with ERESOLVE. A line DuckDB
+// has not published yet cannot be admitted in advance; it is appended when it
+// ships. CI's node job installs the oldest and the newest version the range
+// admits and runs this suite on each, so the first test below then proves the
+// range against both ends, and the job prints any newer published version the
+// range leaves out.
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -69,18 +78,27 @@ it("the optional-peer range admits the version we develop against", () => {
 it("the dev range and the peer range agree about the same version", () => {
   // Belt and braces: if the devDependency drifts to a line the peer range does
   // not cover, we would again be testing something users cannot install — the
-  // failure above, arrived at from the other side.
+  // failure above, arrived at from the other side. The LOCKED version, not the
+  // installed one: CI deliberately installs other versions over the lock to run
+  // the suite on each end of the peer range, and the dev range need not admit
+  // those.
   const pkg = read("package.json") as {
     devDependencies?: Record<string, string>;
+    peerDependencies?: Record<string, string>;
   };
   const devRange = pkg.devDependencies?.["@duckdb/node-api"];
-  const installed = read("node_modules/@duckdb/node-api/package.json").version;
-  if (!devRange || !installed)
-    throw new Error("dev range or peer install missing");
-  if (!semver.satisfies(installed, devRange)) {
+  const peerRange = pkg.peerDependencies?.["@duckdb/node-api"];
+  const lock = read("package-lock.json") as {
+    packages?: Record<string, { version?: string }>;
+  };
+  const locked = lock.packages?.["node_modules/@duckdb/node-api"]?.version;
+  if (!devRange || !peerRange || !locked)
+    throw new Error("dev range, peer range or locked version missing");
+  if (!semver.satisfies(locked, devRange)) {
     throw new Error(
-      `devDependencies declares "${devRange}" but ${installed} is installed`,
+      `devDependencies declares "${devRange}" but the lockfile holds ${locked}`,
     );
   }
-  expect(semver.satisfies(installed, devRange)).toBe(true);
+  expect(semver.satisfies(locked, devRange)).toBe(true);
+  expect(semver.satisfies(locked, peerRange)).toBe(true);
 });

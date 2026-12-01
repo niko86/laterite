@@ -197,11 +197,21 @@ installing from npm: `npm i laterite` then `npm i @duckdb/node-api` — the exac
 command `ts/duckdb.ts`'s own error prints — fails with **ETARGET**; installing
 both at once drops the peer silently; installing the peer first has it
 *removed* when laterite arrives. No gate saw it because `npm ci` installs from
-the lockfile, so the range is never consulted. It is now `>=1.5.5-0`, pinned to
-the line the devDependency tracks, and `repo:rust-packages/laterite-node/test/peer-range.test.ts`
-asserts the published range admits the version we actually build against —
-offline, no registry. A duckdb minor bump means updating both together; that is
-inherent to a dependency that never ships a final release.
+the lockfile, so the range is never consulted. `repo:rust-packages/laterite-node/test/peer-range.test.ts`
+asserts the published range admits the version installed — offline, no
+registry.
+
+The same rule shapes the range today: `>=1.5.5-0 || >=1.5.6-0 || >=2.0.0-0 ||
+>=2.0.1-0`, one comparator per release line from 1.5.5 up (#1313). A bare
+`>=1.5.5-0` admitted the 1.5.5 prereleases only, so npm refused 1.5.6 and 2.x
+with ERESOLVE (npm validates a peer with plain `semver.satisfies`, no
+`includePrerelease`). No range can admit a line DuckDB has not published yet, so
+each new line is one appended comparator — inherent to a dependency that never
+ships a final release. The CI `node` job keeps the range proven: after the
+suite runs on the locked version, it reads the oldest and the newest published
+version the range admits, installs each over the lock and runs the whole suite
+again, and prints every newer published version the range leaves out, so a new
+DuckDB line shows up in the log rather than as a user's install error.
 
 **DuckDB-in-Node reality (P3):** the modern `@duckdb/node-api` ("Neo")
 client has **no *built-in* Arrow bridge** — no `register`; results come
