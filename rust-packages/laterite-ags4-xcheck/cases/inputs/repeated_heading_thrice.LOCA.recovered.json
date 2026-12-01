@@ -1,0 +1,16 @@
+[
+  {
+    "LOCA_ID": "BH01",
+    "LOCA_REM": "first",
+    "LOCA_REM__2": "second",
+    "LOCA_STAT": "open",
+    "LOCA_REM__3": "third"
+  },
+  {
+    "LOCA_ID": "BH02",
+    "LOCA_REM": "a",
+    "LOCA_REM__2": "b",
+    "LOCA_STAT": "closed",
+    "LOCA_REM__3": "c"
+  }
+]

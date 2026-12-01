@@ -548,6 +548,35 @@ pub fn resolve_encoding(label: Option<&str>) -> Option<&'static encoding_rs::Enc
     }
 }
 
+/// The names a reader gives a HEADING row when asked to recover a repeated
+/// heading: the 2nd..nth occurrence of a name become `NAME__2`, `NAME__3`, …,
+/// counted per distinct name, so a third `A` is `A__3`, not `A__2__2`. Names
+/// are taken as given; a reader that trims does so first.
+///
+/// Here, below every reader, so that `lat read --recover-duplicate-headings`,
+/// the Rust crate and the Python, Node and browser libraries cannot name the
+/// same column two ways. A generated name can be one the group already has (a
+/// heading written `A__2`), and then the result still names one heading twice:
+/// the caller checks it, and refuses the group rather than merge two columns.
+#[must_use]
+pub fn suffix_repeated_headings<S: AsRef<str>>(headings: &[S]) -> Vec<String> {
+    let mut seen: std::collections::HashMap<&str, usize> =
+        std::collections::HashMap::with_capacity(headings.len());
+    headings
+        .iter()
+        .map(|heading| {
+            let heading = heading.as_ref();
+            let n = seen.entry(heading).or_insert(0);
+            *n += 1;
+            if *n == 1 {
+                heading.to_string()
+            } else {
+                format!("{heading}__{n}")
+            }
+        })
+        .collect()
+}
+
 // --- the one-pass byte+line+char walk (§3.4) ------------------------
 
 const BOM: &[u8] = &[0xEF, 0xBB, 0xBF];
@@ -1441,5 +1470,24 @@ mod tests {
                 prop_assert_eq!(next, line + 1 + embedded_newlines(body), "{:?}", src);
             }
         }
+    }
+
+    #[test]
+    fn a_repeat_is_suffixed_by_its_count_and_the_rest_are_kept() {
+        use super::suffix_repeated_headings;
+        assert_eq!(
+            suffix_repeated_headings(&["A", "B", "A", "C", "A", "B"]),
+            ["A", "B", "A__2", "C", "A__3", "B__2"]
+        );
+        assert_eq!(suffix_repeated_headings(&["A", "B"]), ["A", "B"]);
+        assert!(suffix_repeated_headings::<&str>(&[]).is_empty());
+        // Case is the file's: two spellings are two headings.
+        assert_eq!(suffix_repeated_headings(&["A", "a"]), ["A", "a"]);
+        // A name the group already has is not avoided; the caller sees the
+        // result still repeats one and refuses the group.
+        assert_eq!(
+            suffix_repeated_headings(&["A", "A", "A__2"]),
+            ["A", "A__2", "A__2"]
+        );
     }
 }

@@ -153,6 +153,13 @@ the heading, as `arrow_ipc()` does and as the Python and Node tables do.
 group, and the other groups read as usual. `compute_fixes()` offers the rename
 as a risky fix; apply it and the group reads.
 
+To read such a group as it stands, pass `true` as `read()`'s third argument,
+`recover_duplicate_headings`: `read(data, null, true)`. The second and later
+uses of a name become `NAME__2`, `NAME__3` and so on, in `meta()` and in both
+row doors, as `lat read --recover-duplicate-headings` names them. These are
+not AGS4 headings, so use this to get the data out of a broken file. If a new
+name is already a heading of the group, the group is still refused.
+
 ### Arrow IPC, and why it isn't in the package
 
 There is a second read door, `arrow_ipc()`, that frames a group as an Arrow IPC

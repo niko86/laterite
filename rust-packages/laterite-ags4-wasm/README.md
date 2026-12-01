@@ -184,6 +184,13 @@ file, `group_codes` and `meta` still describe the group, and the other groups
 read as usual. `compute_fixes` offers the rename as a risky fix; apply it and
 the group reads.
 
+To read such a group as it stands, pass `true` as `read`'s third argument,
+`recover_duplicate_headings` (`read(bytes, undefined, true)`): the second and
+later uses of a name become `NAME__2`, `NAME__3`, …, in `meta` and in both row
+doors, as `lat read --recover-duplicate-headings` names them. They are not AGS4
+headings, so this is for getting the data out of a broken file. A group whose
+new name is already one of its headings is still refused.
+
 ### Round-tripping into `build_ags4`
 
 `meta` and `rows_json` together are exactly `build_ags4`'s input shape, so

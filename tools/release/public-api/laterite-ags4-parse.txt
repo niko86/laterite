@@ -407,3 +407,4 @@ pub fn laterite_ags4_parse::parse_str(&str) -> core::result::Result<laterite_ags
 pub fn laterite_ags4_parse::resolve_encoding(core::option::Option<&str>) -> core::option::Option<&'static encoding_rs::Encoding>
 pub fn laterite_ags4_parse::split_ags_line(&str) -> alloc::vec::Vec<alloc::string::String>
 pub fn laterite_ags4_parse::split_ags_line_spans(&str, &mut alloc::vec::Vec<laterite_ags4_parse::FieldSpan>)
+pub fn laterite_ags4_parse::suffix_repeated_headings<S: core::convert::AsRef<str>>(&[S]) -> alloc::vec::Vec<alloc::string::String>

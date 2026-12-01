@@ -129,6 +129,77 @@ pub struct GroupMeta {
 #[napi]
 pub struct Reading {
     parsed: ParsedFile,
+    /// The names `read(…, { recoverDuplicateHeadings })` gave the groups that
+    /// repeat a heading, by group. Beside the parse, not in it: `validate` and
+    /// `certify` judge the source, and `emit` writes the file's own headings.
+    recovered: std::collections::HashMap<String, Vec<String>>,
+    /// The groups `read(…, { groups })` kept, in file order, or `None` for
+    /// all. Only what this handle shows and writes.
+    only: Option<Vec<String>>,
+}
+
+impl Reading {
+    /// A parse as `read` was asked to show it: the repeats renamed where the
+    /// recovery can name them apart, and only `only`'s groups listed.
+    fn new(
+        parsed: ParsedFile,
+        recover_duplicate_headings: bool,
+        only: Option<Vec<String>>,
+    ) -> Self {
+        use laterite_ags4_core::ags4_codec::repeated_heading;
+        let recovered = if recover_duplicate_headings {
+            // `lat read --recover-duplicate-headings`'s names, through the same
+            // parse-leaf function. A group the recovery cannot name apart keeps
+            // its own names, and is refused.
+            parsed
+                .groups
+                .iter()
+                .filter(|(_, g)| repeated_heading(&g.headings).is_some())
+                .filter_map(|(code, g)| {
+                    let renamed = laterite_ags4_parse::suffix_repeated_headings(&g.headings);
+                    repeated_heading(&renamed)
+                        .is_none()
+                        .then(|| (code.clone(), renamed))
+                })
+                .collect()
+        } else {
+            std::collections::HashMap::new()
+        };
+        let only = only.map(|codes| {
+            parsed
+                .group_order
+                .iter()
+                .filter(|code| codes.contains(code))
+                .cloned()
+                .collect()
+        });
+        Reading {
+            parsed,
+            recovered,
+            only,
+        }
+    }
+
+    /// A group this handle shows, or `None` for one it does not.
+    fn group(&self, code: &str) -> Option<&laterite_ags4_parse::ParsedGroup> {
+        if self
+            .only
+            .as_ref()
+            .is_some_and(|only| !only.iter().any(|c| c == code))
+        {
+            return None;
+        }
+        self.parsed.groups.get(code)
+    }
+
+    /// The headings a group is read under: the recovered names, or the file's.
+    fn headings_of<'a>(
+        &'a self,
+        code: &str,
+        g: &'a laterite_ags4_parse::ParsedGroup,
+    ) -> &'a [String] {
+        self.recovered.get(code).map_or(&g.headings, Vec::as_slice)
+    }
 }
 
 #[napi]
@@ -137,7 +208,29 @@ impl Reading {
     #[napi]
     #[must_use]
     pub fn group_codes(&self) -> Vec<String> {
-        self.parsed.group_order.clone()
+        self.only
+            .clone()
+            .unwrap_or_else(|| self.parsed.group_order.clone())
+    }
+
+    /// The heading that stops `code` being a table, or `null` where nothing
+    /// does: the first the file names twice, or, with `recover`, the first the
+    /// recovery would still name twice (a name the group already has). From
+    /// the file's own headings, whatever `read` was asked, so `toExcel` given
+    /// the recovery and a handle read without it agree. `null` for a group not
+    /// in the file.
+    #[napi]
+    #[must_use]
+    #[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
+    pub fn repeated_heading(&self, code: String, recover: bool) -> Option<String> {
+        use laterite_ags4_core::ags4_codec::repeated_heading;
+        let g = self.parsed.groups.get(&code)?;
+        let heading = repeated_heading(&g.headings)?;
+        if !recover {
+            return Some(heading.to_string());
+        }
+        let renamed = laterite_ags4_parse::suffix_repeated_headings(&g.headings);
+        repeated_heading(&renamed).map(str::to_string)
     }
 
     /// The file's `TRAN_AGS` edition string, if present.
@@ -153,7 +246,7 @@ impl Reading {
     #[must_use]
     #[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
     pub fn meta(&self, code: String) -> Option<GroupMeta> {
-        let group = self.parsed.groups.get(&code)?;
+        let group = self.group(&code)?;
         let n = group.headings.len();
         let types: Vec<String> = (0..n)
             .map(|i| {
@@ -165,7 +258,7 @@ impl Reading {
             })
             .collect();
         Some(GroupMeta {
-            headings: group.headings.clone(),
+            headings: self.headings_of(&code, group).to_vec(),
             units: (0..n)
                 .map(|i| group.units.get(i).cloned().unwrap_or_default())
                 .collect(),
@@ -220,9 +313,12 @@ impl Reading {
         content_hash: Option<bool>,
         with_keys: Option<bool>,
     ) -> Result<Option<Buffer>> {
-        let Some(group) = self.parsed.groups.get(&code) else {
+        let Some(group) = self.group(&code) else {
             return Ok(None);
         };
+        // The recovered names, when `read` renamed this group's repeats: the
+        // columns, the KEY lookup and the hash all go by the names it shows.
+        let headings = self.headings_of(&code, group);
         // Relational layer is always-keyed: a KNOWN group's IPC carries the two
         // content-addressed key columns (`_id` col 0, `_parent_id` col 1) so a
         // cross-group join in `sql()`/`at()` works with no opt-in — the TS
@@ -249,7 +345,7 @@ impl Reading {
                 Some(laterite_ags4_core::keychain::group_row_ids(
                     reg,
                     &code,
-                    &group.headings,
+                    headings,
                     group.rows.len(),
                     |col, row| group.cell(col, row),
                 ))
@@ -262,7 +358,7 @@ impl Reading {
                     reg,
                     &fd,
                     &code,
-                    &group.headings,
+                    headings,
                     group.rows.len(),
                     |col, row| group.cell(col, row),
                 );
@@ -274,7 +370,7 @@ impl Reading {
         let hashes = if content_hash.unwrap_or(false) {
             Some(laterite_ags4_core::keychain::group_content_hashes(
                 &code,
-                &group.headings,
+                headings,
                 &group.units,
                 &group.types,
                 group.rows.len(),
@@ -290,7 +386,7 @@ impl Reading {
                 ids: ids.as_deref(),
                 hashes: hashes.as_deref(),
             },
-            &group.headings,
+            headings,
             &group.types,
             &group.units,
             group.rows.len(),
@@ -313,9 +409,11 @@ impl Reading {
             types: Vec<String>,
             rows: Vec<Vec<String>>,
         }
+        // Only the groups `read(…, { groups })` kept, under the file's own
+        // headings: a recovered name is a reading of the file, not a heading
+        // to write.
         let owned: Vec<Owned> = self
-            .parsed
-            .group_order
+            .group_codes()
             .iter()
             .filter_map(|code| {
                 let g = self.parsed.groups.get(code)?;
@@ -350,6 +448,10 @@ impl Reading {
 /// `Reading` handle. `encoding`: `"utf-8"` (default) / `"windows-1252"` / a label
 /// — applies to `path` / `data` (text is already decoded). Throws the classified
 /// `kind␟code␟message` (see the error-protocol note) on bad input.
+///
+/// `recoverDuplicateHeadings` reads a group that repeats a heading under the
+/// names `lat read --recover-duplicate-headings` gives it; `groups` keeps only
+/// the groups named. Both shape what the handle shows, never the parse it holds.
 #[napi]
 #[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
 pub fn parse_arrow(
@@ -357,6 +459,8 @@ pub fn parse_arrow(
     text: Option<String>,
     data: Option<Uint8Array>,
     encoding: Option<String>,
+    recover_duplicate_headings: Option<bool>,
+    groups: Option<Vec<String>>,
 ) -> Result<Reading> {
     // `text` wins, then `data` (raw bytes — V8's ~512 MB string cap doesn't apply,
     // so a web backend can hand a large upload straight in without `.toString()`),
@@ -379,7 +483,11 @@ pub fn parse_arrow(
             "bad_args{SEP}5{SEP}provide `path`, `text`, or `data`"
         )));
     };
-    Ok(Reading { parsed })
+    Ok(Reading::new(
+        parsed,
+        recover_duplicate_headings.unwrap_or(false),
+        groups,
+    ))
 }
 
 // --- validate -----------------------------------------------------------

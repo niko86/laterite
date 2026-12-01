@@ -715,6 +715,7 @@ class Ags4File:
         "_last_dictionary",
         "_p",
         "_parents",
+        "_recover",
         "_registered",
         "_report",
         "_src",
@@ -794,6 +795,10 @@ class Ags4File:
         # file stays cp1252) instead of silently assuming UTF-8. None = auto/UTF-8;
         # `read()` sets it after construction.
         self._encoding: str | None = None
+        # Whether `read()` renamed the repeats of a heading (its
+        # `recover_duplicate_headings`), so a group still refused under it is
+        # refused in words that do not offer the recovery again. `read()` sets it.
+        self._recover: bool = False
         self._report: Report | None = None  # last `.validate()` outcome
         self._text: str | None = None  # memoised AGS4 re-emit (.text)
         self._bytes: bytes | None = None  # memoised UTF-8 of .text (.bytes)
@@ -882,31 +887,45 @@ class Ags4File:
             raise refusal
         return self._p["_handle"].table_for(code, content_hash, with_keys)
 
-    def _refusal(self, code: str) -> Ags4Error | None:
+    def _refusal(self, code: str, recover: bool | None = None) -> Ags4Error | None:
         """Why group ``code`` cannot be a table, or ``None`` where it can. Apart
         from ``_arrow_table`` so a caller loading every group can leave such a
-        group out without building anything."""
-        seen: set[str] = set()
-        for heading in self._g(code)["headings"]:
-            if heading in seen:
-                return Ags4Error(
-                    f"group {code!r} repeats the heading {heading!r} (AGS4 Rule 7), "
-                    "so it cannot be read as a table: two columns would share one "
-                    "name. fix(risky=True) renames the repeat; the other groups in "
-                    "this file read as usual.",
-                    # The class the engine's own read codec gives a duplicate
-                    # heading: the file is structurally unusable as read.
-                    exit_code=6,
-                )
-            seen.add(heading)
-        return None
+        group out without building anything. ``recover`` is whether the repeats
+        of a heading are renamed (default: as this handle was read); under it a
+        group is refused only when the name it would give a repeat is taken."""
+        self._g(code)  # the KeyError for a group not in the file
+        recover = self._recover if recover is None else recover
+        heading = self._p["_handle"].repeated_heading(code, recover)
+        if heading is None:
+            return None
+        if recover:
+            # The usual sentence would offer the recovery already in use.
+            return Ags4Error(
+                f"group {code!r} cannot be read as a table even with "
+                "recover_duplicate_headings=True: the name it gives a repeated "
+                f"heading, {heading!r}, is already a heading of the group (AGS4 "
+                "Rule 7). fix(risky=True) renames the repeat; the other groups in "
+                "this file read as usual.",
+                exit_code=6,
+            )
+        return Ags4Error(
+            f"group {code!r} repeats the heading {heading!r} (AGS4 Rule 7), "
+            "so it cannot be read as a table: two columns would share one "
+            "name. fix(risky=True) renames the repeat; the other groups in "
+            "this file read as usual.",
+            # The class the engine's own read codec gives a duplicate
+            # heading: the file is structurally unusable as read.
+            exit_code=6,
+        )
 
-    def _file_refusal(self, groups: list[str] | None = None) -> Ags4Error | None:
+    def _file_refusal(
+        self, groups: list[str] | None = None, recover: bool | None = None
+    ) -> Ags4Error | None:
         """The refusal of the first of ``groups`` that cannot be a table (every
         group of the file by default), for a caller that writes several groups
         at once (``to_excel``). A name the file does not hold is not one."""
         for code in self.groups if groups is None else groups:
-            refusal = self._refusal(code) if code in self else None
+            refusal = self._refusal(code, recover) if code in self else None
             if refusal is not None:
                 return refusal
         return None
@@ -1261,7 +1280,8 @@ class Ags4File:
     @property
     def text(self) -> str:
         """Spec-correct AGS4 as text (CRLF, every field quoted, ``"``→``""``) for
-        every group in file order — byte-faithful to the source DATA values,
+        every group of the handle in file order (the ``groups`` [`read`][laterite.read]
+        kept), under the file's own headings — byte-faithful to the source DATA values,
         re-emitted Rust-side from the retained parse (no per-cell rows cross the
         boundary on read). Memoised (the emit is O(size))."""
         if self._text is None:
@@ -1567,6 +1587,8 @@ class Ags4File:
         path: str | os.PathLike[str] | None = None,
         *,
         groups: list[str] | None = None,
+        recover_duplicate_headings: bool = False,
+        truncate_excess_fields: bool = False,
     ) -> dict | builtins.bytes:
         """Write this file to an XLSX workbook — one sheet per group.
 
@@ -1587,14 +1609,24 @@ class Ags4File:
         raises the [`Ags4Error`][laterite.Ags4Error]
         [`table`][laterite.Ags4File.table] raises for that group. Left out of
         ``groups``, it does not stop the groups asked for.
-        ``fix(risky=True)`` renames the repeat."""
-        # The converter refuses a repeated heading in words of its own, naming
-        # a recovery mode this method does not offer.
-        refusal = self._file_refusal(groups)
+        ``fix(risky=True)`` renames the repeat, and
+        ``recover_duplicate_headings=True`` writes the group with the repeat
+        suffixed ``__2``, as [`read`][laterite.read] names it.
+
+        ``truncate_excess_fields=True`` drops the fields of a DATA row that has
+        more of them than its group has headings. The workbook is written from
+        [`bytes`][laterite.Ags4File.bytes], which never holds such a row, so
+        here it changes nothing; it does on the module-level ``to_excel``
+        writing a file to a path."""
+        # The converter refuses a repeated heading in words of its own; the
+        # handle's are the ones every accessor uses.
+        refusal = self._file_refusal(groups, recover_duplicate_headings)
         if refusal is not None:
             raise refusal
         # One FS-free pass over the spec-correct bytes — no temp file either way.
-        xlsx, stats = _native.ags4_bytes_to_xlsx(self.bytes, groups)
+        xlsx, stats = _native.ags4_bytes_to_xlsx(
+            self.bytes, groups, recover_duplicate_headings, truncate_excess_fields
+        )
         if path is None:
             return xlsx
         Path(path).write_bytes(xlsx)
@@ -2522,6 +2554,8 @@ def read(
     u: UMode = "string",
     keys: bool = False,
     content_hash: bool = False,
+    groups: list[str] | None = None,
+    recover_duplicate_headings: bool = False,
 ) -> Ags4File:
     """Read AGS4 — from a path, a file-like, raw bytes, or in-memory text — into
     an [`Ags4File`][laterite.Ags4File] over an in-memory DuckDB engine. This is the front door
@@ -2581,6 +2615,19 @@ def read(
     default [`Ags4File.validate`][laterite.Ags4File.validate] can skip the rule engine, while a **stale**
     one fails fast with [`StaleCertError`][laterite.StaleCertError].
 
+    ``groups`` keeps only the groups named: the handle lists, reads and writes
+    those, in file order, and a name the file does not hold is not one of them.
+    [`Ags4File.validate`][laterite.Ags4File.validate] still judges the whole
+    source.
+
+    ``recover_duplicate_headings`` reads a group whose HEADING row names one
+    heading twice, which is otherwise refused, with the 2nd..nth occurrence
+    renamed ``NAME__2``, ``NAME__3``, …, as ``lat read
+    --recover-duplicate-headings`` names them. The names are not AGS4 headings:
+    this is for reading the data out of a broken file. They are what the handle's
+    accessors show; [`Ags4File.text`][laterite.Ags4File.text], ``save`` and
+    ``validate`` keep the file's own.
+
     Args:
         source: The AGS4 to read, auto-detected as a path, a file-like, raw
             bytes, or in-memory AGS4 text. Leave as ``None`` and use one of the
@@ -2608,6 +2655,10 @@ def read(
             relational ``.sql()`` layer always exposes the keys regardless, so
             cross-group joins (``s._parent_id = l._id``) work either way; a frame
             can opt in per call with ``ags.table(code, keys=True)``.
+        groups: Keep only these groups (keyword-only); default every group.
+        recover_duplicate_headings: Read a group that repeats a heading with
+            the repeats suffixed ``__2``, ``__3``, … instead of refusing it
+            (keyword-only); default ``False``.
 
     Returns:
         Ags4File: A handle over an in-memory DuckDB engine, carrying a fresh
@@ -2622,7 +2673,14 @@ def read(
         Ags4Error: If ``index=`` names a file that is not a certificate.
     """
     p, txt, raw = _resolve_source(source, path=path, text=text, data=data)
-    res = _native.parse_arrow(path=p, text=txt, data=raw, encoding=encoding)
+    res = _native.parse_arrow(
+        path=p,
+        text=txt,
+        data=raw,
+        encoding=encoding,
+        recover_duplicate_headings=recover_duplicate_headings,
+        groups=groups,
+    )
     handle = Ags4File(
         raise_for(res),
         backend=backend,
@@ -2633,6 +2691,7 @@ def read(
         _src=(p, txt, raw),
     )
     handle._encoding = encoding  # so chained .validate()/.fix()/.diff() stay faithful
+    handle._recover = recover_duplicate_headings
     if index is not None:
         cert = _load_cert(index)
         if not cert.is_fresh_for(handle._source_bytes()):
@@ -2676,6 +2735,26 @@ def _excel_bytes_convert(fn: Callable[..., Any], *args: Any) -> tuple[bytes, dic
         raise
 
 
+def _ags4_file_to_excel(
+    path: str | os.PathLike[str],
+    output: str | os.PathLike[str],
+    groups: list[str] | None,
+    options: tuple[bool, bool],
+) -> dict:
+    """An on-disk AGS4 file to an ``.xlsx`` file in one Rust pass. The path pass
+    takes no read options, so with any given the file's own bytes go through the
+    bytes pass: not a re-emit, which never holds a row the options are about."""
+    if not any(options):
+        return _excel_convert(
+            _native.ags4_to_excel, os.fspath(path), os.fspath(output), groups
+        )
+    xlsx, stats = _excel_bytes_convert(
+        _native.ags4_bytes_to_xlsx, Path(path).read_bytes(), groups, *options
+    )
+    Path(output).write_bytes(xlsx)
+    return stats
+
+
 def to_excel(
     source: Any = None,
     output: str | os.PathLike[str] | None = None,
@@ -2684,6 +2763,8 @@ def to_excel(
     text: str | None = None,
     data: bytes | bytearray | memoryview | None = None,
     groups: list[str] | None = None,
+    recover_duplicate_headings: bool = False,
+    truncate_excess_fields: bool = False,
 ) -> dict | bytes:
     """Convert AGS4 to an XLSX workbook — one sheet per group.
 
@@ -2704,23 +2785,36 @@ def to_excel(
     [`Ags4File.table`][laterite.Ags4File.table] raises for that group. Left out
     of ``groups``, it does not stop the groups asked for. A path
     that cannot be opened raises the ``FileNotFoundError``
-    [`read`][laterite.read] raises for it, and nothing is written."""
+    [`read`][laterite.read] raises for it, and nothing is written.
+
+    ``recover_duplicate_headings=True`` writes such a group with the repeat
+    suffixed ``__2``, as [`read`][laterite.read] names it. A DATA row with more
+    fields than its group has headings is refused, from a file written to
+    ``output``; ``truncate_excess_fields=True`` drops the extra fields instead.
+    The other forms write through a handle, as
+    [`Ags4File.to_excel`][laterite.Ags4File.to_excel] does."""
+    options = (recover_duplicate_headings, truncate_excess_fields)
     if isinstance(source, Ags4File):
-        return source.to_excel(output, groups=groups)
+        return source.to_excel(
+            output,
+            groups=groups,
+            recover_duplicate_headings=recover_duplicate_headings,
+            truncate_excess_fields=truncate_excess_fields,
+        )
     p, txt, raw = _resolve_source(source, path=path, text=text, data=data)
     if output is not None and p is not None:
         # A real on-disk AGS4 file → one Rust pass straight to XLSX (no re-emit).
         try:
-            return _excel_convert(
-                _native.ags4_to_excel, os.fspath(p), os.fspath(output), groups
-            )
-        except RuntimeError:
+            return _ags4_file_to_excel(p, output, groups, options)
+        except (RuntimeError, OSError) as failed:
+            if isinstance(failed, OSError) and not any(options):
+                raise
             # This pass refuses a repeated heading in the converter's words,
             # not the handle's. A file that failed to convert is read once
             # more to see whether it holds one, so the group is named as
             # every other accessor names it.
             try:
-                refusal = read(path=p)._file_refusal(groups)
+                refusal = read(path=p)._file_refusal(groups, recover_duplicate_headings)
             except OSError as unreadable:
                 # A path that cannot be opened is what `read` says it is, not
                 # the converter's "schema error … No such file".
@@ -2733,7 +2827,12 @@ def to_excel(
             raise
     # bytes-out (output None) or a text/bytes source → go through a handle, whose
     # to_excel writes the spec-correct re-emit or returns the workbook bytes.
-    return read(path=p, text=txt, data=raw).to_excel(output, groups=groups)
+    return read(path=p, text=txt, data=raw).to_excel(
+        output,
+        groups=groups,
+        recover_duplicate_headings=recover_duplicate_headings,
+        truncate_excess_fields=truncate_excess_fields,
+    )
 
 
 def to_duckdb(

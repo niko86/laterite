@@ -123,7 +123,13 @@ none. [[tech-stack-wasm]] carries the split and the measurements:
   tables do; `ags4_to_xlsx` words its own refusal of such a file the same way.
   The check is local to this crate (`read.rs`), the file still opens, and the
   app's Explore tab leaves that one group out with a notice rather than
-  failing the tab.
+  failing the tab. `read`'s third, positional argument
+  `recover_duplicate_headings` (#1308) renames the repeats `NAME__2`, … in
+  `meta` and both row doors, through the parse leaf's
+  `suffix_repeated_headings` — the function core's codec uses, so the names
+  are `lat read --recover-duplicate-headings`'s; a group whose new name is
+  already one of its headings stays refused, in words that do not offer the
+  option again.
 - `diff(a, b, { encoding, maxRowsPerGroup, dictionary, dictReplace })` → a `RevisionDelta` (the
   **Tools → Revision diff**). Parses both files, matches rows by each
   group's *dictionary* KEY headings (order-independent), and compares

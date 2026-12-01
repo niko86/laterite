@@ -22,6 +22,7 @@ import {
   type DiffSource,
   type FixOptions,
   type RevisionDelta,
+  type ToExcelOptions,
   type ValidateOptions,
   diff as diffFree,
   fix as fixFree,
@@ -129,10 +130,21 @@ export class Ags4File {
   // Python's `Ags4File(content_hash=…)`. (#448)
   readonly #contentHash: boolean;
 
-  constructor(reading: Reading, src?: Ags4Source, contentHash = false) {
+  // Whether `read` renamed the repeats of a heading (its
+  // `recoverDuplicateHeadings`), so a group still refused under it is refused
+  // in words that do not offer the recovery again.
+  readonly #recover: boolean;
+
+  constructor(
+    reading: Reading,
+    src?: Ags4Source,
+    contentHash = false,
+    recoverDuplicateHeadings = false,
+  ) {
     this.#reading = reading;
     this.#src = src;
     this.#contentHash = contentHash;
+    this.#recover = recoverDuplicateHeadings;
   }
 
   /** @internal — `read(..., { index })` attaches a freshness-checked certificate
@@ -193,32 +205,47 @@ export class Ags4File {
    * (AGS4 Rule 7) gives two columns one name: `table()` handed both back, and
    * the engine refused the pair in its own words. Both table builders ask
    * here, so every accessor refuses the group alike. The file still opens,
-   * and its other groups read. Mirrors laterite-py's `_arrow_table`. */
-  #refusal(code: string): Ags4Error | undefined {
-    const seen = new Set<string>();
-    for (const heading of this.#reading.meta(code)?.headings ?? []) {
-      if (seen.has(heading)) {
-        return new Ags4Error(
-          `group '${code}' repeats the heading '${heading}' (AGS4 Rule 7), ` +
-            "so it cannot be read as a table: two columns would share one " +
-            "name. fix({ risky: true }) renames the repeat; the other groups " +
-            "in this file read as usual.",
-          // The class the engine's own read codec gives a duplicate heading:
-          // the file is structurally unusable as read.
-          6,
-        );
-      }
-      seen.add(heading);
+   * and its other groups read. Mirrors laterite-py's `_arrow_table`.
+   *
+   * `recover` is whether the repeats are renamed (default: as this handle was
+   * read); under it a group is refused only when the name it would give a
+   * repeat is taken. */
+  #refusal(code: string, recover = this.#recover): Ags4Error | undefined {
+    if (!this.has(code)) return undefined;
+    const heading = this.#reading.repeatedHeading(code, recover);
+    if (heading === null) return undefined;
+    if (recover) {
+      // The usual sentence would offer the recovery already in use.
+      return new Ags4Error(
+        `group '${code}' cannot be read as a table even with ` +
+          "recoverDuplicateHeadings: the name it gives a repeated heading, " +
+          `'${heading}', is already a heading of the group (AGS4 Rule 7). ` +
+          "fix({ risky: true }) renames the repeat; the other groups in this " +
+          "file read as usual.",
+        6,
+      );
     }
-    return undefined;
+    return new Ags4Error(
+      `group '${code}' repeats the heading '${heading}' (AGS4 Rule 7), ` +
+        "so it cannot be read as a table: two columns would share one " +
+        "name. fix({ risky: true }) renames the repeat; the other groups " +
+        "in this file read as usual.",
+      // The class the engine's own read codec gives a duplicate heading:
+      // the file is structurally unusable as read.
+      6,
+    );
   }
 
   /** @internal — the refusal of the first of `groups` that cannot be a table
    * (every group of the file by default), for a caller that writes several
-   * groups at once (`toExcel`). A name the file does not hold is not one. */
-  _refusal(groups: string[] = this.groups): Ags4Error | undefined {
+   * groups at once (`toExcel`). A name the file does not hold is not one.
+   * `recover` as on `#refusal`. */
+  _refusal(
+    groups: string[] = this.groups,
+    recover = this.#recover,
+  ): Ags4Error | undefined {
     for (const code of groups) {
-      const refusal = this.#refusal(code);
+      const refusal = this.#refusal(code, recover);
       if (refusal !== undefined) return refusal;
     }
     return undefined;
@@ -315,13 +342,13 @@ export class Ags4File {
    *
    * A group that cannot be a table (see {@link table}) is not written: asked
    * for, by name or by leaving `groups` out, it throws the same `Ags4Error`.
-   * Left out of `groups`, it does not stop the groups asked for. */
-  toExcel(xlsxPath: string, opts?: { groups?: string[] }): ExcelStats;
-  toExcel(xlsxPath?: undefined, opts?: { groups?: string[] }): Buffer;
-  toExcel(
-    xlsxPath?: string,
-    opts: { groups?: string[] } = {},
-  ): ExcelStats | Buffer {
+   * Left out of `groups`, it does not stop the groups asked for.
+   * `recoverDuplicateHeadings` writes it with the repeat suffixed `__2`.
+   * `truncateExcessFields` changes nothing here: {@link bytes} never holds a
+   * row with more fields than headings. */
+  toExcel(xlsxPath: string, opts?: ToExcelOptions): ExcelStats;
+  toExcel(xlsxPath?: undefined, opts?: ToExcelOptions): Buffer;
+  toExcel(xlsxPath?: string, opts: ToExcelOptions = {}): ExcelStats | Buffer {
     // Delegate to the free verb with this handle's bytes — one write path.
     return xlsxPath === undefined
       ? toExcelFree(this.bytes, undefined, opts)
