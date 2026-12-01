@@ -13,6 +13,11 @@ conflict), and the result is a **union**: a row present in only one file is kept
 (silence is not deletion). Every surface reports the same audit: the per-row
 _revisions_ a later file made, plus any warnings.
 
+A KEY that every delivery declares as a number (`nDP`, `nSF`, `nSCI` or `U`) is
+matched by its value, so a sample at `1.5` and the same sample restated at
+`1.50` are one row, written in the later delivery's form. Any other KEY, and a
+value in a number column that is not a number, must match exactly.
+
 === "CLI"
 
     `lat merge <files…> --out <merged.ags>` reconciles two or more deliveries on

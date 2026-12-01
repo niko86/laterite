@@ -68,13 +68,21 @@
 //! Row identity comes from the ONE shared definition
 //! ([`laterite_ags4_reference::keychain::key_heading_names_in`]) that
 //! `laterite-ags4-diff` also consumes — merge never re-derives "what identifies a
-//! row". The merged bytes are written through [`laterite_ags4_emit`], the same
-//! byte-faithful writer every other surface uses.
+//! row". How a KEY's cells compare is merge's own (#1317): a KEY every input
+//! declares a number type is matched by its exact value, so `1.5` and `1.50`
+//! are one record and the later file's written form survives; any other KEY,
+//! and a value there that is not a number, is matched as text. Diff and the
+//! content-addressed `_id` still compare KEY text. The merged bytes are written
+//! through [`laterite_ags4_emit`], the same byte-faithful writer every other
+//! surface uses.
 
 use std::collections::{BTreeSet, HashMap};
 
 use laterite_ags4_emit::Cell;
-use laterite_ags4_emit::{EmitMode, EmitOpts, GroupInput, KeptCells, emit_ags4_keeping_in};
+use laterite_ags4_emit::{
+    EmitMode, EmitOpts, GroupInput, KeptCells, emit_ags4_keeping_in, is_numeric_key_type,
+    numeric_key_value,
+};
 use laterite_ags4_parse::{ParsedFile, ParsedGroup};
 use laterite_ags4_reference::dict::{DictVersion, Dictionary};
 use laterite_ags4_reference::keychain::{key_heading_names_in, parent_group_in};
@@ -1384,6 +1392,25 @@ fn reconcile_group(
     } else {
         (ks, true)
     };
+    // A KEY is matched by value where every input that carries it declares
+    // a number type (#1317), so `1.5` under `1DP` and `1.50` under `2DP` are
+    // one record, as the non-KEY cells already compare. The types are the
+    // ones `row_order = key` sorts as numbers, by its exact comparison, so
+    // the sort never ties two rows merge kept apart. One input typing it
+    // otherwise, or leaving it blank, keeps the column exact text: that
+    // producer did not say its KEYs are numbers.
+    let by_value: Vec<bool> = id_headings
+        .iter()
+        .map(|h| {
+            keyed
+                && present.iter().all(|(_, g)| {
+                    g.headings
+                        .iter()
+                        .position(|x| x == h)
+                        .is_none_or(|ci| g.types.get(ci).is_some_and(|t| is_numeric_key_type(t)))
+                })
+        })
+        .collect();
 
     let rows = reconcile_rows(
         code,
@@ -1391,6 +1418,7 @@ fn reconcile_group(
         &union_h,
         &union_idx,
         &id_headings,
+        &by_value,
         keyed,
         &rules,
         edits,
@@ -1417,11 +1445,23 @@ struct MCell {
     ty: String,
 }
 
+/// One part of a row's identity: a KEY matched by value carries its exact
+/// number (`numeric_key_value`); everything else, including a value in such
+/// a column that is not a number, carries its text.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum KeyPart {
+    Number(String),
+    Text(String),
+}
+
 /// Fold rows by their identity tuple, later file wins a conflicting cell,
 /// union-not-intersection (an id-tuple only an earlier file carried survives).
 /// For keyed groups, records TYPED revisions and warns on within-file duplicate
 /// KEYs; for unkeyed groups (`keyed == false`), `id_headings` is the whole union,
 /// so only exact-identical rows collapse and no revision/dup semantics apply.
+/// A KEY flagged in `by_value` is matched on its number (#1317); its cell
+/// then takes the later file's form like any other cell, and never counts as
+/// a revision, since the match has already said the two are one value.
 #[allow(clippy::too_many_arguments)]
 fn reconcile_rows(
     code: &str,
@@ -1429,6 +1469,7 @@ fn reconcile_rows(
     union_h: &[String],
     union_idx: &HashMap<&str, usize>,
     id_headings: &[&str],
+    by_value: &[bool],
     keyed: bool,
     rules: &[CellRule],
     edits: Option<GroupEdits<'_>>,
@@ -1438,9 +1479,15 @@ fn reconcile_rows(
 ) -> Vec<Vec<Cell>> {
     let mut order: Vec<Vec<Option<MCell>>> = Vec::new();
     let mut created_by: Vec<usize> = Vec::new();
-    let mut pos: HashMap<Vec<String>, usize> = HashMap::new();
+    let mut pos: HashMap<Vec<KeyPart>, usize> = HashMap::new();
     let no_identity = id_headings.is_empty();
     let mut dup_warned = false;
+    let mut matched_by_value: Vec<bool> = vec![false; union_h.len()];
+    for (h, &v) in id_headings.iter().zip(by_value) {
+        if let Some(&ui) = union_idx.get(h) {
+            matched_by_value[ui] = v;
+        }
+    }
 
     for (fi, g) in present {
         let idx = heading_index(&g.headings);
@@ -1450,7 +1497,7 @@ fn reconcile_rows(
                 .cloned()
                 .unwrap_or_default()
         };
-        let mut seen_this_file: std::collections::HashSet<Vec<String>> =
+        let mut seen_this_file: std::collections::HashSet<Vec<KeyPart>> =
             std::collections::HashSet::new();
 
         for (ri, row) in g.rows.iter().enumerate() {
@@ -1465,6 +1512,19 @@ fn reconcile_rows(
                     .map(|k| at(k).unwrap_or("").to_string())
                     .collect()
             };
+            let identity = || -> Vec<KeyPart> {
+                id_headings
+                    .iter()
+                    .zip(by_value)
+                    .map(|(k, &num)| {
+                        let v = at(k).unwrap_or("");
+                        match num.then(|| numeric_key_value(v)).flatten() {
+                            Some(n) => KeyPart::Number(n),
+                            None => KeyPart::Text(v.to_string()),
+                        }
+                    })
+                    .collect()
+            };
 
             // Locate (or create) this row's slot.
             let (slot, from_earlier_file) = if no_identity {
@@ -1472,7 +1532,7 @@ fn reconcile_rows(
                 created_by.push(*fi);
                 (order.len() - 1, false)
             } else {
-                let key = row_key();
+                let key = identity();
                 if keyed && !seen_this_file.insert(key.clone()) && !dup_warned {
                     warnings.push(MergeWarning {
                         kind: "duplicate_key_in_file",
@@ -1480,7 +1540,8 @@ fn reconcile_rows(
                         heading: None,
                         message: format!(
                             "file[{fi}] has more than one {code} row with the same KEY \
-                             {key:?} (a data-quality error); later wins, but review the source"
+                             {:?} (a data-quality error); later wins, but review the source",
+                            row_key()
                         ),
                         case: None,
                     });
@@ -1511,6 +1572,7 @@ fn reconcile_rows(
                 // compare unequal across the type boundary.
                 if keyed
                     && from_earlier_file
+                    && !matched_by_value[ui]
                     && let Some(old) = &order[slot][ui]
                     && old.value != v
                     && value_changed(old, v, &nt, rules[ui])

@@ -166,6 +166,10 @@
       {
         "text": "**Breaking:** `merge` writes a `UNIT` or `TYPE` cell that every file left blank as blank. It used to fill it from the dictionary, so two files that validated clean could merge into one with Rule 8 errors against a type neither file declared, and a Rule 17 error for that type. The cell is now written as the files had it, on every surface, so validating the merged file reports that column as validating the files does. Where one file declares the `UNIT` or `TYPE` and another leaves it blank, the declared one is written, as before. In Rust, `laterite-ags4-emit` adds `KeptCells::keep_blank_unit_type`, which merge uses; every other caller of emit still fills (#1316).",
         "breaking": true
+      },
+      {
+        "text": "**Breaking:** `merge` matches a KEY by its value when every file declares that column a number type (`nDP`, `nSF`, `nSCI` or `U`). A sample at `1.5` under `1DP` and the same sample restated at `1.50` under `2DP` used to be two rows, and `on_type_clash=\"promote\"` then padded them into two identical ones. They are now one row: identical rows give no revision, and a differing field gives one revision. The KEY is written as the later file wrote it, as every other cell is. A KEY any file types as text or leaves untyped, and a value in a number column that is not a number, still has to match exactly. Two different numbers are never matched, however close. On every surface. In Rust, `laterite-ags4-emit` adds `is_numeric_key_type` and `numeric_key_value`, the rule `row_order=\"key\"` already sorted by, which merge now matches by (#1317).",
+        "breaking": true
       }
     ],
     "deprecated": [],

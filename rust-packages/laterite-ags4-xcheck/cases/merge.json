@@ -38,6 +38,19 @@
       "spec_ref": "Two deliveries that leave the TYPE of LOCA_NATE and LOCA_GL blank, and the UNIT of LOCA_GL, holding values the dictionary's 2DP would reject (#1316). Merge writes those cells blank instead of filling them from the dictionary, so the merged file reports no Rule 8 finding its inputs did not. The engine test (`laterite-ags4-merge/tests/blank_meta.rs`) owns that the cells stay blank; this case pins the merged bytes identical across the three launchers."
     },
     {
+      "id": "merge.out.numeric_key_by_value",
+      "op": "merge_out",
+      "input": {
+        "files": [
+          "rust-packages/laterite-ags4-xcheck/cases/inputs/merge_numeric_key_a.ags",
+          "rust-packages/laterite-ags4-xcheck/cases/inputs/merge_numeric_key_b.ags"
+        ],
+        "on_type_clash": "widen"
+      },
+      "legs": ["cli-native", "cli-uvx", "cli-npx"],
+      "spec_ref": "A SAMP row keyed on SAMP_TOP 1.5 under 1DP, restated as 1.50 under 2DP with a different SAMP_REM (#1317). A KEY every input types as a number is matched by value, so the merged file has ONE SAMP row carrying the later file's KEY form (1.50) and SAMP_REM; it used to have two. The engine test (`laterite-ags4-merge/tests/numeric_key.rs`) owns the rule; this case pins the merged bytes identical across the three launchers."
+    },
+    {
       "id": "merge.json.nonascii_out",
       "op": "merge_json",
       "input": {
