@@ -23,7 +23,8 @@ holding such a group it also reads what `read` prints for the groups beside it
 and the workbook `excel --recover-duplicate-headings` writes. It reads what
 `read --encoding`, `diff --json --max-rows-per-group` and `fix --only` /
 `--exclude` print, and the workbook `excel --groups` / `--encoding` writes
-(#1310). And it reads the
+(#1310), and what `validate`, `read`, `fix` and `certify` print with a file
+piped to stdin as `-`, and each refusal of `-`. And it reads the
 line `excel` and `validate --out` / `--json-out` and `read --out` confirm what
 they wrote with, and the `merge --json` report under a custom `--dict`, the one
 merge fact a dropped dictionary changes. Other machine forms (`--json`/`--ndjson`/`--csv`) are the
@@ -644,6 +645,39 @@ CHECKS: list[tuple[str, str, list[str]]] = [
         "refusal",
         ["diff", _DIFF_A, _DIFF_B, "--max-rows-per-group"],
     ),
+    # `-` reads stdin (#1310): each check below is piped the file STDIN_FIXTURES
+    # names. The human facts, and the machine forms whose `file` names the
+    # input, so the label stdin is given is compared too.
+    ("validate.stdin_clean", "validate", ["validate", "-"]),
+    ("validate.stdin_findings", "validate", ["-"]),
+    ("validate.stdin_json", "printed", ["validate", "-", "--json"]),
+    (
+        "validate.stdin_encoding_json",
+        "printed",
+        ["validate", "-", "--encoding", "cp1252", "--json"],
+    ),
+    ("read.stdin_listing", "printed", ["read", "-"]),
+    (
+        "read.stdin_encoding_csv",
+        "printed",
+        ["read", "-", "PROJ", "--encoding", "cp1252", "--csv"],
+    ),
+    ("fix.stdin", "fix", ["fix", "-", "--fix-out", "o.ags"]),
+    ("fix.stdin_json", "printed", ["fix", "-", "--fix-out", "o.ags", "--json"]),
+    ("certify.stdin", "printed", ["certify", "-", "--out", "o.ags.idx"]),
+    # What stdin cannot do, and the verbs that do not read it: each refused
+    # before anything is read or written.
+    ("refusal.stdin_check_files", "refusal", ["validate", "-", "--check-files"]),
+    ("refusal.stdin_fix_no_destination", "refusal", ["fix", "-"]),
+    ("refusal.stdin_fix_in_place", "refusal", ["fix", "-", "--in-place"]),
+    ("refusal.stdin_certify_no_out", "refusal", ["certify", "-"]),
+    ("refusal.stdin_diff", "refusal", ["diff", "-", _CLEAN]),
+    ("refusal.stdin_merge", "refusal", ["merge", _CLEAN, "-", "--out", "never.ags"]),
+    ("refusal.stdin_excel", "refusal", ["excel", "-", "never.xlsx"]),
+    ("refusal.stdin_pack", "refusal", ["pack", "-", "never.zst"]),
+    ("refusal.stdin_unpack", "refusal", ["unpack", _CLEAN, "-"]),
+    ("refusal.stdin_lock", "refusal", ["lock", "-", "never.age"]),
+    ("refusal.stdin_unlock", "refusal", ["unlock", _CLEAN, "-"]),
 ]
 
 #: Fixtures a check needs copied beside it when it runs in a temp dir (the ops
@@ -666,6 +700,46 @@ TEMPDIR_FIXTURES = {
     "fix.exclude_json": [_DIRTY],
     "refusal.fix_recode_left_out": [_CLEAN],
     "refusal.fix_unit_left_out": [_CLEAN],
+    # The stdin checks that write, or would if a launcher let them through.
+    "fix.stdin": [_DIRTY],
+    "fix.stdin_json": [_DIRTY],
+    "certify.stdin": [_CLEAN],
+    "refusal.stdin_fix_no_destination": [_CLEAN],
+    "refusal.stdin_fix_in_place": [_CLEAN],
+    "refusal.stdin_certify_no_out": [_CLEAN],
+    "refusal.stdin_merge": [_CLEAN],
+    "refusal.stdin_excel": [_CLEAN],
+    "refusal.stdin_pack": [_CLEAN],
+    "refusal.stdin_unpack": [_CLEAN],
+    "refusal.stdin_lock": [_CLEAN],
+    "refusal.stdin_unlock": [_CLEAN],
+}
+
+#: The file each `-` check is piped on stdin, repo-relative (#1310). A check not
+#: named here inherits this script's stdin, as it always has. A refusal is piped
+#: a sound file too, so a launcher that read it rather than refusing would print
+#: something else.
+STDIN_FIXTURES = {
+    "validate.stdin_clean": _CLEAN,
+    "validate.stdin_findings": _DIRTY,
+    "validate.stdin_json": _DIRTY,
+    "validate.stdin_encoding_json": _CP1252,
+    "read.stdin_listing": _CLEAN,
+    "read.stdin_encoding_csv": _CP1252,
+    "fix.stdin": _DIRTY,
+    "fix.stdin_json": _DIRTY,
+    "certify.stdin": _CLEAN,
+    "refusal.stdin_check_files": _CLEAN,
+    "refusal.stdin_fix_no_destination": _CLEAN,
+    "refusal.stdin_fix_in_place": _CLEAN,
+    "refusal.stdin_certify_no_out": _CLEAN,
+    "refusal.stdin_diff": _CLEAN,
+    "refusal.stdin_merge": _CLEAN,
+    "refusal.stdin_excel": _CLEAN,
+    "refusal.stdin_pack": _CLEAN,
+    "refusal.stdin_unpack": _CLEAN,
+    "refusal.stdin_lock": _CLEAN,
+    "refusal.stdin_unlock": _CLEAN,
 }
 
 
@@ -691,6 +765,7 @@ def main() -> None:
         f"heading, and the line `excel`, `--out` and `--json-out` confirm a "
         f"write with, the flags #1310 added (`read --encoding`, `excel --groups` "
         f"/ `--encoding`, `fix --only` / `--exclude`, `diff --max-rows-per-group`), "
+        f"{len(STDIN_FIXTURES)} check(s) piped a file to stdin as `-`, "
         f"across {len(present)} leg(s); "
         "other machine forms, what the four transport verbs say on success "
         "(the binary's line carries a timing) and the other verbs' human output "
@@ -707,20 +782,34 @@ def main() -> None:
         missing: list[str] = []
         for name, argv0 in present.items():
             written: bytes | None = None
+            # A file handle, so the bytes reach the launcher as they are on
+            # disk (a cp1252 fixture is not text); None inherits ours.
+            piped = STDIN_FIXTURES.get(check_id)
+            stdin = (root / piped).open("rb") if piped else None
             if fixtures := TEMPDIR_FIXTURES.get(check_id):
                 with tempfile.TemporaryDirectory() as tmp:
                     for rel in fixtures:
                         shutil.copyfile(root / rel, Path(tmp) / Path(rel).name)
                     r = subprocess.run(
-                        [*argv0, *argv], cwd=tmp, capture_output=True, text=True
+                        [*argv0, *argv],
+                        cwd=tmp,
+                        stdin=stdin,
+                        capture_output=True,
+                        text=True,
                     )
                     out = Path(tmp) / FILE_FAMILIES.get(family, "")
                     if family in FILE_FAMILIES and out.is_file():
                         written = out.read_bytes()
             else:
                 r = subprocess.run(
-                    [*argv0, *argv], cwd=root, capture_output=True, text=True
+                    [*argv0, *argv],
+                    cwd=root,
+                    stdin=stdin,
+                    capture_output=True,
+                    text=True,
                 )
+            if stdin is not None:
+                stdin.close()
             if family in FILE_FAMILIES:
                 facts = workbook_facts(written)
             else:

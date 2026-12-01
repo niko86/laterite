@@ -12,7 +12,7 @@ use laterite_cliutil::{Spinner, write_atomic};
 
 use crate::cli::ValidateArgs;
 use crate::commands::cert;
-use crate::commands::common::apply_dict_args;
+use crate::commands::common::{apply_dict_args, is_stdin, read_input, refuse_stdin, shown};
 use crate::render;
 
 /// Build `CheckOptions` from the verb's flags (WARNINGs on by default, like the
@@ -40,16 +40,36 @@ fn options(args: &ValidateArgs) -> CheckOptions {
     opts
 }
 
+/// Why `--check-files` is refused on stdin. The wheel's and the Node `lat`
+/// print the same sentence, held equal by `tools/xcheck/check_cli_content.py`.
+const CHECK_FILES_STDIN: &str = "--check-files cannot be used with '-': Rule 20 looks \
+     for a FILE folder beside the file, and stdin has none";
+
+/// Where the bytes come from: a file, opened and not yet read, or stdin, read.
+enum Input {
+    File(std::fs::File),
+    Stdin(Vec<u8>),
+}
+
 pub fn run(args: &ValidateArgs, json: bool, ndjson: bool, quiet: bool) -> ! {
     let opts = options(args);
-    let path = args.file.as_path();
+    let stdin = is_stdin(&args.file);
+    if stdin && args.check_files {
+        refuse_stdin(CHECK_FILES_STDIN);
+    }
+    // What the report names the input: its path, or `<stdin>`.
+    let path = shown(&args.file);
     let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("file");
 
     let read_failed = |e: &std::io::Error| -> ! {
         eprintln!("error: read {}: {e}", path.display());
         exit(3);
     };
-    let mut file = std::fs::File::open(path).unwrap_or_else(|e| read_failed(&e));
+    let input = if stdin {
+        Input::Stdin(read_input(&args.file).unwrap_or_else(|e| read_failed(&e)))
+    } else {
+        Input::File(std::fs::File::open(path).unwrap_or_else(|e| read_failed(&e)))
+    };
 
     // `--index <cert>` is OPT-IN and never auto-discovered: an `.ags.idx` lying beside a
     // file is not consent to trust it. A cert that cannot be read is not fatal — it just
@@ -68,33 +88,47 @@ pub fn run(args: &ValidateArgs, json: bool, ndjson: bool, quiet: bool) -> ! {
     let spinner = Spinner::start(&format!("validating {name}..."), quiet);
     // The world is OnDisk because we have a real path — but `check` only looks at it if
     // `--check-files` actually asked. Handing over a path is not the same as asking.
-    let world = WorldScope::OnDisk(path.to_path_buf());
-    let outcome = if let Some(c) = sidecar.as_ref() {
+    // Stdin has no path, and `--check-files` was refused for it above.
+    let world = if stdin {
+        WorldScope::None
+    } else {
+        WorldScope::OnDisk(path.to_path_buf())
+    };
+    let outcome = match (input, sidecar.as_ref()) {
         // A cert goes through the door that reads the file itself (#1131): a cert of
         // another size is settled before a byte is read, and one that vouches is checked
         // against a hash taken as the file streams, so the file is never held. Not
         // `named`: a stale cert here is a note, and the full check runs.
-        check_reader(ReaderRequest {
+        (Input::File(file), Some(c)) => check_reader(ReaderRequest {
             file,
             opts: &opts,
             cert: Some(c),
             world,
             compat: None,
             named: false,
-        })
-    } else {
-        let mut bytes = Vec::new();
-        if let Err(e) = file.read_to_end(&mut bytes) {
-            read_failed(&e);
+        }),
+        // Stdin cannot be measured by seeking, so its bytes, already read, are
+        // checked against a cert the way a file's are without one.
+        (input, cert) => {
+            let bytes = match input {
+                Input::Stdin(bytes) => bytes,
+                Input::File(mut file) => {
+                    let mut bytes = Vec::new();
+                    if let Err(e) = file.read_to_end(&mut bytes) {
+                        read_failed(&e);
+                    }
+                    bytes
+                }
+            };
+            check(Request {
+                bytes: &bytes,
+                opts: &opts,
+                cert,
+                world,
+                compat: None,
+            })
+            .map_err(ReaderError::Validate)
         }
-        check(Request {
-            bytes: &bytes,
-            opts: &opts,
-            cert: None,
-            world,
-            compat: None,
-        })
-        .map_err(ReaderError::Validate)
     };
     drop(spinner);
 

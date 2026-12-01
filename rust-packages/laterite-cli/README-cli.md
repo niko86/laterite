@@ -37,6 +37,18 @@ declares them, one that cannot never sees the flag. `validate` takes both;
 `read` / `diff` / `merge` / `fix` / `rules` take `--json`. The verbs with no
 report (certify / pack / unpack / lock / unlock / excel) reject them.
 
+## Reading stdin
+
+`-` as the file reads it from stdin on `validate`, `read`, `fix` and `certify`,
+and a report names that input `<stdin>`. `--encoding` decodes stdin as it does a
+file. Stdin has no folder and no name, so a verb that needs one is refused
+(exit 5): `fix -` needs `--fix-out` and refuses `--in-place`, `certify -` needs
+`--out`, and `validate -` refuses `--check-files`. The other verbs refuse `-`
+(exit 5).
+
+    lat validate - < delivery.ags
+    curl -s https://example.com/delivery.ags | lat read - LOCA --csv
+
 ## validate <file>
 
     --dict-version <V>   bundled edition: auto (default — picked from the file's
@@ -55,6 +67,7 @@ report (certify / pack / unpack / lock / unlock / excel) reject them.
                          opts into that. Contradicts --no-warnings
     --show-fyi           include FYI-severity findings (e.g. Rule 1)
     --check-files        also run Rule 20's on-disk FILE/<fset>/<name> check
+                         (refused when <file> is `-`, stdin)
     --json               machine-readable findings (pretty JSON)
     --ndjson             one flat JSON object per finding per line
     --out <path>         write the active format to <path> instead of stdout
@@ -73,7 +86,7 @@ report (certify / pack / unpack / lock / unlock / excel) reject them.
 ## read <file> [group]
 
     Dump one group's rows as an aligned table (default), `--csv`, or `--json`;
-    omit the group to list the file's group codes. Raw file cells (faithful to the
+    omit the group to list the file's group codes. <file> may be `-`, stdin. Raw file cells (faithful to the
     bytes); `--csv` / `--json` are byte-identical to the Python `lat read`.
 
     A group whose HEADING row names one heading twice (AGS4 Rule 7) cannot be
@@ -96,7 +109,8 @@ report (certify / pack / unpack / lock / unlock / excel) reject them.
                          quote→ASCII). Default: the SAFE fixes only.
     --in-place           overwrite the source file in place
     --fix-out <path>     write the repaired file to <path>
-                         (default: a sibling <file>.fixed.ags)
+                         (default: a sibling <file>.fixed.ags; required when
+                         <file> is `-`, stdin)
                          (also honours --dict-version / --dict / --encoding)
     --json               machine-readable {file, dest, applied, residual} report
                          (the file is written either way; exit 0 clean / 1 residual),
@@ -247,7 +261,8 @@ report (certify / pack / unpack / lock / unlock / excel) reject them.
 
 ## certify <file>
 
-    --out <path>         write the certificate to <path> (default <file>.ags.idx)
+    --out <path>         write the certificate to <path> (default <file>.ags.idx;
+                         required when <file> is `-`, stdin)
                          (also honours --dict-version / --dict / --encoding)
 
 ## rules
@@ -327,6 +342,7 @@ joins them.
     lat delivery.ags                        # human table (= lat validate)
     lat validate delivery.ags --json | jq . # machine-readable
     lat validate delivery.ags --dict-version 4.2
+    lat validate - < delivery.ags           # the file on stdin
     lat fix delivery.ags                    # → delivery.fixed.ags
     lat fix delivery.ags --in-place         # repair in place
     lat fix delivery.ags --risky --fix-out clean.ags

@@ -9,6 +9,8 @@ DISAGREE with the binary's, because that disagreement is the defect the gate
 exists to catch.
 """
 
+from pathlib import Path
+
 from _tools import load_tool
 
 _mod = load_tool("check_cli_content")
@@ -431,3 +433,26 @@ def test_a_check_that_would_write_runs_on_a_copy():
         argv = next(a for i, _, a in _mod.CHECKS if i == check_id)
         assert check_id in _mod.TEMPDIR_FIXTURES
         assert "/" not in argv[1]
+
+
+def test_every_stdin_check_is_piped_an_existing_file():
+    """A `-` check the gate pipes nothing to inherits the gate's own stdin, and
+    would compare three launchers reading whatever that is. So every check that
+    reads `-` names a file in STDIN_FIXTURES, and every file named exists (#1310)."""
+    root = Path(__file__).resolve().parents[1]
+    ids = {check_id for check_id, _, _ in _mod.CHECKS}
+    reads_dash = {i for i, _, argv in _mod.CHECKS if "-" in argv}
+    assert reads_dash, "the gate runs no `-` check"
+    assert reads_dash == set(_mod.STDIN_FIXTURES)
+    assert set(_mod.STDIN_FIXTURES) <= ids
+    for check_id, rel in _mod.STDIN_FIXTURES.items():
+        assert (root / rel).is_file(), check_id
+
+
+def test_a_stdin_check_that_would_write_runs_on_a_copy():
+    """`fix -` / `certify -` write where they are told, and a refusal would
+    write if a launcher let it through: each runs in the gate's temp dir."""
+    writers = {"fix", "certify", "merge", "excel", "pack", "unpack", "lock", "unlock"}
+    for check_id, _, argv in _mod.CHECKS:
+        if "-" in argv and argv[0] in writers:
+            assert check_id in _mod.TEMPDIR_FIXTURES, check_id

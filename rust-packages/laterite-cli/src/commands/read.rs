@@ -10,16 +10,17 @@ use laterite_ags4_core::read_render;
 use laterite_cliutil::{colour_enabled, styled_table, write_atomic};
 
 use crate::cli::ReadArgs;
-use crate::commands::common::{decoded, encoding_flag};
+use crate::commands::common::{decoded, encoding_flag, is_stdin, read_input, shown};
 
 pub fn run(args: &ReadArgs, json: bool) -> ! {
-    let path = args.file.as_path();
+    // What the output names the input: its path, or `<stdin>`.
+    let path = shown(&args.file);
     // Before anything is opened, as the verbs that take the dictionary flags
     // refuse an unknown label.
     let encoding = encoding_flag(args.encoding.as_deref());
     // `read_ags4` maps a missing file to a Schema error (exit 4); a genuine I/O
     // miss should be exit 3, so pre-check existence.
-    if !path.exists() {
+    if !is_stdin(&args.file) && !path.exists() {
         eprintln!("error: {}: not found", path.display());
         exit(3);
     }
@@ -28,7 +29,7 @@ pub fn run(args: &ReadArgs, json: bool) -> ! {
     // The words `read_ags4_partial` refuses a file it cannot open with, which
     // this read used to go through: the bytes are read here so they can be
     // decoded first.
-    let raw = std::fs::read(path)
+    let raw = read_input(&args.file)
         .map_err(|e| CliError::Schema(format!("open AGS4 file: {e}")))
         .map(|raw| decoded(raw, encoding));
     // Group by group: a group that repeats a heading is refused when it is the

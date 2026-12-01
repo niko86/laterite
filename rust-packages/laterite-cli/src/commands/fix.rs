@@ -13,7 +13,9 @@ use laterite_cliutil::{Spinner, write_atomic};
 use serde_json::json;
 
 use crate::cli::FixArgs;
-use crate::commands::common::{apply_dict_args, read_recode, sibling_fixed_path};
+use crate::commands::common::{
+    apply_dict_args, is_stdin, read_input, read_recode, refuse_stdin, shown, sibling_fixed_path,
+};
 
 /// Why a code rewrite is refused under a rule selection that leaves its rule
 /// out. The libraries refuse it in their own registers; the wheel's and the
@@ -26,6 +28,13 @@ const RECODE_LEFT_OUT: &str = "--recode / --on-code-case standard ask for an ABB
 /// rule out. Held equal across the launchers as the sentence above is.
 const UNIT_LEFT_OUT: &str = "--on-date-mismatch unit is a rule \"8\" repair, but --only / \
      --exclude leave rule \"8\" out";
+
+/// Why `fix -` is refused with `--in-place`, and without `--fix-out`. Held
+/// equal across the launchers as the sentences above are.
+const IN_PLACE_STDIN: &str =
+    "--in-place cannot be used with '-': there is no file to overwrite; give --fix-out <PATH>";
+const NO_DEST_STDIN: &str =
+    "fix needs --fix-out <PATH> to read '-': there is no file to write the repair beside";
 
 /// One applied fix as the `--json` report carries it: the whole `Fix` serialised
 /// (`{kind, label, rule, line, risk}`, serde `snake_case` — the shape the Node
@@ -80,11 +89,21 @@ pub fn run(args: &FixArgs, json: bool, quiet: bool) -> ! {
         eprintln!("error: {UNIT_LEFT_OUT}");
         exit(5);
     }
-    let path = args.file.as_path();
+    // Stdin has no file to write beside or over, so the repair needs a
+    // destination named. After the refusals above, before anything is read.
+    let stdin = is_stdin(&args.file);
+    if stdin && args.in_place {
+        refuse_stdin(IN_PLACE_STDIN);
+    }
+    if stdin && args.fix_out.is_none() {
+        refuse_stdin(NO_DEST_STDIN);
+    }
+    // What the report names the input: its path, or `<stdin>`.
+    let path = shown(&args.file);
     let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("file");
     let spinner = Spinner::start(&format!("fixing {name}..."), quiet);
 
-    let raw = match std::fs::read(path) {
+    let raw = match read_input(&args.file) {
         Ok(b) => b,
         Err(e) => {
             drop(spinner);

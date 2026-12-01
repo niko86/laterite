@@ -400,7 +400,7 @@ export function census(): unknown {
     // See CENSUS_VERSION in the Rust census — bumped when a TABLE is added, so a
     // launcher built before a table existed fails loudly rather than reporting it
     // empty (which would read as "no drift").
-    census_version: 6,
+    census_version: 7,
     surface: "cli-npx",
     authority: false,
     // The ENGINE this launcher carries, asked of the addon rather than restated
@@ -456,6 +456,9 @@ export function census(): unknown {
     encodings: Object.fromEntries(
       ENCODING_PROBES.map((l) => [l, resolveEncodingLabel(l) ?? null]),
     ),
+    // The verbs that read stdin as `-`: the set `rejectStdin` refuses `-` by
+    // on every other verb (#1310).
+    stdin_verbs: [...STDIN_VERBS],
   };
 }
 
@@ -743,6 +746,45 @@ function rejectRefusedValues(p: Parsed): void {
 }
 
 const note = (msg: string): void => void process.stderr.write(`${msg}\n`);
+
+// ---- stdin (#1310) ----------------------------------------------------
+// `-` reads stdin on the verbs below, and a report names that input `<stdin>`.
+// Both are the binary's (`commands/common.rs`), and so are the refusal
+// sentences; `tools/xcheck/check_cli_content.py` holds them equal.
+const STDIN = "-";
+const STDIN_LABEL = "<stdin>";
+const STDIN_VERBS = new Set(["validate", "read", "fix", "certify"]);
+const CHECK_FILES_STDIN =
+  "--check-files cannot be used with '-': Rule 20 looks for a FILE folder " +
+  "beside the file, and stdin has none";
+const IN_PLACE_STDIN =
+  "--in-place cannot be used with '-': there is no file to overwrite; " +
+  "give --fix-out <PATH>";
+const NO_DEST_STDIN =
+  "fix needs --fix-out <PATH> to read '-': there is no file to write the " +
+  "repair beside";
+const NO_OUT_STDIN =
+  "certify needs --out <PATH> to read '-': there is no file to write the " +
+  "certificate beside";
+
+/** Everything on stdin, undecoded, so `--encoding` reads it as a file. */
+const stdinBytes = (): Buffer => readFileSync(0);
+
+/** A findings document for stdin input, named as the binary names it. The
+ *  engine names bytes it was handed `<bytes>`, as the library reports them;
+ *  `file` is the document's first key, so the label is the head of the text. */
+const stdinJson = (doc: string): string =>
+  doc.replace(/^\{\n {2}"file": "<bytes>"/, `{\n  "file": "${STDIN_LABEL}"`);
+
+/** A `-` given to a verb that does not read stdin: a file path there, and
+ *  refused before the verb opens anything, as the binary refuses it. */
+function rejectStdin(p: Parsed, verb: string): void {
+  if (STDIN_VERBS.has(verb) || !p.positionals.includes(STDIN)) return;
+  fail(
+    `'-' reads stdin only on validate, read, fix and certify; ${verb} needs a file path`,
+    5,
+  );
+}
 const str = (v: string | boolean | undefined): string | undefined =>
   typeof v === "string" ? v : undefined;
 /** A list flag's items. `rejectRefusedValues` has already refused an empty or
@@ -812,7 +854,8 @@ function emit(body: string, out: string | undefined): void {
 function runRead(p: Parsed, json: boolean): number {
   const file = p.positionals[0];
   if (!file) fail("read needs a file", 5);
-  if (!existsSync(file)) fail(`${file}: not found`, 3);
+  const stdin = file === STDIN;
+  if (!stdin && !existsSync(file)) fail(`${file}: not found`, 3);
   let raw: {
     order: string[];
     groups: Record<string, { headings: string[]; rows: string[][] }>;
@@ -821,10 +864,11 @@ function runRead(p: Parsed, json: boolean): number {
   try {
     raw = JSON.parse(
       readGroupsRaw(
-        file,
+        stdin ? undefined : file,
         Boolean(p.flags["recover-duplicate-headings"]),
         Boolean(p.flags["truncate-excess-fields"]),
         str(p.flags["encoding"]),
+        stdin ? stdinBytes() : undefined,
       ),
     ) as typeof raw;
   } catch (e) {
@@ -869,7 +913,10 @@ function runRead(p: Parsed, json: boolean): number {
   const g = raw.groups[group];
   if (!g) {
     const present = raw.order.length ? raw.order.join(", ") : "none";
-    fail(`group "${group}" not found in ${file} (present: ${present})`, 4);
+    fail(
+      `group "${group}" not found in ${stdin ? STDIN_LABEL : file} (present: ${present})`,
+      4,
+    );
   }
   let body: string;
   if (json) {
@@ -917,7 +964,7 @@ function readTable(headings: string[], rows: string[][]): string {
  * door hashes it once, as it streams, and parses it only if the rules must run.
  */
 function validateWithCert(
-  file: string,
+  file: string | Uint8Array,
   index: string,
   opts: Omit<ValidateOptions, "text">,
 ): Report {
@@ -982,7 +1029,12 @@ function intFlag(
 function runValidate(p: Parsed, json: boolean, ndjson: boolean): number {
   const file = p.positionals[0];
   if (!file) fail("validate needs a file", 5);
-  if (!existsSync(file)) fail(`${file}: not found`, 3);
+  const stdin = file === STDIN;
+  if (stdin && p.flags["check-files"]) fail(CHECK_FILES_STDIN, 5);
+  if (!stdin && !existsSync(file)) fail(`${file}: not found`, 3);
+  const source = stdin ? stdinBytes() : file;
+  // What the report names the input: its path, or `<stdin>`.
+  const label = stdin ? STDIN_LABEL : file;
   const opts: ValidateOptions = {
     warnings: !p.flags["no-warnings"],
     fyi: !!p.flags["show-fyi"],
@@ -999,8 +1051,8 @@ function runValidate(p: Parsed, json: boolean, ndjson: boolean): number {
   try {
     report =
       index === undefined
-        ? validate(file, opts)
-        : validateWithCert(file, index, opts);
+        ? validate(source, opts)
+        : validateWithCert(source, index, opts);
   } catch (e) {
     fail((e as Error).message, exitCodeFor(e));
   }
@@ -1015,8 +1067,9 @@ function runValidate(p: Parsed, json: boolean, ndjson: boolean): number {
   }
   const out = str(p.flags["out"]);
   const jsonOut = str(p.flags["json-out"]);
+  const doc = stdin ? stdinJson(report.toJson()) : report.toJson();
   if (jsonOut) {
-    writeFileSync(jsonOut, report.toJson());
+    writeFileSync(jsonOut, doc);
     note(`note: JSON written to ${jsonOut}`);
   }
   // `--out`: the active format goes to the file, and the one line the other
@@ -1030,11 +1083,11 @@ function runValidate(p: Parsed, json: boolean, ndjson: boolean): number {
   if (json) {
     // The report's `toJson()` omits the trailing newline the Rust binary prints;
     // add it so `lat validate --json` is byte-identical across surfaces.
-    put(`${report.toJson()}\n`);
+    put(`${doc}\n`);
   } else if (ndjson) {
     put(report.toNdjson());
   } else {
-    const head = `${file} — ${report.dictVersion} (${report.resolution})`;
+    const head = `${label} — ${report.dictVersion} (${report.resolution})`;
     // What the report SHOWS is a question about findings, not about the verdict
     // — since #321 a file can pass with warnings on it, and printing
     // "clean — no findings" over a listed warning would be a lie. The verdict
@@ -1136,7 +1189,8 @@ function skippedLine(s: SkippedRewrite): string {
 function runFix(p: Parsed, json: boolean): number {
   const file = p.positionals[0];
   if (!file) fail("fix needs a file", 5);
-  if (!existsSync(file)) fail(`${file}: not found`, 3);
+  const stdin = file === STDIN;
+  if (!stdin && !existsSync(file)) fail(`${file}: not found`, 3);
   const onCodeCase = mode<Required<MergeOptions>["onCodeCase"]>(
     p,
     "on-code-case",
@@ -1169,13 +1223,17 @@ function runFix(p: Parsed, json: boolean): number {
         'leave rule "8" out',
       5,
     );
+  // Stdin has no file to write beside or over, so the repair needs a
+  // destination named: refused after the two above, before anything is read.
+  if (stdin && p.flags["in-place"]) fail(IN_PLACE_STDIN, 5);
+  if (stdin && str(p.flags["fix-out"]) === undefined) fail(NO_DEST_STDIN, 5);
   // Native `fixFile` directly (not the library `fix()`), as the uvx launcher reaches
   // `_native.fix_file(dict_path=…)` past its library `fix()`. That was once the only
   // way to the `--dict` overlay (laterite-dev#568); `FixOptions` carries it since #1306.
   const r = fixFile(
-    file,
+    stdin ? undefined : file,
     undefined,
-    undefined,
+    stdin ? stdinBytes() : undefined,
     str(p.flags["dict-version"]),
     str(p.flags["encoding"]),
     !!p.flags["risky"],
@@ -1220,9 +1278,10 @@ function runFix(p: Parsed, json: boolean): number {
     }));
     // `skipped` only when a requested rewrite was left undone, as the binary
     // does, so a run that asked for none reports exactly what it always did.
+    const named = stdin ? STDIN_LABEL : file;
     const report = result.skipped.length
-      ? { file, dest, applied, residual, skipped: result.skipped }
-      : { file, dest, applied, residual };
+      ? { file: named, dest, applied, residual, skipped: result.skipped }
+      : { file: named, dest, applied, residual };
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     return residual === 0 ? 0 : 1;
   }
@@ -1421,7 +1480,9 @@ function runMerge(p: Parsed, json: boolean): number {
 function runCertify(p: Parsed): number {
   const file = p.positionals[0];
   if (!file) fail("certify needs a file", 5);
-  if (!existsSync(file)) fail(`${file}: not found`, 3);
+  const stdin = file === STDIN;
+  if (stdin && str(p.flags["out"]) === undefined) fail(NO_OUT_STDIN, 5);
+  if (!stdin && !existsSync(file)) fail(`${file}: not found`, 3);
   try {
     // The encoding belongs on `read` — that is where the bytes are decoded. It used
     // to be dropped here, so `lat certify --encoding cp1252` silently decoded the
@@ -1431,14 +1492,13 @@ function runCertify(p: Parsed): number {
     // records what they actually returned — this launcher used to validate first and
     // hand the verdict over, which made the certificate's contents an assertion by the
     // caller rather than a measurement by the engine.
-    const dest = read(file, { encoding: str(p.flags["encoding"]) }).certify(
-      str(p.flags["out"]),
-      {
-        dictVersion: str(p.flags["dict-version"]),
-        dictionary: str(p.flags["dict"]),
-        dictReplace: !!p.flags["dict-replace"],
-      },
-    );
+    const dest = read(stdin ? stdinBytes() : file, {
+      encoding: str(p.flags["encoding"]),
+    }).certify(str(p.flags["out"]), {
+      dictVersion: str(p.flags["dict-version"]),
+      dictionary: str(p.flags["dict"]),
+      dictReplace: !!p.flags["dict-replace"],
+    });
     // STDOUT, like the binary and uvx. This line is the verb's RESULT, not a progress
     // note — `CERT=$(lat certify f.ags)` is the obvious way to use it, and this
     // launcher alone wrote it to stderr, handing every such script an empty string.
@@ -1778,6 +1838,7 @@ export function main(argv: string[] = process.argv.slice(2)): number {
   );
   rejectRefusedValues(p);
   rejectConflicts(p, verb, spec);
+  rejectStdin(p, verb);
 
   if (p.positionals.length === 0 && verb === "validate" && argv.length === 0) {
     fail("a subcommand or input file is required", 5);

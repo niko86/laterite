@@ -222,7 +222,13 @@
         "l9": "ISO-8859-15",
         "shift_jis": "Shift_JIS",
         "cp1252x": null
-      }
+      },
+      "stdin_verbs": [
+        "certify",
+        "fix",
+        "read",
+        "validate"
+      ]
     },
     "cli-npx": {
       "verbs": [
@@ -442,7 +448,13 @@
         "l9": "ISO-8859-15",
         "shift_jis": "Shift_JIS",
         "cp1252x": null
-      }
+      },
+      "stdin_verbs": [
+        "certify",
+        "fix",
+        "read",
+        "validate"
+      ]
     },
     "cli-uvx": {
       "verbs": [
@@ -662,7 +674,13 @@
         "l9": "ISO-8859-15",
         "shift_jis": "Shift_JIS",
         "cp1252x": null
-      }
+      },
+      "stdin_verbs": [
+        "certify",
+        "fix",
+        "read",
+        "validate"
+      ]
     }
   },
   "divergences": []
