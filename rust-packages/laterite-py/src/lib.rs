@@ -110,6 +110,26 @@ fn build_custom_dict(
     .map_err(|e| (e.code, e.kind.to_string(), e.message))
 }
 
+/// The overlay `(dict_path, dict_bytes, dict_replace)` stands for, for the doors
+/// that hand an engine a `Dictionary` themselves (`diff`, `merge`) rather than
+/// `CheckOptions` (#1305). `over` becomes its base, as on validate.
+fn custom_overlay(
+    (dict_path, dict_bytes, dict_replace): (Option<&str>, Option<&[u8]>, bool),
+    over: Option<DictVersion>,
+    enc: &'static encoding_rs::Encoding,
+) -> Result<Option<overlay::OwnedDelta>, (i32, String, String)> {
+    build_custom_dict(dict_path, dict_bytes, dict_replace, over, enc)?
+        .map(|c| {
+            c.build_delta().map_err(|e| {
+                map_err(&ValidatorError::BadDict {
+                    path: c.name.clone().into(),
+                    reason: e.to_string(),
+                })
+            })
+        })
+        .transpose()
+}
+
 /// (`exit_code`, `error_kind`, message) for a validator error — exit codes
 /// mirror the `lat` binary exactly (3 not-found/io, 4
 /// not-utf8/not-ags4/unsupported-edition, 5 bad-dict).
@@ -889,12 +909,14 @@ fn list_rules() -> &'static str {
 /// Rows are matched by the group's dictionary KEY headings; cells are compared
 /// through the typed value, so a formatting-only change (`"1.0"` → `"1.00"`) is
 /// suppressed. The dictionary edition is the revision's `TRAN_AGS` (forced by
-/// `dict_version`), falling back to the bundled default — like the wasm `diff()`.
+/// `dict_version`), falling back to the bundled default — like the wasm `diff()`
+/// — unless a custom dictionary is given, which fixes its own base (#1305).
 fn diff_core(
     a: &[u8],
     b: &[u8],
     dvr: Option<&str>,
     encoding: Option<&str>,
+    custom: (Option<&str>, Option<&[u8]>, bool),
 ) -> Result<String, (i32, String, String)> {
     let over = parse_dv(dvr).map_err(|m| (5, "bad_dict".to_string(), m))?;
     let enc = laterite_ags4_parse::resolve_encoding(encoding).ok_or_else(|| {
@@ -910,12 +932,19 @@ fn diff_core(
     let pb = laterite_ags4_parse::parse_bytes(b, enc)
         .map_err(ValidatorError::from)
         .map_err(|e| map_err(&e))?;
-    // KEY headings come from the dictionary; pick the edition from the revision
-    // (b)'s TRAN_AGS (forced by dict_version), falling back to the standard.
-    let tran = laterite_ags4_validator::tran_ags_of(&pb);
-    let dv = laterite_ags4_validator::resolve_dict_version(over, tran.as_deref())
-        .map_or(laterite_ags4_validator::dict::FALLBACK, |(dv, _)| dv);
-    let dict = Dictionary::bundled(dv);
+    // KEY headings come from the dictionary: the custom one when given, else
+    // the edition from the revision (b)'s TRAN_AGS (forced by dict_version),
+    // falling back to the standard.
+    let overlay = custom_overlay(custom, over, enc)?;
+    let dict = if let Some(d) = &overlay {
+        Dictionary::layered(d)
+    } else {
+        let tran = laterite_ags4_validator::tran_ags_of(&pb);
+        Dictionary::bundled(
+            laterite_ags4_validator::resolve_dict_version(over, tran.as_deref())
+                .map_or(laterite_ags4_validator::dict::FALLBACK, |(dv, _)| dv),
+        )
+    };
     let delta = laterite_ags4_diff::diff_parsed(&pa, &pb, &dict, None);
     // The shared pretty render, NOT a local to_string: `_cli.py` prints this
     // string verbatim (its json.loads → json.dumps round trip escaped non-ASCII,
@@ -927,17 +956,21 @@ fn diff_core(
 /// delta_json}` (the serialised `RevisionDelta`, which the Python layer parses)
 /// or the `{ok:false, error_kind, exit_code, error}` failure dict.
 #[pyfunction]
-#[pyo3(signature = (a, b, dict_version=None, encoding=None))]
+#[pyo3(signature = (a, b, dict_version=None, encoding=None, dict_path=None, dict_bytes=None, dict_replace=false))]
 // PyO3 boundary: owns the deserialized input
-#[allow(clippy::needless_pass_by_value)]
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 fn diff_files(
     py: Python<'_>,
     a: Vec<u8>,
     b: Vec<u8>,
     dict_version: Option<String>,
     encoding: Option<String>,
+    dict_path: Option<String>,
+    dict_bytes: Option<Vec<u8>>,
+    dict_replace: bool,
 ) -> PyResult<Bound<'_, PyDict>> {
-    match diff_core(&a, &b, dict_version.as_deref(), encoding.as_deref()) {
+    let custom = (dict_path.as_deref(), dict_bytes.as_deref(), dict_replace);
+    match diff_core(&a, &b, dict_version.as_deref(), encoding.as_deref(), custom) {
         Err((code, kind, msg)) => err_dict(py, code, &kind, &msg),
         Ok(delta_json) => {
             let d = PyDict::new(py);
@@ -971,6 +1004,7 @@ fn merge_core(
     recode: laterite_ags4_merge::Recode,
     dvr: Option<&str>,
     encoding: Option<&str>,
+    custom: (Option<&str>, Option<&[u8]>, bool),
     tran: (
         Option<&str>,
         Option<&str>,
@@ -983,7 +1017,7 @@ fn merge_core(
 ) -> Result<(Vec<u8>, String, String), (i32, String, String)> {
     use laterite_ags4_merge::{
         CodeCaseMode, DictRows, MergeError, MergeOpts, MissingTranMode, RowOrder, TranStamp,
-        TypeClashMode, merge_parsed,
+        TypeClashMode, merge_parsed_in,
     };
 
     if files.len() < 2 {
@@ -1032,15 +1066,22 @@ fn merge_core(
         .collect::<Result<_, _>>()?;
 
     // Edition from the newest (last) file's TRAN_AGS, forced by dict_version —
-    // the same resolution the CLI and diff use.
-    let dv = laterite_ags4_validator::resolve_dict_version(
-        over,
-        parsed
-            .last()
-            .and_then(laterite_ags4_validator::tran_ags_of)
-            .as_deref(),
-    )
-    .map_or(laterite_ags4_validator::dict::FALLBACK, |(dv, _)| dv);
+    // the same resolution the CLI and diff use — unless a custom dictionary is
+    // given, which fixes its own base (#1305).
+    let overlay = custom_overlay(custom, over, enc)?;
+    let dict = match &overlay {
+        Some(d) => Dictionary::layered(d),
+        None => Dictionary::bundled(
+            laterite_ags4_validator::resolve_dict_version(
+                over,
+                parsed
+                    .last()
+                    .and_then(laterite_ags4_validator::tran_ags_of)
+                    .as_deref(),
+            )
+            .map_or(laterite_ags4_validator::dict::FALLBACK, |(dv, _)| dv),
+        ),
+    };
 
     // All five or none — the shared rule. `ags` is merge's to fill from the
     // edition it resolved; a caller-stated value could only contradict it.
@@ -1059,7 +1100,7 @@ fn merge_core(
     let opts = MergeOpts {
         on_type_clash: clash,
         on_missing_tran: missing_tran,
-        edition: dv,
+        edition: dict.version(),
         tran,
         dict_rows,
         row_order,
@@ -1068,7 +1109,7 @@ fn merge_core(
         ..Default::default()
     };
 
-    match merge_parsed(&parsed, &opts) {
+    match merge_parsed_in(&parsed, &opts, &dict) {
         Ok(res) => {
             // Straight off the engine structs — their Serialize derive owns the
             // wire shape, so this binding can't drift from the other two (#542).
@@ -1113,7 +1154,7 @@ fn merge_core(
 /// warnings_json, revisions_json}` — the Python layer parses the two JSON
 /// strings — or the `{ok:false, error_kind, exit_code, error}` failure dict.
 #[pyfunction]
-#[pyo3(signature = (files, on_type_clash="error", on_missing_tran="reconcile", dict_version=None, encoding=None, tran_issue=None, tran_date=None, tran_producer=None, tran_recipient=None, tran_status=None, tran_description=None, tran_remarks=None, dict_rows="keep", row_order="input", on_code_case="keep", recode=None))]
+#[pyo3(signature = (files, on_type_clash="error", on_missing_tran="reconcile", dict_version=None, encoding=None, tran_issue=None, tran_date=None, tran_producer=None, tran_recipient=None, tran_status=None, tran_description=None, tran_remarks=None, dict_rows="keep", row_order="input", on_code_case="keep", recode=None, dict_path=None, dict_bytes=None, dict_replace=false))]
 #[allow(clippy::too_many_arguments)]
 // PyO3 boundary: owns the deserialized input
 #[allow(clippy::needless_pass_by_value)]
@@ -1135,6 +1176,9 @@ fn merge_files<'py>(
     row_order: &str,
     on_code_case: &str,
     recode: Option<laterite_ags4_merge::Recode>,
+    dict_path: Option<String>,
+    dict_bytes: Option<Vec<u8>>,
+    dict_replace: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     let tran = (
         tran_issue.as_deref(),
@@ -1155,6 +1199,7 @@ fn merge_files<'py>(
         recode.unwrap_or_default(),
         dict_version.as_deref(),
         encoding.as_deref(),
+        (dict_path.as_deref(), dict_bytes.as_deref(), dict_replace),
         tran,
     ) {
         Err((code, kind, msg)) => err_dict(py, code, &kind, &msg),

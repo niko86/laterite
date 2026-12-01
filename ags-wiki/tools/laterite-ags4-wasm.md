@@ -124,17 +124,19 @@ none. [[tech-stack-wasm]] carries the split and the measurements:
   The check is local to this crate (`read.rs`), the file still opens, and the
   app's Explore tab leaves that one group out with a notice rather than
   failing the tab.
-- `diff(a, b, { encoding, maxRowsPerGroup })` → a `RevisionDelta` (the
+- `diff(a, b, { encoding, maxRowsPerGroup, dictionary, dictReplace })` → a `RevisionDelta` (the
   **Tools → Revision diff**). Parses both files, matches rows by each
   group's *dictionary* KEY headings (order-independent), and compares
   matched cells type-aware through [[laterite-ags4-types]] `parse_value` — so a
   formatting-only change (`1.0`→`1.00`) is not a diff, only a genuine
   typed change is. A group with no dictionary KEYs present in both files
   falls back to whole-row matching (`keyed=false`). Counts are true
-  totals; `max_rows_per_group` only caps the serialized per-row deltas.
+  totals; `max_rows_per_group` only caps the serialized per-row deltas. A
+  custom `dictionary` (bytes) supplies the KEY headings instead of `b`'s
+  `TRAN_AGS` edition, so a group only it defines is keyed (#1305).
   This is the data-model-aware diff the front-end's pure-text line diff
   (`FileDiff`, Fix tab) cannot be.
-- `merge(a, b, { dictVersion, encoding, onTypeClash, tran })` → a `MergeResult`
+- `merge(a, b, { dictVersion, encoding, onTypeClash, tran, dictionary, dictReplace, … })` → a `MergeResult`
   (the **Tools → Merge** tab, 2026-07-12; the 3-way `onTypeClash` string replaced
   the original `lenient: bool` param, before either had shipped a release). The
   five `tran_*` parameters this used to take are now the fields of one nested

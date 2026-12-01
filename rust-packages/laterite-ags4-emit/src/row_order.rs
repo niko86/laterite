@@ -14,8 +14,9 @@
 
 use std::cmp::Ordering;
 
-use laterite_ags4_reference::keychain::key_heading_names;
+use laterite_ags4_reference::keychain::key_heading_names_in;
 use laterite_ags4_reference::union::registry;
+use laterite_ags4_validator::dict::Dictionary;
 use laterite_ags4_validator::effective_dict::{DictRow, FileDict};
 
 /// The order each group's DATA rows are written in.
@@ -126,28 +127,26 @@ impl DictSeen {
     }
 }
 
-/// The names of `code`'s KEY headings, parent keys first: the registry's for
-/// a standard group (a file's DICT never re-keys one, as with row identity),
-/// otherwise the file's own declarations with its declared parent's first.
-fn key_names(code: &str, seen: &DictSeen) -> Vec<String> {
+/// The names of `code`'s KEY headings, parent keys first: the dictionary's
+/// (`key_heading_names_in` — the registry's for a standard group, a custom
+/// dictionary's where it has a say; a file's DICT never re-keys either, as
+/// with row identity), otherwise the file's own declarations with its
+/// declared parent's first.
+fn key_names(code: &str, seen: &DictSeen, dict: &Dictionary) -> Vec<String> {
     let reg = registry();
-    if let Some(g) = reg.get(code) {
-        return key_heading_names(g)
-            .into_iter()
-            .map(str::to_string)
-            .collect();
+    let known = |group: &str| reg.get(group).is_some() || dict.group(group).is_some();
+    if known(code) {
+        return key_heading_names_in(dict, code);
     }
     if seen.rows.is_empty() {
         return Vec::new();
     }
     let fd = seen.file_dict();
     let declared = |group: &str| -> Vec<String> {
-        match reg.get(group) {
-            Some(g) => key_heading_names(g)
-                .into_iter()
-                .map(str::to_string)
-                .collect(),
-            None => fd.key_headings(group).map(|h| h.heading.clone()).collect(),
+        if known(group) {
+            key_heading_names_in(dict, group)
+        } else {
+            fd.key_headings(group).map(|h| h.heading.clone()).collect()
         }
     };
     let mut names: Vec<String> = fd
@@ -173,6 +172,7 @@ pub(crate) fn sort_by_keys(
     types: &[String],
     rows: &mut Vec<Vec<String>>,
     seen: &DictSeen,
+    dict: &Dictionary,
 ) {
     if rows.len() < 2 || UNSORTED.contains(&code) {
         return;
@@ -181,7 +181,7 @@ pub(crate) fn sort_by_keys(
     if rows.iter().any(|r| r.len() != width) {
         return;
     }
-    let keys: Vec<(usize, bool)> = key_names(code, seen)
+    let keys: Vec<(usize, bool)> = key_names(code, seen, dict)
         .iter()
         .filter_map(|k| headings.iter().position(|h| h == k))
         .map(|i| (i, types.get(i).is_some_and(|t| is_numeric_type(t))))

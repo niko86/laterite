@@ -35,13 +35,17 @@ understands the data model:
   boreholes/samples, so moving a row does not read as delete-plus-add. Row
   identity comes from [[laterite-ags4-reference]]'s keychain — the same
   definition [[laterite-ags4-merge]] consumes, so "what identifies a row" is
-  defined once.
+  defined once. It reads the `Dictionary` it is handed
+  (`keychain::key_heading_names_in`): a bundled edition answers from the union
+  registry, while a custom dictionary (a layered overlay, every surface's
+  `--dict` / `dictionary`) answers for the groups it defines or redefines — so
+  a group only it keys is matched on those KEYs (#1305).
 - **Matched cells are compared through `laterite_ags4_types::parse_value.`** A
   formatting-only change — `"1.0" → "1.00"`, trailing whitespace, an equivalent
   datetime spelling — is **not** reported; only a genuine *typed* change is.
 
 Fallback: a group with no dictionary KEY headings present in both files (a
-custom/passthrough group) is matched on its whole row tuple, so a changed row
+custom/passthrough group no custom dictionary keys) is matched on its whole row tuple, so a changed row
 there surfaces as a remove + add pair and the group's `keyed` flag is `false` —
 the limit is made visible rather than hidden.
 

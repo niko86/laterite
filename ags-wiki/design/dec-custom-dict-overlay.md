@@ -130,6 +130,14 @@ per-surface bindings that each build a `CustomDict` once and hand it to
 `CheckOptions::custom_dict` — no per-surface reimplementation of base
 detection or delta construction.
 
+`diff` and `merge` take a `Dictionary` rather than `CheckOptions`, so their
+surfaces build the delta from the same `CustomDict` and hand the engine
+`Dictionary::layered` (`diff_parsed`, `merge_parsed_in`). There the custom
+dictionary decides row identity — `keychain::key_heading_names_in` answers
+from it for the groups it defines or redefines — and, for merge, everything
+else merge reads from a dictionary (#1305). Until then both verbs accepted
+`--dict` and judged with the bundled edition.
+
 **(h) v1 cuts, confirmed safe.** Custom ABBR picklists and a custom
 `TRAN_AGS` edition-selection table are **not** overridable in v1 — a layered
 dictionary's `abbr_desc` always answers from the base's picklist

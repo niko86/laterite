@@ -196,3 +196,4 @@ impl core::marker::UnsafeUnpin for laterite_ags4_merge::UnsettledColumn
 impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_merge::UnsettledColumn
 impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_merge::UnsettledColumn
 pub fn laterite_ags4_merge::merge_parsed(&[laterite_ags4_parse::ParsedFile], &laterite_ags4_merge::MergeOpts) -> core::result::Result<laterite_ags4_merge::MergeResult, laterite_ags4_merge::MergeError>
+pub fn laterite_ags4_merge::merge_parsed_in(&[laterite_ags4_parse::ParsedFile], &laterite_ags4_merge::MergeOpts, &laterite_ags4_reference::dict::Dictionary<'_>) -> core::result::Result<laterite_ags4_merge::MergeResult, laterite_ags4_merge::MergeError>

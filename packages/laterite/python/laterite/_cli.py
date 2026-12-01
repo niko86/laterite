@@ -907,7 +907,14 @@ def _run_diff(args: argparse.Namespace) -> int:
     except OSError as e:
         print(f"error: {e}", file=sys.stderr)
         return 3
-    r = _native.diff_files(a, b, dict_version=args.dict_version, encoding=args.encoding)
+    r = _native.diff_files(
+        a,
+        b,
+        dict_version=args.dict_version,
+        encoding=args.encoding,
+        dict_path=args.dict,
+        dict_replace=args.dict_replace,
+    )
     if not r.get("ok"):
         print(f"error: {r.get('error')}", file=sys.stderr)
         return int(r.get("exit_code", 5))
@@ -1016,6 +1023,8 @@ def _run_merge(args: argparse.Namespace) -> int:
             row_order=args.row_order,
             on_code_case=args.on_code_case,
             recode=recode,
+            dictionary=args.dict,
+            dict_replace=args.dict_replace,
         )
     except laterite.MergeConflictError as e:
         # The library message already carries the full guidance (which modes settle
@@ -1033,8 +1042,8 @@ def _run_merge(args: argparse.Namespace) -> int:
         print(f"error: {e}", file=sys.stderr)
         return 6
     except laterite.BadDictError as e:
-        # A recode entry the inputs cannot honour: the caller's argument, so the
-        # usage-class code the binary gives it.
+        # A recode entry the inputs cannot honour, or a --dict that cannot be
+        # read: the caller's argument, so the usage-class code the binary gives it.
         print(f"error: {e}", file=sys.stderr)
         return 5
     except Exception as e:
@@ -1853,7 +1862,7 @@ def main(argv: list[str] | None = None) -> int:
         return 5
 
     # `--dict` is now a real custom-dictionary overlay (laterite-dev#568): each verb threads it into
-    # the native engine (validate/fix) or the library (certify), so there is no refusal
+    # the native engine (validate/fix/diff) or the library (certify/merge), so there is no refusal
     # here any more. The dict's own errors (unreadable file, malformed dict,
     # `--dict-replace` + `--dict-version`) surface as exit 5 from the engine, in its words.
     try:

@@ -521,6 +521,31 @@ fn build_custom_dict(
     .map_err(|e| (e.code, e.kind, e.message))
 }
 
+/// The overlay a `dictionary` (path or bytes) stands for, for the doors that hand
+/// an engine a `Dictionary` themselves (`diff`, `merge`) rather than
+/// `CheckOptions` (#1305). `over` becomes its base, as on validate. Throws in the
+/// `kind␟code␟message` shape the TS `fromNativeError` maps to `BadDictError`.
+fn custom_overlay(
+    dict_path: Option<&str>,
+    dict_bytes: Option<&[u8]>,
+    dict_replace: bool,
+    over: Option<DictVersion>,
+    enc: &'static encoding_rs::Encoding,
+) -> Result<Option<overlay::OwnedDelta>> {
+    let custom = build_custom_dict(dict_path, dict_bytes, dict_replace, over, enc)
+        .map_err(|(code, kind, msg)| Error::from_reason(format!("{kind}{SEP}{code}{SEP}{msg}")))?;
+    custom
+        .map(|c| {
+            c.build_delta().map_err(|e| {
+                thrown(&ValidatorError::BadDict {
+                    path: c.name.clone().into(),
+                    reason: e.to_string(),
+                })
+            })
+        })
+        .transpose()
+}
+
 /// Run the validator from a `path`, in-memory `text`, or raw `data` — mirrors
 /// laterite-py's `validate` helper. Every modality reaches the same door: a path
 /// via `check_file_with_dict` (which can also answer `--check-files`), text/bytes
@@ -856,7 +881,9 @@ pub fn registry_abbreviations_json(
 /// (default UTF-8). Returns the serialised `RevisionDelta` JSON — the shared
 /// `laterite-ags4-diff` leaf's `{groups, groups_added, groups_removed,
 /// total_added, total_removed, total_changed}` shape — that the TS `diff()`
-/// parses. Parse failure throws the mapped error (`NotAgs4Error`, …).
+/// parses. Parse failure throws the mapped error (`NotAgs4Error`, …). A custom
+/// dictionary (`dict_path` or `dict_bytes`, `dict_replace`) supplies the KEY
+/// headings instead, and `TRAN_AGS` is not consulted (#1305).
 #[napi]
 #[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
 pub fn diff(
@@ -864,6 +891,9 @@ pub fn diff(
     b: Uint8Array,
     dict_version: Option<String>,
     encoding: Option<String>,
+    dict_path: Option<String>,
+    dict_bytes: Option<Uint8Array>,
+    dict_replace: Option<bool>,
 ) -> Result<String> {
     // A bad edition throws in the `kind␟code␟message` shape the TS `fromNativeError`
     // maps to BadDictError (parse errors below reuse `thrown` for the same reason).
@@ -876,12 +906,25 @@ pub fn diff(
     let pb = parse_bytes(b.as_ref(), enc)
         .map_err(ValidatorError::from)
         .map_err(|e| thrown(&e))?;
-    // KEY headings come from the dictionary; pick the edition from the revision
-    // (b)'s TRAN_AGS (unless dict_version forces it), falling back to the standard.
-    let tran = laterite_ags4_validator::tran_ags_of(&pb);
-    let dv = laterite_ags4_validator::resolve_dict_version(forced, tran.as_deref())
-        .map_or(laterite_ags4_validator::dict::FALLBACK, |(dv, _)| dv);
-    let dict = Dictionary::bundled(dv);
+    // KEY headings come from the dictionary: the custom one when given, else the
+    // edition from the revision (b)'s TRAN_AGS (unless dict_version forces it),
+    // falling back to the standard.
+    let overlay = custom_overlay(
+        dict_path.as_deref(),
+        dict_bytes.as_deref(),
+        dict_replace.unwrap_or(false),
+        forced,
+        enc,
+    )?;
+    let dict = if let Some(d) = &overlay {
+        Dictionary::layered(d)
+    } else {
+        let tran = laterite_ags4_validator::tran_ags_of(&pb);
+        Dictionary::bundled(
+            laterite_ags4_validator::resolve_dict_version(forced, tran.as_deref())
+                .map_or(laterite_ags4_validator::dict::FALLBACK, |(dv, _)| dv),
+        )
+    };
     let delta = laterite_ags4_diff::diff_parsed(&pa, &pb, &dict, None);
     // The shared pretty render: the TS `diff()` parses it (layout-indifferent)
     // AND keeps the raw string as `toJson()`, which the npx launcher prints
@@ -953,7 +996,9 @@ pub struct MergeOutput {
 /// A complete `tran` stamps a synthesised merge-TRAN; omit it and TRAN is
 /// reconciled like any other group — or, with `onMissingTran: "error"`, the
 /// merge is refused before any bytes are produced. The edition is the newest file's `TRAN_AGS`
-/// unless `dictVersion` forces it. Parse failure throws the mapped error.
+/// unless `dictVersion` forces it, or a custom dictionary (`dict_path` /
+/// `dict_bytes`, `dict_replace`) is the dictionary for the whole merge (#1305).
+/// Parse failure throws the mapped error.
 #[napi]
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::needless_pass_by_value)]
@@ -976,10 +1021,14 @@ pub fn merge(
     on_code_case: Option<String>,
     // `{heading: {fromCode: toCode}}` — caller-named code rewrites (#1010).
     recode: Option<std::collections::HashMap<String, std::collections::HashMap<String, String>>>,
+    // A custom dictionary, as a path or its bytes (#1305).
+    dict_path: Option<String>,
+    dict_bytes: Option<Uint8Array>,
+    dict_replace: Option<bool>,
 ) -> Result<MergeOutput> {
     use laterite_ags4_merge::{
         CodeCaseMode, DictRows, MergeError, MergeOpts, MissingTranMode, Recode, RowOrder,
-        TypeClashMode, merge_parsed,
+        TypeClashMode, merge_parsed_in,
     };
 
     if files.len() < 2 {
@@ -999,15 +1048,28 @@ pub fn merge(
         })
         .collect::<Result<_>>()?;
 
-    // Edition from the newest (last) file's TRAN_AGS, forced by dictVersion.
-    let dv = laterite_ags4_validator::resolve_dict_version(
+    // Edition from the newest (last) file's TRAN_AGS, forced by dictVersion —
+    // unless a custom dictionary is given, which fixes its own base.
+    let overlay = custom_overlay(
+        dict_path.as_deref(),
+        dict_bytes.as_deref(),
+        dict_replace.unwrap_or(false),
         forced,
-        parsed
-            .last()
-            .and_then(laterite_ags4_validator::tran_ags_of)
-            .as_deref(),
-    )
-    .map_or(laterite_ags4_validator::dict::FALLBACK, |(dv, _)| dv);
+        enc,
+    )?;
+    let dict = match &overlay {
+        Some(d) => Dictionary::layered(d),
+        None => Dictionary::bundled(
+            laterite_ags4_validator::resolve_dict_version(
+                forced,
+                parsed
+                    .last()
+                    .and_then(laterite_ags4_validator::tran_ags_of)
+                    .as_deref(),
+            )
+            .map_or(laterite_ags4_validator::dict::FALLBACK, |(dv, _)| dv),
+        ),
+    };
 
     // All five or none — the shared rule, in the shared place. This was a
     // hand-rolled issue+date match letting producer/recipient/status default to
@@ -1057,7 +1119,7 @@ pub fn merge(
     let opts = MergeOpts {
         on_type_clash: clash,
         on_missing_tran: missing_tran,
-        edition: dv,
+        edition: dict.version(),
         tran,
         dict_rows,
         row_order,
@@ -1066,7 +1128,7 @@ pub fn merge(
         ..Default::default()
     };
 
-    match merge_parsed(&parsed, &opts) {
+    match merge_parsed_in(&parsed, &opts, &dict) {
         Ok(res) => {
             // Straight off the engine structs — their Serialize derive owns the
             // wire shape, identical to the other two launchers' fragments. That

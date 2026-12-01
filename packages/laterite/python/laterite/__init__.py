@@ -1745,17 +1745,22 @@ class Ags4File:
         *,
         dict_version: Edition | None = None,
         encoding: str | None = None,
+        dictionary: str | Path | builtins.bytes | None = None,
+        dict_replace: bool = False,
     ) -> dict:
         """Compare this file (the **baseline**) against ``other`` (the **revision** —
         a path, AGS4 text, bytes, or another [`Ags4File`][laterite.Ags4File]); returns the
         [`diff`][laterite.diff] ``RevisionDelta`` dict. Rows are matched by the group's KEY
         headings, cells compared through the typed value. ``encoding`` defaults to the
-        one this handle was [`read`][laterite.read] with."""
+        one this handle was [`read`][laterite.read] with; ``dictionary`` and
+        ``dict_replace`` are [`diff`][laterite.diff]'s."""
         return diff(
             self,
             other,
             dict_version=dict_version,
             encoding=encoding if encoding is not None else self._encoding,
+            dictionary=dictionary,
+            dict_replace=dict_replace,
         )
 
     def __repr__(self) -> str:
@@ -3962,6 +3967,8 @@ def diff(
     *,
     dict_version: Edition | None = None,
     encoding: str | None = None,
+    dictionary: str | Path | builtins.bytes | None = None,
+    dict_replace: bool = False,
 ) -> dict:
     """Compare two AGS4 documents and return their **revision diff**.
 
@@ -3994,6 +4001,15 @@ def diff(
             revision's ``TRAN_AGS`` stamp.
         encoding: Source text encoding for both documents. Defaults to ``None`` (the
             native parser sniffs it).
+        dictionary: A custom AGS4 dictionary — a path or the raw ``.ags``/JSON bytes
+            of one — layered over a base edition detected from the dictionary itself
+            unless ``dict_version`` forces it or ``dict_replace`` drops it. It
+            supplies the KEY headings rows are matched on, so a group only it defines
+            pairs a revised row with its prior self instead of reading as a removal
+            and an addition. The revision's ``TRAN_AGS`` is then not consulted.
+        dict_replace: Treat ``dictionary`` as a full replacement — no bundled edition
+            contributes (default ``False``). Cannot be combined with
+            ``dict_version``.
 
     Returns:
         A ``RevisionDelta`` dict: ``groups`` (per-group row/heading deltas),
@@ -4002,11 +4018,15 @@ def diff(
     """
     import json
 
+    dict_path, dict_bytes = _split_dict(dictionary)
     r = _native.diff_files(
         _source_bytes(a),
         _source_bytes(b),
         dict_version=dict_version,
         encoding=encoding,
+        dict_path=dict_path,
+        dict_bytes=dict_bytes,
+        dict_replace=dict_replace,
     )
     return json.loads(raise_for(r)["delta_json"])
 
@@ -4100,6 +4120,8 @@ def merge(
     row_order: RowOrderMode = "input",
     on_code_case: CodeCaseMode = "keep",
     recode: Mapping[str, Mapping[str, str]] | None = None,
+    dictionary: str | Path | builtins.bytes | None = None,
+    dict_replace: bool = False,
 ) -> MergeResult:
     """Reconcile two or more AGS4 deliveries of one project into a single file.
 
@@ -4254,6 +4276,19 @@ def merge(
             an input declares one; otherwise it takes the standard description,
             failing that the first mapped row's. A heading no input types ``PA``,
             or a code no input uses under it, is refused.
+        dictionary: A custom AGS4 dictionary — a path or the raw ``.ags``/JSON bytes
+            of one — layered over a base edition detected from the dictionary itself
+            unless ``dict_version`` forces it or ``dict_replace`` drops it. It is the
+            dictionary for everything merge asks one: the KEY headings that decide
+            which rows are the same row (so a group only it defines is merged on its
+            KEYs, not on whole rows), a revised parent's children, and, as the merged
+            file is written, its column order, the UNIT/TYPE a blank cell takes, the
+            keys ``row_order="key"`` sorts by and the rows ``dict_rows="prune"``
+            counts as restating it. The newest file's ``TRAN_AGS`` is then not
+            consulted.
+        dict_replace: Treat ``dictionary`` as a full replacement — no bundled edition
+            contributes (default ``False``). Cannot be combined with
+            ``dict_version``.
 
     Returns:
         A [`MergeResult`][laterite.MergeResult]: the merged ``bytes`` and the
@@ -4269,8 +4304,9 @@ def merge(
             rows the same KEY they did not share, so merging them would lose a
             row; or the merged output failed to emit.
         BadDictError: ``on_code_case`` is not ``"keep"`` or ``"standard"`` (the
-            same refusal as an unknown ``on_type_clash``), or a ``recode`` entry
-            names a heading no input types ``PA`` or a code no input uses.
+            same refusal as an unknown ``on_type_clash``), a ``recode`` entry
+            names a heading no input types ``PA`` or a code no input uses, or
+            ``dictionary`` cannot be read or is not a dictionary.
         ValueError: Fewer than two sources were given, ``dict_rows`` is not
             ``"keep"`` or ``"prune"``, or ``row_order`` is not ``"input"`` or
             ``"key"``.
@@ -4281,6 +4317,7 @@ def merge(
     _row_order_arg(row_order)
     import json
 
+    dict_path, dict_bytes = _split_dict(dictionary)
     r = _native.merge_files(
         [_source_bytes(s) for s in sources],
         on_type_clash=on_type_clash,
@@ -4300,6 +4337,9 @@ def merge(
         recode=(
             None if recode is None else {h: dict(codes) for h, codes in recode.items()}
         ),
+        dict_path=dict_path,
+        dict_bytes=dict_bytes,
+        dict_replace=dict_replace,
     )
     r = raise_for(r)
     return MergeResult(

@@ -1174,6 +1174,8 @@ function runDiff(p: Parsed, json: boolean): number {
     delta = diff(a, b, {
       dictVersion: str(p.flags["dict-version"]),
       encoding: str(p.flags["encoding"]),
+      dictionary: str(p.flags["dict"]),
+      dictReplace: !!p.flags["dict-replace"],
     });
   } catch (e) {
     fail((e as Error).message, exitCodeFor(e));
@@ -1289,6 +1291,8 @@ function runMerge(p: Parsed, json: boolean): number {
       recode,
       dictVersion: str(p.flags["dict-version"]),
       encoding: str(p.flags["encoding"]),
+      dictionary: str(p.flags["dict"]),
+      dictReplace: !!p.flags["dict-replace"],
       tran: tranFromFlags(p.flags),
     });
   } catch (e) {

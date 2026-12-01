@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use laterite_ags4_reference::dict::Dictionary;
 
-use super::{Document, resolve_edition, validator_kind};
+use super::{DictSource, Document, custom_overlay, resolve_edition, validator_kind};
 use crate::{Error, ErrorKind};
 
 /// What happened to one row.
@@ -292,6 +292,8 @@ pub struct Diff<'a> {
     edition: Option<String>,
     encoding: Option<String>,
     max_rows_per_group: Option<usize>,
+    dictionary: Option<DictSource>,
+    dictionary_replace: bool,
 }
 
 fn pending<'a>(baseline: Side<'a>, revision: Side<'a>) -> Diff<'a> {
@@ -301,6 +303,8 @@ fn pending<'a>(baseline: Side<'a>, revision: Side<'a>) -> Diff<'a> {
         edition: None,
         encoding: None,
         max_rows_per_group: None,
+        dictionary: None,
+        dictionary_replace: false,
     }
 }
 
@@ -355,6 +359,37 @@ impl<'a> Diff<'a> {
         self
     }
 
+    /// Compare under a custom AGS4 dictionary — an `.ags` file with a `DICT`
+    /// group, or JSON in the bundled dictionary's shape — layered over a base
+    /// edition detected from the dictionary itself, or the one
+    /// [`edition`](Diff::edition) names.
+    ///
+    /// It decides what the bundled dictionary otherwise would: the KEY
+    /// headings rows are matched on, so a group only the dictionary defines
+    /// pairs a revised row with its prior self instead of reading as a removal
+    /// and an addition. The revision's `TRAN_AGS` is not consulted.
+    #[must_use]
+    pub fn dictionary(mut self, path: impl AsRef<Path>) -> Diff<'a> {
+        self.dictionary = Some(DictSource::Path(path.as_ref().to_path_buf()));
+        self
+    }
+
+    /// [`dictionary`](Diff::dictionary), from a dictionary already in memory.
+    #[must_use]
+    pub fn dictionary_bytes(mut self, bytes: impl Into<Vec<u8>>) -> Diff<'a> {
+        self.dictionary = Some(DictSource::Bytes(bytes.into()));
+        self
+    }
+
+    /// Treat the [`dictionary`](Diff::dictionary) as a full replacement: no
+    /// bundled edition contributes. Cannot be combined with
+    /// [`edition`](Diff::edition), which would name a base to replace.
+    #[must_use]
+    pub fn dictionary_replace(mut self, yes: bool) -> Diff<'a> {
+        self.dictionary_replace = yes;
+        self
+    }
+
     /// Decode both sides with this encoding instead of UTF-8 — a WHATWG label.
     #[must_use]
     pub fn encoding(mut self, label: impl Into<String>) -> Diff<'a> {
@@ -400,10 +435,23 @@ impl<'a> Diff<'a> {
         // it the same way, so one pair of files does not diff differently
         // depending on which binding asked.
         let forced = self.edition.as_deref().map(resolve_edition).transpose()?;
-        let tran = laterite_ags4_validator::tran_ags_of(&parsed_b);
-        let edition = laterite_ags4_validator::resolve_dict_version(forced, tran.as_deref())
-            .map_or(laterite_ags4_reference::dict::FALLBACK, |(dv, _)| dv);
-        let dict = Dictionary::bundled(edition);
+        // A custom dictionary fixes its own base (the pinned edition, if any),
+        // so it is not taken from `TRAN_AGS` — as validation does with one.
+        let custom = custom_overlay(
+            self.dictionary.as_ref(),
+            self.dictionary_replace,
+            forced,
+            self.encoding.as_deref(),
+        )?;
+        let dict = if let Some(overlay) = &custom {
+            Dictionary::layered(overlay)
+        } else {
+            let tran = laterite_ags4_validator::tran_ags_of(&parsed_b);
+            Dictionary::bundled(
+                laterite_ags4_validator::resolve_dict_version(forced, tran.as_deref())
+                    .map_or(laterite_ags4_reference::dict::FALLBACK, |(dv, _)| dv),
+            )
+        };
 
         let delta =
             laterite_ags4_diff::diff_parsed(&parsed_a, &parsed_b, &dict, self.max_rows_per_group);
@@ -472,6 +520,11 @@ impl std::fmt::Debug for Diff<'_> {
             .field("edition", &self.edition)
             .field("encoding", &self.encoding)
             .field("max_rows_per_group", &self.max_rows_per_group)
+            .field(
+                "dictionary",
+                &self.dictionary.as_ref().map(DictSource::describe),
+            )
+            .field("dictionary_replace", &self.dictionary_replace)
             .finish()
     }
 }

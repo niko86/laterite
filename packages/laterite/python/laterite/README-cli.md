@@ -134,7 +134,8 @@ report (certify / pack / unpack / lock / unlock / excel) reject them.
 
     Compares <a> (baseline) against <b> (revision): a per-group
     +added -removed ~changed summary, or the full RevisionDelta with --json.
-    (also honours --dict-version / --dict / --encoding)
+    (also honours --dict-version / --dict / --encoding — a --dict dictionary
+    supplies the KEY headings rows are matched on)
 
 ## merge <files...>
 
@@ -151,7 +152,9 @@ report (certify / pack / unpack / lock / unlock / excel) reject them.
     changes a value only where a flag asks (--on-type-clash promote / coerce /
     round, --on-code-case, --recode) and says so in a warning.
     --json emits the {warnings, revisions} audit.
-    (also honours --dict-version / --dict / --encoding)
+    (also honours --dict-version / --dict / --encoding — a --dict dictionary is
+    the dictionary for the whole merge: KEY headings, column order, the
+    UNIT/TYPE a blank cell takes)
 
     --out <path>          write the merged file here (REQUIRED — never a default
                           over an input)

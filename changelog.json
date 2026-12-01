@@ -47,6 +47,9 @@
       },
       {
         "text": "**`laterite-ags4-hostopts` words the refusal of an unknown encoding label.** `unknown_encoding(flag, label)` returns the `OptError` the three `lat` programs print for an `--encoding` nothing resolves. Resolving the label is still the caller's (#1296)."
+      },
+      {
+        "text": "**The Rust crates take a custom dictionary for diff and merge.** In `laterite`, `Diff` and `Merge` gain `dictionary`, `dictionary_bytes` and `dictionary_replace`. `laterite-ags4-merge` gains `merge_parsed_in` and `laterite-ags4-emit` gains `emit_ags4_keeping_in`; each takes the `Dictionary` to use in place of the bundled edition. `laterite-ags4-reference` gains `keychain::key_heading_names_in` and `parent_group_in`, which answer from a custom dictionary for the groups it defines. `laterite-ags4-diff`'s `diff_parsed` reads row identity from the `Dictionary` it is given, so a layered one now changes it; under a bundled edition nothing changes (#1305)."
       }
     ],
     "changed": [
@@ -256,6 +259,9 @@
       },
       {
         "text": "**`fix` judges a file against the custom dictionary `validate` was given.** `lat fix --dict` accepted the dictionary and fixed the file as if it had not, on all three launchers, and the residual findings ignored it too. A bespoke group's KEY, for one, decides which of its rows are duplicates. Python's `fix()` and `Ags4File.fix()` now take `dictionary=` and `dict_replace=`, Node's `fix()` and `Ags4File.fix()` take `dictionary` and `dictReplace`, and the browser's `compute_fixes` takes `dictionary` and `dictReplace` in its options; each means what it means on `validate`. A handle validated with a custom dictionary uses it, and the edition that run used, when it is fixed with none named. In the browser a dictionary that will not load throws rather than returning no fixes (#1306)."
+      },
+      {
+        "text": "**`diff` and `merge` use the custom dictionary they are given.** `lat diff --dict` and `lat merge --dict` accepted a dictionary and then used the bundled one. The Rust binary read the file only to refuse one it could not read, and the wheel's and the Node `lat` ignored the flag. A dictionary decides which rows are the same row, so a group only it defines was compared and merged on whole rows: a revised row read as one removed and one added, and a merge kept both. All three now use it, `--dict-replace` included, and refuse a dictionary they cannot read with exit 5. For `merge` it is the dictionary for everything merge asks one: the KEYs, which groups are a revised parent's children, and, as the file is written, the column order and the UNIT and TYPE a blank cell takes. Python's `diff()`, `Ags4File.diff()` and `merge()` take `dictionary=` and `dict_replace=`, Node's `diff()`, `Ags4File.diff()` and `merge()` take `dictionary` and `dictReplace`, and the browser's `diff` and `merge` take `dictionary` and `dictReplace` in their options (#1305)."
       }
     ],
     "security": []

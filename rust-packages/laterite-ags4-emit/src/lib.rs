@@ -23,7 +23,7 @@ pub use arrow_in::{
 };
 pub use emit::{
     DictRows, EmitMode, EmitOpts, EmitResult, GroupInput, KeptCells, TranStamp, TranStampError,
-    emit_ags4, emit_ags4_keeping, emit_ags4_owned, emit_ags4_unchecked,
+    emit_ags4, emit_ags4_keeping, emit_ags4_keeping_in, emit_ags4_owned, emit_ags4_unchecked,
 };
 pub use error::EmitError;
 pub use row_order::RowOrder;

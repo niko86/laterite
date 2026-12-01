@@ -10,11 +10,12 @@ use laterite_ags4_validator::{CheckOptions, ValidatorError, resolve_dict_version
 use laterite_cliutil::Spinner;
 
 use crate::cli::DiffArgs;
-use crate::commands::common::apply_dict_args;
+use crate::commands::common::{apply_dict_args, custom_delta};
 
 /// `a` (baseline) vs `b` (revision). `json` emits the full `RevisionDelta`;
-/// otherwise a per-group summary. KEY headings come from the dictionary, edition
-/// picked from the revision's `TRAN_AGS` (forced by `--dict-version`).
+/// otherwise a per-group summary. KEY headings come from the dictionary: the
+/// `--dict` overlay when one is given, else the edition picked from the
+/// revision's `TRAN_AGS` (forced by `--dict-version`).
 pub fn run(args: &DiffArgs, json: bool, quiet: bool) -> ! {
     let opts = apply_dict_args(CheckOptions::default(), &args.dict);
     let (a, b) = (args.file.as_path(), args.other.as_path());
@@ -39,9 +40,16 @@ pub fn run(args: &DiffArgs, json: bool, quiet: bool) -> ! {
     let pb = parse(&raw_b, b);
     drop(spinner);
 
-    let dv = resolve_dict_version(opts.dict_version, tran_ags_of(&pb).as_deref())
-        .map_or(FALLBACK, |(dv, _)| dv);
-    let dict = Dictionary::bundled(dv);
+    // A custom dictionary fixes its own base (`--dict-version` chose it, if
+    // anything did), so `TRAN_AGS` is not consulted — as `validate --dict`.
+    let custom = custom_delta(&opts);
+    let dict = match &custom {
+        Some(overlay) => Dictionary::layered(overlay),
+        None => Dictionary::bundled(
+            resolve_dict_version(opts.dict_version, tran_ags_of(&pb).as_deref())
+                .map_or(FALLBACK, |(dv, _)| dv),
+        ),
+    };
     let delta = laterite_ags4_diff::diff_parsed(&pa, &pb, &dict, None);
 
     if json {

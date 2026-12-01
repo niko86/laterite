@@ -71,13 +71,26 @@ blocking — `TRAN_ISNO`/`TRAN_STAT` are free text (AGS type `X`), only
 to a per-row regression inside an overall-newer file.
 
 **Rows are identified by dictionary KEY headings — the ONE shared
-definition.** `keychain::key_heading_names(&GroupDescriptor)`, filtered to
+definition.** `keychain::key_heading_names_in(&Dictionary, code)`, filtered to
 the KEY headings actually present in a group's union schema (a child missing
-an ancestor KEY, e.g. `LOCA` without `PROJ_ID`, keys on what it has). An
-unregistered/keyless group (custom or passthrough) falls back to
+an ancestor KEY, e.g. `LOCA` without `PROJ_ID`, keys on what it has). Under a
+bundled edition it is the union registry's `key_heading_names`; a custom
+dictionary (`merge_parsed_in`, every surface's `--dict` / `dictionary`)
+answers for the groups it defines or redefines (#1305). A keyless group
+(custom or passthrough, with no custom dictionary keying it) falls back to
 whole-union-tuple identity — it dedups only rows identical across every
 column, so it never merges distinct rows and never loses data, but a
 same-content re-send collapses.
+
+**A custom dictionary is the dictionary for the whole merge (#1305).**
+`merge_parsed_in` takes the `Dictionary` that `merge_parsed` builds from
+`opts.edition`, and everything merge asks a dictionary reads it: row identity,
+the KEY `round` refuses to touch, the KEY collision guard of a code rewrite, a
+revised parent's children, the standard ABBR spellings, and, through
+`emit_ags4_keeping_in`, the column order, the blank UNIT/TYPE fill, the
+`row_order = key` keys, the rows `dict_rows = prune` counts as restating it,
+and the findings an `AutoFix` / `Strict` write judges by. Its edition stands in
+for `opts.edition`, so a merge-TRAN's `TRAN_AGS` names it.
 
 **TYPE conflict handling — a ladder with no hidden fallback (#1276).**
 `on_type_clash` is a typed choice, `TypeClashMode::{Error, Promote, Coerce,

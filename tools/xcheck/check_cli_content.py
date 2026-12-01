@@ -22,7 +22,8 @@ a heading with, and the line it notes an unused `--index` with. For a file
 holding such a group it also reads what `read` prints for the groups beside it
 and the workbook `excel --recover-duplicate-headings` writes. And it reads the
 line `excel` and `validate --out` / `--json-out` and `read --out` confirm what
-they wrote with. Other machine forms (`--json`/`--ndjson`/`--csv`) are the
+they wrote with, and the `merge --json` report under a custom `--dict`, the one
+merge fact a dropped dictionary changes. Other machine forms (`--json`/`--ndjson`/`--csv`) are the
 byte-exact tier, held by `emit_cli.py` + `xcheck`. Not read: what `pack`,
 `unpack`, `lock` and `unlock` say on success (the binary's line carries the
 time it took, which no two runs share), and the other verbs' human facts,
@@ -65,6 +66,12 @@ _REPEAT = "rust-packages/laterite-ags4-xcheck/cases/inputs/repeated_heading.ags"
 _TAKEN = "rust-packages/laterite-ags4-xcheck/cases/inputs/suffix_taken.ags"
 #: A DATA row with one field more than its HEADING row.
 _EXCESS = "rust-packages/laterite-ags4-validator/tests/fixtures/rule4_field_count.ags"
+#: Two revisions of one bespoke `XTRA` test, and the custom dictionary that is
+#: the only thing giving XTRA a KEY (#1305): under it the revised row is one
+#: changed row, without it a removal and an addition.
+_XTRA = "rust-packages/laterite-ags4-validator/tests/fixtures/custom_dict/"
+_XTRA_A, _XTRA_B = _XTRA + "xtra_rev_a.ags", _XTRA + "xtra_rev_b.ags"
+_XTRA_DICT = _XTRA + "xtra.dict.json"
 
 
 # --- extractors --------------------------------------------------------------
@@ -328,6 +335,26 @@ CHECKS: list[tuple[str, str, list[str]]] = [
     ("validate.findings", "validate", ["validate", _DIRTY]),
     ("diff.facts", "diff", ["diff", _DIFF_A, _DIFF_B]),
     ("diff.facts_reversed", "diff", ["diff", _DIFF_B, _DIFF_A]),
+    # `--dict` on diff and merge (#1305): it was parsed by the binary and dropped
+    # by the other two. Agreement alone would pass three launchers that all drop
+    # it, so the tests own "the result differs with it"; this owns "the three
+    # say the same thing with it". merge prints its `--json` report, which
+    # names the revised XTRA row only when the dictionary keyed it.
+    ("diff.dict", "diff", ["diff", _XTRA_A, _XTRA_B, "--dict", _XTRA_DICT]),
+    (
+        "merge.dict_json",
+        "printed",
+        [
+            "merge",
+            "xtra_rev_a.ags",
+            "xtra_rev_b.ags",
+            "--out",
+            "m.ags",
+            "--json",
+            "--dict",
+            "xtra.dict.json",
+        ],
+    ),
     # fix WRITES a sibling file, so it runs in a per-leg temp dir (see main) —
     # the fixture has one mechanical fix and four residual findings, so every
     # fact is non-trivial.
@@ -441,6 +468,16 @@ CHECKS: list[tuple[str, str, list[str]]] = [
         "refusal",
         ["validate", _CLEAN, "--dict", "no-such-dict.ags"],
     ),
+    (
+        "refusal.dict_unreadable_diff",
+        "refusal",
+        ["diff", _XTRA_A, _XTRA_B, "--dict", "no-such-dict.ags"],
+    ),
+    (
+        "refusal.dict_unreadable_merge",
+        "refusal",
+        ["merge", _XTRA_A, _XTRA_B, "--out", "never.ags", "--dict", "no-such-dict.ags"],
+    ),
     # A row with more fields than headings is the codec's refusal, exit 6, for
     # the listing as for the group. The wheel said 4.
     ("refusal.read_excess_fields", "refusal", ["read", _EXCESS]),
@@ -491,6 +528,7 @@ TEMPDIR_FIXTURES = {
     "validate.out_line": [_DIRTY],
     "validate.json_out_note": [_CLEAN],
     "read.out_note": [_CLEAN],
+    "merge.dict_json": [_XTRA_A, _XTRA_B, _XTRA_DICT],
 }
 
 
@@ -510,7 +548,8 @@ def main() -> None:
     for name in absent:
         print(f"leg {name}: UNAVAILABLE (executable not built) — not compared")
     print(
-        f"scope: human `validate` + `diff` + `fix` facts, the refusal / "
+        f"scope: human `validate` + `diff` + `fix` facts, `merge --json` under "
+        f"`--dict`, the refusal / "
         f"`--index` note line, `read` / `excel` on a file with a repeated "
         f"heading, and the line `excel`, `--out` and `--json-out` confirm a "
         f"write with, across {len(present)} leg(s); "

@@ -4,17 +4,18 @@
 use std::path::Path;
 use std::process::exit;
 
-use laterite_ags4_merge::{MergeError, MergeOpts, TranStamp, merge_parsed};
+use laterite_ags4_merge::{MergeError, MergeOpts, TranStamp, merge_parsed_in};
 use laterite_ags4_parse::parse_bytes;
-use laterite_ags4_validator::dict::FALLBACK;
+use laterite_ags4_validator::dict::{Dictionary, FALLBACK};
 use laterite_ags4_validator::{CheckOptions, ValidatorError, resolve_dict_version, tran_ags_of};
 use laterite_cliutil::Spinner;
 
 use crate::cli::MergeArgs;
-use crate::commands::common::{apply_dict_args, read_recode};
+use crate::commands::common::{apply_dict_args, custom_delta, read_recode};
 
-/// Merge `args.files` in order (last wins a KEY conflict) → `args.out`. Edition is
-/// picked from the newest file's `TRAN_AGS` (forced by `--dict-version`). `--json`
+/// Merge `args.files` in order (last wins a KEY conflict) → `args.out`. The
+/// dictionary is the `--dict` overlay when one is given, else the edition picked
+/// from the newest file's `TRAN_AGS` (forced by `--dict-version`). `--json`
 /// emits a `{warnings, revisions}` summary; otherwise a human summary. The merged
 /// bytes always go to `--out`, so stdout stays clean.
 pub fn run(args: &MergeArgs, json: bool, quiet: bool) -> ! {
@@ -43,12 +44,19 @@ pub fn run(args: &MergeArgs, json: bool, quiet: bool) -> ! {
         .collect();
     drop(spinner);
 
-    // Edition from the LAST (newest) file's TRAN_AGS, forced by --dict-version.
-    let dv = resolve_dict_version(
-        opts.dict_version,
-        parsed.last().and_then(tran_ags_of).as_deref(),
-    )
-    .map_or(FALLBACK, |(dv, _)| dv);
+    // Edition from the LAST (newest) file's TRAN_AGS, forced by --dict-version —
+    // unless --dict is given, whose overlay fixes its own base, as on `validate`.
+    let custom = custom_delta(&opts);
+    let dict = match &custom {
+        Some(overlay) => Dictionary::layered(overlay),
+        None => Dictionary::bundled(
+            resolve_dict_version(
+                opts.dict_version,
+                parsed.last().and_then(tran_ags_of).as_deref(),
+            )
+            .map_or(FALLBACK, |(dv, _)| dv),
+        ),
+    };
 
     // All five `--tran-*` flags or none: the shared rule, in the shared place.
     // This was a hand-rolled issue+date match that let producer/recipient/status
@@ -77,7 +85,7 @@ pub fn run(args: &MergeArgs, json: bool, quiet: bool) -> ! {
     let merge_opts = MergeOpts {
         on_type_clash: args.on_type_clash,
         on_missing_tran: args.on_missing_tran,
-        edition: dv,
+        edition: dict.version(),
         tran,
         dict_rows: args.dict_rows,
         row_order: args.row_order,
@@ -86,7 +94,7 @@ pub fn run(args: &MergeArgs, json: bool, quiet: bool) -> ! {
         ..Default::default()
     };
 
-    match merge_parsed(&parsed, &merge_opts) {
+    match merge_parsed_in(&parsed, &merge_opts, &dict) {
         Ok(res) => {
             if let Err(e) = std::fs::write(&args.out, &res.bytes) {
                 eprintln!("error: writing {}: {e}", args.out.display());

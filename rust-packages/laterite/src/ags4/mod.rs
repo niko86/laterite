@@ -940,6 +940,59 @@ pub(crate) fn read_options(
 /// refuses, naming the accepted set), absence means the dictionary's
 /// generated fallback. ONE copy (#939) — a hand-written fallback literal in
 /// a door is the exact class the editions sweep retired.
+/// A custom dictionary named on [`Diff::dictionary`] / [`Merge::dictionary`]
+/// or their `_bytes` twins.
+pub(crate) enum DictSource {
+    Path(PathBuf),
+    Bytes(Vec<u8>),
+}
+
+impl DictSource {
+    /// For `Debug`: where it came from, never its content.
+    pub(crate) fn describe(&self) -> String {
+        match self {
+            DictSource::Path(p) => format!("path {}", p.display()),
+            DictSource::Bytes(b) => format!("{} bytes", b.len()),
+        }
+    }
+}
+
+/// The overlay a builder's custom dictionary stands for, or `None` when it was
+/// given none. `over` is the edition the builder was pinned to, which becomes
+/// the overlay's base; `replace` drops the base; `encoding` is the builder's
+/// label, which a `.ags` dictionary is decoded with. The ladder is the one
+/// every other surface uses (`laterite_ags4_hostopts::custom_dict`), so a
+/// dictionary one refuses, all refuse.
+pub(crate) fn custom_overlay(
+    source: Option<&DictSource>,
+    replace: bool,
+    over: Option<DictVersion>,
+    encoding: Option<&str>,
+) -> Result<Option<laterite_ags4_validator::overlay::OwnedDelta>, Error> {
+    // Resolved here rather than passed in, to keep `encoding_rs` out of this
+    // crate's manifest (see `bad_encoding`).
+    let enc = laterite_ags4_parse::resolve_encoding(encoding)
+        .ok_or_else(|| bad_encoding(encoding.unwrap_or_default()))?;
+    let (path, bytes) = match source {
+        Some(DictSource::Path(p)) => (Some(p.as_path()), None),
+        Some(DictSource::Bytes(b)) => (None, Some(b.as_slice())),
+        None => (None, None),
+    };
+    let flags = laterite_ags4_hostopts::DictFlags {
+        source: "dictionary",
+        replace: "dictionary_replace",
+        version: "edition",
+    };
+    let custom = laterite_ags4_hostopts::custom_dict(path, bytes, replace, over, enc, flags)
+        .map_err(|e| Error::new(validator_kind(e.kind), e.message))?;
+    custom
+        .map(|c| {
+            c.build_delta()
+                .map_err(|e| Error::new(ErrorKind::BadDictionary, e.to_string()))
+        })
+        .transpose()
+}
+
 pub(crate) fn edition_or_fallback(
     edition: Option<&str>,
 ) -> Result<laterite_ags4_reference::dict::DictVersion, Error> {

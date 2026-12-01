@@ -15,8 +15,7 @@
 
 use laterite_ags4_parse::{DataRow, ParsedFile, ParsedGroup};
 use laterite_ags4_reference::dict::Dictionary;
-use laterite_ags4_reference::keychain::key_heading_names;
-use laterite_ags4_reference::union::registry;
+use laterite_ags4_reference::keychain::key_heading_names_in;
 use laterite_ags4_types::parse_value;
 use serde::Serialize;
 
@@ -201,20 +200,16 @@ fn diff_group(
         .collect();
 
     // KEY headings that exist on BOTH sides (so they can index either row), from
-    // the ONE shared definition (`key_heading_names`) that `laterite-ags4-merge`
-    // and the content-addressed `_id` also consume — diff no longer re-derives
-    // "what identifies a row" from per-edition status. Proven equivalent across
-    // every bundled edition by `union_key_headings_agree_with_per_edition_status`.
-    let key_headings: Vec<String> = registry()
-        .get(code)
-        .map(|g| {
-            key_heading_names(g)
-                .iter()
-                .filter(|h| set_a.contains(**h) && set_b.contains(**h))
-                .map(std::string::ToString::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
+    // the ONE shared definition (`key_heading_names_in`) that `laterite-ags4-merge`
+    // also consumes — diff no longer re-derives "what identifies a row" from
+    // per-edition status. Under a bundled edition it is the union registry's,
+    // proven equivalent across every edition by
+    // `union_key_headings_agree_with_per_edition_status`; a custom dictionary
+    // `dict` carries has its say about the groups it defines (#1305).
+    let key_headings: Vec<String> = key_heading_names_in(dict, code)
+        .into_iter()
+        .filter(|h| set_a.contains(h.as_str()) && set_b.contains(h.as_str()))
+        .collect();
     let keyed = !key_headings.is_empty();
 
     let idx_a = heading_index(&ga.headings);
@@ -723,6 +718,36 @@ mod tests {
         assert_eq!(d.changed, 0);
         assert_eq!(d.added, 1);
         assert_eq!(d.removed, 1);
+    }
+
+    /// A custom dictionary that defines `ZZZZ_A` as `ZZZZ`'s KEY: the edit the
+    /// test above reads as a remove and an add is one changed row (#1305).
+    fn zzzz_custom() -> laterite_ags4_reference::overlay::CustomDict {
+        use laterite_ags4_reference::overlay::{BaseSpec, DictFormat, parse_dict};
+        let json = br#"{"groups":{"ZZZZ":{"parent":null,"description":"Bespoke","headings":[
+            {"name":"ZZZZ_A","type":"X","status":"KEY"},
+            {"name":"ZZZZ_B","type":"X","status":"OTHER"}]}}}"#;
+        let utf8 = laterite_ags4_parse::resolve_encoding(None).unwrap();
+        parse_dict(json, DictFormat::Json, utf8, BaseSpec::Auto, "zzzz").unwrap()
+    }
+
+    #[test]
+    fn a_custom_dictionary_decides_which_rows_are_the_same_row() {
+        let a = "\"GROUP\",\"ZZZZ\"\r\n\
+\"HEADING\",\"ZZZZ_A\",\"ZZZZ_B\"\r\n\
+\"UNIT\",\"\",\"\"\r\n\
+\"TYPE\",\"X\",\"X\"\r\n\
+\"DATA\",\"p\",\"q\"\r\n";
+        let b = a.replace("\"q\"", "\"r\"");
+        let pa = parse_str(a).unwrap();
+        let pb = parse_str(&b).unwrap();
+        let delta = zzzz_custom().build_delta().unwrap();
+        let dict = Dictionary::layered(&delta);
+        let d = diff_group("ZZZZ", &pa.groups["ZZZZ"], &pb.groups["ZZZZ"], &dict, None);
+
+        assert!(d.keyed, "the custom dictionary gives ZZZZ a KEY");
+        assert_eq!(d.key_headings, vec!["ZZZZ_A".to_string()]);
+        assert_eq!((d.changed, d.added, d.removed), (1, 0, 0));
     }
 
     // 0c: each side of a matched row is typed by its OWN file, so a heading two

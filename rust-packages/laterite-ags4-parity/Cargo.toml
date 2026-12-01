@@ -26,7 +26,7 @@
 
 [package]
 name = "laterite-ags4-parity"
-version = "0.3.0"  # per-crate since #1108 — bump via tools/release/bump_crate.py
+version = "0.4.0"  # per-crate since #1108 — bump via tools/release/bump_crate.py
 edition = "2024"
 rust-version = "1.89"
 description = "Shared Rust↔python-ags4 parity verdict model + python oracle bridge"

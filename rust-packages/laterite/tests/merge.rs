@@ -742,3 +742,36 @@ fn debug_reports_shape_and_never_the_data() {
         "Debug leaked the data: {rendered}"
     );
 }
+
+fn custom_fixture(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../laterite-ags4-validator/tests/fixtures/custom_dict")
+        .join(name)
+}
+
+#[test]
+fn a_custom_dictionary_keys_the_rows_of_a_group_only_it_defines() {
+    // Two revisions of one bespoke XTRA test. Bare, XTRA has no KEY and both
+    // rows survive; under the dictionary they are one row, revised (#1305).
+    let sources = [
+        custom_fixture("xtra_rev_a.ags"),
+        custom_fixture("xtra_rev_b.ags"),
+    ];
+    let xtra_rows = |m: &ags4::Merged| {
+        m.text()
+            .split("\"GROUP\"")
+            .find(|s| s.starts_with(",\"XTRA\""))
+            .map_or(0, |s| s.matches("\"DATA\"").count())
+    };
+
+    let bare = ags4::merge(&sources).run().unwrap();
+    assert_eq!(xtra_rows(&bare), 2);
+    assert!(!bare.revisions().iter().any(|r| r.group() == "XTRA"));
+
+    let with = ags4::merge(&sources)
+        .dictionary(custom_fixture("xtra.dict.json"))
+        .run()
+        .unwrap();
+    assert_eq!(xtra_rows(&with), 1, "{}", with.text());
+    assert!(with.revisions().iter().any(|r| r.group() == "XTRA"));
+}
