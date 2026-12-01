@@ -1124,3 +1124,110 @@ def test_xcheck_covered_ops_and_the_case_manifest_agree_both_ways():
         "owns them — a verb gained a case without the table learning it, the "
         "same silence in the other direction"
     )
+
+
+# --------------------------------------------------------------------------- #
+# the docs tables (#1358) — the facts they need that no other row reflects
+# --------------------------------------------------------------------------- #
+
+RELEASE_YML = REPO / ".github" / "workflows" / "release.yml"
+DUCKDB_MANIFEST = REPO / "tools" / "vendor" / "laterite-duckdb-functions.json"
+
+
+def test_npm_package_features_are_the_release_build():
+    """`wasm_exports.npm_package.features` is what the browser column and the
+    wasm-api.md package table read as "in the npm package". It is a copy of the
+    cargo flags release.yml publishes with, so it is held against them: a
+    release that turned a feature on would otherwise leave both tables calling
+    it a from-source extra."""
+    import tomllib
+
+    lines = [
+        ln
+        for ln in RELEASE_YML.read_text(encoding="utf-8").splitlines()
+        if "wasm-pack build rust-packages/laterite-ags4-wasm" in ln
+    ]
+    assert len(lines) == 1, f"expected one wasm-pack build in release.yml: {lines}"
+    cargo = lines[0].split(" -- ", 1)[1].split() if " -- " in lines[0] else []
+    manifest = tomllib.loads(
+        (WASM_SRC.parent / "Cargo.toml").read_text(encoding="utf-8")
+    )
+    built = (
+        set() if "--no-default-features" in cargo else set(manifest["features"]["full"])
+    )
+    if "--features" in cargo:
+        built |= set(cargo[cargo.index("--features") + 1].split(","))
+    declared = set(_doc()["wasm_exports"]["npm_package"]["features"])
+    assert declared == built, (
+        f"modality.json says the npm package is built with {sorted(declared)}, "
+        f"release.yml builds it with {sorted(built)} ({lines[0].strip()})"
+    )
+
+
+def test_gated_methods_are_the_feature_gated_methods():
+    """`wasm_exports.gated_methods` lists the methods a feature adds to an
+    UNGATED handle class (`ParsedDataset.arrow_ipc`): the orphan guard sees only
+    top-level exports, and the package table places these too. Held against the
+    source both ways: an indented `#[cfg(feature = …)]` above a `pub fn`."""
+    found = {
+        (name, feat)
+        for feat, name in re.findall(
+            r'^    #\[cfg\(feature = "(\w+)"\)\]\n(?:^    (?:#\[|///)[^\n]*\n)*^    pub fn (\w+)',
+            _wasm_source(),
+            re.M,
+        )
+    }
+    assert found, "the gated-method parser found nothing; it would pass anything"
+    rows = {
+        (row["name"].rsplit(".", 1)[-1], feat)
+        for row in _doc()["wasm_exports"]["gated_methods"]
+        for feat in row["features_required"]
+    }
+    assert rows == found, (
+        f"gated_methods drift: in the source only {sorted(found - rows)}, "
+        f"in modality.json only {sorted(rows - found)}"
+    )
+
+
+def test_authored_grid_offers_resolve():
+    """A surfaces-grid row that reads no capability (query, the compat drop-in)
+    names what offers it. Those names are resolved here, so a removed door
+    cannot leave its tick behind: python on the live package, node in the TS
+    sources, duckdb in the pinned extension manifest."""
+    ts = "\n".join(p.read_text(encoding="utf-8") for p in sorted(TS.glob("*.ts")))
+    duckdb = {
+        f["name"]
+        for f in json.loads(DUCKDB_MANIFEST.read_text(encoding="utf-8"))["functions"]
+    }
+    checked, missing = 0, []
+    for row in _doc()["docs_tables"]["surfaces_grid"]["rows"]:
+        for surface, names in row.get("offered", {}).items():
+            for name in names:
+                checked += 1
+                if surface == "python":
+                    head, *rest = name.split(".")
+                    obj = getattr(L, head, None)
+                    if obj is None and not rest:
+                        ok = importlib.util.find_spec(f"laterite.{head}") is not None
+                    else:
+                        for part in rest:
+                            obj = getattr(obj, part, None)
+                        ok = obj is not None
+                elif surface == "node":
+                    method = re.escape(name.rsplit(".", 1)[-1])
+                    ok = (
+                        re.search(
+                            rf"^\s*(?:export )?(?:async )?(?:function )?{method}\s*\(",
+                            ts,
+                            re.M,
+                        )
+                        is not None
+                    )
+                elif surface == "duckdb":
+                    ok = name in duckdb
+                else:
+                    ok = False  # no resolver for this surface: name it, don't pass it
+                if not ok:
+                    missing.append(f"{row['label']}: {surface} {name}")
+    assert checked, "no authored offers found; this test would pass anything"
+    assert not missing, f"authored grid offers that resolve to nothing: {missing}"

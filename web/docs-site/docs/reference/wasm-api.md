@@ -21,6 +21,8 @@ loaded only when a page needs it; see [what's in the package](#whats-in-the-pack
 A browser downloads what you ship it, so the package carries the surfaces a page
 actually needs and leaves the rest to a from-source build:
 
+<!-- BEGIN GENERATED: wasm-package — from modality.json `docs_tables.wasm_package` and `wasm_exports`; regenerate with `uv run --no-project python tools/gen_modality.py` (DO NOT EDIT THE TABLE BY HAND) -->
+
 | | in `@laterite/ags4-wasm` |
 |---|---|
 | `validate` · `read` · `build_ags4` · `build_ags4_unchecked` | ✅ |
@@ -29,6 +31,8 @@ actually needs and leaves the rest to a from-source build:
 | `arrow_ipc` (Arrow IPC for duckdb-wasm) · `build_ags4_ipc` | build from source |
 | `ags4_to_xlsx` · `xlsx_to_ags4` | build from source |
 | `certify` · `diff` · `merge` · `merge_all` · `censor` | build from source |
+
+<!-- END GENERATED: wasm-package -->
 
 The published package is **roughly 2–3× smaller on the wire** than the full
 from-source build; the per-release figures are in the
