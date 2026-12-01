@@ -1,4 +1,9 @@
-import { Button, Input, Select } from "@shared/components";
+import {
+  Button,
+  Input,
+  Select,
+  SummaryBanner as Banner,
+} from "@shared/components";
 import {
   createResource,
   createSignal,
@@ -6,11 +11,23 @@ import {
   Show,
   type Component,
 } from "solid-js";
-import { mergeFiles, type MergeConversion } from "../../lib/validatorClient";
+import {
+  mergeFiles,
+  validate as runValidate,
+  type MergeConversion,
+} from "../../lib/validatorClient";
 import { isAgsFileName } from "../../lib/agsFileName";
 import { fileStore } from "../../lib/fileStore";
+import { goTo } from "../../lib/nav";
+import { dictVersion, setEncoding } from "../../lib/settings";
 import { downloadBlob, baseName } from "../../lib/download";
-import type { TypeClashMode } from "../../lib/validator";
+import { tier1EngineFailureMessage } from "../../lib/engineFailure";
+import { mergeVerdict } from "../../lib/mergeVerdict";
+import {
+  DEFAULT_MAX_FINDINGS_PER_RULE,
+  type TypeClashMode,
+} from "../../lib/validator";
+import { Spinner } from "../Spinner";
 
 // Merge: reconcile two AGS4 deliveries of one project into one file, in the
 // engine (not in JS). Rows are matched by their dictionary KEY headings (a
@@ -126,10 +143,23 @@ export const MergeTool: Component = () => {
     })();
   };
 
+  const mergedName = () => `${baseName(a()?.name)}.merged.ags`;
+
   const download = () => {
     const r = result();
     if (!r) return;
-    downloadBlob(r.bytes, `${baseName(a()?.name)}.merged.ags`, "text/plain");
+    downloadBlob(r.bytes, mergedName(), "text/plain");
+  };
+
+  // Hand the merged file to the Validate tab as a fresh load, the way an upload
+  // arrives there, through the nav channel the other cross-tab jumps use. The
+  // merge writes UTF-8, so the encoding follows it, as it does after a Fix.
+  const openInValidate = () => {
+    const r = result();
+    if (!r) return;
+    fileStore.loadFile(new Uint8Array(r.bytes), mergedName());
+    setEncoding("utf-8");
+    goTo("validate");
   };
 
   return (
@@ -140,9 +170,9 @@ export const MergeTool: Component = () => {
         headings and reconciled in the engine — the second file wins a key
         conflict, and a row present in only one file is kept (the merge is a
         union, not an intersection). Every value is written as its file had it:
-        one that does not fit its column's type is not repaired here, so
-        validate the merged file to see it reported and fix it there. Both files
-        stay in your browser.
+        one that does not fit its column's type is not repaired here. The merged
+        file is validated below; open it in Validate to see each finding and fix
+        it there. Both files stay in your browser.
       </p>
 
       <div class="grid gap-3 sm:grid-cols-2">
@@ -233,7 +263,13 @@ export const MergeTool: Component = () => {
             }
           >
             <Show when={result()}>
-              {(r) => <MergeView result={r()} onDownload={download} />}
+              {(r) => (
+                <MergeView
+                  result={r()}
+                  onDownload={download}
+                  onOpen={openInValidate}
+                />
+              )}
             </Show>
           </Show>
         </Show>
@@ -337,11 +373,35 @@ const MergeError: Component<{
 const MergeView: Component<{
   result: MergeConversion;
   onDownload: () => void;
+  onOpen: () => void;
 }> = (props) => {
   // MergeView is remounted per result — the <Show when={!result.loading}> above
   // unmounts it during a re-merge — so props.result never changes in place.
   // eslint-disable-next-line solid/reactivity
   const r = props.result;
+
+  // The merged file validated by the call the Validate tab makes on it once
+  // opened there: the same worker, edition setting, per-rule cap and FYI
+  // request, and UTF-8, which is what the merge wrote and what Open in Validate
+  // sets. So the counts here are the ones that tab shows. In the worker, so a
+  // big merge never holds the page.
+  const [report] = createResource(
+    () => ({ dict: dictVersion() }),
+    ({ dict }) =>
+      runValidate(
+        new Uint8Array(r.bytes),
+        dict,
+        true,
+        "utf-8",
+        DEFAULT_MAX_FINDINGS_PER_RULE,
+      ),
+  );
+  // Guarded read: a Solid resource throws when read after a failure (#359).
+  const verdict = () => {
+    const rep = report.error ? undefined : report();
+    return rep ? mergeVerdict(r, rep) : undefined;
+  };
+
   return (
     <div class="flex min-w-0 flex-col gap-3">
       <div class="flex flex-wrap items-center gap-3">
@@ -353,11 +413,44 @@ const MergeView: Component<{
         >
           Download merged (.ags)
         </Button>
+        <Button
+          variant="outline"
+          onClick={() => {
+            props.onOpen();
+          }}
+        >
+          Open in Validate
+        </Button>
         <span class="text-xs text-fg-dim">
           {r.revisions.length} row revision{r.revisions.length === 1 ? "" : "s"}{" "}
           · {r.warnings.length} warning{r.warnings.length === 1 ? "" : "s"}
         </span>
       </div>
+
+      <Show
+        when={!report.loading}
+        fallback={<Spinner label="Validating the merged file…" />}
+      >
+        <Show
+          when={!report.error}
+          fallback={
+            <p class="text-sm text-err">
+              {tier1EngineFailureMessage(report.error, "The validator")}
+            </p>
+          }
+        >
+          <Show when={verdict()}>
+            {(v) => (
+              <Banner
+                kind={v().tone}
+                headline={v().headline}
+                detail={v().detail}
+                note={v().note ?? undefined}
+              />
+            )}
+          </Show>
+        </Show>
+      </Show>
 
       <Show when={r.revisions.length > 0}>
         <div class="rounded-lg border border-line bg-surface px-3 py-2">
@@ -404,13 +497,6 @@ const MergeView: Component<{
             </For>
           </ul>
         </div>
-      </Show>
-
-      <Show when={r.revisions.length === 0 && r.warnings.length === 0}>
-        <p class="rounded-lg border border-line bg-surface p-4 text-sm text-fg-muted">
-          Clean merge — every shared row agreed and nothing needed widening. The
-          merged file is ready to download.
-        </p>
       </Show>
     </div>
   );
