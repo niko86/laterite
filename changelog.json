@@ -179,6 +179,9 @@
       {
         "text": "**Breaking:** `merge` matches a KEY by its value when every file declares that column a number type (`nDP`, `nSF`, `nSCI` or `U`). A sample at `1.5` under `1DP` and the same sample restated at `1.50` under `2DP` used to be two rows, and `on_type_clash=\"promote\"` then padded them into two identical ones. They are now one row: identical rows give no revision, and a differing field gives one revision. The KEY is written as the later file wrote it, as every other cell is. A KEY any file types as text or leaves untyped, and a value in a number column that is not a number, still has to match exactly. Two different numbers are never matched, however close. On every surface. In Rust, `laterite-ags4-emit` adds `is_numeric_key_type` and `numeric_key_value`, the rule `row_order=\"key\"` already sorted by, which merge now matches by (#1317).",
         "breaking": true
+      },
+      {
+        "text": "**Node accepts DuckDB 1.5.6 and 2 as its optional peer** (#1313). The `@duckdb/node-api` peer range admitted the 1.5.5 releases only, so installing laterite beside `@duckdb/node-api@2.0.1-r.1` failed with `ERESOLVE`, and `sql()`, `at()` and `toDuckdb()` could not be used with DuckDB 1.5.6 or 2. The range now admits every DuckDB release line from 1.5.5 to 2.0.1, and a plain `npm install @duckdb/node-api` gets DuckDB's latest release. The Node tests run on the oldest and the newest version the range admits. DuckDB publishes only prereleases, which a range admits only on a release line it names, so a later line is added to the range when DuckDB ships it."
       }
     ],
     "deprecated": [],
