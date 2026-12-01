@@ -211,7 +211,18 @@ _WASM: dict[str, tuple[str, dict[str, str]]] = {
             "types": "See `units` — the same per-group input shape.",
         },
     ),
-    "merge": ("MergeOptions", {}),
+    "merge": (
+        "MergeOptions",
+        {
+            "mode": (
+                "Not yet on the browser: #1309 passed the engine's write mode "
+                "through to Python and Node only, and `lat merge` has no flag "
+                "for it either. The browser writes a merge as given, which is "
+                "the default on every surface, so the outputs agree until it "
+                "is asked for."
+            ),
+        },
+    ),
 }
 
 

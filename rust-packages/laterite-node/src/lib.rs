@@ -945,6 +945,18 @@ pub fn list_rules() -> String {
     rule_metadata_json().to_string()
 }
 
+/// `[edition, resolution]` — the bundled edition the engine resolves for a file
+/// declaring `tran_ags` (`None` for no `TRAN_AGS`), and how it chose it. The
+/// ladder is `resolve_dict_version`, the one laterite-py's `resolve_dict` and
+/// `dict_for` ask. An AGS3 declaration throws `unsupported_edition`.
+#[napi]
+#[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
+pub fn resolve_dict(tran_ags: Option<String>) -> Result<Vec<String>> {
+    let (dv, res) = laterite_ags4_validator::resolve_dict_version(None, tran_ags.as_deref())
+        .map_err(|e| thrown(&e))?;
+    Ok(vec![dv.as_str().to_string(), res.as_str().to_string()])
+}
+
 /// The bundled standard dictionary for `edition` as JSON — the
 /// `{ags_edition, groups:[{code, contents, parent, headings:[…]}]}` shape the
 /// browser and `laterite.registry.dictionary()` also render, from the ONE shared
@@ -992,8 +1004,11 @@ pub fn registry_abbreviations_json(
 /// parses. Parse failure throws the mapped error (`NotAgs4Error`, …). A custom
 /// dictionary (`dict_path` or `dict_bytes`, `dict_replace`) supplies the KEY
 /// headings instead, and `TRAN_AGS` is not consulted (#1305).
+/// `max_rows_per_group` caps each group's per-row detail; the counts stay the
+/// true totals.
 #[napi]
 #[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
+#[allow(clippy::too_many_arguments)]
 pub fn diff(
     a: Uint8Array,
     b: Uint8Array,
@@ -1002,6 +1017,7 @@ pub fn diff(
     dict_path: Option<String>,
     dict_bytes: Option<Uint8Array>,
     dict_replace: Option<bool>,
+    max_rows_per_group: Option<u32>,
 ) -> Result<String> {
     // A bad edition throws in the `kind␟code␟message` shape the TS `fromNativeError`
     // maps to BadDictError (parse errors below reuse `thrown` for the same reason).
@@ -1033,7 +1049,8 @@ pub fn diff(
                 .map_or(laterite_ags4_validator::dict::FALLBACK, |(dv, _)| dv),
         )
     };
-    let delta = laterite_ags4_diff::diff_parsed(&pa, &pb, &dict, None);
+    let cap = max_rows_per_group.map(|c| c as usize);
+    let delta = laterite_ags4_diff::diff_parsed(&pa, &pb, &dict, cap);
     // The shared pretty render: the TS `diff()` parses it (layout-indifferent)
     // AND keeps the raw string as `toJson()`, which the npx launcher prints
     // verbatim — one `--json` byte shape across the three launchers (#542).
@@ -1133,6 +1150,9 @@ pub fn merge(
     dict_path: Option<String>,
     dict_bytes: Option<Uint8Array>,
     dict_replace: Option<bool>,
+    // `"report"` (default) | `"autofix"` | `"strict"` — the write that ends
+    // the merge, as `buildAgs4`'s `mode` (#1309).
+    mode: Option<String>,
 ) -> Result<MergeOutput> {
     use laterite_ags4_merge::{
         CodeCaseMode, DictRows, MergeError, MergeOpts, MissingTranMode, Recode, RowOrder,
@@ -1216,6 +1236,10 @@ pub fn merge(
         .unwrap_or("keep")
         .parse()
         .map_err(|m: String| napi::Error::new(napi::Status::InvalidArg, m))?;
+    // `buildAgs4`'s parser, with merge's own default: the engine writes a
+    // merge as given (#1302), so an omitted mode must not mean `autofix`.
+    let emit_mode = laterite_ags4_hostopts::write_mode(Some(mode.as_deref().unwrap_or("report")))
+        .map_err(|e| napi::Error::new(napi::Status::InvalidArg, e.message))?;
     // Ordered, so the engine's plan (and any message naming an entry) does not
     // depend on JS object iteration order.
     let recode: Recode = recode
@@ -1228,12 +1252,12 @@ pub fn merge(
         on_type_clash: clash,
         on_missing_tran: missing_tran,
         edition: dict.version(),
+        emit_mode,
         tran,
         dict_rows,
         row_order,
         on_code_case,
         recode,
-        ..Default::default()
     };
 
     match merge_parsed_in(&parsed, &opts, &dict) {
@@ -1250,20 +1274,27 @@ pub fn merge(
                     .unwrap_or_else(|_| "[]".into()),
             })
         }
-        // A strict TYPE conflict / emit failure is a schema-level rejection (exit 6);
-        // throw in the SEP form the TS `fromNativeError` maps to MergeConflictError.
-        // UnitConflict rides the same channel: it is a schema-level rejection too,
-        // and the message carries the distinction (no mode absorbs a unit clash —
-        // laterite-dev#501). Grouped rather than split because the TS side has one
-        // MergeConflictError, and its `.message` is what a caller reads.
-        Err(
-            e @ (MergeError::TypeConflict { .. }
-            | MergeError::TypeUnsettled { .. }
-            | MergeError::UnitConflict { .. }
-            | MergeError::MissingTran
-            | MergeError::KeyCollision { .. }
-            | MergeError::Emit(_)),
-        ) => Err(Error::from_reason(format!("merge_conflict{SEP}6{SEP}{e}"))),
+        // Every merge refusal is a schema-level rejection (exit 6), thrown in the
+        // SEP form the TS `fromNativeError` maps to ONE MergeConflictError. The
+        // token names which refusal it was, so that class can carry it as `kind`
+        // (#1309): the four need different fixes. The tokens are laterite-py's,
+        // and `TypeUnsettled` shares `type_conflict` there as here. Each is
+        // spelled out whole so `test/errors.test.ts` can read it as a producer.
+        Err(e @ (MergeError::TypeConflict { .. } | MergeError::TypeUnsettled { .. })) => {
+            Err(Error::from_reason(format!("type_conflict{SEP}6{SEP}{e}")))
+        }
+        Err(e @ MergeError::UnitConflict { .. }) => {
+            Err(Error::from_reason(format!("unit_conflict{SEP}6{SEP}{e}")))
+        }
+        Err(e @ MergeError::MissingTran) => {
+            Err(Error::from_reason(format!("missing_tran{SEP}6{SEP}{e}")))
+        }
+        Err(e @ MergeError::KeyCollision { .. }) => {
+            Err(Error::from_reason(format!("key_collision{SEP}6{SEP}{e}")))
+        }
+        Err(e @ MergeError::Emit(_)) => {
+            Err(Error::from_reason(format!("emit_error{SEP}6{SEP}{e}")))
+        }
         // A recode naming what the inputs do not have is the caller's argument —
         // `bad_args`, as on the Python binding.
         Err(e @ MergeError::Recode(_)) => {

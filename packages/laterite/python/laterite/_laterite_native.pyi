@@ -8773,6 +8773,7 @@ def diff_files(
     dict_path: Any = ...,
     dict_bytes: Any = ...,
     dict_replace: Any = ...,
+    max_rows_per_group: Any = ...,
 ) -> Any: ...
 def display_hint(ags_type: Any) -> Any: ...
 def emit_ags4_compat(tables: Any) -> Any: ...
@@ -8840,6 +8841,7 @@ def merge_files(
     dict_path: Any = ...,
     dict_bytes: Any = ...,
     dict_replace: Any = ...,
+    mode: Any = ...,
 ) -> Any: ...
 def parse_arrow(
     path: Any = ...,

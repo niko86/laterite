@@ -89,14 +89,40 @@ export class WorldCheckRequiresSourceError extends Ags4Error {
   }
 }
 
+/** Which refusal a {@link MergeConflictError} is, as its `kind`:
+ *
+ * - `"type_conflict"` — two files typed a heading differently and
+ *   `onTypeClash` did not settle it.
+ * - `"unit_conflict"` — two files gave a heading different UNITs, fatal in
+ *   every mode.
+ * - `"missing_tran"` — no `tran` and `onMissingTran: "error"`.
+ * - `"key_collision"` — a code rewrite would give two rows one KEY.
+ * - `"emit_error"` — the merged file could not be written, which includes
+ *   `mode: "strict"` refusing it.
+ *
+ * The same tokens Python's `MergeConflictError.kind` carries. */
+export type MergeConflictKind =
+  | "type_conflict"
+  | "unit_conflict"
+  | "missing_tran"
+  | "key_collision"
+  | "emit_error";
+
 /** A `merge()` could not be reconciled: two files typed the same heading
  * differently and `onTypeClash` was `"error"` (the default) or a value that
  * could not settle it, or the merged output failed to emit. `"widen"` always
- * finishes. A conflicting UNIT is fatal in every mode. */
+ * finishes. A conflicting UNIT is fatal in every mode.
+ *
+ * `kind` says which refusal it was (see {@link MergeConflictKind}), so a
+ * caller can route on it without matching the message. It is `undefined` only
+ * on an instance built by hand. Every kind is this one class with exit code
+ * `6`, so `instanceof MergeConflictError` catches them all. */
 export class MergeConflictError extends Ags4Error {
-  constructor(message: string, exitCode = 6) {
+  readonly kind: MergeConflictKind | undefined;
+  constructor(message: string, exitCode = 6, kind?: MergeConflictKind) {
     super(message, exitCode);
     this.name = "MergeConflictError";
+    this.kind = kind;
   }
 }
 
@@ -125,8 +151,15 @@ export function makeError(
     // work, so a mismatch found afterwards would cost what the caller was saving.
     case "stale_cert":
       return new StaleCertError(message, exitCode);
-    case "merge_conflict":
+    // Each merge refusal's own token rides as `kind` on the one class; the
+    // bare `merge_conflict` the native layer threw before #1309 has none.
+    case "type_conflict":
+    case "unit_conflict":
+    case "missing_tran":
+    case "key_collision":
     case "emit_error":
+      return new MergeConflictError(message, exitCode, kind);
+    case "merge_conflict":
       return new MergeConflictError(message, exitCode);
     default:
       return new Ags4Error(message, exitCode);

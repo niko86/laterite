@@ -13,6 +13,7 @@ export {
   runCheck,
   fixFile,
   listRules,
+  resolveDict,
   editions,
   typeClashModes,
   missingTranModes,

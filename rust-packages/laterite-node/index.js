@@ -866,6 +866,7 @@ module.exports.registryDictionaryJson = nativeBinding.registryDictionaryJson
 module.exports.registryInheritedKeyNames = nativeBinding.registryInheritedKeyNames
 module.exports.renderReadCsv = nativeBinding.renderReadCsv
 module.exports.renderReadJson = nativeBinding.renderReadJson
+module.exports.resolveDict = nativeBinding.resolveDict
 module.exports.resolveEncodingLabel = nativeBinding.resolveEncodingLabel
 module.exports.rowOrderModes = nativeBinding.rowOrderModes
 module.exports.runCheck = nativeBinding.runCheck

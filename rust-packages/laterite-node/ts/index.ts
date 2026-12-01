@@ -28,9 +28,11 @@ import {
   excelToAgs4,
   fixFile,
   listRules as nativeListRules,
+  editions as nativeEditions,
   nativeDiff,
   nativeMerge,
   parseArrow,
+  resolveDict as nativeResolveDict,
   runCheck,
   xlsxBytesToAgs4,
 } from "./native";
@@ -718,6 +720,64 @@ export function listRules(): RuleMeta[] {
   return (JSON.parse(nativeListRules()) as { rules: RuleMeta[] }).rules;
 }
 
+/**
+ * The AGS Format Rules whose findings {@link fix} can repair: the entries of
+ * {@link listRules} with `fixable: true`. Their `rule` labels are exactly the
+ * values `fix`'s `only` / `exclude` accept and the {@link FixableRule} type
+ * spells. Mirrors `laterite.fixable_rules()`.
+ *
+ * @returns The fixable rules' catalogue entries, as `RuleMeta[]`.
+ */
+export function fixableRules(): RuleMeta[] {
+  return listRules().filter((r) => r.fixable);
+}
+
+/**
+ * The AGS4 dictionary editions this build bundles, oldest first
+ * (`"4.0.3"`…`"4.2"`): the values every `dictVersion` option accepts. Read
+ * from the bundled dictionary, the same list Python's `editions()`, the Rust
+ * crate's `ags4::editions()` and `lat`'s `--dict-version` choices give.
+ *
+ * @returns The edition labels, oldest first.
+ */
+export function editions(): string[] {
+  return nativeEditions();
+}
+
+/**
+ * The dictionary edition the engine would validate a file against, and how it
+ * chose it, without running any rule: `[edition, resolution]`, for example
+ * `["4.1.1", "exact"]`. The edition comes from the file's `TRAN_AGS`;
+ * `resolution` is `"exact"`, `"guessed"` or `"fallback"`, the values
+ * {@link Report.resolution} takes. Mirrors `laterite.dict_for()`.
+ *
+ * @param source - File path (string) or raw bytes, or omitted when the input
+ *   is `opts.text`.
+ * @param opts - `text`: read from an in-memory string instead.
+ * @returns `[edition, resolution]`.
+ * @throws {FileNotFoundError} The path could not be opened.
+ * @throws {NotAgs4Error} The input is not decodable AGS4.
+ * @throws {UnsupportedEditionError} The file declares an AGS3 edition.
+ */
+export function dictFor(
+  source?: string | Uint8Array,
+  opts: { text?: string } = {},
+): [string, string] {
+  const file = read(source, { text: opts.text });
+  let tranAgs: string | null;
+  try {
+    tranAgs = file.tranAgs;
+  } finally {
+    file.close();
+  }
+  try {
+    const [edition, resolution] = nativeResolveDict(tranAgs ?? undefined);
+    return [edition as string, resolution as string];
+  } catch (e) {
+    throw fromNativeError(e);
+  }
+}
+
 /** The AGS Format Rule labels whose fixes {@link fix} can apply — the values for
  * `only` / `exclude`. Mirrors laterite-py's `FixableRule`; kept in lockstep with
  * the engine's `fixable_rules()` by a cross-surface drift gate
@@ -1005,6 +1065,12 @@ export interface DiffOptions {
   /** Treat `dictionary` as a FULL REPLACEMENT — no bundled edition contributes
    *  (default `false`). Cannot be combined with `dictVersion`. */
   dictReplace?: boolean;
+  /** Report at most this many row changes in each group's `rows`. The group's
+   *  `added` / `removed` / `changed` counts and the `total_*` counts stay the
+   *  true totals, so a group with tens of thousands of changed rows can be
+   *  summarised without building a record for each. Omit it to report every
+   *  row. A whole number, 0 or more. */
+  maxRowsPerGroup?: number;
 }
 
 /** A diff input: a file path (`string`), raw bytes, or an already-read `Ags4File`. */
@@ -1052,12 +1118,24 @@ function diffBytes(x: DiffSource): Uint8Array {
  * @throws {NotAgs4Error} either side is not decodable AGS4.
  * @throws {BadDictError} an invalid `opts.dictVersion`, or an `opts.dictionary`
  *   that cannot be read or is not a dictionary.
+ * @throws {RangeError} `opts.maxRowsPerGroup` is not a whole number, 0 or more.
  */
 export function diff(
   a: DiffSource,
   b: DiffSource,
   opts: DiffOptions = {},
 ): RevisionDelta {
+  const cap = opts.maxRowsPerGroup;
+  // napi would wrap a negative into a huge u32 and truncate a fraction, so the
+  // value is checked here, where the caller can be told.
+  if (
+    cap !== undefined &&
+    !(Number.isInteger(cap) && cap >= 0 && cap <= 0xffffffff)
+  ) {
+    throw new RangeError(
+      `maxRowsPerGroup must be a whole number, 0 or more, got ${cap}`,
+    );
+  }
   const aBytes = diffBytes(a);
   const bBytes = diffBytes(b);
   try {
@@ -1070,6 +1148,7 @@ export function diff(
       dictPath,
       dictBytes,
       opts.dictReplace,
+      cap,
     );
     const delta = JSON.parse(raw) as RevisionDelta;
     Object.defineProperty(delta, "toJson", {
@@ -1250,6 +1329,17 @@ export interface MergeOptions {
    *  A heading no source types `PA`, or a code no source uses under it, throws
    *  {@link BadDictError}. */
   recode?: Record<string, Record<string, string>>;
+  /** What the write that ends the merge does about findings on the merged
+   *  file, as {@link EmitOptions.mode} but with another default.
+   *
+   * - `"report"`  — write every value as merge left it (the default).
+   * - `"autofix"` — also apply the validator's safe repairs. Nothing in
+   *                 `warnings` or `revisions` lists what they changed;
+   *                 {@link fix} on the merged file does.
+   * - `"strict"`  — refuse a merged file with an error-severity finding,
+   *                 throwing {@link MergeConflictError} (`kind`
+   *                 `"emit_error"`) and writing nothing. */
+  mode?: "autofix" | "report" | "strict";
 }
 
 /** A merge input: a file path (`string`), raw bytes, or an already-read `Ags4File`. */
@@ -1276,14 +1366,16 @@ export type MergeSource = string | Uint8Array | Ags4File;
  * it on the source, and {@link fix} on the merged file repairs it and lists
  * what it changed. `merge` changes a value only where an option asks
  * (`onTypeClash`'s padding or rounding, `recode`, `onCodeCase`, `tran`), and
- * each is reported in `warnings`.
+ * each is reported in `warnings`. Passing `mode: "autofix"` also asks for the
+ * validator's safe repairs, which are not reported there.
  *
  * @param sources - Two or more documents to merge (path / bytes / `Ags4File`).
  * @param opts - {@link MergeOptions}.
  * @returns A {@link MergeResult}: the merged `bytes` + `warnings` / `revisions` audit.
  * @throws {MergeConflictError} an unsettled TYPE clash, a UNIT clash (fatal in every
- *   mode), a code rewrite that would give two rows one KEY, or the output failed
- *   to emit.
+ *   mode), a refused missing `tran`, a code rewrite that would give two rows one
+ *   KEY, or the output failed to emit; its `kind` says which
+ *   ({@link MergeConflictKind}).
  * @throws {NotAgs4Error} a source is not decodable AGS4.
  * @throws {BadDictError} an invalid `opts.dictVersion`, an `opts.recode`
  *   entry naming a heading no source types `PA` or a code no source uses, or
@@ -1313,6 +1405,7 @@ export function merge(
       dictPath,
       dictBytes,
       opts.dictReplace,
+      opts.mode,
     );
     const bytes = new Uint8Array(out.bytes);
     return {
@@ -1527,6 +1620,7 @@ export {
   BadDictError,
   FileNotFoundError,
   MergeConflictError,
+  type MergeConflictKind,
   NotAgs4Error,
   StaleCertError,
   UnsupportedEditionError,
