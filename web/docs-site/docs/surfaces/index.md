@@ -33,6 +33,8 @@ The surfaces aren't equal. They're **different shapes**. Python is the fullest
 library; Node mirrors it; DuckDB is a SQL idiom; the CLI is a CI tool; the
 browser package runs the engine in the page. This grid is the honest map:
 
+<!-- BEGIN GENERATED: surfaces-grid — from modality.json `docs_tables.surfaces_grid`; regenerate with `uv run --no-project python tools/gen_modality.py` (DO NOT EDIT THE TABLE BY HAND) -->
+
 | Capability                  | Python | Node | DuckDB | CLI | Browser |
 | --------------------------- | :----: | :--: | :----: | :-: | :-----: |
 | **validate**                |   ✅   |  ✅  |   –    | ✅  |   ✅    |
@@ -47,6 +49,8 @@ browser package runs the engine in the page. This grid is the honest map:
 | **python-ags4 compat**      |   ✅   |  –   |   –    |  –  |    –    |
 
 **✅ supported&nbsp;&nbsp;·&nbsp;&nbsp;✅¹ not in the npm package, only in a build from source&nbsp;&nbsp;·&nbsp;&nbsp;○ planned&nbsp;&nbsp;·&nbsp;&nbsp;– by design**
+
+<!-- END GENERATED: surfaces-grid -->
 
 Every capability is supported (`✅`), supported in a browser build from source
 (`✅¹`), or a deliberate by-design blank (`–`). The npm browser package

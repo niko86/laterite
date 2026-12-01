@@ -207,6 +207,20 @@
         "capability": null,
         "features_required": []
       }
+    ],
+    "npm_package": {
+      "name": "@laterite/ags4-wasm",
+      "features": [],
+      "built_by": ".github/workflows/release.yml, step `wasm-pack build (slim)`: `-- --no-default-features`, so the package carries only the exports whose features_required is empty. test_modality_parity holds this row against that command."
+    },
+    "gated_methods": [
+      {
+        "name": "ParsedDataset.arrow_ipc",
+        "capability": "read-output-arrow",
+        "features_required": [
+          "arrow"
+        ]
+      }
     ]
   },
   "xcheck_coverage": {
@@ -332,6 +346,277 @@
         "why": "same decision as read-output-view (#885/#871): the Arrow shape is per-surface by design, so byte agreement is not a contract these doors make"
       }
     ]
+  },
+  "docs_tables": {
+    "note": "The two docs-site tables #1345 hand-corrected, rendered by tools/gen_modality.py between `<!-- BEGIN/END GENERATED: <marker> -->` lines so the prose around them stays hand-written (#1358). The marks are DERIVED. A `register` column reads the capability cells: supported when every capability the row lists offers a form on that surface, blank when none does, and an error when only some do. The `npm_package` column reads `wasm_exports` (exports + gated_methods) against `wasm_exports.npm_package.features`: supported when a row capability's export ships in the package, source-only when only a build from source has one. What the register cannot derive is authored here: which capabilities a row reads, each blank's verdict (by-design or planned, a mark id) and reason, and, for a row no register capability covers, which surfaces offer it and by which names (test_modality_parity resolves the python, node and duckdb names). The package table's rows group export names; each row's mark is derived, and every export and gated method must sit in exactly one row. `gen_modality.py --check` fails when either rendered table drifts from this.",
+    "surfaces_grid": {
+      "page": "web/docs-site/docs/surfaces/index.md",
+      "marker": "surfaces-grid",
+      "corner": "Capability",
+      "marks": [
+        {
+          "id": "supported",
+          "glyph": "✅",
+          "legend": "supported"
+        },
+        {
+          "id": "source-only",
+          "glyph": "✅¹",
+          "legend": "not in the npm package, only in a build from source"
+        },
+        {
+          "id": "planned",
+          "glyph": "○",
+          "legend": "planned"
+        },
+        {
+          "id": "by-design",
+          "glyph": "–",
+          "legend": "by design"
+        }
+      ],
+      "columns": [
+        {
+          "surface": "python",
+          "label": "Python",
+          "reads": "register"
+        },
+        {
+          "surface": "node",
+          "label": "Node",
+          "reads": "register"
+        },
+        {
+          "surface": "duckdb",
+          "label": "DuckDB",
+          "reads": "register"
+        },
+        {
+          "surface": "cli",
+          "label": "CLI",
+          "reads": "register"
+        },
+        {
+          "surface": "browser",
+          "label": "Browser",
+          "reads": "npm_package"
+        }
+      ],
+      "rows": [
+        {
+          "label": "**validate**",
+          "capabilities": [
+            "validate"
+          ],
+          "blank": {
+            "duckdb": {
+              "verdict": "by-design",
+              "reason": "The extension is a read-only reader (its manifest declares read_only: true), and this capability writes or judges a file; see the register's duckdb cell."
+            }
+          }
+        },
+        {
+          "label": "**read** a group's rows",
+          "capabilities": [
+            "read"
+          ],
+          "blank": {}
+        },
+        {
+          "label": "**query** across groups",
+          "capabilities": [],
+          "offered": {
+            "python": [
+              "Ags4File.sql",
+              "Ags4File.query",
+              "AgsQuery"
+            ],
+            "node": [
+              "Ags4File.sql"
+            ],
+            "duckdb": [
+              "read_ags"
+            ]
+          },
+          "blank": {
+            "cli": {
+              "verdict": "by-design",
+              "reason": "lat is a file tool: it validates, reads, repairs, compares and converts files, and has no SQL subcommand."
+            },
+            "browser": {
+              "verdict": "by-design",
+              "reason": "The package exports no query. It hands a group's rows to the page, and a build from source frames them as Arrow IPC (`ParsedDataset.arrow_ipc`) for duckdb-wasm to query."
+            }
+          }
+        },
+        {
+          "label": "**build / emit** AGS4",
+          "capabilities": [
+            "build"
+          ],
+          "blank": {
+            "duckdb": {
+              "verdict": "by-design",
+              "reason": "The extension is a read-only reader (its manifest declares read_only: true), and this capability writes or judges a file; see the register's duckdb cell."
+            },
+            "cli": {
+              "verdict": "by-design",
+              "reason": "Building from caller-supplied data has no shell shape; see the register's cli build cell."
+            }
+          }
+        },
+        {
+          "label": "**fix**",
+          "capabilities": [
+            "fix"
+          ],
+          "blank": {
+            "duckdb": {
+              "verdict": "by-design",
+              "reason": "The extension is a read-only reader (its manifest declares read_only: true), and this capability writes or judges a file; see the register's duckdb cell."
+            }
+          }
+        },
+        {
+          "label": "**diff** revisions",
+          "capabilities": [
+            "diff"
+          ],
+          "blank": {
+            "duckdb": {
+              "verdict": "by-design",
+              "reason": "A revision delta is nested, and every extension function returns a flat table; see the register's duckdb diff cell."
+            }
+          }
+        },
+        {
+          "label": "**certify** (`.ags.idx`)",
+          "capabilities": [
+            "certify"
+          ],
+          "blank": {
+            "duckdb": {
+              "verdict": "by-design",
+              "reason": "The extension is a read-only reader (its manifest declares read_only: true), and this capability writes or judges a file; see the register's duckdb cell."
+            }
+          }
+        },
+        {
+          "label": "**Excel** ↔ AGS4",
+          "capabilities": [
+            "to_excel",
+            "from_excel"
+          ],
+          "blank": {
+            "duckdb": {
+              "verdict": "by-design",
+              "reason": "The Excel crate is kept out of consumers that do not need it; see the register's duckdb to_excel and from_excel cells."
+            }
+          }
+        },
+        {
+          "label": "**transport** (pack / lock)",
+          "capabilities": [
+            "transport-pack",
+            "transport-lock"
+          ],
+          "blank": {
+            "duckdb": {
+              "verdict": "by-design",
+              "reason": "The extension is a read-only reader (its manifest declares read_only: true), and this capability writes or judges a file; see the register's duckdb cell."
+            },
+            "browser": {
+              "verdict": "by-design",
+              "reason": "The wasm crate has no transport code, so no build carries it. The web app packs and locks in JS (`web/src/lib/transportClient.ts`), outside the package."
+            }
+          }
+        },
+        {
+          "label": "**python-ags4 compat**",
+          "capabilities": [],
+          "offered": {
+            "python": [
+              "compat"
+            ]
+          },
+          "blank": {
+            "node": {
+              "verdict": "by-design",
+              "reason": "The python-ags4 drop-in (`laterite.compat`) replaces a Python library, so it is a Python concern."
+            },
+            "duckdb": {
+              "verdict": "by-design",
+              "reason": "The python-ags4 drop-in (`laterite.compat`) replaces a Python library, so it is a Python concern."
+            },
+            "cli": {
+              "verdict": "by-design",
+              "reason": "The python-ags4 drop-in (`laterite.compat`) replaces a Python library, so it is a Python concern."
+            },
+            "browser": {
+              "verdict": "by-design",
+              "reason": "The python-ags4 drop-in (`laterite.compat`) replaces a Python library, so it is a Python concern."
+            }
+          }
+        }
+      ]
+    },
+    "wasm_package": {
+      "page": "web/docs-site/docs/reference/wasm-api.md",
+      "marker": "wasm-package",
+      "marks": {
+        "in": "✅",
+        "source-only": "build from source"
+      },
+      "rows": [
+        {
+          "names": [
+            "validate",
+            "read",
+            "build_ags4",
+            "build_ags4_unchecked"
+          ]
+        },
+        {
+          "names": [
+            "compute_fixes",
+            "apply_fixes"
+          ]
+        },
+        {
+          "names": [
+            "list_rules",
+            "dictionary",
+            "version",
+            "engine_version",
+            "engine_fingerprint"
+          ]
+        },
+        {
+          "names": [
+            "ParsedDataset.arrow_ipc",
+            "build_ags4_ipc"
+          ],
+          "gloss": {
+            "ParsedDataset.arrow_ipc": "Arrow IPC for duckdb-wasm"
+          }
+        },
+        {
+          "names": [
+            "ags4_to_xlsx",
+            "xlsx_to_ags4"
+          ]
+        },
+        {
+          "names": [
+            "certify",
+            "diff",
+            "merge",
+            "merge_all",
+            "censor"
+          ]
+        }
+      ]
+    }
   },
   "capabilities": [
     {

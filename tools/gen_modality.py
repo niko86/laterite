@@ -24,6 +24,15 @@ Three distinct risks, three answers. The middle one went unguarded until
 
 The page is a generated artifact — regenerate it, don't hand-edit it.
 
+It also renders two docs-site tables, each between `<!-- BEGIN/END GENERATED:
+<marker> -->` lines so the prose around it stays hand-written (#1358): the
+surfaces grid on `surfaces/index.md` and the package table on
+`reference/wasm-api.md`. Both were hand-written, nothing read them, and #1345
+found each claiming browser features the npm package lacks. Their marks are
+DERIVED from the capability cells and `wasm_exports`; only what the register
+cannot know (which capabilities a row reads, a blank's verdict, a row no
+capability covers) is authored, in `docs_tables`. See `_grid_marks`.
+
 The **sibling baseline** (which forms a capability is offered in *somewhere*) is
 COMPUTED here, never stored in the JSON — a stored baseline is the
 multi-source-of-truth class #181 exists to kill. The **facade floor** (what the
@@ -33,7 +42,7 @@ same way and for the same reason — see `_floor`. It is a minimum, not a gate.
 Usage:
     python tools/gen_modality.py            # render the wiki page
     python tools/gen_modality.py --summary  # P1/P2/P3 census + the facade floor
-    python tools/gen_modality.py --check    # fail if the rendered page is stale
+    python tools/gen_modality.py --check    # fail if the page or a docs table is stale
 """
 
 from __future__ import annotations
@@ -41,6 +50,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import unicodedata
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -378,6 +388,309 @@ def uncovered(doc: dict) -> list[str]:
     return out
 
 
+# --------------------------------------------------------------------------- #
+# The docs-site tables (#1358)
+# --------------------------------------------------------------------------- #
+
+
+class TableError(ValueError):
+    """`docs_tables` cannot be rendered as authored. Raised, never rendered
+    around, so `--check` fails on the hole instead of printing a guess."""
+
+
+def _offers(cell: dict) -> bool:
+    """A cell offers its capability when any of its forms is present or divergent."""
+    return any(
+        s in ("present", "divergent")
+        for d in ("input", "output")
+        for s in cell.get(d, {}).values()
+    )
+
+
+def _wasm_doors(doc: dict) -> list[dict]:
+    """Every wasm door the tables know: the top-level exports, plus the
+    feature-gated methods on an ungated handle class, which a list of exports
+    cannot show (`arrow_ipc` is how `arrow` reaches `ParsedDataset`)."""
+    wx = doc["wasm_exports"]
+    return [*wx["exports"], *wx.get("gated_methods", [])]
+
+
+def _in_package(doc: dict, door: dict) -> bool:
+    """Whether the npm package carries a door: every feature it needs is on in
+    the package's build."""
+    have = set(doc["wasm_exports"]["npm_package"]["features"])
+    return set(door["features_required"]) <= have
+
+
+def _register_mark(caps: dict, row: dict, sid: str, where: str) -> str | None:
+    """`supported` when every capability the row reads offers a form on `sid`,
+    None when none does. A row offered for only some of them is an error: a tick
+    would overstate the missing half and a blank the present one."""
+    have = []
+    for name in row["capabilities"]:
+        if name not in caps:
+            raise TableError(f"{where}: the register has no capability {name!r}")
+        have.append(any(_offers(c) for c in caps[name]["cells"] if c["surface"] == sid))
+    if any(have) and not all(have):
+        part = [n for n, h in zip(row["capabilities"], have, strict=True) if h]
+        raise TableError(
+            f"{where}: offered for {part} only, of {row['capabilities']}; "
+            f"split the row or change the capabilities it reads"
+        )
+    return "supported" if all(have) else None
+
+
+def _package_mark(doc: dict, row: dict, where: str) -> str | None:
+    """Per capability: `supported` when one of its wasm doors ships in the npm
+    package, `source-only` when doors exist but each needs a feature the package
+    leaves off, None when the crate has none. The row needs one answer."""
+    doors = _wasm_doors(doc)
+    per: set[str | None] = set()
+    for name in row["capabilities"]:
+        mine = [d for d in doors if d["capability"] == name]
+        if not mine:
+            per.add(None)
+        elif any(_in_package(doc, d) for d in mine):
+            per.add("supported")
+        else:
+            per.add("source-only")
+    if len(per) != 1:
+        raise TableError(
+            f"{where}: its capabilities {row['capabilities']} disagree in the "
+            f"package ({sorted(per, key=str)}); split the row"
+        )
+    return per.pop()
+
+
+def _grid_marks(doc: dict) -> list[list[str]]:
+    """The surfaces grid as mark ids: one list per row, one id per column.
+
+    A row that reads capabilities DERIVES every offer: a `register` column from
+    the capability cells (`_register_mark`), the `npm_package` column from
+    `wasm_exports` (`_package_mark`). A row that reads none (query, the compat
+    drop-in) is authored outright in `offered`, whose names test_modality_parity
+    resolves. Either way a column nothing offers takes its authored `blank`
+    verdict, and a verdict on an offered column is stale and fails.
+    """
+    grid = doc["docs_tables"]["surfaces_grid"]
+    verdicts = {m["id"] for m in grid["marks"]} - {"supported", "source-only"}
+    columns = {c["surface"] for c in grid["columns"]}
+    caps = {c["capability"]: c for c in doc["capabilities"]}
+    out: list[list[str]] = []
+    for row in grid["rows"]:
+        blank, offered = row.get("blank", {}), row.get("offered", {})
+        stray = (set(blank) | set(offered)) - columns
+        if stray:
+            raise TableError(
+                f"surfaces grid row {row['label']!r}: no column {sorted(stray)}"
+            )
+        if row["capabilities"] and offered:
+            raise TableError(
+                f"surfaces grid row {row['label']!r} reads capabilities, so its "
+                f"offers are derived; drop `offered`"
+            )
+        marks: list[str] = []
+        for col in grid["columns"]:
+            sid = col["surface"]
+            where = f"surfaces grid row {row['label']!r}, column {col['label']!r}"
+            if not row["capabilities"]:
+                mark = "supported" if sid in offered else None
+            elif col["reads"] == "register":
+                mark = _register_mark(caps, row, sid, where)
+            elif col["reads"] == "npm_package":
+                mark = _package_mark(doc, row, where)
+            else:
+                raise TableError(f"{where}: unknown column source {col['reads']!r}")
+            if mark is not None:
+                if sid in blank:
+                    raise TableError(
+                        f"{where}: offered ({mark}), but `blank` still gives it a "
+                        f"verdict; drop the stale verdict"
+                    )
+                marks.append(mark)
+                continue
+            b = blank.get(sid)
+            if b is None or b.get("verdict") not in verdicts:
+                raise TableError(
+                    f"{where}: nothing offers it, so it needs a `blank` verdict "
+                    f"(one of {sorted(verdicts)}) and a reason"
+                )
+            if not b.get("reason", "").strip():
+                raise TableError(f"{where}: the blank verdict needs a reason")
+            if b["verdict"] == "by-design" and col["reads"] == "register":
+                # The register's own verdict outranks the grid's: a cell that
+                # records a real gap cannot render as a deliberate blank.
+                gaps = [
+                    f"{name}.{g['form']}"
+                    for name in row["capabilities"]
+                    for c in caps[name]["cells"]
+                    if c["surface"] == sid
+                    for g in c.get("gaps", [])
+                    if g["verdict"] == "gap"
+                ]
+                if gaps:
+                    raise TableError(
+                        f"{where}: by-design here, but the register records a gap "
+                        f"on {gaps}"
+                    )
+            marks.append(b["verdict"])
+        out.append(marks)
+    return out
+
+
+def _width(text: str) -> int:
+    """Display width, counting a wide glyph (✅) as two columns, so the source
+    table lines up in an editor as the hand-written one did."""
+    return sum(2 if unicodedata.east_asian_width(ch) in "WF" else 1 for ch in text)
+
+
+def _aligned(rows: list[list[str]]) -> list[str]:
+    """A Markdown table, first column left-aligned and the rest centred."""
+    widths = [max(_width(r[i]) for r in rows) for i in range(len(rows[0]))]
+
+    def line(cells: list[str]) -> str:
+        out = []
+        for i, (cell, w) in enumerate(zip(cells, widths, strict=True)):
+            pad = w - _width(cell)
+            left = 0 if i == 0 else pad // 2
+            out.append(" " * left + cell + " " * (pad - left))
+        return "| " + " | ".join(out) + " |"
+
+    sep = "| " + " | ".join(
+        "-" * w if i == 0 else ":" + "-" * (w - 2) + ":" for i, w in enumerate(widths)
+    )
+    return [line(rows[0]), sep + " |", *(line(r) for r in rows[1:])]
+
+
+def render_grid(doc: dict) -> list[str]:
+    """The lines between the surfaces grid's markers: the table, then its legend."""
+    grid = doc["docs_tables"]["surfaces_grid"]
+    glyph = {m["id"]: m["glyph"] for m in grid["marks"]}
+    head = [grid["corner"], *(c["label"] for c in grid["columns"])]
+    body = [
+        [row["label"], *(glyph[m] for m in marks)]
+        for row, marks in zip(grid["rows"], _grid_marks(doc), strict=True)
+    ]
+    sep = "&nbsp;&nbsp;·&nbsp;&nbsp;"
+    legend = (
+        "**" + sep.join(f"{m['glyph']} {m['legend']}" for m in grid["marks"]) + "**"
+    )
+    return ["", *_aligned([head, *body]), "", legend, ""]
+
+
+def render_package(doc: dict) -> list[str]:
+    """The lines between the wasm package table's markers.
+
+    Every export and gated method sits in exactly one row, so a door added to
+    `wasm_exports` fails here until the table places it; each row's mark comes
+    from the npm package's features, never from the row.
+    """
+    pkg = doc["docs_tables"]["wasm_package"]
+    doors = {d["name"]: d for d in _wasm_doors(doc)}
+    placed = [n for row in pkg["rows"] for n in row["names"]]
+    unknown = sorted(set(placed) - set(doors))
+    twice = sorted({n for n in placed if placed.count(n) > 1})
+    unplaced = sorted(set(doors) - set(placed))
+    if unknown or twice or unplaced:
+        raise TableError(
+            f"wasm package table: names no wasm door {unknown}, places twice "
+            f"{twice}, leaves out {unplaced}"
+        )
+    npm = doc["wasm_exports"]["npm_package"]["name"]
+    lines = ["", f"| | in `{npm}` |", "|---|---|"]
+    for row in pkg["rows"]:
+        gloss = row.get("gloss", {})
+        if set(gloss) - set(row["names"]):
+            raise TableError(
+                f"wasm package row {row['names']}: a gloss names no door in it"
+            )
+        shipped = {_in_package(doc, doors[n]) for n in row["names"]}
+        if len(shipped) != 1:
+            raise TableError(
+                f"wasm package row {row['names']}: some ship in {npm} and some "
+                f"do not; split the row"
+            )
+        label = " · ".join(
+            f"`{n.rsplit('.', 1)[-1]}`" + (f" ({gloss[n]})" if n in gloss else "")
+            for n in row["names"]
+        )
+        mark = pkg["marks"]["in" if shipped.pop() else "source-only"]
+        lines.append(f"| {label} | {mark} |")
+    return [*lines, ""]
+
+
+def splice(md: str, marker: str, body: list[str]) -> str:
+    """Replace what lies between a marker's BEGIN/END lines with `body`.
+
+    Exactly one of each, in order, or it raises: a page that lost a marker must
+    fail the gate rather than quietly keep whatever table it has.
+    """
+    begin, end = f"<!-- BEGIN GENERATED: {marker}", f"<!-- END GENERATED: {marker}"
+    lines = md.split("\n")
+    b = [i for i, ln in enumerate(lines) if ln.startswith(begin)]
+    e = [i for i, ln in enumerate(lines) if ln.startswith(end)]
+    if len(b) != 1 or len(e) != 1 or b[0] > e[0]:
+        raise TableError(
+            f"expected one `{begin} …` line followed by one `{end} …` line; "
+            f"found {len(b)} and {len(e)}"
+        )
+    return "\n".join(lines[: b[0] + 1] + body + lines[e[0] :])
+
+
+def docs_views(doc: dict) -> list[tuple[Path, str, str]]:
+    """(page, marker, the page as it should read) for each docs table."""
+    out = []
+    for key, render_body in (
+        ("surfaces_grid", render_grid),
+        ("wasm_package", render_package),
+    ):
+        spec = doc["docs_tables"][key]
+        page = REPO / spec["page"]
+        try:
+            want = splice(
+                page.read_text(encoding="utf-8"), spec["marker"], render_body(doc)
+            )
+        except TableError as exc:
+            raise TableError(f"{spec['page']}: {exc}") from None
+        out.append((page, spec["marker"], want))
+    return out
+
+
+def _first_difference(have: str, want: str) -> str:
+    """Name the first line that differs, so a red run says which cell moved."""
+    a, b = have.split("\n"), want.split("\n")
+    # Not strict: a page that gained or lost lines is the case being reported.
+    for i, (x, y) in enumerate(zip(a, b, strict=False), start=1):
+        if x != y:
+            return f"line {i}: the page has\n    {x}\n  modality.json renders\n    {y}"
+    return f"the page has {len(a)} lines, the render {len(b)}"
+
+
+def _report_docs(doc: dict) -> None:
+    """Say what the docs tables read and what they leave out, on every run."""
+    grid = doc["docs_tables"]["surfaces_grid"]
+    read = {c for row in grid["rows"] for c in row["capabilities"]}
+    every = [c["capability"] for c in doc["capabilities"]]
+    unread = [c for c in every if c not in read]
+    cols = {c["surface"] for c in grid["columns"]}
+    no_col = [s["id"] for s in doc["surfaces"] if s["id"] not in cols]
+    authored = sum(1 for row in grid["rows"] if not row["capabilities"])
+    print(
+        f"gen_modality: surfaces grid: {len(grid['rows'])} rows x {len(cols)} columns, "
+        f"{len(read)} of {len(every)} capabilities read ({authored} rows authored, "
+        f"reading none); no row reads {', '.join(unread) or 'nothing'}; "
+        f"no column for {', '.join(no_col) or 'nothing'}"
+    )
+    wx = doc["wasm_exports"]
+    feats = wx["npm_package"]["features"]
+    print(
+        f"gen_modality: wasm package table: {len(wx['exports'])} exports + "
+        f"{len(wx.get('gated_methods', []))} gated method(s) in "
+        f"{len(doc['docs_tables']['wasm_package']['rows'])} rows, against "
+        f"{wx['npm_package']['name']} built with features: {', '.join(feats) or 'none'}"
+    )
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
@@ -394,18 +707,42 @@ def main() -> None:
         return
 
     out = render(doc)
+    try:
+        views = docs_views(doc)
+    except TableError as exc:
+        _report_docs(doc)
+        sys.exit(f"gen_modality: {exc}")
     if args.check:
+        stale = []
         if PAGE.read_text(encoding="utf-8") != out:
+            stale.append(f"gen_modality: {PAGE.relative_to(REPO)} is stale")
+        else:
+            print(f"gen_modality: {PAGE.relative_to(REPO)} matches {JSON.name}")
+        for page, marker, want in views:
+            have = page.read_text(encoding="utf-8")
+            rel = page.relative_to(REPO)
+            if have != want:
+                stale.append(
+                    f"gen_modality: {rel}: the `{marker}` table is stale, "
+                    f"{_first_difference(have, want)}"
+                )
+            else:
+                print(f"gen_modality: {rel}: the `{marker}` table matches {JSON.name}")
+        _report_uncovered(doc)
+        _report_docs(doc)
+        if stale:
             sys.exit(
-                f"gen_modality: {PAGE.relative_to(REPO)} is stale — {JSON.name} is "
-                f"the source of truth. Regenerate with "
+                "\n".join(stale)
+                + f"\n{JSON.name} is the source of truth. Regenerate with "
                 f"`uv run --no-sync python tools/gen_modality.py`."
             )
-        print(f"gen_modality: {PAGE.relative_to(REPO)} matches {JSON.name}")
-        _report_uncovered(doc)
         return
 
     PAGE.write_text(out, encoding="utf-8")
+    for page, marker, want in views:
+        page.write_text(want, encoding="utf-8")
+        print(f"rendered the `{marker}` table -> {page.relative_to(REPO)}")
+    _report_docs(doc)
     n_gaps = sum(
         len(c.get("gaps", [])) for cap in doc["capabilities"] for c in cap["cells"]
     )
