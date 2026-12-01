@@ -28,7 +28,7 @@ actually needs and leaves the rest to a from-source build:
 | `list_rules` · `dictionary` · `version` · `engine_version` · `engine_fingerprint` | ✅ |
 | `arrow_ipc` (Arrow IPC for duckdb-wasm) · `build_ags4_ipc` | build from source |
 | `ags4_to_xlsx` · `xlsx_to_ags4` | build from source |
-| `certify` · `diff` · `merge` · `censor` | build from source |
+| `certify` · `diff` · `merge` · `merge_all` · `censor` | build from source |
 
 The published package is **roughly 2–3× smaller on the wire** than the full
 from-source build; the per-release figures are in the
@@ -171,13 +171,35 @@ as `lat read --truncate-excess-fields` does, pass the option
 `ags4_to_xlsx()` refuses such a row too, and takes the option as its third
 argument, `truncate_excess_fields`.
 
+### Write a read file back
+
+`text()` returns the dataset as AGS4 text, and `bytes()` returns that text as
+UTF-8 bytes to save or download, as `.text` and `.bytes` do in Python and Node.
+Every group is written in file order under the file's own headings, with the
+values as the file had them, so a clean file comes back byte for byte. A name
+`recoverDuplicateHeadings` gave a repeat is not written. A row with more fields
+than its headings makes both throw, as the row doors do, unless `read()` was
+given `truncateExcessFields`, which writes the row without its extra values.
+
+### Keys and content hash without Arrow
+
+`keys_json(code)` returns one group's content-addressed keys as a JSON string:
+`{"_id": [...], "_parent_id": [...]}`, one entry per row of `rows_json(code)`.
+They are the UUIDv8s the Python wheel, Node and the DuckDB extension give, so
+`_parent_id` of a child row is the `_id` of its parent row. A group with no KEY
+headings to build them from gives `null`. `content_hash_json(code)` returns
+each row's `_content_hash`, a fingerprint of its typed values, so a reformatted
+number or a new blank column does not change it. Both are on every build, and
+refuse a group the row doors refuse.
+
 ### Arrow IPC, and why it isn't in the package
 
 There is a second read door, `arrow_ipc()`, that frames a group as an Arrow IPC
 stream for [duckdb-wasm](https://duckdb.org/docs/api/wasm/overview). With
 `keys: true` it prepends the content-addressed `_id` / `_parent_id` columns (the
 same UUIDv8s the wheel, Node and the DuckDB extension produce, from the one
-shared keychain) so cross-group joins resolve.
+shared keychain) so cross-group joins resolve. `keys_json()` and
+`content_hash_json()` give the same values without Arrow.
 
 It is **not in the published package**. Arrow is roughly a third of the compiled
 engine and it exists to feed duckdb-wasm; a caller who is not doing that pays
@@ -247,6 +269,18 @@ engine run, no findings, and nothing downstream checking the bytes either.
 is refused by name rather than silently ignored. You are choosing to ship
 unchecked bytes: see the
 [three-doors comparison](../learn/produce.md#three-write-doors-one-honest-difference).
+
+## Compare and merge
+
+`diff(a, b, opts)` and `merge(a, b, opts)` are in the from-source builds. Both
+read the edition from the newer file's `TRAN_AGS` unless `dictVersion` names
+one, as `lat diff` and `lat merge` do with `--dict-version`. With a custom
+`dictionary`, `dictVersion` is its base.
+
+`merge(a, b, opts)` merges two files. `merge_all(files, opts)` merges any
+number, given as an array of byte arrays in order: a later file wins a KEY
+conflict, and the edition comes from the last one. It takes the same options
+and returns the same result, and needs at least two files.
 
 ## Keep it off the main thread
 

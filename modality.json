@@ -155,6 +155,13 @@
         ]
       },
       {
+        "name": "merge_all",
+        "capability": "merge",
+        "features_required": [
+          "merge"
+        ]
+      },
+      {
         "name": "censor",
         "capability": "censor",
         "features_required": [
@@ -1546,6 +1553,16 @@
                 "value",
                 "file"
               ]
+            },
+            {
+              "name": "merge_all",
+              "in_forms": [
+                "bytes"
+              ],
+              "out_forms": [
+                "value",
+                "file"
+              ]
             }
           ],
           "input": {
@@ -2034,6 +2051,16 @@
           "spelling": "chained",
           "verbs": [
             {
+              "name": "ParsedDataset.text/bytes",
+              "in_forms": [
+                "handle"
+              ],
+              "out_forms": [
+                "text",
+                "bytes"
+              ]
+            },
+            {
               "name": "ParsedDataset.group_codes/meta/rows_json (+arrow_ipc under the `arrow` feature)",
               "in_forms": [
                 "handle"
@@ -2048,19 +2075,11 @@
           },
           "output": {
             "table": "present",
-            "text": "absent",
-            "bytes": "absent"
+            "text": "present",
+            "bytes": "present"
           },
-          "gaps": [
-            {
-              "direction": "out",
-              "form": "bytes",
-              "verdict": "gap",
-              "reason": "the wasm read handle (ParsedDataset) exposes only group_codes/meta/rows_json — and arrow_ipc where the `arrow` feature is built (#330; the published package is the slim build, which has rows_json only). All are typed table-out: no .text/.bytes AGS4 re-emit on the handle itself, so there is no round-trip AGS4 out of a browser read the way Python/Node Ags4File have .text/.bytes/.save. Assemblable rather than absent since #330 — meta() + rows_json() together ARE build_ags4's input shape, so read -> edit -> write composes through the separate build verb (held by `rows_json_feeds_build_ags4_straight_back` in the crate's tests); the gap is that the handle does not do it for you.",
-              "priority": "P2",
-              "related": "wasm-read-emit"
-            }
-          ]
+          "gaps": [],
+          "note": "`text()` / `bytes()` on the read handle since #1311, on every build: the writer Python's `.text` uses (`canonical_matrix_blocks` + `write_ags4_matrix`), under the file's own headings, refusing a row wider than its headings unless `read` was given `truncateExcessFields`, as Python and Node do."
         },
         {
           "surface": "rust",

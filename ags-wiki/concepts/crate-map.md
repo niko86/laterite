@@ -267,8 +267,8 @@ as stable):
   (N-ary PyO3, `merge_files` in `repo:rust-packages/laterite-py/src/lib.rs`), Node `merge(sources[], …)`
   (N-ary napi, `repo:rust-packages/laterite-node/src/lib.rs` + `ts/index.ts`), and the browser
   **Tools → Merge** tab (2-file only, `repo:rust-packages/laterite-ags4-wasm/src/merge.rs::merge` +
-  `repo:web/src/components/tools/MergeTool.tsx`) — one leaf, four surfaces, the CLI/Python/Node paths
-  N-ary while the browser UI is deliberately pairwise. The `lat merge` door above is itself one tool
+  `repo:web/src/components/tools/MergeTool.tsx`) — one leaf, four surfaces, every engine door
+  N-ary (the browser's `merge_all` since #1311) while the browser UI is deliberately pairwise. The `lat merge` door above is itself one tool
   behind three launchers — the native binary, `uvx --from laterite lat`, and `npx laterite` — and
   when it first shipped (laterite-dev#494) it reached only the native binary: every existing cross-surface gate
   stayed green because none of them could see a verb that simply didn't exist on the other two

@@ -38,6 +38,10 @@ pub struct ParsedDataset {
     /// Whether `read` was asked to drop the extra fields of a DATA row wider
     /// than its headings. Without it such a row refuses its group.
     truncated: bool,
+    /// The file's own HEADING row of each group the recovery renamed, which
+    /// is what `text` writes: a recovered name is a reading of the file, not a
+    /// heading of it, as Python's and Node's `.text` hold.
+    own_headings: Vec<(String, Vec<String>)>,
 }
 
 ts_section! {
@@ -177,6 +181,56 @@ impl ParsedDataset {
     pub fn rows_json(&self, code: &str) -> Result<String, JsError> {
         self.rows_json_core(code).map_err(|m| JsError::new(&m))
     }
+
+    /// One group's content-addressed keys as a JSON string: an object of two
+    /// arrays, one entry per DATA row, `{"_id": [...], "_parent_id": [...]}`
+    /// — the SAME UUIDv8s Python's `read(keys=True)`, Node's
+    /// `table(code, { keys: true })` and the DuckDB extension give, from the
+    /// one shared keychain. A root group's `_parent_id` is `null`. A group
+    /// with no KEY headings to mint from (not in the dictionary and not
+    /// declared in the file's `DICT`) has no keys, and this is `null`.
+    ///
+    /// The rows are `rows_json`'s, in its order, so the two zip by index. A
+    /// group either row door refuses is refused here in the same words.
+    pub fn keys_json(&self, code: &str) -> Result<String, JsError> {
+        self.keys_json_core(code).map_err(|m| JsError::new(&m))
+    }
+
+    /// One group's `_content_hash` per DATA row as a JSON array of strings —
+    /// the SAME value fingerprint Python's `read(content_hash=True)` and
+    /// Node's `contentHash` give. It is over the typed, blank-normalised
+    /// values and their units, so a formatting-only change (`10.0` against
+    /// `10.00` under `2DP`) or a new blank column does not change it. Every
+    /// group has one, keys or not.
+    ///
+    /// The rows are `rows_json`'s, in its order. A group either row door
+    /// refuses is refused here in the same words.
+    pub fn content_hash_json(&self, code: &str) -> Result<String, JsError> {
+        self.content_hash_json_core(code)
+            .map_err(|m| JsError::new(&m))
+    }
+
+    /// The file as AGS4 text: every group in file order, every field quoted,
+    /// CRLF, under the file's own headings (a name `recoverDuplicateHeadings`
+    /// gave a repeat is not written). The values are the file's as written,
+    /// so a clean file comes back byte for byte. Python's and Node's `.text`.
+    ///
+    /// A DATA row with more fields than its group has headings cannot be
+    /// written back whole, so this throws naming the group and the line,
+    /// unless `read` was given `truncateExcessFields`, which writes the row
+    /// without its extra values.
+    pub fn text(&self) -> Result<String, JsError> {
+        self.text_core().map_err(|m| JsError::new(&m))
+    }
+
+    /// [`Self::text`] encoded UTF-8: the bytes to save or download. AGS4 is
+    /// a text format, so this is `text()` as bytes, whatever encoding `read`
+    /// was given. Throws as `text()` does.
+    pub fn bytes(&self) -> Result<Vec<u8>, JsError> {
+        self.text_core()
+            .map(String::into_bytes)
+            .map_err(|m| JsError::new(&m))
+    }
 }
 
 /// The host-testable half of [`ParsedDataset`]. Same methods, plain Rust types —
@@ -215,6 +269,102 @@ impl ParsedDataset {
             group.headings.len(),
             "{ truncateExcessFields: true }",
         ))
+    }
+
+    /// The group `code` names, if the row doors may read it: its absence and
+    /// its refusal are each door's error, in the same words.
+    fn readable_group(&self, code: &str) -> Result<&ParsedGroup, String> {
+        let group = self
+            .parsed
+            .groups
+            .get(code)
+            .ok_or_else(|| format!("group {code:?} not in dataset"))?;
+        match self.refusal(code, group) {
+            Some(refusal) => Err(refusal),
+            None => Ok(group),
+        }
+    }
+
+    /// The `_id`/`_parent_id` of each row of `group`, or `None` where it has
+    /// no KEY headings to mint from. One place for `keys_json` and
+    /// `arrow_ipc`, so the two cannot give a row different keys.
+    fn row_ids(&self, code: &str, group: &ParsedGroup) -> Option<Vec<(String, Option<String>)>> {
+        use laterite_ags4_reference::keychain::{group_row_ids, group_row_ids_effective};
+        let reg = laterite_ags4_reference::union::registry();
+        let cell = |col, row| group.cell(col, row);
+        if reg.get(code).is_some() {
+            return Some(group_row_ids(
+                reg,
+                code,
+                &group.headings,
+                group.rows.len(),
+                cell,
+            ));
+        }
+        // Rule 18 (#815): a file-declared group mints from its declared KEY
+        // tuple + parent; declared keyless (or undeclared) stays unkeyed. The
+        // DICT walk is paid only on this rare branch.
+        let fd = laterite_ags4_reference::effective_dict::FileDict::from_parsed(&self.parsed);
+        let v = group_row_ids_effective(reg, &fd, code, &group.headings, group.rows.len(), cell);
+        (!v.is_empty()).then_some(v)
+    }
+
+    /// The `_content_hash` of each row of `group`: needs no registry entry, so
+    /// every group has one.
+    fn content_hashes(code: &str, group: &ParsedGroup) -> Vec<String> {
+        laterite_ags4_reference::keychain::group_content_hashes(
+            code,
+            &group.headings,
+            &group.units,
+            &group.types,
+            group.rows.len(),
+            |col, row| group.cell(col, row),
+        )
+    }
+
+    /// The core of [`ParsedDataset::keys_json`].
+    fn keys_json_core(&self, code: &str) -> Result<String, String> {
+        let group = self.readable_group(code)?;
+        let keys = self.row_ids(code, group).map(|ids| {
+            let (id, parent): (Vec<_>, Vec<_>) = ids.into_iter().unzip();
+            serde_json::json!({ "_id": id, "_parent_id": parent })
+        });
+        serde_json::to_string(&keys).map_err(|e| format!("keys json for {code}: {e}"))
+    }
+
+    /// The core of [`ParsedDataset::content_hash_json`].
+    fn content_hash_json_core(&self, code: &str) -> Result<String, String> {
+        let group = self.readable_group(code)?;
+        serde_json::to_string(&Self::content_hashes(code, group))
+            .map_err(|e| format!("content hash json for {code}: {e}"))
+    }
+
+    /// The core of [`ParsedDataset::text`]: the writer Python's `.text` uses
+    /// (`canonical_matrix_blocks` + `write_ags4_matrix`), over the file's own
+    /// headings, refusing a row with fields its headings cannot hold as
+    /// Python and Node do. A repeated heading is not refused: written under
+    /// the file's own headings it is the file as it was.
+    fn text_core(&self) -> Result<String, String> {
+        for code in &self.parsed.group_order {
+            if let Some(group) = self.parsed.groups.get(code)
+                && let Some(refusal) = self.excess_refusal(code, group)
+            {
+                return Err(refusal);
+            }
+        }
+        let mut blocks = laterite_ags4_emit::canonical_matrix_blocks(&self.parsed);
+        for (code, matrix) in &mut blocks {
+            if let Some((_, own)) = self.own_headings.iter().find(|(c, _)| c == code)
+                && let Some(heading) = matrix.first_mut()
+            {
+                heading.truncate(1);
+                heading.extend(own.iter().cloned());
+            }
+        }
+        let mut out = Vec::new();
+        laterite_ags4_emit::write_ags4_matrix(&mut out, &blocks, false)
+            .map_err(|e| e.to_string())?;
+        String::from_utf8(out).map_err(|e| format!("AGS4 text is not UTF-8: {e}"))
     }
 
     /// The core of [`ParsedDataset::meta`]: `None` for a code the file does not
@@ -267,14 +417,7 @@ impl ParsedDataset {
     /// coming back narrow. Both keep this positional against `meta`'s parallel
     /// arrays, which is the contract a consumer zips the two by.
     fn rows_json_core(&self, code: &str) -> Result<String, String> {
-        let group = self
-            .parsed
-            .groups
-            .get(code)
-            .ok_or_else(|| format!("group {code:?} not in dataset"))?;
-        if let Some(refusal) = self.refusal(code, group) {
-            return Err(refusal);
-        }
+        let group = self.readable_group(code)?;
         let cols = group.headings.len();
         let rows: Vec<serde_json::Value> = (0..group.rows.len())
             .map(|row| {
@@ -304,14 +447,7 @@ impl ParsedDataset {
         keys: bool,
         content_hash: bool,
     ) -> Result<Vec<u8>, String> {
-        let group = self
-            .parsed
-            .groups
-            .get(code)
-            .ok_or_else(|| format!("group {code:?} not in dataset"))?;
-        if let Some(refusal) = self.refusal(code, group) {
-            return Err(refusal);
-        }
+        let group = self.readable_group(code)?;
 
         // Typed columns + IPC framing both come from laterite-ags4-types now
         // (`ipc::build_group_ipc_synth` = the shared `arrow_cols` cast + StreamWriter,
@@ -319,44 +455,12 @@ impl ParsedDataset {
         // composition the napi host frames, so the browser, Node and Python type
         // a file byte-identically by construction. Framed here only for
         // duckdb-wasm.
-        let reg = laterite_ags4_core::registry::registry();
-        let ids = if keys && reg.get(code).is_some() {
-            Some(laterite_ags4_core::keychain::group_row_ids(
-                reg,
-                code,
-                &group.headings,
-                group.rows.len(),
-                |col, row| group.cell(col, row),
-            ))
-        } else if keys {
-            // Rule 18 (#815): a file-declared group mints from its declared
-            // KEY tuple + parent; declared keyless (or undeclared) stays
-            // unkeyed. The DICT walk is paid only on this rare branch.
-            let fd = laterite_ags4_core::effective_dict::FileDict::from_parsed(&self.parsed);
-            let v = laterite_ags4_core::keychain::group_row_ids_effective(
-                reg,
-                &fd,
-                code,
-                &group.headings,
-                group.rows.len(),
-                |col, row| group.cell(col, row),
-            );
-            (!v.is_empty()).then_some(v)
+        let ids = if keys {
+            self.row_ids(code, group)
         } else {
             None
         };
-        let hashes = if content_hash {
-            Some(laterite_ags4_core::keychain::group_content_hashes(
-                code,
-                &group.headings,
-                &group.units,
-                &group.types,
-                group.rows.len(),
-                |col, row| group.cell(col, row),
-            ))
-        } else {
-            None
-        };
+        let hashes = content_hash.then(|| Self::content_hashes(code, group));
         // The UNIT row travels too: a `DT` column declared `hh:mm` or
         // `yyyy-mm` can only be typed against it (#999).
         let buf = laterite_ags4_types::ipc::build_group_ipc_synth_with_units(
@@ -501,14 +605,18 @@ fn read_core_with(
     let encoding = resolve_encoding(encoding_label)?;
     let mut parsed =
         parse_bytes(data, encoding).map_err(|e| ValidatorError::from(e).to_string())?;
+    let mut own_headings = Vec::new();
     if recover_duplicate_headings {
-        for group in parsed.groups.values_mut() {
+        for (code, group) in &mut parsed.groups {
             if repeated_heading(&group.headings).is_some() {
                 let renamed = laterite_ags4_parse::suffix_repeated_headings(&group.headings);
                 // A recovery that would still repeat a name renames nothing;
                 // the row doors refuse the group.
                 if repeated_heading(&renamed).is_none() {
-                    group.headings = renamed;
+                    own_headings.push((
+                        code.clone(),
+                        std::mem::replace(&mut group.headings, renamed),
+                    ));
                 }
             }
         }
@@ -517,6 +625,7 @@ fn read_core_with(
         parsed,
         recovered: recover_duplicate_headings,
         truncated: truncate_excess_fields,
+        own_headings,
     })
 }
 
@@ -708,6 +817,7 @@ mod tests {
             parsed: parse_bytes(SRC, encoding_rs::UTF_8).expect("parses"),
             recovered: false,
             truncated: false,
+            own_headings: Vec::new(),
         };
         assert_eq!(ds.meta_core("PROJ").unwrap().sql_types, ["VARCHAR", "TIME"]);
         let ipc = ds.arrow_ipc_core("PROJ", false, false).unwrap();
@@ -736,6 +846,7 @@ mod tests {
             parsed: parse_bytes(SRC, encoding_rs::UTF_8).expect("parses"),
             recovered: false,
             truncated: false,
+            own_headings: Vec::new(),
         };
 
         // First-row string cell of `col` in an IPC stream, or None (missing col / null).
@@ -1244,5 +1355,192 @@ mod tests {
         #[cfg(feature = "arrow")]
         ds.arrow_ipc_core("LOCA", true, true)
             .expect("the Arrow door reads it too");
+    }
+
+    // --- text / bytes: writing a read file back (#1311) --------------------
+
+    #[test]
+    fn a_clean_file_is_written_back_byte_for_byte() {
+        for (name, src) in [("CLEAN", CLEAN), ("LOCA_A", LOCA_A), ("THRICE", THRICE)] {
+            let ds = read_core(src, None).expect("reads");
+            assert_eq!(
+                ds.text_core().expect("writes").as_bytes(),
+                src,
+                "{name} did not come back as it went in"
+            );
+        }
+    }
+
+    #[test]
+    fn a_recovered_read_writes_the_files_own_headings() {
+        // The renamed names are a reading of the file; `text` writes the file,
+        // as Python's and Node's `.text` do (#1326).
+        let ds = read_core_with(THRICE, None, true, false).expect("reads");
+        assert_eq!(ds.meta_core("LOCA").unwrap().headings[2], "LOCA_REM__2");
+        assert_eq!(ds.text_core().expect("writes").as_bytes(), THRICE);
+    }
+
+    #[test]
+    fn a_row_wider_than_its_headings_refuses_the_write_unless_truncated() {
+        let ds = read_core(EXCESS, None).expect("the file still opens");
+        let refusal = err(ds.rows_json_core("LOCA"));
+        assert_eq!(err(ds.text_core()), refusal, "the row doors' sentence");
+        let ds = read_core_with(EXCESS, None, false, true).expect("reads");
+        let want = String::from_utf8(EXCESS.to_vec())
+            .unwrap()
+            .replace(",\"Bloggs and Co\"", "");
+        assert_eq!(ds.text_core().expect("writes"), want);
+    }
+
+    #[test]
+    fn bytes_are_the_text_as_utf8_whatever_the_read_encoding() {
+        // windows-1252 0xB0 is the degree sign: read as such, written as UTF-8.
+        let src = b"\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\",\"PROJ_NAME\"\r\n\
+\"UNIT\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"X\"\r\n\"DATA\",\"P1\",\"90\xB0\"\r\n";
+        let ds = read_core(src, Some("windows-1252")).expect("reads");
+        let text = ds.text_core().expect("writes");
+        assert!(text.contains("\"90\u{b0}\""), "{text}");
+        assert_eq!(
+            ds.bytes().unwrap_or_else(|_| panic!("bytes")),
+            text.into_bytes()
+        );
+    }
+
+    // --- keys_json / content_hash_json (#1311) -----------------------------
+
+    /// The Python `test_content_hash.py` / Node `p-content-hash.test.ts`
+    /// deliveries, whose `_id` and `_content_hash` values those tests pin.
+    const D1: &[u8] = b"\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\",\"PROJ_NAME\"\r\n\
+\"UNIT\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"X\"\r\n\"DATA\",\"P100\",\"Demo\"\r\n\
+\"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\"LOCA_NATE\",\"LOCA_GL\"\r\n\
+\"UNIT\",\"\",\"m\",\"m\"\r\n\"TYPE\",\"ID\",\"2DP\",\"2DP\"\r\n\
+\"DATA\",\"BH01\",\"523400.00\",\"10.00\"\r\n\"DATA\",\"BH02\",\"523500.00\",\"12.00\"\r\n";
+    const D2: &[u8] = b"\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\",\"PROJ_NAME\"\r\n\
+\"UNIT\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"X\"\r\n\"DATA\",\"P100\",\"Demo\"\r\n\
+\"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\"LOCA_NATE\",\"LOCA_GL\",\"LOCA_REM\"\r\n\
+\"UNIT\",\"\",\"m\",\"m\",\"\"\r\n\"TYPE\",\"ID\",\"2DP\",\"2DP\",\"X\"\r\n\
+\"DATA\",\"BH01\",\"523400.00\",\"10.0\",\"\"\r\n\"DATA\",\"BH02\",\"523500.00\",\"12.75\",\"\"\r\n\
+\"DATA\",\"BH03\",\"523600.00\",\"9.25\",\"\"\r\n";
+
+    fn json(s: Result<String, String>) -> serde_json::Value {
+        serde_json::from_str(&s.expect("reads")).expect("valid JSON")
+    }
+
+    #[test]
+    fn keys_and_content_hashes_are_the_ones_python_and_node_pin() {
+        let d1 = read_core(D1, None).expect("reads");
+        let d2 = read_core(D2, None).expect("reads");
+        let keys = json(d1.keys_json_core("LOCA"));
+        assert_eq!(
+            keys["_id"],
+            serde_json::json!([
+                "6cd3aa0e-5673-8c1b-a2a0-9da0bab584d6",
+                "261f9272-23f4-83c0-bffb-e6afda5008e1"
+            ])
+        );
+        assert_eq!(keys["_parent_id"].as_array().map(Vec::len), Some(2));
+        assert_eq!(
+            json(d1.keys_json_core("PROJ"))["_parent_id"],
+            serde_json::json!([null]),
+            "a root group has no parent"
+        );
+        assert_eq!(
+            json(d1.content_hash_json_core("LOCA")),
+            serde_json::json!([
+                "1bd2eb52-b18a-8427-b176-86d9881b1119",
+                "462fff84-6fb9-8631-a5d1-e728db23568d"
+            ])
+        );
+        // BH01 reformatted with a new blank column hashes as before; BH02's
+        // revised level does not.
+        assert_eq!(
+            json(d2.content_hash_json_core("LOCA")),
+            serde_json::json!([
+                "1bd2eb52-b18a-8427-b176-86d9881b1119",
+                "28b39176-eb14-8a42-86b9-c9e7b6b74e39",
+                "accb778f-a86b-88c7-b28d-344a6e61c631"
+            ])
+        );
+        assert_eq!(
+            json(d2.keys_json_core("LOCA"))["_id"][2],
+            "d9d229d2-554e-8f54-9b6c-803d8a0e1a01"
+        );
+    }
+
+    #[test]
+    fn a_child_rows_parent_id_is_its_parent_rows_id() {
+        // The fixture and golden UUIDv8s `arrow_ipc_keys_match_the_shared_golden_and_default_strips`
+        // holds the Arrow door to, the Python `test_content_keys.py` and Node
+        // `p3-content-keys.test.ts` ones, here on every build.
+        const SRC: &[u8] = b"\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\"\r\n\"UNIT\",\"\"\r\n\"TYPE\",\"ID\"\r\n\"DATA\",\"P1\"\r\n\
+\"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\"PROJ_ID\"\r\n\"UNIT\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"ID\"\r\n\"DATA\",\"BH1\",\"P1\"\r\n";
+        let ds = read_core(SRC, None).expect("reads");
+        assert_eq!(
+            json(ds.keys_json_core("PROJ")),
+            serde_json::json!({"_id": ["ac30a95d-e0ca-85f9-83c8-37a64af2762b"], "_parent_id": [null]})
+        );
+        assert_eq!(
+            json(ds.keys_json_core("LOCA")),
+            serde_json::json!({
+                "_id": ["a7025a6f-d9b8-83b6-8fad-81c0c744edbc"],
+                "_parent_id": ["ac30a95d-e0ca-85f9-83c8-37a64af2762b"],
+            })
+        );
+    }
+
+    #[test]
+    fn a_group_with_nothing_to_key_on_has_no_keys_but_a_content_hash() {
+        let custom = b"\"GROUP\",\"XTRA\"\r\n\"HEADING\",\"XTRA_ID\"\r\n\
+\"UNIT\",\"\"\r\n\"TYPE\",\"X\"\r\n\"DATA\",\"a\"\r\n";
+        let ds = read_core(custom, None).expect("reads");
+        assert_eq!(json(ds.keys_json_core("XTRA")), serde_json::Value::Null);
+        assert_eq!(
+            json(ds.content_hash_json_core("XTRA"))
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn keys_and_content_hashes_refuse_what_the_row_doors_refuse() {
+        let ds = read_core(TWICE, None).expect("the file still opens");
+        assert_eq!(err(ds.keys_json_core("LOCA")), REFUSAL);
+        assert_eq!(err(ds.content_hash_json_core("LOCA")), REFUSAL);
+        let ds = read_core(EXCESS, None).expect("the file still opens");
+        let refusal = err(ds.rows_json_core("LOCA"));
+        assert_eq!(err(ds.keys_json_core("LOCA")), refusal);
+        assert_eq!(err(ds.content_hash_json_core("LOCA")), refusal);
+        assert!(err(ds.keys_json_core("ZZZZ")).contains("ZZZZ"));
+    }
+
+    #[cfg(feature = "arrow")]
+    #[test]
+    fn keys_json_and_content_hash_json_are_the_arrow_columns() {
+        let ds = read_core(D2, None).expect("reads");
+        let ipc = ds.arrow_ipc_core("LOCA", true, true).expect("keyed");
+        let mut r = arrow::ipc::reader::StreamReader::try_new(std::io::Cursor::new(ipc), None)
+            .expect("ipc reads");
+        let batch = r.next().unwrap().unwrap();
+        let col = |name: &str| -> serde_json::Value {
+            let a = batch
+                .column(batch.schema().index_of(name).unwrap())
+                .as_any()
+                .downcast_ref::<StringArray>()
+                .unwrap()
+                .clone();
+            (0..a.len())
+                .map(|i| (!a.is_null(i)).then(|| a.value(i).to_string()))
+                .collect::<Vec<_>>()
+                .into()
+        };
+        let keys = json(ds.keys_json_core("LOCA"));
+        assert_eq!(keys["_id"], col("_id"));
+        assert_eq!(keys["_parent_id"], col("_parent_id"));
+        assert_eq!(
+            json(ds.content_hash_json_core("LOCA")),
+            col("_content_hash")
+        );
     }
 }

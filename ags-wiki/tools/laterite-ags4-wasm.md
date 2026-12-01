@@ -82,7 +82,8 @@ wasm tech detail (Arrow-IPC → DuckDB-wasm, the build pipeline) is
 
 The exports — one module per verb under `repo:rust-packages/laterite-ags4-wasm/src`, with the crate root
 reduced to declarations and re-exports (#381). Since #330
-**seven of them are feature-gated** — `certify`, `diff`, `merge`, `censor`,
+**eight of them are feature-gated** — `certify`, `diff`, `merge` and
+`merge_all` (#1311), `censor`,
 `ags4_to_xlsx`/`xlsx_to_ags4` (`excel`) and `build_ags4_ipc` (`arrow`), plus
 `ParsedDataset::arrow_ipc` — all ON under `default = full`, so the app sees
 every one; the published npm artifact is built `--no-default-features` and sees
@@ -113,7 +114,13 @@ none. [[tech-stack-wasm]] carries the split and the measurements:
   marked risky; the duplicate-heading rename (can surface a fresh Rule 9) is
   also risky.
 - `read(...)` → `ParsedDataset` (`group_codes` / `meta` / `rows_json`, plus
-  `arrow_ipc` under the `arrow` feature) for the data **Explore** tab. The two
+  `arrow_ipc` under the `arrow` feature) for the data **Explore** tab. Since
+  #1311 it also carries, on every build, `keys_json` / `content_hash_json`
+  (the `_id`/`_parent_id` and `_content_hash` values `arrow_ipc` frames, from
+  the same keychain in `laterite-ags4-reference`, so the builds without Arrow
+  have them too) and `text` / `bytes` (the file written back as AGS4 through
+  the writer Python's `.text` uses, under the file's own headings, refusing a
+  row wider than its headings unless `truncateExcessFields`). The two
   row doors are the one place the feature split is not a plain subtraction:
   `arrow_ipc` frames a group as Arrow IPC for duckdb-wasm, `rows_json` returns
   the same values as JSON, both through the same
@@ -135,7 +142,7 @@ none. [[tech-stack-wasm]] carries the split and the measurements:
   option; the same object's `truncateExcessFields` (#1308) reads it without
   the extra values. The app's Explore tab passes it, keeping the tab's
   reading of such a file as it was.
-- `diff(a, b, { encoding, maxRowsPerGroup, dictionary, dictReplace })` → a `RevisionDelta` (the
+- `diff(a, b, { dictVersion, encoding, maxRowsPerGroup, dictionary, dictReplace })` → a `RevisionDelta` (the
   **Tools → Revision diff**). Parses both files, matches rows by each
   group's *dictionary* KEY headings (order-independent), and compares
   matched cells type-aware through [[laterite-ags4-types]] `parse_value` — so a
@@ -145,6 +152,8 @@ none. [[tech-stack-wasm]] carries the split and the measurements:
   totals; `max_rows_per_group` only caps the serialized per-row deltas. A
   custom `dictionary` (bytes) supplies the KEY headings instead of `b`'s
   `TRAN_AGS` edition, so a group only it defines is keyed (#1305).
+  `dictVersion` (#1311) forces the edition, as on `merge`, and is a custom
+  dictionary's base; without it that base is detected from the dictionary.
   This is the data-model-aware diff the front-end's pure-text line diff
   (`FileDiff`, Fix tab) cannot be.
 - `merge(a, b, { dictVersion, encoding, onTypeClash, tran, dictionary, dictReplace, … })` → a `MergeResult`
@@ -157,8 +166,11 @@ none. [[tech-stack-wasm]] carries the split and the measurements:
   `b` wins a KEY conflict, `onTypeClash` (`"error"` default / `"promote"` /
   `"coerce"` / `"widen"` / `"round"`) settles a TYPE disagreement, as the ladder
   in [[dec-ags4-merge-semantics]] describes — and a supplied `tran` stamp (issue, date,
-  producer, recipient and status, all required) synthesises the merge-TRAN. The 2-file cap is a browser-UI choice; the
-  CLI/Python/Node surfaces over the same leaf are N-ary. The **Tools → Merge**
+  producer, recipient and status, all required) synthesises the merge-TRAN.
+  `merge_all(files, opts)` (#1311) is the N-file door beside it, as the
+  CLI/Python/Node surfaces over the same leaf are: same options and result, a
+  later file winning, the edition from the last. The 2-file cap is now the
+  **Tools → Merge** UI's choice alone. The **Tools → Merge**
   UI's checkbox is now a 3-way `<select>`
   (`repo:web/src/components/tools/MergeTool.tsx`). See
   [[dec-ags4-merge-semantics]].

@@ -1,6 +1,8 @@
-//! `merge()` — reconcile two deliveries of one project into one file.
+//! `merge()` — reconcile two deliveries of one project into one file, and
+//! `merge_all()` — any number of them.
 //!
-//! Rows are matched by their dictionary KEY headings, `b` wins a conflict, and
+//! Rows are matched by their dictionary KEY headings, the later file wins a
+//! conflict, and
 //! the type-clash vocabulary is parsed by the merge crate's own `FromStr` so the
 //! browser cannot accept a token the CLI rejects or word the rejection
 //! differently.
@@ -108,7 +110,8 @@ impl WasmOptions for MergeOptions {
 const TS_MERGE_OPTIONS: &'static str = r#"
 /** Named options for `merge`. */
 export interface MergeOptions {
-  /** Force the edition rather than reading it from `b`'s `TRAN_AGS`. */
+  /** Force the edition rather than reading it from the last file's (`b`'s)
+   *  `TRAN_AGS`. */
   dictVersion?: "auto" | "4.0.3" | "4.0.4" | "4.1" | "4.1.1" | "4.2";
   /** `"utf-8"` (default) or `"windows-1252"`, applied to BOTH inputs. */
   encoding?: "utf-8" | "windows-1252";
@@ -171,8 +174,8 @@ export interface MergeOptions {
    *  defines is merged on its KEYs, not on whole rows), a revised parent's
    *  children, and, as the merged file is written, its column order, the
    *  UNIT/TYPE of a stamped TRAN, the keys `rowOrder: "key"` sorts by and
-   *  the rows `dictRows: "prune"` counts as restating it. `b`'s `TRAN_AGS`
-   *  is then not consulted. */
+   *  the rows `dictRows: "prune"` counts as restating it. The last file's
+   *  `TRAN_AGS` is then not consulted. */
   dictionary?: Uint8Array;
   /** With `dictionary`, replace the bundled base entirely rather than
    *  overlaying on it. Contradicts `dictVersion`; both is an error. */
@@ -229,18 +232,59 @@ pub fn merge(a: &[u8], b: &[u8], opts: Option<MergeOptionsJs>) -> Result<MergeRe
 /// differently.
 #[cfg(feature = "merge")]
 fn merge_core(a: &[u8], b: &[u8], o: MergeOptions) -> Result<MergeResult, String> {
+    merge_files_core(&[a, b], o)
+}
+
+/// Merge any number of AGS4 deliveries of one project into one file, in the
+/// order given — a later file wins a KEY conflict, as `b` does in [`merge`].
+///
+/// * `files` — the deliveries' bytes, at least two.
+/// * `opts` — the same `MergeOptions` object `merge` takes, with the same
+///   meaning; the edition is read from the LAST file's `TRAN_AGS` unless
+///   `dictVersion` forces it.
+///
+/// Every other surface's merge takes N files; `merge(a, b, opts)` stays the
+/// two-file call it was, so this is the N-file door beside it (#1311). The
+/// result is the same wasm-owned [`MergeResult`] handle: read its getters and
+/// call `.free()`.
+///
+/// Behind the `merge` feature (#330).
+#[cfg(feature = "merge")]
+#[wasm_bindgen]
+pub fn merge_all(
+    files: Vec<js_sys::Uint8Array>,
+    opts: Option<MergeOptionsJs>,
+) -> Result<MergeResult, JsError> {
+    console_error_panic_hook::set_once();
+    let o: MergeOptions = decode_opts(opts.map(JsValue::from)).map_err(|m| JsError::new(&m))?;
+    let bytes: Vec<Vec<u8>> = files.iter().map(js_sys::Uint8Array::to_vec).collect();
+    let slices: Vec<&[u8]> = bytes.iter().map(Vec::as_slice).collect();
+    merge_files_core(&slices, o).map_err(|m| JsError::new(&m))
+}
+
+/// The host-testable core of [`merge`] and [`merge_all`]: `files` in argument
+/// order, the last one newest.
+#[cfg(feature = "merge")]
+fn merge_files_core(files: &[&[u8]], o: MergeOptions) -> Result<MergeResult, String> {
     use laterite_ags4_merge::{
         CodeCaseMode, DictRows, MergeOpts, MissingTranMode, RowOrder, TypeClashMode,
         merge_parsed_in,
     };
 
+    // Python's and Node's words for the same mistake.
+    if files.len() < 2 {
+        return Err("merge needs at least two files".to_string());
+    }
     let tran = o.tran.map(TranInput::fold).transpose()?.flatten();
     let encoding = resolve_encoding(o.encoding.as_deref())?;
-    let pa = parse_bytes(a, encoding).map_err(|e| ValidatorError::from(e).to_string())?;
-    let pb = parse_bytes(b, encoding).map_err(|e| ValidatorError::from(e).to_string())?;
+    let parsed = files
+        .iter()
+        .map(|f| parse_bytes(f, encoding).map_err(|e| ValidatorError::from(e).to_string()))
+        .collect::<Result<Vec<_>, _>>()?;
 
-    // Edition from the newest file (b)'s TRAN_AGS, falling back to the standard —
-    // unless a custom dictionary is given, which fixes its own base (#1305).
+    // Edition from the newest (last) file's TRAN_AGS, falling back to the
+    // standard, as `lat merge` reads it — unless a custom dictionary is given,
+    // which fixes its own base (#1305).
     let over = resolve_dict_override(o.dict_version.as_deref())?;
     let custom = build_custom_dict(
         o.dictionary.as_deref(),
@@ -253,7 +297,7 @@ fn merge_core(a: &[u8], b: &[u8], o: MergeOptions) -> Result<MergeResult, String
     let dict = match &custom {
         Some(overlay) => Dictionary::layered(overlay),
         None => Dictionary::bundled(
-            resolve_dict_version(over, tran_ags_of(&pb).as_deref())
+            resolve_dict_version(over, parsed.last().and_then(tran_ags_of).as_deref())
                 .map(|(dv, _)| dv)
                 .unwrap_or(laterite_ags4_validator::dict::FALLBACK),
         ),
@@ -283,7 +327,7 @@ fn merge_core(a: &[u8], b: &[u8], o: MergeOptions) -> Result<MergeResult, String
         ..Default::default()
     };
 
-    let res = merge_parsed_in(&[pa, pb], &opts, &dict).map_err(|e| e.to_string())?;
+    let res = merge_parsed_in(&parsed, &opts, &dict).map_err(|e| e.to_string())?;
     let revisions: Vec<_> = res
         .revisions
         .iter()
@@ -707,6 +751,51 @@ mod tests {
             typed[0].get("heading").and_then(|h| h.as_str()),
             Some("LOCA_NATE")
         );
+    }
+
+    /// A third delivery: BH01 revised again, and BH04 only it has.
+    #[cfg(feature = "merge")]
+    const LOCA_C: &[u8] = b"\"GROUP\",\"PROJ\"\r\n\
+\"HEADING\",\"PROJ_ID\"\r\n\
+\"UNIT\",\"\"\r\n\
+\"TYPE\",\"ID\"\r\n\
+\"DATA\",\"P1\"\r\n\
+\r\n\
+\"GROUP\",\"LOCA\"\r\n\
+\"HEADING\",\"LOCA_ID\",\"LOCA_NATE\"\r\n\
+\"UNIT\",\"\",\"m\"\r\n\
+\"TYPE\",\"ID\",\"2DP\"\r\n\
+\"DATA\",\"BH01\",\"777.77\"\r\n\
+\"DATA\",\"BH04\",\"4.00\"\r\n";
+
+    #[cfg(feature = "merge")]
+    #[test]
+    fn merge_all_merges_every_file_and_the_last_wins() {
+        // #1311: the N-file door. Every file's rows survive, and the third
+        // file's BH01 is the one written, as `lat merge a b c` writes it.
+        let res = merge_files_core(&[LOCA_A, LOCA_B, LOCA_C], MergeOptions::default())
+            .expect("merges three");
+        let text = String::from_utf8(res.bytes()).expect("utf-8");
+        for id in ["BH01", "BH02", "BH03", "BH04"] {
+            assert!(
+                text.contains(&format!("\"DATA\",\"{id}\"")),
+                "{id}:\n{text}"
+            );
+        }
+        assert!(text.contains("\"777.77\""), "the last file wins:\n{text}");
+        // Two files through the N-file core are the two-file `merge`.
+        let two = merge_files_core(&[LOCA_A, LOCA_B], MergeOptions::default()).expect("merges");
+        let pair = merge_core(LOCA_A, LOCA_B, MergeOptions::default()).expect("merges");
+        assert_eq!(two.bytes(), pair.bytes());
+    }
+
+    #[cfg(feature = "merge")]
+    #[test]
+    fn merge_all_needs_two_files() {
+        for files in [&[][..], &[LOCA_A][..]] {
+            let msg = err(merge_files_core(files, MergeOptions::default()));
+            assert_eq!(msg, "merge needs at least two files");
+        }
     }
 
     #[cfg(feature = "merge")]

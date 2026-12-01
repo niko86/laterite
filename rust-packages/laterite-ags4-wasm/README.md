@@ -34,14 +34,14 @@ actually needs and leaves the rest to a from-source build:
 | | here |
 |---|---|
 | `validate` — the full numbered-rule engine | ✅ |
-| `read` → `group_codes` · `meta` · `rows_json` | ✅ |
+| `read` → `group_codes` · `meta` · `rows_json` · `keys_json` · `content_hash_json` · `text` · `bytes` | ✅ |
 | `build_ags4` — data → valid AGS4 | ✅ |
 | `compute_fixes` · `apply_fixes` | ✅ |
 | `list_rules` · `dictionary` | ✅ |
 | `version` · `engine_version` · `engine_fingerprint` | ✅ |
 | `arrow_ipc` · `build_ags4_ipc` — Arrow IPC for duckdb-wasm | [build from source](#building-a-bigger-engine) |
 | `ags4_to_xlsx` · `xlsx_to_ags4` | [build from source](#building-a-bigger-engine) |
-| `certify` · `diff` · `merge` · `censor` | [build from source](#building-a-bigger-engine) |
+| `certify` · `diff` · `merge` · `merge_all` · `censor` | [build from source](#building-a-bigger-engine) |
 
 The whole read → validate → **fix** → write chain is here; nothing is missing
 from the middle of it. Two of the omissions have a replacement rather than being
@@ -200,6 +200,25 @@ opens the file and `meta` still describes the group. Pass the option
 })`) to read the row without its extra values, as `lat read
 --truncate-excess-fields` does.
 
+### Writing it back, and keys without Arrow
+
+```ts
+ds.text();                       // the file as AGS4 text, under its own headings
+ds.bytes();                      // that text as UTF-8 bytes, to save or download
+JSON.parse(ds.keys_json("LOCA")); // { _id: [...], _parent_id: [...] }, or null
+JSON.parse(ds.content_hash_json("LOCA")); // one _content_hash per row
+```
+
+`text` and `bytes` are Python's and Node's `.text` and `.bytes`: every group in
+file order, the values as the file had them, so a clean file comes back byte for
+byte. A name `recoverDuplicateHeadings` gave a repeat is not written, and a row
+with more fields than its headings throws unless `read` was given
+`truncateExcessFields`.
+
+`keys_json` and `content_hash_json` give the `_id` / `_parent_id` and
+`_content_hash` values `arrow_ipc` frames, without Arrow, one entry per row of
+`rows_json`. `keys_json` is `null` for a group with no KEY headings to mint from.
+
 ### Round-tripping into `build_ags4`
 
 `meta` and `rows_json` together are exactly `build_ags4`'s input shape, so
@@ -309,7 +328,11 @@ For large, already-columnar data (a duckdb-wasm result), `build_ags4_ipc` takes
 `engine_version` / `engine_fingerprint`.
 
 With the matching feature, [from source](#building-a-bigger-engine): `certify` ·
-`diff` · `merge` · `censor` · `ags4_to_xlsx` / `xlsx_to_ags4`.
+`diff` · `merge` · `merge_all` · `censor` · `ags4_to_xlsx` / `xlsx_to_ags4`.
+
+`merge(a, b, opts)` merges two files; `merge_all([a, b, c], opts)` any number,
+a later file winning a KEY conflict, with the same options and result. Both, and
+`diff`, take `dictVersion` to force the edition.
 
 ### Two calling conventions, and which is which
 
@@ -318,7 +341,7 @@ are listed too — the convention travels with the export, not with the build):
 
 | Export | Shape |
 |---|---|
-| `validate` · `certify` · `build_ags4` · `build_ags4_ipc` · `merge` · `diff` · `censor` · `compute_fixes` | `(inputs…, opts?)` — **named options**, unknown keys refused |
+| `validate` · `certify` · `build_ags4` · `build_ags4_ipc` · `merge` · `merge_all` · `diff` · `censor` · `compute_fixes` | `(inputs…, opts?)` — **named options**, unknown keys refused |
 | `apply_fixes` · `read` · `ags4_to_xlsx` · `xlsx_to_ags4` | still **positional** |
 
 The migrated exports call the text-encoding option `encoding`, matching Python,

@@ -211,6 +211,9 @@ _WASM: dict[str, tuple[str, dict[str, str]]] = {
             "types": "See `units` — the same per-group input shape.",
         },
     ),
+    # diff joined when its edition did (#1311): until then `dict_version`
+    # reached every surface's diff but the browser's, and nothing compared them.
+    "diff": ("DiffOptions", {}),
     "merge": (
         "MergeOptions",
         {

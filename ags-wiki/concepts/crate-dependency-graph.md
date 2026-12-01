@@ -132,6 +132,7 @@ flowchart TD
   laterite_ags4_wasm --> laterite_ags4_hostopts
   laterite_ags4_wasm --> laterite_ags4_merge
   laterite_ags4_wasm --> laterite_ags4_parse
+  laterite_ags4_wasm --> laterite_ags4_reference
   laterite_ags4_wasm --> laterite_ags4_trust
   laterite_ags4_wasm --> laterite_ags4_types
   laterite_ags4_wasm --> laterite_ags4_validator
@@ -183,7 +184,7 @@ flowchart TD
 |---|---|--:|--:|--:|
 | `laterite-ags4-parse` | L0 | 0 | 16 | 0 |
 | `laterite-ags4-types` | L0 | 0 | 12 | 0 |
-| `laterite-ags4-reference` | L0 | 2 | 8 | 2 |
+| `laterite-ags4-reference` | L0 | 2 | 9 | 2 |
 | `laterite-cliutil` | L0 | 0 | 3 | 0 |
 | `laterite-transport` | L0 | 0 | 2 | 0 |
 | `laterite-ags4-core` | L1 | 4 | 9 | 4 |
@@ -201,7 +202,7 @@ flowchart TD
 | `laterite-ags4-perf` | L3 | 4 | 0 | 5 |
 | `laterite-ags4-xcheck` | L3 | 4 | 0 | 7 |
 | `laterite-ags4-tokenizer-wasm` | L4 | 2 | 0 | 2 |
-| `laterite-ags4-wasm` | L4 | 11 | 0 | 13 |
+| `laterite-ags4-wasm` | L4 | 12 | 0 | 13 |
 | `laterite-cli` | L4 | 9 | 0 | 13 |
 | `laterite-node` | L4 | 11 | 0 | 12 |
 | `laterite-py` | L4 | 11 | 0 | 12 |
@@ -217,7 +218,7 @@ flowchart TD
   - `laterite-ags4-types` (in-degree 12)
   - `laterite-ags4-core` (in-degree 9)
   - `laterite-ags4-emit` (in-degree 9)
-  - `laterite-ags4-reference` (in-degree 8)
+  - `laterite-ags4-reference` (in-degree 9)
   - `laterite-ags4-hostopts` (in-degree 6)
 - **Crates with no layer assignment (add one to `gen_crate_graph.py`):**
   - `laterite`
