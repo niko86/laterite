@@ -1453,8 +1453,9 @@ jobs:
         # are `#[cfg]`-ed out and their tests never compile, let alone run. That
         # is the Arrow boundary that ships inside the wheel and the node binding.
         # `laterite/excel` for the same reason: the facade's excel doors are
-        # default-off (dec-facade-parity decision 4), and nothing enables them
-        # in-workspace, so without it tests/excel.rs is an empty test binary.
+        # default-off (dec-facade-parity decision 4), and only laterite-cli's
+        # dev-dependency enables them in-workspace. Named here so that
+        # tests/excel.rs is not an empty test binary the day that one goes.
         run: |
           cargo test --workspace \
             --exclude laterite-ags4-wasm \

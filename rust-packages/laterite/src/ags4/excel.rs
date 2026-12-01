@@ -147,7 +147,7 @@ impl ToExcel {
         // sibling surface's default does.
         let (xlsx, stats) = ags4_bytes_to_xlsx_with(&bytes, self.groups, opts).map_err(|e| {
             Error::with_source(
-                ErrorKind::NotAgs4,
+                super::read_refusal_kind(&e),
                 format!("cannot convert {} to XLSX", self.input.describe()),
                 e,
             )

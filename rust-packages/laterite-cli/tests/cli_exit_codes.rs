@@ -264,6 +264,107 @@ fn missing_tran_a_refused_merge_with_no_stamp() {
     );
 }
 
+/// A file whose `LOCA` repeats a heading (AGS4 Rule 7). It parses; it is refused
+/// because two columns would share one name.
+const REPEATED_HEADING: &str = concat!(
+    "\"GROUP\",\"PROJ\"\r\n",
+    "\"HEADING\",\"PROJ_ID\",\"PROJ_NAME\"\r\n",
+    "\"UNIT\",\"\",\"\"\r\n",
+    "\"TYPE\",\"ID\",\"X\"\r\n",
+    "\"DATA\",\"P1\",\"A site\"\r\n",
+    "\"GROUP\",\"LOCA\"\r\n",
+    "\"HEADING\",\"LOCA_ID\",\"LOCA_ID\"\r\n",
+    "\"UNIT\",\"\",\"\"\r\n",
+    "\"TYPE\",\"ID\",\"ID\"\r\n",
+    "\"DATA\",\"BH01\",\"BH02\"\r\n",
+);
+
+/// A file whose `PROJ_NAME` lost its quotes, so its comma split one value into
+/// two fields and the row is wider than its headings (AGS4 Rules 4/5).
+const EXCESS_FIELDS: &str = concat!(
+    "\"GROUP\",\"PROJ\"\r\n",
+    "\"HEADING\",\"PROJ_ID\",\"PROJ_NAME\"\r\n",
+    "\"UNIT\",\"\",\"\"\r\n",
+    "\"TYPE\",\"ID\",\"X\"\r\n",
+    "\"DATA\",\"P1\",A site, north\r\n",
+);
+
+/// Every door the facade reads a file through, each run over `f` with `group`
+/// as the one asked for where a door can name one. They share one codec, so a
+/// refusal must leave all of them as the same kind and code.
+fn read_doors(
+    f: &Path,
+    group: &str,
+) -> Vec<(&'static str, Result<ags4::Document, laterite::Error>)> {
+    let bytes = std::fs::read(f).unwrap();
+    let text = String::from_utf8(bytes.clone()).unwrap();
+    vec![
+        ("read", ags4::read(f).run()),
+        ("read_bytes", ags4::read_bytes(bytes.clone()).run()),
+        ("read_str", ags4::read_str(text).run()),
+        (
+            "read_reader",
+            ags4::read_reader(bytes.as_slice()).and_then(ags4::Read::run),
+        ),
+        ("read + only", ags4::read(f).only([group]).run()),
+    ]
+}
+
+/// `lat read` exits 6 for a group that repeats a heading, when it is the group
+/// asked for. The facade took `NotAgs4`, so 4, until #1344.
+#[test]
+fn other_a_group_that_repeats_a_heading() {
+    let dir = scratch();
+    let f = write(&dir, "repeated.ags", REPEATED_HEADING);
+    let lat_code = lat(["read".as_ref(), f.as_os_str(), "LOCA".as_ref()]);
+    for (door, facade) in read_doors(&f, "LOCA") {
+        agree(
+            &format!("LOCA_ID twice, through {door}"),
+            ErrorKind::Other,
+            facade,
+            lat_code,
+        );
+    }
+}
+
+/// `lat read` exits 6 for a DATA row wider than its headings. The facade took
+/// `NotAgs4`, so 4, until #1344.
+#[test]
+fn other_a_row_wider_than_its_headings() {
+    let dir = scratch();
+    let f = write(&dir, "excess.ags", EXCESS_FIELDS);
+    let lat_code = lat(["read".as_ref(), f.as_os_str(), "PROJ".as_ref()]);
+    for (door, facade) in read_doors(&f, "PROJ") {
+        agree(
+            &format!("three fields under two headings, through {door}"),
+            ErrorKind::Other,
+            facade,
+            lat_code,
+        );
+    }
+}
+
+/// The XLSX export reads through the same codec, so it refuses both files as
+/// `read` does, and `lat excel` exits as `lat read` does.
+#[cfg(feature = "excel")]
+#[test]
+fn other_an_export_of_a_file_that_cannot_be_read() {
+    let dir = scratch();
+    for (what, body) in [
+        ("LOCA_ID twice", REPEATED_HEADING),
+        ("three fields under two headings", EXCESS_FIELDS),
+    ] {
+        let f = write(&dir, "refused.ags", body);
+        let out = dir.join("refused.xlsx");
+        agree(
+            &format!("{what}, exported"),
+            ErrorKind::Other,
+            ags4::to_excel(&f).run(),
+            lat(["excel".as_ref(), f.as_os_str(), out.as_os_str()]),
+        );
+    }
+}
+
 /// `Other` is the engine refusals the facade does not classify. A corrupt
 /// transport envelope is one, and the one `lat` can be pointed at.
 #[cfg(feature = "transport")]
