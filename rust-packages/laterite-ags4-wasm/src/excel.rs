@@ -49,7 +49,9 @@ impl ExcelResult {
 /// A group whose HEADING row names one heading twice is refused in the words
 /// `rows_json` refuses it in, naming the group and the heading. The risky fix
 /// from `compute_fixes` renames the repeat; `recover_duplicate_headings`
-/// writes the workbook as it stands, the repeat suffixed `__2`.
+/// writes the workbook as it stands, the repeat suffixed `__2`. A DATA row
+/// with more fields than its group has headings is refused in the words
+/// `rows_json` refuses it in; `truncate_excess_fields` drops the extra values.
 #[cfg(feature = "excel")]
 #[wasm_bindgen]
 pub fn ags4_to_xlsx(
@@ -87,6 +89,20 @@ fn ags4_to_xlsx_core(
             CliError::DuplicateHeading { group, heading } => {
                 crate::read::repeated_heading_refusal(&group, &heading)
             }
+            // The codec's sentence names its Rust option; a caller here is
+            // owed this function's own.
+            CliError::ExcessFields {
+                group,
+                line,
+                found,
+                declared,
+            } => laterite_ags4_parse::excess_fields_refusal(
+                &group,
+                line,
+                found,
+                declared,
+                "truncate_excess_fields",
+            ),
             e => e.to_string(),
         })?;
     Ok(ExcelResult {
@@ -164,6 +180,19 @@ mod tests {
             ags4_to_xlsx_core(dup, true, false).is_ok(),
             "recovery must be reachable from the browser"
         );
+    }
+
+    #[cfg(feature = "excel")]
+    #[test]
+    fn excess_fields_are_refused_in_this_surfaces_words_unless_truncated() {
+        let excess: &[u8] =
+            include_bytes!("../../laterite-ags4-xcheck/cases/inputs/excess_fields.ags");
+        let refusal = crate::testdata::err(ags4_to_xlsx_core(excess, false, false));
+        assert_eq!(
+            refusal,
+            laterite_ags4_parse::excess_fields_refusal("LOCA", 11, 3, 2, "truncate_excess_fields")
+        );
+        assert!(ags4_to_xlsx_core(excess, false, true).is_ok());
     }
 
     #[cfg(feature = "excel")]

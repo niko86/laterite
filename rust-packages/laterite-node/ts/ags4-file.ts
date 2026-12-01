@@ -141,16 +141,23 @@ export class Ags4File {
   // in words that do not offer the recovery again.
   readonly #recover: boolean;
 
+  // Whether `read` was told to drop the extra fields of a DATA row wider than
+  // its headings (its `truncateExcessFields`); otherwise such a row refuses
+  // its group and the writers.
+  readonly #truncate: boolean;
+
   constructor(
     reading: Reading,
     src?: Ags4Source,
     contentHash = false,
     recoverDuplicateHeadings = false,
+    truncateExcessFields = false,
   ) {
     this.#reading = reading;
     this.#src = src;
     this.#contentHash = contentHash;
     this.#recover = recoverDuplicateHeadings;
+    this.#truncate = truncateExcessFields;
   }
 
   /** @internal — `read(..., { index })` attaches a freshness-checked certificate
@@ -215,11 +222,17 @@ export class Ags4File {
    *
    * `recover` is whether the repeats are renamed (default: as this handle was
    * read); under it a group is refused only when the name it would give a
-   * repeat is taken. */
-  #refusal(code: string, recover = this.#recover): Ags4Error | undefined {
+   * repeat is taken. `truncate` is whether a DATA row's extra fields are
+   * dropped (default: as this handle was read); without it such a row
+   * refuses the group. */
+  #refusal(
+    code: string,
+    recover = this.#recover,
+    truncate = this.#truncate,
+  ): Ags4Error | undefined {
     if (!this.has(code)) return undefined;
     const heading = this.#reading.repeatedHeading(code, recover);
-    if (heading === null) return undefined;
+    if (heading === null) return this._excessRefusal(code, truncate);
     if (recover) {
       // The usual sentence would offer the recovery already in use.
       return new Ags4Error(
@@ -242,16 +255,33 @@ export class Ags4File {
     );
   }
 
+  /** @internal — why group `code` cannot be read faithfully, or `undefined`
+   * where it can (or is not in the file): a DATA row with more fields than
+   * the group has headings, whose extra values belong to no heading. Every
+   * accessor reading the group's rows and every writer of it refuses it, in
+   * the sentence `lat read` refuses it in, unless `truncate` (default: as
+   * this handle was read). */
+  _excessRefusal(
+    code: string,
+    truncate = this.#truncate,
+  ): Ags4Error | undefined {
+    if (truncate || !this.has(code)) return undefined;
+    const refusal = this.#reading.excessFields(code);
+    // The class `lat read` gives the row: the file is unusable as read.
+    return refusal === null ? undefined : new Ags4Error(refusal, 6);
+  }
+
   /** @internal — the refusal of the first of `groups` that cannot be a table
    * (every group of the file by default), for a caller that writes several
    * groups at once (`toExcel`). A name the file does not hold is not one.
-   * `recover` as on `#refusal`. */
+   * `recover` and `truncate` as on `#refusal`. */
   _refusal(
     groups: string[] = this.groups,
     recover = this.#recover,
+    truncate = this.#truncate,
   ): Ags4Error | undefined {
     for (const code of groups) {
-      const refusal = this.#refusal(code, recover);
+      const refusal = this.#refusal(code, recover, truncate);
       if (refusal !== undefined) return refusal;
     }
     return undefined;
@@ -312,7 +342,12 @@ export class Ags4File {
    * A group whose HEADING row names one heading twice cannot be a table, so
    * this and every other accessor that reads its rows throw `Ags4Error` naming
    * the group and the heading; `fix({ risky: true })` renames the repeat. The
-   * file's other groups read as usual. */
+   * file's other groups read as usual.
+   *
+   * So is a group with a DATA row that has more fields than the group has
+   * headings (AGS4 Rules 4/5): the extra values belong to no heading. The
+   * `Ags4Error` names the group and the line, as `lat read` does, and
+   * `read(…, { truncateExcessFields: true })` reads the row without them. */
   table(code: string, opts?: { keys?: boolean }): Table {
     return opts?.keys ? this.#rawTable(code) : this.#keylessTable(code);
   }
@@ -320,8 +355,23 @@ export class Ags4File {
   // --- emit / save ---------------------------------------------------------
 
   /** Spec-correct AGS4 as text — byte-faithful to the source DATA values
-   * (re-emitted native-side from the retained parse). Memoised. */
+   * (re-emitted native-side from the retained parse). Memoised.
+   *
+   * A DATA row with more fields than its group has headings cannot be written
+   * back whole, so this throws `Ags4Error` naming the group and the line,
+   * unless {@link read} was given `truncateExcessFields`, which writes the row
+   * without its extra values. */
   get text(): string {
+    for (const code of this.groups) {
+      const refusal = this._excessRefusal(code);
+      if (refusal !== undefined) throw refusal;
+    }
+    return this.#emitted();
+  }
+
+  /** The re-emit behind {@link text}, without its refusal: for a writer that
+   * has asked its own question first. */
+  #emitted(): string {
     return (this.#text ??= this.#reading.emit());
   }
 
@@ -350,15 +400,27 @@ export class Ags4File {
    * for, by name or by leaving `groups` out, it throws the same `Ags4Error`.
    * Left out of `groups`, it does not stop the groups asked for.
    * `recoverDuplicateHeadings` writes it with the repeat suffixed `__2`.
-   * `truncateExcessFields` changes nothing here: {@link bytes} never holds a
-   * row with more fields than headings. */
+   * A group with a DATA row that has more fields than the group has headings
+   * is refused the same way, as {@link table} refuses it;
+   * `truncateExcessFields` writes the row without its extra values, as does
+   * a handle {@link read} with it. */
   toExcel(xlsxPath: string, opts?: ToExcelOptions): ExcelStats;
   toExcel(xlsxPath?: undefined, opts?: ToExcelOptions): Buffer;
   toExcel(xlsxPath?: string, opts: ToExcelOptions = {}): ExcelStats | Buffer {
+    const truncate = (opts.truncateExcessFields ?? false) || this.#truncate;
+    // The re-emit below holds no extra field, so the converter never sees
+    // one: this is where one is refused.
+    const refusal = this._refusal(
+      opts.groups,
+      opts.recoverDuplicateHeadings ?? false,
+      truncate,
+    );
+    if (refusal !== undefined) throw refusal;
     // Delegate to the free verb with this handle's bytes — one write path.
+    const bytes = Buffer.from(this.#emitted(), "utf8");
     return xlsxPath === undefined
-      ? toExcelFree(this.bytes, undefined, opts)
-      : toExcelFree(this.bytes, xlsxPath, opts);
+      ? toExcelFree(bytes, undefined, opts)
+      : toExcelFree(bytes, xlsxPath, opts);
   }
 
   /** Persist this file's groups to a DuckDB database at `path` — one born-typed

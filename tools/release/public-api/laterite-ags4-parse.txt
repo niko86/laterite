@@ -336,6 +336,7 @@ pub laterite_ags4_parse::ParsedGroup::units: alloc::vec::Vec<alloc::string::Stri
 impl laterite_ags4_parse::ParsedGroup
 pub fn laterite_ags4_parse::ParsedGroup::cell(&self, usize, usize) -> core::option::Option<&str>
 pub fn laterite_ags4_parse::ParsedGroup::col(&self, &str) -> core::option::Option<usize>
+pub fn laterite_ags4_parse::ParsedGroup::excess_row(&self, usize) -> core::option::Option<&laterite_ags4_parse::DataRow>
 pub fn laterite_ags4_parse::ParsedGroup::padded_row_strings(&self, &laterite_ags4_parse::DataRow, usize) -> alloc::vec::Vec<alloc::string::String>
 pub fn laterite_ags4_parse::ParsedGroup::row_byte_offset(&self, usize) -> core::option::Option<u64>
 pub fn laterite_ags4_parse::ParsedGroup::row_spans(&self, &laterite_ags4_parse::DataRow) -> &[laterite_ags4_parse::Span]
@@ -398,6 +399,7 @@ impl core::marker::Unpin for laterite_ags4_parse::Span
 impl core::marker::UnsafeUnpin for laterite_ags4_parse::Span
 impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_parse::Span
 impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_parse::Span
+pub fn laterite_ags4_parse::excess_fields_refusal(&str, u32, usize, usize, &str) -> alloc::string::String
 pub fn laterite_ags4_parse::field_span(&str, u32) -> core::option::Option<(u32, u32)>
 pub fn laterite_ags4_parse::line_spans(&[u8]) -> laterite_ags4_parse::LineSpans<'_>
 pub fn laterite_ags4_parse::numbered_line_spans(&[u8]) -> laterite_ags4_parse::NumberedLineSpans<'_>

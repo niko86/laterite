@@ -738,6 +738,7 @@ class Ags4File:
         "_report",
         "_src",
         "_text",
+        "_truncate",
         "_u",
         "_xn",
     )
@@ -817,6 +818,10 @@ class Ags4File:
         # `recover_duplicate_headings`), so a group still refused under it is
         # refused in words that do not offer the recovery again. `read()` sets it.
         self._recover: bool = False
+        # Whether `read()` was told to drop the extra fields of a DATA row wider
+        # than its headings (its `truncate_excess_fields`); otherwise such a row
+        # refuses its group and the writers. `read()` sets it.
+        self._truncate: bool = False
         self._report: Report | None = None  # last `.validate()` outcome
         self._text: str | None = None  # memoised AGS4 re-emit (.text)
         self._bytes: bytes | None = None  # memoised UTF-8 of .text (.bytes)
@@ -914,17 +919,21 @@ class Ags4File:
             raise refusal
         return self._p["_handle"].table_for(code, content_hash, with_keys)
 
-    def _refusal(self, code: str, recover: bool | None = None) -> Ags4Error | None:
+    def _refusal(
+        self, code: str, recover: bool | None = None, truncate: bool | None = None
+    ) -> Ags4Error | None:
         """Why group ``code`` cannot be a table, or ``None`` where it can. Apart
         from ``_arrow_table`` so a caller loading every group can leave such a
         group out without building anything. ``recover`` is whether the repeats
         of a heading are renamed (default: as this handle was read); under it a
-        group is refused only when the name it would give a repeat is taken."""
+        group is refused only when the name it would give a repeat is taken.
+        ``truncate`` is whether a DATA row's extra fields are dropped (default:
+        as this handle was read); without it such a row refuses the group."""
         self._g(code)  # the KeyError for a group not in the file
         recover = self._recover if recover is None else recover
         heading = self._p["_handle"].repeated_heading(code, recover)
         if heading is None:
-            return None
+            return self._excess_refusal(code, truncate)
         if recover:
             # The usual sentence would offer the recovery already in use.
             return Ags4Error(
@@ -945,14 +954,31 @@ class Ags4File:
             exit_code=6,
         )
 
+    def _excess_refusal(
+        self, code: str, truncate: bool | None = None
+    ) -> Ags4Error | None:
+        """Why group ``code`` cannot be read faithfully, or ``None`` where it
+        can: a DATA row with more fields than the group has headings, whose
+        extra values belong to no heading. Every accessor reading the group's
+        rows and every writer of it refuses it, in the sentence ``lat read``
+        refuses it in, unless ``truncate`` (default: as this handle was read)."""
+        if self._truncate if truncate is None else truncate:
+            return None
+        refusal = self._p["_handle"].excess_fields(code)
+        # The class `lat read` gives the row: the file is unusable as read.
+        return None if refusal is None else Ags4Error(refusal, exit_code=6)
+
     def _file_refusal(
-        self, groups: list[str] | None = None, recover: bool | None = None
+        self,
+        groups: list[str] | None = None,
+        recover: bool | None = None,
+        truncate: bool | None = None,
     ) -> Ags4Error | None:
         """The refusal of the first of ``groups`` that cannot be a table (every
         group of the file by default), for a caller that writes several groups
         at once (``to_excel``). A name the file does not hold is not one."""
         for code in self.groups if groups is None else groups:
-            refusal = self._refusal(code, recover) if code in self else None
+            refusal = self._refusal(code, recover, truncate) if code in self else None
             if refusal is not None:
                 return refusal
         return None
@@ -1158,7 +1184,13 @@ class Ags4File:
         this and every other accessor that reads its rows raise
         [`Ags4Error`][laterite.Ags4Error] naming the group and the heading;
         ``fix(risky=True)`` renames the repeat. The file's other groups read as
-        usual."""
+        usual.
+
+        So is a group with a DATA row that has more fields than the group has
+        headings (AGS4 Rules 4/5): the extra values belong to no heading. The
+        [`Ags4Error`][laterite.Ags4Error] names the group and the line, as
+        ``lat read`` does, and ``read(..., truncate_excess_fields=True)`` reads
+        the row without them."""
         want = self._keys if keys is None else keys
         # Fast frame path: a frame in the default xn="string" / u="string" mode
         # needs no SQL engine. Build the typed Arrow — keyed only when the frame
@@ -1310,7 +1342,22 @@ class Ags4File:
         every group of the handle in file order (the ``groups`` [`read`][laterite.read]
         kept), under the file's own headings — byte-faithful to the source DATA values,
         re-emitted Rust-side from the retained parse (no per-cell rows cross the
-        boundary on read). Memoised (the emit is O(size))."""
+        boundary on read). Memoised (the emit is O(size)).
+
+        A DATA row with more fields than its group has headings cannot be
+        written back whole, so this raises [`Ags4Error`][laterite.Ags4Error]
+        naming the group and the line, unless [`read`][laterite.read] was given
+        ``truncate_excess_fields=True``, which writes the row without its
+        extra values."""
+        for code in self.groups:
+            refusal = self._excess_refusal(code)
+            if refusal is not None:
+                raise refusal
+        return self._emitted()
+
+    def _emitted(self) -> str:
+        """The re-emit behind [`text`][laterite.Ags4File.text], without its
+        refusal: for a writer that has asked its own question first."""
         if self._text is None:
             self._text = self._p["_handle"].emit()
         return self._text
@@ -1640,19 +1687,23 @@ class Ags4File:
         ``recover_duplicate_headings=True`` writes the group with the repeat
         suffixed ``__2``, as [`read`][laterite.read] names it.
 
-        ``truncate_excess_fields=True`` drops the fields of a DATA row that has
-        more of them than its group has headings. The workbook is written from
-        [`bytes`][laterite.Ags4File.bytes], which never holds such a row, so
-        here it changes nothing; it does on the module-level ``to_excel``
-        writing a file to a path."""
+        A group with a DATA row that has more fields than the group has
+        headings is refused the same way, as [`table`][laterite.Ags4File.table]
+        refuses it. ``truncate_excess_fields=True`` writes the row without its
+        extra values, as does a handle [`read`][laterite.read] with it."""
+        truncate = truncate_excess_fields or self._truncate
         # The converter refuses a repeated heading in words of its own; the
-        # handle's are the ones every accessor uses.
-        refusal = self._file_refusal(groups, recover_duplicate_headings)
+        # handle's are the ones every accessor uses. It never sees an extra
+        # field: the re-emit below holds none, so this is where one is refused.
+        refusal = self._file_refusal(groups, recover_duplicate_headings, truncate)
         if refusal is not None:
             raise refusal
         # One FS-free pass over the spec-correct bytes — no temp file either way.
         xlsx, stats = _native.ags4_bytes_to_xlsx(
-            self.bytes, groups, recover_duplicate_headings, truncate_excess_fields
+            self._emitted().encode("utf-8"),
+            groups,
+            recover_duplicate_headings,
+            truncate_excess_fields,
         )
         if path is None:
             return xlsx
@@ -2599,6 +2650,7 @@ def read(
     content_hash: bool = False,
     groups: list[str] | None = None,
     recover_duplicate_headings: bool = False,
+    truncate_excess_fields: bool = False,
 ) -> Ags4File:
     """Read AGS4 — from a path, a file-like, raw bytes, or in-memory text — into
     an [`Ags4File`][laterite.Ags4File] over an in-memory DuckDB engine. This is the front door
@@ -2671,6 +2723,16 @@ def read(
     accessors show; [`Ags4File.text`][laterite.Ags4File.text], ``save`` and
     ``validate`` keep the file's own.
 
+    A DATA row with more fields than its group has headings (AGS4 Rules 4/5)
+    has values that belong to no heading, so it cannot be read faithfully. The
+    file still opens, but reading that group's rows, or writing the file
+    (``text``, ``save``, ``to_excel``), raises [`Ags4Error`][laterite.Ags4Error]
+    with ``exit_code`` 6, naming the group and the line, as ``lat read``
+    refuses it. ``truncate_excess_fields=True`` reads and writes the row
+    without its extra values, as ``lat read --truncate-excess-fields`` does.
+    [`Ags4File.validate`][laterite.Ags4File.validate] reports the row either
+    way.
+
     Args:
         source: The AGS4 to read, auto-detected as a path, a file-like, raw
             bytes, or in-memory AGS4 text. Leave as ``None`` and use one of the
@@ -2702,6 +2764,9 @@ def read(
         recover_duplicate_headings: Read a group that repeats a heading with
             the repeats suffixed ``__2``, ``__3``, … instead of refusing it
             (keyword-only); default ``False``.
+        truncate_excess_fields: Read and write a DATA row with more fields
+            than its group has headings without the extra values, instead of
+            refusing its group (keyword-only); default ``False``.
 
     Returns:
         Ags4File: A handle over an in-memory DuckDB engine, carrying a fresh
@@ -2735,6 +2800,7 @@ def read(
     )
     handle._encoding = encoding  # so chained .validate()/.fix()/.diff() stay faithful
     handle._recover = recover_duplicate_headings
+    handle._truncate = truncate_excess_fields
     if index is not None:
         cert = _load_cert(index)
         if not cert.is_fresh_for(handle._source_bytes()):
@@ -2832,10 +2898,13 @@ def to_excel(
 
     ``recover_duplicate_headings=True`` writes such a group with the repeat
     suffixed ``__2``, as [`read`][laterite.read] names it. A DATA row with more
-    fields than its group has headings is refused, from a file written to
-    ``output``; ``truncate_excess_fields=True`` drops the extra fields instead.
-    The other forms write through a handle, as
-    [`Ags4File.to_excel`][laterite.Ags4File.to_excel] does."""
+    fields than its group has headings is refused as
+    [`Ags4File.table`][laterite.Ags4File.table] refuses it;
+    ``truncate_excess_fields=True`` drops the extra fields instead. A file
+    written to ``output`` from a path is refused for such a row in any group,
+    asked for or not, as ``lat`` refuses it; the other forms write through a
+    handle, as [`Ags4File.to_excel`][laterite.Ags4File.to_excel] does, and
+    refuse it only in the groups written."""
     options = (recover_duplicate_headings, truncate_excess_fields)
     if isinstance(source, Ags4File):
         return source.to_excel(
@@ -2857,7 +2926,14 @@ def to_excel(
             # more to see whether it holds one, so the group is named as
             # every other accessor names it.
             try:
-                refusal = read(path=p)._file_refusal(groups, recover_duplicate_headings)
+                handle = read(path=p)
+                refusal = handle._file_refusal(groups, *options)
+                # This pass refuses a row's extra fields in a group not asked
+                # for too, as `lat` does: name that one rather than none.
+                for code in handle.groups if refusal is None else ():
+                    refusal = handle._excess_refusal(code, truncate_excess_fields)
+                    if refusal is not None:
+                        break
             except OSError as unreadable:
                 # A path that cannot be opened is what `read` says it is, not
                 # the converter's "schema error … No such file".

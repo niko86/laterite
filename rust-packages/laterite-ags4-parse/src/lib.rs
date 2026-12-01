@@ -206,6 +206,18 @@ impl ParsedGroup {
             .collect()
     }
 
+    /// The first DATA row that split into more fields than `declared`
+    /// headings, or `None` when every row fits. Its extra values belong to no
+    /// heading, so a reader that binds cells by heading cannot keep them: it
+    /// refuses the row (see [`excess_fields_refusal`]) or drops them on request.
+    ///
+    /// `declared` rather than `self.headings.len()`, because core's read codec
+    /// moves the headings out of the group before it asks.
+    #[must_use]
+    pub fn excess_row(&self, declared: usize) -> Option<&DataRow> {
+        self.rows.iter().find(|r| r.n_values() > declared)
+    }
+
     /// Column index of a heading by name (de-dups the `position()` dance
     /// the rules each inline).
     #[must_use]
@@ -575,6 +587,31 @@ pub fn suffix_repeated_headings<S: AsRef<str>>(headings: &[S]) -> Vec<String> {
             }
         })
         .collect()
+}
+
+/// Why a reader refuses a DATA row with more fields than its group declares
+/// headings ([`ParsedGroup::excess_row`]): the row at `line` of `group` split
+/// into `found` fields under `declared` headings. `remedy` is the option that
+/// reads it with the extra values dropped, as the caller spells it.
+///
+/// Here, below every reader, so that `lat read`, the Rust crate and the
+/// Python, Node and browser libraries refuse such a row in one sentence and
+/// differ only in how each names its option.
+#[must_use]
+pub fn excess_fields_refusal(
+    group: &str,
+    line: u32,
+    found: usize,
+    declared: usize,
+    remedy: &str,
+) -> String {
+    format!(
+        "row at line {line} in group {group:?} has {found} field(s) but {group:?} \
+         declares {declared} heading(s) (AGS4 Rules 4/5) — the extra value(s) \
+         belong to no heading, so this row cannot be read faithfully; the usual \
+         cause is a value containing a comma that lost its quotes. Re-read with \
+         {remedy} to discard them deliberately."
+    )
 }
 
 // --- the one-pass byte+line+char walk (§3.4) ------------------------
@@ -1488,6 +1525,30 @@ mod tests {
         assert_eq!(
             suffix_repeated_headings(&["A", "A", "A__2"]),
             ["A", "A__2", "A__2"]
+        );
+    }
+
+    #[test]
+    fn the_first_row_wider_than_its_headings_is_the_one_refused() {
+        let src = "\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\",\"PROJ_NAME\"\r\n\
+\"UNIT\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"X\"\r\n\"DATA\",\"P1\",\"Demo\"\r\n\
+\"DATA\",\"P2\",\"Demo\",\"EXTRA\"\r\n\"DATA\",\"P3\",\"Demo\",\"A\",\"B\"\r\n";
+        let parsed = super::parse_str(src).unwrap();
+        let group = &parsed.groups["PROJ"];
+        let row = group.excess_row(group.headings.len()).expect("a wide row");
+        assert_eq!((row.line, row.n_values()), (6, 3));
+        // A short row is not one: it pads, and loses nothing.
+        assert!(group.excess_row(4).is_none());
+        let refusal = super::excess_fields_refusal("PROJ", 6, 3, 2, "the option");
+        assert!(
+            refusal.starts_with(
+                "row at line 6 in group \"PROJ\" has 3 field(s) but \"PROJ\" declares 2 heading(s)"
+            ),
+            "{refusal}"
+        );
+        assert!(
+            refusal.ends_with("Re-read with the option to discard them deliberately."),
+            "{refusal}"
         );
     }
 }

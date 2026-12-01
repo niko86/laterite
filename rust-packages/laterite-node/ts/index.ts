@@ -78,6 +78,13 @@ export interface ReadOptions extends FileOptions {
    *  file. They are what the handle's accessors show; `text`, `save()` and
    *  `validate()` keep the file's own. Default `false`. */
   recoverDuplicateHeadings?: boolean;
+  /** Read and write a DATA row with more fields than its group has headings
+   *  without the extra values, as `lat read --truncate-excess-fields` does.
+   *  Without it the file still opens, but reading that group's rows, or
+   *  writing the file (`text`, `save()`, `toExcel()`), throws `Ags4Error`
+   *  (exit code 6) naming the group and the line. `validate()` reports the
+   *  row either way. Default `false`. */
+  truncateExcessFields?: boolean;
 }
 
 /** Options for {@link toExcel} and {@link Ags4File.toExcel}. */
@@ -149,6 +156,7 @@ export function read(
       },
       opts.contentHash ?? false,
       opts.recoverDuplicateHeadings ?? false,
+      opts.truncateExcessFields ?? false,
     );
   } catch (e) {
     throw fromNativeError(e);
@@ -1460,7 +1468,10 @@ function excelStatsOf(r: ExcelBytesResult): ExcelStats {
  * not stop the groups asked for. `fix({ risky: true })` renames the repeat,
  * and `recoverDuplicateHeadings` writes the group with the repeat suffixed
  * `__2`, as {@link read} names it. A DATA row with more fields than its group
- * has headings is refused; `truncateExcessFields` drops the extra fields.
+ * has headings is refused, in the `Ags4Error` {@link Ags4File.table} throws
+ * for that group; `truncateExcessFields` drops the extra fields. This refuses
+ * such a row in any group, asked for or not, as `lat` does;
+ * {@link Ags4File.toExcel} refuses it only in the groups it writes.
  *
  * @throws {FileNotFoundError} `source` is a path that could not be opened: the
  *   error {@link read} throws for it. Nothing is written.
@@ -1499,7 +1510,7 @@ export function toExcel(
     writeFileSync(xlsxPath, r.bytes); // bytes-in → file
     return excelStatsOf(r);
   } catch (e) {
-    throw exportError(source, e, opts.groups, recover);
+    throw exportError(source, e, opts.groups, recover, truncate);
   }
 }
 
@@ -1508,12 +1519,15 @@ export function toExcel(
  * spelling of the recovery. The caller is owed the refusal every other
  * accessor gives for that group, so a file that failed to convert is read
  * once more to see whether one of the groups asked for is such a group under
- * `recover`. Any other failure is thrown as it came. */
+ * `recover`. It refuses a row's extra fields in the same Rust spelling, and
+ * in a group not asked for too, so that refusal is looked for in every group.
+ * Any other failure is thrown as it came. */
 function exportError(
   source: string | Uint8Array,
   e: unknown,
   groups: string[] | undefined,
   recover: boolean,
+  truncate: boolean,
 ): unknown {
   let file: Ags4File;
   try {
@@ -1526,7 +1540,13 @@ function exportError(
     return unread instanceof FileNotFoundError ? unread : e;
   }
   try {
-    return file._refusal(groups, recover) ?? e;
+    const refusal = file._refusal(groups, recover, truncate);
+    if (refusal !== undefined) return refusal;
+    for (const code of file.groups) {
+      const excess = file._excessRefusal(code, truncate);
+      if (excess !== undefined) return excess;
+    }
+    return e;
   } finally {
     file.close();
   }

@@ -81,3 +81,26 @@ Node.
 
 **Do this instead:** send one statement per call. The result is then the same on
 both. See [SQL across groups](../cookbook/sql-across-groups.md).
+
+### A row with more fields than its group has headings
+
+Every surface refuses such a row by default, with exit code `6`, and reads it
+without the extra values when asked. They differ in how much they refuse.
+`lat read` and the Rust crate refuse the whole file. The Python, Node and
+browser libraries open the file and refuse only the group that holds the row:
+its rows, and any write that includes it.
+
+Example: `delivery.ags` has an extra field in one `LOCA` row.
+
+| Surface               | Reading `PROJ` | Reading `LOCA` |
+| --------------------- | -------------- | -------------- |
+| `lat read`, Rust crate | refused        | refused        |
+| Python, Node, browser | read           | refused        |
+
+The free `to_excel` (Python, from a path to a path) and `toExcel` (Node) refuse
+the row in any group, as `lat` does.
+
+**Do this instead:** repair the row, or pass the option to read it without the
+extra values: `--truncate-excess-fields`, Python `truncate_excess_fields=True`,
+and `{ truncateExcessFields: true }` in Node and as the browser `read()`'s
+options.

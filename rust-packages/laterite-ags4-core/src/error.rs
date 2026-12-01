@@ -35,19 +35,27 @@ pub enum CliError {
     /// The usual cause is a value containing a comma whose quotes were lost
     /// (AGS4 Rule 5) — `Acme, Bloggs and Co` unquoted splits in two, and
     /// nothing can say which half belongs to the heading.
-    #[error(
-        "row at line {line} in group {group:?} has {found} field(s) but {group:?} \
-         declares {declared} heading(s) (AGS4 Rules 4/5) — the extra value(s) \
-         belong to no heading, so this row cannot be read faithfully; the usual \
-         cause is a value containing a comma that lost its quotes. Re-read with \
-         ExcessFields::Truncate to discard them deliberately."
-    )]
+    ///
+    /// The sentence is the parse leaf's, which the libraries refuse the same
+    /// row in, each naming its own spelling of the option.
+    #[error("{}", excess_fields_message(.group, *.line, *.found, *.declared))]
     ExcessFields {
         group: String,
         line: u32,
         found: usize,
         declared: usize,
     },
+}
+
+/// [`CliError::ExcessFields`]'s sentence, naming this crate's option.
+fn excess_fields_message(group: &str, line: u32, found: usize, declared: usize) -> String {
+    laterite_ags4_parse::excess_fields_refusal(
+        group,
+        line,
+        found,
+        declared,
+        "ExcessFields::Truncate",
+    )
 }
 
 impl CliError {
@@ -99,5 +107,26 @@ mod tests {
         .to_string();
         assert!(dup.contains("LOCA_ID") && dup.contains("LOCA"), "{dup}");
         assert!(dup.contains("Rule 7"), "{dup}");
+    }
+
+    /// The sentence moved to the parse leaf so the libraries share it; what
+    /// `lat read` prints must not have moved with it.
+    #[test]
+    fn the_excess_fields_sentence_names_this_crates_option() {
+        let err = CliError::ExcessFields {
+            group: "PROJ".into(),
+            line: 6,
+            found: 3,
+            declared: 2,
+        };
+        assert_eq!(err.exit_code(), 6);
+        assert_eq!(
+            err.to_string(),
+            "row at line 6 in group \"PROJ\" has 3 field(s) but \"PROJ\" declares 2 \
+             heading(s) (AGS4 Rules 4/5) — the extra value(s) belong to no heading, \
+             so this row cannot be read faithfully; the usual cause is a value \
+             containing a comma that lost its quotes. Re-read with \
+             ExcessFields::Truncate to discard them deliberately."
+        );
     }
 }

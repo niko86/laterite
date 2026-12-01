@@ -1231,6 +1231,21 @@ fn merge_files<'py>(
     }
 }
 
+/// Why a reader refuses a DATA row with more fields than its group declares
+/// headings, in the sentence `lat read` refuses it in, naming this surface's
+/// option. For `read_typed`, which binds the primitives below in Python, and
+/// for `Reading::excess_fields`.
+#[pyfunction]
+fn excess_fields_refusal(group: &str, line: u32, found: usize, declared: usize) -> String {
+    laterite_ags4_parse::excess_fields_refusal(
+        group,
+        line,
+        found,
+        declared,
+        "truncate_excess_fields=True",
+    )
+}
+
 /// Parse `path` or `text` into per-group primitives (string cells —
 /// AGS4 is a text format). `headings`/`units`/`types`/row `values`
 /// exclude the leading row tag (matching `ParsedGroup`); the Python
@@ -1585,6 +1600,22 @@ impl Reading {
         }
         let renamed = laterite_ags4_parse::suffix_repeated_headings(&g.headings);
         repeated_heading(&renamed).map(str::to_string)
+    }
+
+    /// Why `code` cannot be read faithfully, or `None` where it can: the
+    /// refusal of its first DATA row with more fields than headings, in the
+    /// sentence `lat read` refuses it in, naming this surface's option. The
+    /// rows are held whole, so asking costs no re-parse. `None` for a group
+    /// not in the file.
+    fn excess_fields(&self, code: &str) -> Option<String> {
+        let g = self.parsed.groups.get(code)?;
+        let row = g.excess_row(g.headings.len())?;
+        Some(excess_fields_refusal(
+            code,
+            row.line,
+            row.n_values(),
+            g.headings.len(),
+        ))
     }
 
     /// `{group: parent}` for every group in the file that names a parent —
@@ -2233,6 +2264,7 @@ fn _laterite_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(diff_files, m)?)?;
     m.add_function(wrap_pyfunction!(merge_files, m)?)?;
     m.add_function(wrap_pyfunction!(parse_primitives, m)?)?;
+    m.add_function(wrap_pyfunction!(excess_fields_refusal, m)?)?;
     m.add_function(wrap_pyfunction!(parse_arrow, m)?)?;
     m.add_function(wrap_pyfunction!(parse_compat_arrow, m)?)?;
     m.add_function(wrap_pyfunction!(read_groups_raw, m)?)?;

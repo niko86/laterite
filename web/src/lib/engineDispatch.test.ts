@@ -475,6 +475,12 @@ describe("the request → engine argument contract", () => {
       encoding: "utf-8",
     });
 
+    // Explore reads a row wider than its headings without its extra values,
+    // as it did before the engine refused one by default (#1308).
+    expect(read).toHaveBeenLastCalledWith(expect.any(Uint8Array), "utf-8", {
+      truncateExcessFields: true,
+    });
+
     await dispatch({ id: 2, kind: "arrowIpc", code: "LOCA" });
     expect(arrow_ipc).toHaveBeenLastCalledWith("LOCA", false, false);
 

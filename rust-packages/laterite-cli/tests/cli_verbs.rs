@@ -857,6 +857,40 @@ fn the_recovered_read_is_the_one_the_libraries_are_held_to() {
     assert_eq!(stdout(&o), held);
 }
 
+#[test]
+fn the_truncated_read_is_the_one_the_libraries_are_held_to() {
+    // As above, for a DATA row with more fields than headings: the libraries
+    // compare their truncating `read` with this file, and their refusal with
+    // the one printed here.
+    let inputs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../laterite-ags4-xcheck/cases/inputs");
+    let file = inputs.join("excess_fields.ags");
+    let o = lat([
+        "read",
+        file.to_str().unwrap(),
+        "LOCA",
+        "--truncate-excess-fields",
+        "--json",
+    ]);
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+    let held = std::fs::read_to_string(inputs.join("excess_fields.LOCA.truncated.json")).unwrap();
+    assert_eq!(stdout(&o), held);
+    let refused = lat(["read", file.to_str().unwrap(), "LOCA", "--json"]);
+    assert_eq!(
+        refused.status.code(),
+        Some(6),
+        "stderr: {}",
+        stderr(&refused)
+    );
+    assert!(
+        stderr(&refused).starts_with(
+            "error: row at line 11 in group \"LOCA\" has 3 field(s) but \"LOCA\" declares 2 \
+             heading(s) (AGS4 Rules 4/5)"
+        ),
+        "{}",
+        stderr(&refused)
+    );
+}
+
 // --- merge ------------------------------------------------------------------
 
 /// A base file and a revision of it: the revision changes PROJ P1's `PROJ_NAME`

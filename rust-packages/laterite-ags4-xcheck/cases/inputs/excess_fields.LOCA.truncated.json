@@ -1,0 +1,10 @@
+[
+  {
+    "LOCA_ID": "BH01",
+    "LOCA_REM": "Acme"
+  },
+  {
+    "LOCA_ID": "BH02",
+    "LOCA_REM": "plain"
+  }
+]

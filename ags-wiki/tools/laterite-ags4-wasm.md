@@ -123,13 +123,18 @@ none. [[tech-stack-wasm]] carries the split and the measurements:
   tables do; `ags4_to_xlsx` words its own refusal of such a file the same way.
   The check is local to this crate (`read.rs`), the file still opens, and the
   app's Explore tab leaves that one group out with a notice rather than
-  failing the tab. `read`'s third, positional argument
-  `recover_duplicate_headings` (#1308) renames the repeats `NAME__2`, … in
-  `meta` and both row doors, through the parse leaf's
+  failing the tab. `read`'s options object (its third argument,
+  `ReadOptions`) carries `recoverDuplicateHeadings` (#1308), which renames the
+  repeats `NAME__2`, … in `meta` and both row doors, through the parse leaf's
   `suffix_repeated_headings` — the function core's codec uses, so the names
   are `lat read --recover-duplicate-headings`'s; a group whose new name is
   already one of its headings stays refused, in words that do not offer the
-  option again.
+  option again. A DATA row with more fields than headings refuses its group in
+  both row doors (and `ags4_to_xlsx`) in `lat read`'s sentence, which lives in
+  the parse leaf (`excess_fields_refusal`) with each surface naming its own
+  option; the same object's `truncateExcessFields` (#1308) reads it without
+  the extra values. The app's Explore tab passes it, keeping the tab's
+  reading of such a file as it was.
 - `diff(a, b, { encoding, maxRowsPerGroup, dictionary, dictReplace })` → a `RevisionDelta` (the
   **Tools → Revision diff**). Parses both files, matches rows by each
   group's *dictionary* KEY headings (order-independent), and compares

@@ -150,8 +150,9 @@ def test_to_excel_over_a_file_passes_both_options_through(tmp_path):
         b'"DATA","P1","extra"\r\n'
     )
     # The file's own bytes reach the converter, so the extra field is there
-    # to refuse, whichever other option is given.
-    with pytest.raises(RuntimeError, match="belong to no heading"):
+    # to refuse, whichever other option is given: in the handle's words, as
+    # `test_excess_fields.py` has it since #1308.
+    with pytest.raises(lat.Ags4Error, match="belong to no heading"):
         lat.to_excel(wide, tmp_path / "wide.xlsx", recover_duplicate_headings=True)
     assert not (tmp_path / "wide.xlsx").exists()
     lat.to_excel(wide, tmp_path / "wide.xlsx", truncate_excess_fields=True)

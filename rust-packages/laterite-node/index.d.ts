@@ -27,6 +27,14 @@ export declare class Reading {
    * in the file.
    */
   repeatedHeading(code: string, recover: boolean): string | null
+  /**
+   * Why `code` cannot be read faithfully, or `null` where it can: the
+   * refusal of its first DATA row with more fields than headings, in the
+   * sentence `lat read` refuses it in, naming this surface's option.
+   * `null` for a group not in the file. = laterite-py's
+   * `Reading::excess_fields`.
+   */
+  excessFields(code: string): string | null
   /** The file's `TRAN_AGS` edition string, if present. */
   get tranAgs(): string | null
   /**

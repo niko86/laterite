@@ -344,14 +344,15 @@ def test_to_excel_refuses_the_group_when_it_is_asked_for(door, tmp_path):
 
 def test_to_excel_keeps_the_converters_other_errors(tmp_path):
     """A file `read()` opens and the converter refuses for another reason: a
-    DATA row with more fields than its group has headings."""
-    wide = tmp_path / "wide.ags"
-    wide.write_bytes(
+    workbook it cannot write. (A DATA row with more fields than headings was
+    this example until #1308 made it the handle's refusal too.)"""
+    sound = tmp_path / "sound.ags"
+    sound.write_bytes(
         b'"GROUP","PROJ"\r\n"HEADING","PROJ_ID"\r\n"UNIT",""\r\n"TYPE","ID"\r\n'
-        b'"DATA","P1","extra"\r\n'
+        b'"DATA","P1"\r\n'
     )
     with pytest.raises(RuntimeError, match="laterite error") as refused:
-        lat.to_excel(wide, tmp_path / "out.xlsx")
+        lat.to_excel(sound, tmp_path / "missing" / "out.xlsx")
     assert not isinstance(refused.value, lat.Ags4Error)
 
 

@@ -9,8 +9,9 @@
 //! parse_datetime}` the native DuckDB conversion uses, off the file's own TYPE
 //! row (`convert.rs` does the same), so the explorer casts a file IDENTICALLY to
 //! the native conversion — parity by construction.
+use crate::boundary::{WasmOptions, decode_opts};
 use crate::resolve::resolve_encoding;
-use laterite_ags4_parse::{ParsedFile, parse_bytes};
+use laterite_ags4_parse::{ParsedFile, ParsedGroup, parse_bytes};
 use laterite_ags4_types::sql_type_for_unit;
 use laterite_ags4_validator::ValidatorError;
 use serde::Serialize;
@@ -34,6 +35,9 @@ pub struct ParsedDataset {
     /// still repeats one under it is a group the recovery could not rename,
     /// and is refused in words that do not offer the recovery again.
     recovered: bool,
+    /// Whether `read` was asked to drop the extra fields of a DATA row wider
+    /// than its headings. Without it such a row refuses its group.
+    truncated: bool,
 }
 
 ts_section! {
@@ -111,8 +115,12 @@ impl ParsedDataset {
     ///
     /// A group whose HEADING row names one heading twice cannot be a table, so
     /// this throws naming the group and the heading, unless `read` was given
-    /// `recover_duplicate_headings`. The risky fix from `compute_fixes` renames
+    /// `recoverDuplicateHeadings`. The risky fix from `compute_fixes` renames
     /// the repeat; the file's other groups read as usual.
+    ///
+    /// A group with a DATA row that has more fields than headings throws too,
+    /// naming the group and the line as `lat read` does, unless `read` was
+    /// given `truncateExcessFields`.
     ///
     /// Behind the `arrow` feature (#330). The Arrow machinery exists to feed
     /// duckdb-wasm; a caller without it wants [`Self::rows_json`], which is
@@ -160,8 +168,12 @@ impl ParsedDataset {
     ///
     /// A group whose HEADING row names one heading twice cannot be a table, so
     /// this throws naming the group and the heading, unless `read` was given
-    /// `recover_duplicate_headings`. The risky fix from `compute_fixes` renames
+    /// `recoverDuplicateHeadings`. The risky fix from `compute_fixes` renames
     /// the repeat; the file's other groups read as usual.
+    ///
+    /// A group with a DATA row that has more fields than headings throws too,
+    /// naming the group and the line as `lat read` does, unless `read` was
+    /// given `truncateExcessFields`.
     pub fn rows_json(&self, code: &str) -> Result<String, JsError> {
         self.rows_json_core(code).map_err(|m| JsError::new(&m))
     }
@@ -170,10 +182,13 @@ impl ParsedDataset {
 /// The host-testable half of [`ParsedDataset`]. Same methods, plain Rust types —
 /// the `#[wasm_bindgen]` block above is now only defaults and error marshalling.
 impl ParsedDataset {
-    /// Why a group with these headings cannot be a table, or `None` where it
-    /// can. Asked by both row doors, so they refuse a group alike.
-    fn refusal(&self, code: &str, headings: &[String]) -> Option<String> {
-        let heading = repeated_heading(headings)?;
+    /// Why a group cannot be a table, or `None` where it can. Asked by both
+    /// row doors, so they refuse a group alike.
+    fn refusal(&self, code: &str, group: &ParsedGroup) -> Option<String> {
+        let headings = &group.headings;
+        let Some(heading) = repeated_heading(headings) else {
+            return self.excess_refusal(code, group);
+        };
         if !self.recovered {
             return Some(repeated_heading_refusal(code, heading));
         }
@@ -182,6 +197,24 @@ impl ParsedDataset {
         let renamed = laterite_ags4_parse::suffix_repeated_headings(headings);
         let taken = repeated_heading(&renamed).unwrap_or(heading);
         Some(suffix_taken_refusal(code, taken))
+    }
+
+    /// Why a group cannot be read faithfully, or `None` where it can: a DATA
+    /// row with more fields than headings, whose extra values belong to no
+    /// heading. In the sentence `lat read` refuses it in, naming this
+    /// surface's option, unless `read` was given it.
+    fn excess_refusal(&self, code: &str, group: &ParsedGroup) -> Option<String> {
+        if self.truncated {
+            return None;
+        }
+        let row = group.excess_row(group.headings.len())?;
+        Some(laterite_ags4_parse::excess_fields_refusal(
+            code,
+            row.line,
+            row.n_values(),
+            group.headings.len(),
+            "{ truncateExcessFields: true }",
+        ))
     }
 
     /// The core of [`ParsedDataset::meta`]: `None` for a code the file does not
@@ -239,7 +272,7 @@ impl ParsedDataset {
             .groups
             .get(code)
             .ok_or_else(|| format!("group {code:?} not in dataset"))?;
-        if let Some(refusal) = self.refusal(code, &group.headings) {
+        if let Some(refusal) = self.refusal(code, group) {
             return Err(refusal);
         }
         let cols = group.headings.len();
@@ -276,7 +309,7 @@ impl ParsedDataset {
             .groups
             .get(code)
             .ok_or_else(|| format!("group {code:?} not in dataset"))?;
-        if let Some(refusal) = self.refusal(code, &group.headings) {
+        if let Some(refusal) = self.refusal(code, group) {
             return Err(refusal);
         }
 
@@ -375,7 +408,7 @@ pub(crate) fn repeated_heading_refusal(code: &str, heading: &str) -> String {
 fn suffix_taken_refusal(code: &str, heading: &str) -> String {
     format!(
         "group '{code}' cannot be read as a table even with \
-         recover_duplicate_headings: the name it gives a repeated heading, \
+         recoverDuplicateHeadings: the name it gives a repeated heading, \
          '{heading}', is already a heading of the group (AGS4 Rule 7). Applying \
          the risky fix from compute_fixes() renames the repeat; the other groups \
          in this file read as usual."
@@ -387,24 +420,66 @@ fn suffix_taken_refusal(code: &str, heading: &str) -> String {
 /// columns for whatever parsed, so the explorer works even on a file with
 /// findings. Only an unparseable-as-AGS4 input returns `Err`.
 ///
-/// `recover_duplicate_headings` (default `false`) reads a group whose HEADING
-/// row names one heading twice with the 2nd..nth occurrence renamed `NAME__2`,
-/// `NAME__3`, …, as `lat read --recover-duplicate-headings` does, in `meta`
-/// and in both row doors. The names are not AGS4 headings: this is for reading
-/// the data out of a broken file. Without it such a group is refused.
+/// `opts` is a `ReadOptions` object; every field is optional, so `read(data)`
+/// is a complete call, and an unrecognised key is refused by name.
+/// `recoverDuplicateHeadings` reads a group whose HEADING row names one heading
+/// twice with the 2nd..nth occurrence renamed `NAME__2`, `NAME__3`, …, as `lat
+/// read --recover-duplicate-headings` does, in `meta` and in both row doors.
+/// `truncateExcessFields` reads a DATA row with more fields than its group has
+/// headings without the extra values, as `lat read --truncate-excess-fields`
+/// does. Without them both row doors refuse such a group; `meta` still
+/// describes it.
 #[wasm_bindgen]
 pub fn read(
     data: &[u8],
     encoding_label: Option<String>,
-    recover_duplicate_headings: Option<bool>,
+    opts: Option<ReadOptionsJs>,
 ) -> Result<ParsedDataset, JsError> {
     console_error_panic_hook::set_once();
+    let o: ReadOptions = decode_opts(opts.map(JsValue::from)).map_err(|m| JsError::new(&m))?;
     read_core_with(
         data,
         encoding_label.as_deref(),
-        recover_duplicate_headings.unwrap_or(false),
+        o.recover_duplicate_headings,
+        o.truncate_excess_fields,
     )
     .map_err(|m| JsError::new(&m))
+}
+
+/// `read`'s named options: the two read recoveries `lat read` has, both off.
+#[cfg_attr(test, derive(serde::Serialize))]
+#[derive(serde::Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct ReadOptions {
+    recover_duplicate_headings: bool,
+    truncate_excess_fields: bool,
+}
+
+impl WasmOptions for ReadOptions {
+    const KEYS: &'static [&'static str] = &["recoverDuplicateHeadings", "truncateExcessFields"];
+    const WHAT: &'static str = "read options";
+}
+
+#[wasm_bindgen(typescript_custom_section)]
+const TS_READ_OPTIONS: &'static str = r#"
+/** Named options for `read`. Both are off by default, and each is for reading
+ *  the data out of a broken file, as `lat read`'s flag of the same name does. */
+export interface ReadOptions {
+  /** Read a group whose HEADING row names one heading twice, with the second
+   *  and later uses renamed `NAME__2`, `NAME__3`, … (not AGS4 headings).
+   *  Without it both row doors refuse that group. */
+  recoverDuplicateHeadings?: boolean;
+  /** Read a DATA row with more fields than its group has headings without the
+   *  extra values. Without it both row doors refuse that group, naming the
+   *  line. */
+  truncateExcessFields?: boolean;
+}
+"#;
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(typescript_type = "ReadOptions")]
+    pub type ReadOptionsJs;
 }
 
 /// The host-testable core of [`read`] as called without the recovery. The
@@ -413,7 +488,7 @@ pub fn read(
 /// conversion makes that true.
 #[cfg(test)]
 fn read_core(data: &[u8], encoding_label: Option<&str>) -> Result<ParsedDataset, String> {
-    read_core_with(data, encoding_label, false)
+    read_core_with(data, encoding_label, false, false)
 }
 
 /// The host-testable core of [`read`].
@@ -421,6 +496,7 @@ fn read_core_with(
     data: &[u8],
     encoding_label: Option<&str>,
     recover_duplicate_headings: bool,
+    truncate_excess_fields: bool,
 ) -> Result<ParsedDataset, String> {
     let encoding = resolve_encoding(encoding_label)?;
     let mut parsed =
@@ -440,6 +516,7 @@ fn read_core_with(
     Ok(ParsedDataset {
         parsed,
         recovered: recover_duplicate_headings,
+        truncated: truncate_excess_fields,
     })
 }
 
@@ -630,6 +707,7 @@ mod tests {
         let ds = ParsedDataset {
             parsed: parse_bytes(SRC, encoding_rs::UTF_8).expect("parses"),
             recovered: false,
+            truncated: false,
         };
         assert_eq!(ds.meta_core("PROJ").unwrap().sql_types, ["VARCHAR", "TIME"]);
         let ipc = ds.arrow_ipc_core("PROJ", false, false).unwrap();
@@ -657,6 +735,7 @@ mod tests {
         let ds = ParsedDataset {
             parsed: parse_bytes(SRC, encoding_rs::UTF_8).expect("parses"),
             recovered: false,
+            truncated: false,
         };
 
         // First-row string cell of `col` in an IPC stream, or None (missing col / null).
@@ -1055,7 +1134,7 @@ mod tests {
 
     #[test]
     fn a_recovered_read_names_and_fills_the_columns_as_lat_read_does() {
-        let ds = read_core_with(THRICE, None, true).expect("reads");
+        let ds = read_core_with(THRICE, None, true, false).expect("reads");
         let headings = ds.meta_core("LOCA").expect("LOCA is present").headings;
         // The order of the keys in the binary's first object, as printed: a
         // parsed JSON object would not keep it.
@@ -1083,7 +1162,7 @@ mod tests {
 
     #[test]
     fn without_the_recovery_the_group_is_still_refused() {
-        let ds = read_core_with(THRICE, None, false).expect("the file still opens");
+        let ds = read_core_with(THRICE, None, false, false).expect("the file still opens");
         assert_eq!(
             ds.meta_core("LOCA").unwrap().headings,
             ["LOCA_ID", "LOCA_REM", "LOCA_REM", "LOCA_STAT", "LOCA_REM"]
@@ -1099,14 +1178,14 @@ mod tests {
         let taken = String::from_utf8(TWICE.to_vec())
             .unwrap()
             .replace("LOCA_FDEP", "LOCA_ID__2");
-        let ds = read_core_with(taken.as_bytes(), None, true).expect("the file still opens");
+        let ds = read_core_with(taken.as_bytes(), None, true, false).expect("the file still opens");
         // Nothing was renamed: the names are the file's.
         assert_eq!(
             ds.meta_core("LOCA").unwrap().headings,
             ["LOCA_ID", "LOCA_ID", "LOCA_ID__2"]
         );
         let refusal = "group 'LOCA' cannot be read as a table even with \
-             recover_duplicate_headings: the name it gives a repeated heading, \
+             recoverDuplicateHeadings: the name it gives a repeated heading, \
              'LOCA_ID__2', is already a heading of the group (AGS4 Rule 7). Applying \
              the risky fix from compute_fixes() renames the repeat; the other groups \
              in this file read as usual.";
@@ -1115,7 +1194,55 @@ mod tests {
         assert_eq!(err(ds.arrow_ipc_core("LOCA", false, false)), refusal);
         ds.rows_json_core("PROJ").expect("a sound group reads");
         // Without the recovery, the usual sentence.
-        let ds = read_core_with(taken.as_bytes(), None, false).unwrap();
+        let ds = read_core_with(taken.as_bytes(), None, false, false).unwrap();
         assert_eq!(err(ds.rows_json_core("LOCA")), REFUSAL);
+    }
+
+    // --- truncate_excess_fields (#1308) -----------------------------------
+
+    /// A group with a DATA row one field wider than its headings, beside a
+    /// sound one, and what `lat read <it> LOCA --truncate-excess-fields
+    /// --json` prints for it: held to the binary by `laterite-cli`'s
+    /// `the_truncated_read_is_the_one_the_libraries_are_held_to`.
+    const EXCESS: &[u8] =
+        include_bytes!("../../laterite-ags4-xcheck/cases/inputs/excess_fields.ags");
+    const EXCESS_TRUNCATED: &str =
+        include_str!("../../laterite-ags4-xcheck/cases/inputs/excess_fields.LOCA.truncated.json");
+
+    #[test]
+    fn a_row_wider_than_its_headings_refuses_its_group_and_names_the_option() {
+        let ds = read_core(EXCESS, None).expect("the file still opens");
+        // `lat read`'s sentence, naming this surface's spelling of the option.
+        let refusal = "row at line 11 in group \"LOCA\" has 3 field(s) but \"LOCA\" \
+             declares 2 heading(s) (AGS4 Rules 4/5) — the extra value(s) belong to no \
+             heading, so this row cannot be read faithfully; the usual cause is a value \
+             containing a comma that lost its quotes. Re-read with { truncateExcessFields: true } \
+             to discard them deliberately.";
+        assert_eq!(err(ds.rows_json_core("LOCA")), refusal);
+        #[cfg(feature = "arrow")]
+        assert_eq!(err(ds.arrow_ipc_core("LOCA", true, true)), refusal);
+        // The schema still describes it, and the other group reads.
+        assert_eq!(
+            ds.meta_core("LOCA").unwrap().headings,
+            ["LOCA_ID", "LOCA_REM"]
+        );
+        ds.rows_json_core("PROJ").expect("a sound group reads");
+    }
+
+    #[test]
+    fn a_truncated_read_is_the_one_lat_read_gives() {
+        let ds = read_core_with(EXCESS, None, false, true).expect("reads");
+        let headings = ds.meta_core("LOCA").expect("LOCA is present").headings;
+        let rows: Vec<Vec<serde_json::Value>> =
+            serde_json::from_str(&ds.rows_json_core("LOCA").expect("LOCA reads")).unwrap();
+        let objects: Vec<serde_json::Value> = rows
+            .into_iter()
+            .map(|row| serde_json::Value::Object(headings.iter().cloned().zip(row).collect()))
+            .collect();
+        let held: Vec<serde_json::Value> = serde_json::from_str(EXCESS_TRUNCATED).unwrap();
+        assert_eq!(objects, held);
+        #[cfg(feature = "arrow")]
+        ds.arrow_ipc_core("LOCA", true, true)
+            .expect("the Arrow door reads it too");
     }
 }
