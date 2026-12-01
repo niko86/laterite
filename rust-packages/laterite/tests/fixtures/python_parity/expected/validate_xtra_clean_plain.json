@@ -1,0 +1,92 @@
+{
+  "file": "<bytes>",
+  "findings": {
+    "AGS Format Rule 10c": [
+      {
+        "line": null,
+        "group": "XTRA",
+        "desc": "Could not check parent entries: group not defined in the standard dictionary or DICT group."
+      }
+    ],
+    "AGS Format Rule 18": [
+      {
+        "line": null,
+        "group": "DICT",
+        "desc": "DICT group not found, but the file uses non-standard headings (see Rule 9) that must be defined in a DICT group."
+      }
+    ],
+    "AGS Format Rule 7": [
+      {
+        "line": 50,
+        "group": "XTRA",
+        "desc": "Heading order cannot be checked: one or more headings are not in the standard dictionary or DICT group (see Rule 9)."
+      }
+    ],
+    "AGS Format Rule 9": [
+      {
+        "line": 50,
+        "group": "XTRA",
+        "desc": "Heading \"LOCA_ID\" is not in the standard dictionary or the file's DICT group.",
+        "target": "heading",
+        "field_index": 0,
+        "heading": "LOCA_ID"
+      },
+      {
+        "line": 50,
+        "group": "XTRA",
+        "desc": "Heading \"SAMP_TOP\" is not in the standard dictionary or the file's DICT group.",
+        "target": "heading",
+        "field_index": 1,
+        "heading": "SAMP_TOP"
+      },
+      {
+        "line": 50,
+        "group": "XTRA",
+        "desc": "Heading \"SAMP_REF\" is not in the standard dictionary or the file's DICT group.",
+        "target": "heading",
+        "field_index": 2,
+        "heading": "SAMP_REF"
+      },
+      {
+        "line": 50,
+        "group": "XTRA",
+        "desc": "Heading \"SAMP_TYPE\" is not in the standard dictionary or the file's DICT group.",
+        "target": "heading",
+        "field_index": 3,
+        "heading": "SAMP_TYPE"
+      },
+      {
+        "line": 50,
+        "group": "XTRA",
+        "desc": "Heading \"SAMP_ID\" is not in the standard dictionary or the file's DICT group.",
+        "target": "heading",
+        "field_index": 4,
+        "heading": "SAMP_ID"
+      },
+      {
+        "line": 50,
+        "group": "XTRA",
+        "desc": "Heading \"XTRA_NO\" is not in the standard dictionary or the file's DICT group.",
+        "target": "heading",
+        "field_index": 5,
+        "heading": "XTRA_NO"
+      },
+      {
+        "line": 50,
+        "group": "XTRA",
+        "desc": "Heading \"XTRA_VAL\" is not in the standard dictionary or the file's DICT group.",
+        "target": "heading",
+        "field_index": 6,
+        "heading": "XTRA_VAL"
+      },
+      {
+        "line": 50,
+        "group": "XTRA",
+        "desc": "Heading \"XTRA_REM\" is not in the standard dictionary or the file's DICT group.",
+        "target": "heading",
+        "field_index": 7,
+        "heading": "XTRA_REM"
+      }
+    ]
+  }
+}

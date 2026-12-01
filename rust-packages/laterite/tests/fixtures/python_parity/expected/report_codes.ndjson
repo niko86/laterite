@@ -1,0 +1,4 @@
+{"rule":"AGS Format Rule 16","line":null,"group":"LOCA","desc":"Abbreviation \"CP\" under LOCA_TYPE is not defined in the ABBR group."}
+{"rule":"FYI (Related to Rule 16)","line":35,"group":"ABBR","desc":"SAMP_TYPE: abbreviation \"b\" is declared in the ABBR group but is not a recognised standard abbreviation for SAMP_TYPE; did you mean \"B\"?","severity":"fyi"}
+{"rule":"FYI (Related to Rule 16)","line":36,"group":"ABBR","desc":"SAMP_TYPE: abbreviation \"UNDIST\" is declared in the ABBR group but is not a recognised standard abbreviation for SAMP_TYPE.","severity":"fyi"}
+{"rule":"FYI (Related to Rule 16)","line":34,"group":"ABBR","desc":"SAMP_TYPE: codes \"B\" and \"b\" differ only by letter case; some importers treat them as the same code.","severity":"fyi"}

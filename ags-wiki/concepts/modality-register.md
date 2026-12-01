@@ -27,7 +27,7 @@ This register is the **I/O-form** axis of cross-surface parity — does a capabi
 
 - **🔴 P1** (0): —
 - **🟠 P2** (4): read/cli (in.stdin); validate/cli (in.stdin); build/browser (in.text); emit/browser (out.bytes)
-- **🟡 P3** (5): read/rust (in.file-like); validate/rust (in.file-like); transport-pack/browser (in.bytes); read_typed/node (out.handle); read-output-view/python (out.table)
+- **🟡 P3** (4): validate/rust (in.file-like); transport-pack/browser (in.bytes); read_typed/node (out.handle); read-output-view/python (out.table)
 - **⚪ by-design** (17): intentional absences, rationale in each cell below.
 
 ## Excluded axes
@@ -49,7 +49,7 @@ This register is the **I/O-form** axis of cross-surface parity — does a capabi
 |---|---|---|---|---|---|---|
 | python (free) | ✓ | ✓ | ✓ | ✓ |   | ✓ |
 | node (free) | ✓ | ✓ | ✓ | — |   | ✓ |
-| rust (chained) | ✓ | ✓ | ✓ | — |   | ✓ |
+| rust (chained) | ✓ | ✓ | ✓ | ✓ |   | ✓ |
 | cli (free) | ✓ |   |   |   | — |   |
 | browser (free) | — |   | ✓ |   |   | — |
 | duckdb (free) | ✓ | ✓ |   |   |   | ✓ |
@@ -67,7 +67,6 @@ This register is the **I/O-form** axis of cross-surface parity — does a capabi
 
 _Findings:_
 - ⚪ by-design · **node** in.file-like — Node has no io.BytesIO-style universal file-like; a caller reads the stream to a Buffer and passes bytes.
-- 🟡 P3 · **rust** in.file-like — Above the facade floor — node does not offer it either — so the floor does not owe it. Recorded anyway because node's by-design reason ('no universal Node file-like') cannot be borrowed here: Rust has one, `impl std::io::Read`. Cheap to add; the floor is a minimum, not a cap on what gets built.
 - 🟠 P2 · **cli** in.stdin `cli-stdin` — no '-'/stdin door — a piped .ags must be spooled to a temp file first. The shell surface's bytes form IS stdin.
 - ⚪ by-design · **browser** in.path — no filesystem in the browser — a File/upload is read to a Uint8Array, so bytes is the only sensible input door.
 

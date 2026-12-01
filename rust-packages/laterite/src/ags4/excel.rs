@@ -54,6 +54,7 @@ pub struct ToExcel {
     encoding: Option<String>,
     recover_duplicate_headings: bool,
     truncate_excess_fields: bool,
+    groups: Option<Vec<String>>,
 }
 
 fn pending_to_excel(input: ExcelInput) -> ToExcel {
@@ -62,6 +63,7 @@ fn pending_to_excel(input: ExcelInput) -> ToExcel {
         encoding: None,
         recover_duplicate_headings: false,
         truncate_excess_fields: false,
+        groups: None,
     }
 }
 
@@ -107,6 +109,23 @@ impl ToExcel {
         self
     }
 
+    /// Write only these groups, one worksheet each, in this order — a subset
+    /// or a reordering of the file's groups. Unset, every group is written in
+    /// source order.
+    ///
+    /// A named group the file does not have is skipped and named in
+    /// [`Workbook::warnings`]. A group that repeats a heading is refused only
+    /// when it is named here; left out, it does not stop the others.
+    #[must_use]
+    pub fn groups<I, S>(mut self, codes: I) -> ToExcel
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.groups = Some(codes.into_iter().map(Into::into).collect());
+        self
+    }
+
     /// Do it, leaving the workbook in memory.
     pub fn run(self) -> Result<Workbook, Error> {
         let raw = self.input.load()?;
@@ -124,9 +143,9 @@ impl ToExcel {
         };
         let opts =
             super::read_options(self.recover_duplicate_headings, self.truncate_excess_fields);
-        // `None` sheet order: the workbook keeps the AGS4 source order, which
-        // is what every sibling surface's default does.
-        let (xlsx, stats) = ags4_bytes_to_xlsx_with(&bytes, None, opts).map_err(|e| {
+        // `None` sheet order keeps the AGS4 source order, which is what every
+        // sibling surface's default does.
+        let (xlsx, stats) = ags4_bytes_to_xlsx_with(&bytes, self.groups, opts).map_err(|e| {
             Error::with_source(
                 ErrorKind::NotAgs4,
                 format!("cannot convert {} to XLSX", self.input.describe()),
@@ -372,6 +391,7 @@ impl std::fmt::Debug for ToExcel {
                 &self.recover_duplicate_headings,
             )
             .field("truncate_excess_fields", &self.truncate_excess_fields)
+            .field("groups", &self.groups)
             .finish()
     }
 }

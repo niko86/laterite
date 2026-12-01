@@ -1,0 +1,247 @@
+{
+  "abbreviations_4_1_1": {
+    "count": 3137,
+    "first": {
+      "code": "DRY",
+      "description": "Dry test",
+      "heading": "ARTW_TYPE"
+    },
+    "samp_type_b": {
+      "code": "B",
+      "description": "Bulk disturbed sample",
+      "heading": "SAMP_TYPE"
+    }
+  },
+  "ancestor_chain": {
+    "GRAG": [
+      "GRAG",
+      "SAMP",
+      "LOCA",
+      "PROJ"
+    ],
+    "LOCA": [
+      "LOCA",
+      "PROJ"
+    ],
+    "PROJ": [
+      "PROJ"
+    ]
+  },
+  "ancestor_chain_unknown": "ValueError",
+  "certify_dict": {
+    "custom_dict": {
+      "hash": "9df892ad7fcd36c4a40014cf2096f854e294a0e023844c10a92f96d1d283cc94",
+      "name": "xtra.dict.json"
+    },
+    "edition": {
+      "mode": "auto",
+      "resolution": "structural",
+      "resolved": "4.2"
+    }
+  },
+  "dictionary_4_1_1": {
+    "edition": "4.1.1",
+    "first": "AAVT",
+    "groups": 148,
+    "samp": {
+      "code": "SAMP",
+      "contents": "Sample Information",
+      "headings": [
+        [
+          "LOCA_ID",
+          "KEY",
+          "ID",
+          null
+        ],
+        [
+          "SAMP_TOP",
+          "KEY",
+          "2DP",
+          "m"
+        ],
+        [
+          "SAMP_REF",
+          "KEY",
+          "X",
+          null
+        ],
+        [
+          "SAMP_TYPE",
+          "KEY",
+          "PA",
+          null
+        ],
+        [
+          "SAMP_ID",
+          "KEY",
+          "ID",
+          null
+        ]
+      ],
+      "parent": "LOCA"
+    }
+  },
+  "dictionary_default_edition": "4.1.1",
+  "excel_groups": {
+    "rows_written": 4,
+    "sheets_written": 2,
+    "warnings": [
+      "skip NOPE: not in parsed AGS4 input"
+    ]
+  },
+  "fix_dict": {
+    "dict_residual": [
+      "AGS Format Rule 10a",
+      "AGS Format Rule 10b",
+      "AGS Format Rule 15",
+      "AGS Format Rule 16",
+      "AGS Format Rule 17"
+    ],
+    "dict_residual_count": 9,
+    "edition": "4.2",
+    "plain_residual": [
+      "AGS Format Rule 10a",
+      "AGS Format Rule 10b",
+      "AGS Format Rule 10c",
+      "AGS Format Rule 15",
+      "AGS Format Rule 16",
+      "AGS Format Rule 17",
+      "AGS Format Rule 18",
+      "AGS Format Rule 7",
+      "AGS Format Rule 9"
+    ]
+  },
+  "fix_recode_absent_code": [
+    "BadDictError",
+    5
+  ],
+  "fix_recode_without_16": [
+    "ValueError",
+    null
+  ],
+  "fix_unit_without_8": [
+    "ValueError",
+    null
+  ],
+  "fix_unit_without_risky": [
+    "ValueError",
+    null
+  ],
+  "merge_recode_absent": [
+    "BadDictError",
+    5
+  ],
+  "read_reader": {
+    "ABBR": 3,
+    "LOCA": 1,
+    "PROJ": 1,
+    "SAMP": 3,
+    "TRAN": 1,
+    "TYPE": 5,
+    "UNIT": 2
+  },
+  "report_codes": {
+    "by_rule": {
+      "AGS Format Rule 16": 1,
+      "FYI (Related to Rule 16)": 3
+    },
+    "edition": "4.1.1",
+    "resolution": "exact"
+  },
+  "rules": {
+    "fixable": [
+      "1",
+      "2a",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "10a",
+      "11a",
+      "11b",
+      "16"
+    ],
+    "labels": [
+      "1",
+      "2",
+      "2a",
+      "2b",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "9",
+      "10a",
+      "10b",
+      "10c",
+      "11a",
+      "11b",
+      "11c",
+      "13",
+      "14",
+      "15",
+      "16",
+      "17",
+      "18",
+      "19",
+      "19a",
+      "19b",
+      "20"
+    ],
+    "rule_1": {
+      "fixable": true,
+      "observations": [
+        "O-1",
+        "O-32"
+      ],
+      "rule": "1",
+      "severity": "mixed",
+      "title": "Character Set"
+    }
+  },
+  "validate_delivery": {
+    "dict": [
+      "4.2",
+      "structural",
+      false
+    ],
+    "plain": [
+      "4.2",
+      "exact",
+      false
+    ]
+  },
+  "validate_replace": [
+    "BadDictError",
+    5
+  ],
+  "validate_xtra_clean": {
+    "dict": [
+      "4.2",
+      "structural",
+      true
+    ],
+    "plain": [
+      "4.2",
+      "exact",
+      false
+    ]
+  },
+  "warnings_as_errors": {
+    "False": [
+      true,
+      1,
+      "4.1.1",
+      "fallback"
+    ],
+    "True": [
+      false,
+      1,
+      "4.1.1",
+      "fallback"
+    ]
+  }
+}

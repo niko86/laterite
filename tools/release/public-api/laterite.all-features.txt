@@ -56,6 +56,69 @@ impl core::marker::Unpin for laterite::ags4::Change
 impl core::marker::UnsafeUnpin for laterite::ags4::Change
 impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::Change
 impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::Change
+#[non_exhaustive] pub enum laterite::ags4::CodeCase
+pub laterite::ags4::CodeCase::Keep
+pub laterite::ags4::CodeCase::Standard
+impl core::clone::Clone for laterite::ags4::CodeCase
+pub fn laterite::ags4::CodeCase::clone(&self) -> Self
+impl core::cmp::Eq for laterite::ags4::CodeCase
+impl core::cmp::PartialEq for laterite::ags4::CodeCase
+pub fn laterite::ags4::CodeCase::eq(&self, &Self) -> bool
+impl core::default::Default for laterite::ags4::CodeCase
+pub fn laterite::ags4::CodeCase::default() -> Self
+impl core::fmt::Debug for laterite::ags4::CodeCase
+pub fn laterite::ags4::CodeCase::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for laterite::ags4::CodeCase
+impl core::marker::StructuralPartialEq for laterite::ags4::CodeCase
+impl core::marker::Freeze for laterite::ags4::CodeCase
+impl core::marker::Send for laterite::ags4::CodeCase
+impl core::marker::Sync for laterite::ags4::CodeCase
+impl core::marker::Unpin for laterite::ags4::CodeCase
+impl core::marker::UnsafeUnpin for laterite::ags4::CodeCase
+impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::CodeCase
+impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::CodeCase
+#[non_exhaustive] pub enum laterite::ags4::DateMismatch
+pub laterite::ags4::DateMismatch::Unit
+pub laterite::ags4::DateMismatch::Values
+impl core::clone::Clone for laterite::ags4::DateMismatch
+pub fn laterite::ags4::DateMismatch::clone(&self) -> Self
+impl core::cmp::Eq for laterite::ags4::DateMismatch
+impl core::cmp::PartialEq for laterite::ags4::DateMismatch
+pub fn laterite::ags4::DateMismatch::eq(&self, &Self) -> bool
+impl core::default::Default for laterite::ags4::DateMismatch
+pub fn laterite::ags4::DateMismatch::default() -> Self
+impl core::fmt::Debug for laterite::ags4::DateMismatch
+pub fn laterite::ags4::DateMismatch::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for laterite::ags4::DateMismatch
+impl core::marker::StructuralPartialEq for laterite::ags4::DateMismatch
+impl core::marker::Freeze for laterite::ags4::DateMismatch
+impl core::marker::Send for laterite::ags4::DateMismatch
+impl core::marker::Sync for laterite::ags4::DateMismatch
+impl core::marker::Unpin for laterite::ags4::DateMismatch
+impl core::marker::UnsafeUnpin for laterite::ags4::DateMismatch
+impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::DateMismatch
+impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::DateMismatch
+#[non_exhaustive] pub enum laterite::ags4::DictRows
+pub laterite::ags4::DictRows::Keep
+pub laterite::ags4::DictRows::Prune
+impl core::clone::Clone for laterite::ags4::DictRows
+pub fn laterite::ags4::DictRows::clone(&self) -> Self
+impl core::cmp::Eq for laterite::ags4::DictRows
+impl core::cmp::PartialEq for laterite::ags4::DictRows
+pub fn laterite::ags4::DictRows::eq(&self, &Self) -> bool
+impl core::default::Default for laterite::ags4::DictRows
+pub fn laterite::ags4::DictRows::default() -> Self
+impl core::fmt::Debug for laterite::ags4::DictRows
+pub fn laterite::ags4::DictRows::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for laterite::ags4::DictRows
+impl core::marker::StructuralPartialEq for laterite::ags4::DictRows
+impl core::marker::Freeze for laterite::ags4::DictRows
+impl core::marker::Send for laterite::ags4::DictRows
+impl core::marker::Sync for laterite::ags4::DictRows
+impl core::marker::Unpin for laterite::ags4::DictRows
+impl core::marker::UnsafeUnpin for laterite::ags4::DictRows
+impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::DictRows
+impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::DictRows
 #[non_exhaustive] pub enum laterite::ags4::MissingTran
 pub laterite::ags4::MissingTran::Reconcile
 pub laterite::ags4::MissingTran::Refuse
@@ -77,6 +140,54 @@ impl core::marker::Unpin for laterite::ags4::MissingTran
 impl core::marker::UnsafeUnpin for laterite::ags4::MissingTran
 impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::MissingTran
 impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::MissingTran
+#[non_exhaustive] pub enum laterite::ags4::Resolution
+pub laterite::ags4::Resolution::Exact
+pub laterite::ags4::Resolution::Fallback
+pub laterite::ags4::Resolution::Forced
+pub laterite::ags4::Resolution::Guessed
+pub laterite::ags4::Resolution::Replacement
+pub laterite::ags4::Resolution::Structural
+impl laterite::ags4::Resolution
+pub fn laterite::ags4::Resolution::as_str(self) -> &'static str
+impl core::clone::Clone for laterite::ags4::Resolution
+pub fn laterite::ags4::Resolution::clone(&self) -> Self
+impl core::cmp::Eq for laterite::ags4::Resolution
+impl core::cmp::PartialEq for laterite::ags4::Resolution
+pub fn laterite::ags4::Resolution::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite::ags4::Resolution
+pub fn laterite::ags4::Resolution::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for laterite::ags4::Resolution
+pub fn laterite::ags4::Resolution::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for laterite::ags4::Resolution
+impl core::marker::StructuralPartialEq for laterite::ags4::Resolution
+impl core::marker::Freeze for laterite::ags4::Resolution
+impl core::marker::Send for laterite::ags4::Resolution
+impl core::marker::Sync for laterite::ags4::Resolution
+impl core::marker::Unpin for laterite::ags4::Resolution
+impl core::marker::UnsafeUnpin for laterite::ags4::Resolution
+impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::Resolution
+impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::Resolution
+#[non_exhaustive] pub enum laterite::ags4::RowOrder
+pub laterite::ags4::RowOrder::Input
+pub laterite::ags4::RowOrder::Key
+impl core::clone::Clone for laterite::ags4::RowOrder
+pub fn laterite::ags4::RowOrder::clone(&self) -> Self
+impl core::cmp::Eq for laterite::ags4::RowOrder
+impl core::cmp::PartialEq for laterite::ags4::RowOrder
+pub fn laterite::ags4::RowOrder::eq(&self, &Self) -> bool
+impl core::default::Default for laterite::ags4::RowOrder
+pub fn laterite::ags4::RowOrder::default() -> Self
+impl core::fmt::Debug for laterite::ags4::RowOrder
+pub fn laterite::ags4::RowOrder::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for laterite::ags4::RowOrder
+impl core::marker::StructuralPartialEq for laterite::ags4::RowOrder
+impl core::marker::Freeze for laterite::ags4::RowOrder
+impl core::marker::Send for laterite::ags4::RowOrder
+impl core::marker::Sync for laterite::ags4::RowOrder
+impl core::marker::Unpin for laterite::ags4::RowOrder
+impl core::marker::UnsafeUnpin for laterite::ags4::RowOrder
+impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::RowOrder
+impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::RowOrder
 #[non_exhaustive] pub enum laterite::ags4::Severity
 pub laterite::ags4::Severity::Error
 pub laterite::ags4::Severity::Fyi
@@ -151,10 +262,32 @@ impl core::marker::Unpin for laterite::ags4::WriteMode
 impl core::marker::UnsafeUnpin for laterite::ags4::WriteMode
 impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::WriteMode
 impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::WriteMode
+pub struct laterite::ags4::Abbreviation
+impl laterite::ags4::Abbreviation
+pub fn laterite::ags4::Abbreviation::code(&self) -> &str
+pub fn laterite::ags4::Abbreviation::description(&self) -> &str
+pub fn laterite::ags4::Abbreviation::heading(&self) -> &str
+impl core::clone::Clone for laterite::ags4::Abbreviation
+pub fn laterite::ags4::Abbreviation::clone(&self) -> Self
+impl core::cmp::Eq for laterite::ags4::Abbreviation
+impl core::cmp::PartialEq for laterite::ags4::Abbreviation
+pub fn laterite::ags4::Abbreviation::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite::ags4::Abbreviation
+pub fn laterite::ags4::Abbreviation::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite::ags4::Abbreviation
+impl core::marker::Freeze for laterite::ags4::Abbreviation
+impl core::marker::Send for laterite::ags4::Abbreviation
+impl core::marker::Sync for laterite::ags4::Abbreviation
+impl core::marker::Unpin for laterite::ags4::Abbreviation
+impl core::marker::UnsafeUnpin for laterite::ags4::Abbreviation
+impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::Abbreviation
+impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::Abbreviation
 pub struct laterite::ags4::Build
 impl laterite::ags4::Build
+pub fn laterite::ags4::Build::dict_rows(self, laterite::ags4::DictRows) -> laterite::ags4::Build
 pub fn laterite::ags4::Build::edition(self, impl core::convert::Into<alloc::string::String>) -> laterite::ags4::Build
 pub fn laterite::ags4::Build::mode(self, laterite::ags4::WriteMode) -> laterite::ags4::Build
+pub fn laterite::ags4::Build::row_order(self, laterite::ags4::RowOrder) -> laterite::ags4::Build
 pub fn laterite::ags4::Build::run(self) -> core::result::Result<laterite::ags4::Written, laterite::Error>
 pub fn laterite::ags4::Build::synthesise_metadata(self, bool) -> laterite::ags4::Build
 pub fn laterite::ags4::Build::to_path(self, impl core::convert::AsRef<std::path::Path>) -> core::result::Result<laterite::ags4::BuildSaved, laterite::Error>
@@ -215,6 +348,9 @@ impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::CellChange
 impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::CellChange
 pub struct laterite::ags4::Certify<'a>
 impl laterite::ags4::Certify<'_>
+pub fn laterite::ags4::Certify<'_>::dictionary(self, impl core::convert::AsRef<std::path::Path>) -> Self
+pub fn laterite::ags4::Certify<'_>::dictionary_bytes(self, impl core::convert::Into<alloc::vec::Vec<u8>>) -> Self
+pub fn laterite::ags4::Certify<'_>::dictionary_replace(self, bool) -> Self
 pub fn laterite::ags4::Certify<'_>::edition(self, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn laterite::ags4::Certify<'_>::to_bytes(self) -> core::result::Result<alloc::vec::Vec<u8>, laterite::Error>
 pub fn laterite::ags4::Certify<'_>::to_path(self, impl core::convert::AsRef<std::path::Path>) -> core::result::Result<(), laterite::Error>
@@ -266,6 +402,69 @@ impl core::marker::Unpin for laterite::ags4::Delta
 impl core::marker::UnsafeUnpin for laterite::ags4::Delta
 impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::Delta
 impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::Delta
+pub struct laterite::ags4::Dictionary
+impl laterite::ags4::Dictionary
+pub fn laterite::ags4::Dictionary::edition(&self) -> &str
+pub fn laterite::ags4::Dictionary::group(&self, &str) -> core::option::Option<&laterite::ags4::DictionaryGroup>
+pub fn laterite::ags4::Dictionary::groups(&self) -> &[laterite::ags4::DictionaryGroup]
+impl core::clone::Clone for laterite::ags4::Dictionary
+pub fn laterite::ags4::Dictionary::clone(&self) -> Self
+impl core::cmp::Eq for laterite::ags4::Dictionary
+impl core::cmp::PartialEq for laterite::ags4::Dictionary
+pub fn laterite::ags4::Dictionary::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite::ags4::Dictionary
+pub fn laterite::ags4::Dictionary::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite::ags4::Dictionary
+impl core::marker::Freeze for laterite::ags4::Dictionary
+impl core::marker::Send for laterite::ags4::Dictionary
+impl core::marker::Sync for laterite::ags4::Dictionary
+impl core::marker::Unpin for laterite::ags4::Dictionary
+impl core::marker::UnsafeUnpin for laterite::ags4::Dictionary
+impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::Dictionary
+impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::Dictionary
+pub struct laterite::ags4::DictionaryGroup
+impl laterite::ags4::DictionaryGroup
+pub fn laterite::ags4::DictionaryGroup::code(&self) -> &str
+pub fn laterite::ags4::DictionaryGroup::contents(&self) -> &str
+pub fn laterite::ags4::DictionaryGroup::headings(&self) -> &[laterite::ags4::DictionaryHeading]
+pub fn laterite::ags4::DictionaryGroup::parent(&self) -> core::option::Option<&str>
+impl core::clone::Clone for laterite::ags4::DictionaryGroup
+pub fn laterite::ags4::DictionaryGroup::clone(&self) -> Self
+impl core::cmp::Eq for laterite::ags4::DictionaryGroup
+impl core::cmp::PartialEq for laterite::ags4::DictionaryGroup
+pub fn laterite::ags4::DictionaryGroup::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite::ags4::DictionaryGroup
+pub fn laterite::ags4::DictionaryGroup::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite::ags4::DictionaryGroup
+impl core::marker::Freeze for laterite::ags4::DictionaryGroup
+impl core::marker::Send for laterite::ags4::DictionaryGroup
+impl core::marker::Sync for laterite::ags4::DictionaryGroup
+impl core::marker::Unpin for laterite::ags4::DictionaryGroup
+impl core::marker::UnsafeUnpin for laterite::ags4::DictionaryGroup
+impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::DictionaryGroup
+impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::DictionaryGroup
+pub struct laterite::ags4::DictionaryHeading
+impl laterite::ags4::DictionaryHeading
+pub fn laterite::ags4::DictionaryHeading::ags_type(&self) -> &str
+pub fn laterite::ags4::DictionaryHeading::description(&self) -> &str
+pub fn laterite::ags4::DictionaryHeading::name(&self) -> &str
+pub fn laterite::ags4::DictionaryHeading::status(&self) -> &str
+pub fn laterite::ags4::DictionaryHeading::unit(&self) -> core::option::Option<&str>
+impl core::clone::Clone for laterite::ags4::DictionaryHeading
+pub fn laterite::ags4::DictionaryHeading::clone(&self) -> Self
+impl core::cmp::Eq for laterite::ags4::DictionaryHeading
+impl core::cmp::PartialEq for laterite::ags4::DictionaryHeading
+pub fn laterite::ags4::DictionaryHeading::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite::ags4::DictionaryHeading
+pub fn laterite::ags4::DictionaryHeading::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite::ags4::DictionaryHeading
+impl core::marker::Freeze for laterite::ags4::DictionaryHeading
+impl core::marker::Send for laterite::ags4::DictionaryHeading
+impl core::marker::Sync for laterite::ags4::DictionaryHeading
+impl core::marker::Unpin for laterite::ags4::DictionaryHeading
+impl core::marker::UnsafeUnpin for laterite::ags4::DictionaryHeading
+impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::DictionaryHeading
+impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::DictionaryHeading
 pub struct laterite::ags4::Diff<'a>
 impl<'a> laterite::ags4::Diff<'a>
 pub fn laterite::ags4::Diff<'a>::dictionary(self, impl core::convert::AsRef<std::path::Path>) -> laterite::ags4::Diff<'a>
@@ -325,10 +524,16 @@ impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::Finding
 impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::Finding
 pub struct laterite::ags4::Fix
 impl laterite::ags4::Fix
+pub fn laterite::ags4::Fix::dictionary(self, impl core::convert::AsRef<std::path::Path>) -> laterite::ags4::Fix
+pub fn laterite::ags4::Fix::dictionary_bytes(self, impl core::convert::Into<alloc::vec::Vec<u8>>) -> laterite::ags4::Fix
+pub fn laterite::ags4::Fix::dictionary_replace(self, bool) -> laterite::ags4::Fix
 pub fn laterite::ags4::Fix::edition(self, impl core::convert::Into<alloc::string::String>) -> laterite::ags4::Fix
 pub fn laterite::ags4::Fix::encoding(self, impl core::convert::Into<alloc::string::String>) -> laterite::ags4::Fix
 pub fn laterite::ags4::Fix::exclude<I, S>(self, I) -> laterite::ags4::Fix where I: core::iter::traits::collect::IntoIterator<Item = S>, S: core::convert::Into<alloc::string::String>
+pub fn laterite::ags4::Fix::on_code_case(self, laterite::ags4::CodeCase) -> laterite::ags4::Fix
+pub fn laterite::ags4::Fix::on_date_mismatch(self, laterite::ags4::DateMismatch) -> laterite::ags4::Fix
 pub fn laterite::ags4::Fix::only<I, S>(self, I) -> laterite::ags4::Fix where I: core::iter::traits::collect::IntoIterator<Item = S>, S: core::convert::Into<alloc::string::String>
+pub fn laterite::ags4::Fix::recode(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> laterite::ags4::Fix
 pub fn laterite::ags4::Fix::risky(self, bool) -> laterite::ags4::Fix
 pub fn laterite::ags4::Fix::run(self) -> core::result::Result<laterite::ags4::Fixed, laterite::Error>
 pub fn laterite::ags4::Fix::to_path(self, impl core::convert::AsRef<std::path::Path>) -> core::result::Result<laterite::ags4::Fixed, laterite::Error>
@@ -442,14 +647,18 @@ impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::GroupData
 impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::GroupData
 pub struct laterite::ags4::Merge<'a>
 impl<'a> laterite::ags4::Merge<'a>
+pub fn laterite::ags4::Merge<'a>::dict_rows(self, laterite::ags4::DictRows) -> laterite::ags4::Merge<'a>
 pub fn laterite::ags4::Merge<'a>::dictionary(self, impl core::convert::AsRef<std::path::Path>) -> laterite::ags4::Merge<'a>
 pub fn laterite::ags4::Merge<'a>::dictionary_bytes(self, impl core::convert::Into<alloc::vec::Vec<u8>>) -> laterite::ags4::Merge<'a>
 pub fn laterite::ags4::Merge<'a>::dictionary_replace(self, bool) -> laterite::ags4::Merge<'a>
 pub fn laterite::ags4::Merge<'a>::edition(self, impl core::convert::Into<alloc::string::String>) -> laterite::ags4::Merge<'a>
 pub fn laterite::ags4::Merge<'a>::encoding(self, impl core::convert::Into<alloc::string::String>) -> laterite::ags4::Merge<'a>
 pub fn laterite::ags4::Merge<'a>::mode(self, laterite::ags4::WriteMode) -> laterite::ags4::Merge<'a>
+pub fn laterite::ags4::Merge<'a>::on_code_case(self, laterite::ags4::CodeCase) -> laterite::ags4::Merge<'a>
 pub fn laterite::ags4::Merge<'a>::on_missing_tran(self, laterite::ags4::MissingTran) -> laterite::ags4::Merge<'a>
 pub fn laterite::ags4::Merge<'a>::on_type_clash(self, laterite::ags4::TypeClash) -> laterite::ags4::Merge<'a>
+pub fn laterite::ags4::Merge<'a>::recode(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> laterite::ags4::Merge<'a>
+pub fn laterite::ags4::Merge<'a>::row_order(self, laterite::ags4::RowOrder) -> laterite::ags4::Merge<'a>
 pub fn laterite::ags4::Merge<'a>::run(self) -> core::result::Result<laterite::ags4::Merged, laterite::Error>
 pub fn laterite::ags4::Merge<'a>::transmission(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> laterite::ags4::Merge<'a>
 impl core::fmt::Debug for laterite::ags4::Merge<'_>
@@ -532,12 +741,17 @@ impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::Repair
 impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::Repair
 pub struct laterite::ags4::Report
 impl laterite::ags4::Report
+pub fn laterite::ags4::Report::by_rule(&self) -> alloc::collections::btree::map::BTreeMap<&str, &[laterite::ags4::Finding]>
 pub fn laterite::ags4::Report::certified(&self) -> bool
 pub fn laterite::ags4::Report::count(&self, laterite::ags4::Severity) -> usize
+pub fn laterite::ags4::Report::edition(&self) -> &str
 pub fn laterite::ags4::Report::findings(&self) -> &[laterite::ags4::Finding]
 pub fn laterite::ags4::Report::is_empty(&self) -> bool
 pub fn laterite::ags4::Report::is_valid(&self) -> bool
+pub fn laterite::ags4::Report::resolution(&self) -> laterite::ags4::Resolution
 pub fn laterite::ags4::Report::revalidate_reason(&self) -> core::option::Option<&str>
+pub fn laterite::ags4::Report::to_json(&self) -> alloc::string::String
+pub fn laterite::ags4::Report::to_ndjson(&self) -> alloc::string::String
 pub fn laterite::ags4::Report::truncated(&self) -> &[laterite::ags4::Truncation]
 impl core::fmt::Debug for laterite::ags4::Report
 pub fn laterite::ags4::Report::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -615,9 +829,52 @@ impl<'a> core::marker::Unpin for laterite::ags4::Rows<'a>
 impl<'a> core::marker::UnsafeUnpin for laterite::ags4::Rows<'a>
 impl<'a> core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::Rows<'a>
 impl<'a> core::panic::unwind_safe::UnwindSafe for laterite::ags4::Rows<'a>
+pub struct laterite::ags4::Rule
+impl laterite::ags4::Rule
+pub fn laterite::ags4::Rule::checks(&self) -> &str
+pub fn laterite::ags4::Rule::is_fixable(&self) -> bool
+pub fn laterite::ags4::Rule::observations(&self) -> &[laterite::ags4::RuleObservation]
+pub fn laterite::ags4::Rule::rule(&self) -> &str
+pub fn laterite::ags4::Rule::severity(&self) -> &str
+pub fn laterite::ags4::Rule::title(&self) -> &str
+impl core::clone::Clone for laterite::ags4::Rule
+pub fn laterite::ags4::Rule::clone(&self) -> Self
+impl core::cmp::Eq for laterite::ags4::Rule
+impl core::cmp::PartialEq for laterite::ags4::Rule
+pub fn laterite::ags4::Rule::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite::ags4::Rule
+pub fn laterite::ags4::Rule::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite::ags4::Rule
+impl core::marker::Freeze for laterite::ags4::Rule
+impl core::marker::Send for laterite::ags4::Rule
+impl core::marker::Sync for laterite::ags4::Rule
+impl core::marker::Unpin for laterite::ags4::Rule
+impl core::marker::UnsafeUnpin for laterite::ags4::Rule
+impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::Rule
+impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::Rule
+pub struct laterite::ags4::RuleObservation
+impl laterite::ags4::RuleObservation
+pub fn laterite::ags4::RuleObservation::id(&self) -> &str
+pub fn laterite::ags4::RuleObservation::note(&self) -> &str
+impl core::clone::Clone for laterite::ags4::RuleObservation
+pub fn laterite::ags4::RuleObservation::clone(&self) -> Self
+impl core::cmp::Eq for laterite::ags4::RuleObservation
+impl core::cmp::PartialEq for laterite::ags4::RuleObservation
+pub fn laterite::ags4::RuleObservation::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite::ags4::RuleObservation
+pub fn laterite::ags4::RuleObservation::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite::ags4::RuleObservation
+impl core::marker::Freeze for laterite::ags4::RuleObservation
+impl core::marker::Send for laterite::ags4::RuleObservation
+impl core::marker::Sync for laterite::ags4::RuleObservation
+impl core::marker::Unpin for laterite::ags4::RuleObservation
+impl core::marker::UnsafeUnpin for laterite::ags4::RuleObservation
+impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::RuleObservation
+impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::RuleObservation
 pub struct laterite::ags4::ToExcel
 impl laterite::ags4::ToExcel
 pub fn laterite::ags4::ToExcel::encoding(self, impl core::convert::Into<alloc::string::String>) -> laterite::ags4::ToExcel
+pub fn laterite::ags4::ToExcel::groups<I, S>(self, I) -> laterite::ags4::ToExcel where I: core::iter::traits::collect::IntoIterator<Item = S>, S: core::convert::Into<alloc::string::String>
 pub fn laterite::ags4::ToExcel::recover_duplicate_headings(self, bool) -> laterite::ags4::ToExcel
 pub fn laterite::ags4::ToExcel::run(self) -> core::result::Result<laterite::ags4::Workbook, laterite::Error>
 pub fn laterite::ags4::ToExcel::to_path(self, impl core::convert::AsRef<std::path::Path>) -> core::result::Result<laterite::ags4::Workbook, laterite::Error>
@@ -654,6 +911,9 @@ impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::Truncation
 pub struct laterite::ags4::Validate
 impl laterite::ags4::Validate
 pub fn laterite::ags4::Validate::check_files(self, bool) -> laterite::ags4::Validate
+pub fn laterite::ags4::Validate::dictionary(self, impl core::convert::AsRef<std::path::Path>) -> laterite::ags4::Validate
+pub fn laterite::ags4::Validate::dictionary_bytes(self, impl core::convert::Into<alloc::vec::Vec<u8>>) -> laterite::ags4::Validate
+pub fn laterite::ags4::Validate::dictionary_replace(self, bool) -> laterite::ags4::Validate
 pub fn laterite::ags4::Validate::edition(self, impl core::convert::Into<alloc::string::String>) -> laterite::ags4::Validate
 pub fn laterite::ags4::Validate::encoding(self, impl core::convert::Into<alloc::string::String>) -> laterite::ags4::Validate
 pub fn laterite::ags4::Validate::fyi(self, bool) -> laterite::ags4::Validate
@@ -662,6 +922,7 @@ pub fn laterite::ags4::Validate::index_bytes(self, impl core::convert::Into<allo
 pub fn laterite::ags4::Validate::max_findings_per_rule(self, usize) -> laterite::ags4::Validate
 pub fn laterite::ags4::Validate::run(self) -> core::result::Result<laterite::ags4::Report, laterite::Error>
 pub fn laterite::ags4::Validate::warnings(self, bool) -> laterite::ags4::Validate
+pub fn laterite::ags4::Validate::warnings_as_errors(self, bool) -> laterite::ags4::Validate
 impl core::fmt::Debug for laterite::ags4::Validate
 pub fn laterite::ags4::Validate::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Freeze for laterite::ags4::Validate
@@ -722,14 +983,19 @@ impl core::marker::Unpin for laterite::ags4::Written
 impl core::marker::UnsafeUnpin for laterite::ags4::Written
 impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::Written
 impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::Written
+pub fn laterite::ags4::abbreviations(core::option::Option<&str>) -> core::result::Result<alloc::vec::Vec<laterite::ags4::Abbreviation>, laterite::Error>
+pub fn laterite::ags4::ancestor_chain(&str) -> core::result::Result<alloc::vec::Vec<alloc::string::String>, laterite::Error>
 pub fn laterite::ags4::build(alloc::vec::Vec<laterite::ags4::GroupData>) -> laterite::ags4::Build
 pub fn laterite::ags4::build_document(&laterite::ags4::Document) -> laterite::ags4::Build
 pub fn laterite::ags4::build_unchecked(alloc::vec::Vec<laterite::ags4::GroupData>) -> laterite::ags4::BuildUnchecked
 pub fn laterite::ags4::build_unchecked_document(&laterite::ags4::Document) -> laterite::ags4::BuildUnchecked
+pub fn laterite::ags4::dictionary(core::option::Option<&str>) -> core::result::Result<laterite::ags4::Dictionary, laterite::Error>
 pub fn laterite::ags4::diff(impl core::convert::AsRef<std::path::Path>, impl core::convert::AsRef<std::path::Path>) -> laterite::ags4::Diff<'static>
 pub fn laterite::ags4::diff_bytes(impl core::convert::Into<alloc::vec::Vec<u8>>, impl core::convert::Into<alloc::vec::Vec<u8>>) -> laterite::ags4::Diff<'static>
 pub fn laterite::ags4::diff_documents<'a>(&'a laterite::ags4::Document, &'a laterite::ags4::Document) -> laterite::ags4::Diff<'a>
 pub fn laterite::ags4::editions() -> alloc::vec::Vec<&'static str>
+pub fn laterite::ags4::engine_fingerprint() -> &'static str
+pub fn laterite::ags4::engine_version() -> &'static str
 pub fn laterite::ags4::fix(impl core::convert::AsRef<std::path::Path>) -> laterite::ags4::Fix
 pub fn laterite::ags4::fix_bytes(impl core::convert::Into<alloc::vec::Vec<u8>>) -> laterite::ags4::Fix
 pub fn laterite::ags4::fix_str(impl core::convert::Into<alloc::string::String>) -> laterite::ags4::Fix
@@ -741,7 +1007,9 @@ pub fn laterite::ags4::merge_bytes<I, B>(I) -> laterite::ags4::Merge<'static> wh
 pub fn laterite::ags4::merge_documents<'a, I>(I) -> laterite::ags4::Merge<'a> where I: core::iter::traits::collect::IntoIterator<Item = &'a laterite::ags4::Document>
 pub fn laterite::ags4::read(impl core::convert::AsRef<std::path::Path>) -> laterite::ags4::Read
 pub fn laterite::ags4::read_bytes(impl core::convert::Into<alloc::vec::Vec<u8>>) -> laterite::ags4::Read
+pub fn laterite::ags4::read_reader(impl alloc::io::read::Read) -> core::result::Result<laterite::ags4::Read, laterite::Error>
 pub fn laterite::ags4::read_str(impl core::convert::Into<alloc::string::String>) -> laterite::ags4::Read
+pub fn laterite::ags4::rules() -> alloc::vec::Vec<laterite::ags4::Rule>
 pub fn laterite::ags4::to_excel(impl core::convert::AsRef<std::path::Path>) -> laterite::ags4::ToExcel
 pub fn laterite::ags4::to_excel_bytes(impl core::convert::Into<alloc::vec::Vec<u8>>) -> laterite::ags4::ToExcel
 pub fn laterite::ags4::validate(impl core::convert::AsRef<std::path::Path>) -> laterite::ags4::Validate

@@ -40,13 +40,15 @@ use std::path::Path;
 use laterite_ags4_core::index::Sidecar;
 use laterite_ags4_validator::CheckOptions;
 
-use super::{Document, resolve_edition, validator_kind};
+use super::{DictSource, Document, custom_dict, resolve_edition, validator_kind};
 use crate::{Error, ErrorKind};
 
 /// A pending [`Document::certify`]. Configure it, then choose an output.
 pub struct Certify<'a> {
     pub(crate) doc: &'a Document,
     pub(crate) edition: Option<String>,
+    pub(crate) dictionary: Option<DictSource>,
+    pub(crate) dictionary_replace: bool,
 }
 
 impl Certify<'_> {
@@ -60,11 +62,42 @@ impl Certify<'_> {
         self
     }
 
+    /// Judge against a custom AGS4 dictionary, as
+    /// [`Validate::dictionary`](super::Validate::dictionary) does. The
+    /// certificate records it, so only a later validation under the same
+    /// dictionary can be answered from it.
+    #[must_use]
+    pub fn dictionary(mut self, path: impl AsRef<Path>) -> Self {
+        self.dictionary = Some(DictSource::Path(path.as_ref().to_path_buf()));
+        self
+    }
+
+    /// [`dictionary`](Certify::dictionary), from a dictionary already in memory.
+    #[must_use]
+    pub fn dictionary_bytes(mut self, bytes: impl Into<Vec<u8>>) -> Self {
+        self.dictionary = Some(DictSource::Bytes(bytes.into()));
+        self
+    }
+
+    /// Treat the [`dictionary`](Certify::dictionary) as a full replacement: no
+    /// bundled edition contributes. Cannot be combined with
+    /// [`edition`](Certify::edition).
+    #[must_use]
+    pub fn dictionary_replace(mut self, yes: bool) -> Self {
+        self.dictionary_replace = yes;
+        self
+    }
+
     fn mint(&self) -> Result<Sidecar, Error> {
         let opts = {
             let mut o = CheckOptions::default();
             o.dict_version = self.edition.as_deref().map(resolve_edition).transpose()?;
-            o.custom_dict = None;
+            o.custom_dict = custom_dict(
+                self.dictionary.as_ref(),
+                self.dictionary_replace,
+                o.dict_version,
+                self.doc.encoding.as_deref(),
+            )?;
             // Whatever these are set to, `mint` forces both tiers on. Minting a
             // certificate weaker than the one we can measure would only ever
             // narrow the set of questions it can later answer.
@@ -143,6 +176,11 @@ impl std::fmt::Debug for Certify<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Certify")
             .field("edition", &self.edition)
+            .field(
+                "dictionary",
+                &self.dictionary.as_ref().map(DictSource::describe),
+            )
+            .field("dictionary_replace", &self.dictionary_replace)
             .finish_non_exhaustive()
     }
 }
