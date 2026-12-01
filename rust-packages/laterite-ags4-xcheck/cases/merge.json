@@ -26,6 +26,18 @@
       "spec_ref": "The merge half of #542's falsification step: the merged FILE must carry the non-ASCII cell bytes identically through all three launchers. This op observes the merged bytes, not the stdout wrapper, so it proves the emit path; the wrapper's own facts are the content gate's business."
     },
     {
+      "id": "merge.out.blank_type_kept",
+      "op": "merge_out",
+      "input": {
+        "files": [
+          "rust-packages/laterite-ags4-xcheck/cases/inputs/merge_blank_type_a.ags",
+          "rust-packages/laterite-ags4-xcheck/cases/inputs/merge_blank_type_b.ags"
+        ]
+      },
+      "legs": ["cli-native", "cli-uvx", "cli-npx"],
+      "spec_ref": "Two deliveries that leave the TYPE of LOCA_NATE and LOCA_GL blank, and the UNIT of LOCA_GL, holding values the dictionary's 2DP would reject (#1316). Merge writes those cells blank instead of filling them from the dictionary, so the merged file reports no Rule 8 finding its inputs did not. The engine test (`laterite-ags4-merge/tests/blank_meta.rs`) owns that the cells stay blank; this case pins the merged bytes identical across the three launchers."
+    },
+    {
       "id": "merge.json.nonascii_out",
       "op": "merge_json",
       "input": {

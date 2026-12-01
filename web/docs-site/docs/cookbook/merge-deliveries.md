@@ -110,8 +110,13 @@ Merge changes a value only where you asked it to, and reports each one:
 The file around the values is written afresh, which is not a change to any of
 them: `PROJ` and `TRAN` first, then the other groups by code, columns in
 dictionary order, every field in double quotes, every line ending CRLF. A
-column only one delivery has is an empty cell in the other delivery's rows, and
-a `UNIT` or `TYPE` cell every delivery left blank is filled from the dictionary.
+column only one delivery has is an empty cell in the other delivery's rows.
+
+A `UNIT` or `TYPE` cell every delivery left blank is written blank, not filled
+from the dictionary, so validating the merged file reports that column as
+validating the deliveries does. Where one delivery declares it and another
+leaves it blank, the declared one is written, and the other delivery's values
+in that column are then checked against it.
 
 Earlier releases applied `fix`'s safe repairs to the file merge wrote, so a
 value could differ from every delivery with nothing reported. `fix` on the merged

@@ -191,6 +191,7 @@ pub struct laterite_ags4_emit::KeptCells(_)
 impl laterite_ags4_emit::KeptCells
 pub fn laterite_ags4_emit::KeptCells::insert(&mut self, &str, &str, &str)
 pub fn laterite_ags4_emit::KeptCells::is_empty(&self) -> bool
+pub fn laterite_ags4_emit::KeptCells::keep_blank_unit_type(&mut self)
 pub fn laterite_ags4_emit::KeptCells::new() -> Self
 impl core::clone::Clone for laterite_ags4_emit::KeptCells
 pub fn laterite_ags4_emit::KeptCells::clone(&self) -> Self

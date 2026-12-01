@@ -446,3 +446,60 @@ fn merge_carries_description_and_remarks_into_the_emitted_tran() {
         "both headings are declared: {merged}"
     );
 }
+
+/// Two deliveries that validate clean leave a UNIT and TYPE blank; the merged
+/// file writes them blank and validates clean too (#1316). Before, merge
+/// filled them from the dictionary, and the merged file reported Rule 8 on
+/// values no input's TYPE judged, and Rule 17 on a `2DP` no input declared.
+#[test]
+fn merge_writes_a_blank_unit_and_type_blank_and_adds_no_finding() {
+    let inputs = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../laterite-ags4-xcheck/cases/inputs");
+    let (a, b) = (
+        inputs.join("merge_blank_type_a.ags"),
+        inputs.join("merge_blank_type_b.ags"),
+    );
+    let out = scratch().join("blank_type.ags");
+    let validate = |p: &std::path::Path| {
+        Command::new(env!("CARGO_BIN_EXE_lat"))
+            .args(["validate", "--quiet"])
+            .arg(p)
+            .output()
+            .unwrap()
+    };
+    for input in [&a, &b] {
+        let v = validate(input);
+        assert!(v.status.success(), "{}", String::from_utf8_lossy(&v.stdout));
+    }
+    let o = Command::new(env!("CARGO_BIN_EXE_lat"))
+        .args(["merge", "--quiet"])
+        .args([&a, &b])
+        .arg("--out")
+        .arg(&out)
+        .args([
+            "--tran-issue",
+            "3",
+            "--tran-date",
+            "2026-02-01",
+            "--tran-producer",
+            "Merger",
+            "--tran-recipient",
+            "Client",
+            "--tran-status",
+            "Merged",
+        ])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let merged = String::from_utf8(std::fs::read(&out).unwrap()).unwrap();
+    assert!(
+        merged.contains("\"UNIT\",\"\",\"m\",\"\"\r\n\"TYPE\",\"ID\",\"\",\"\"\r\n"),
+        "{merged}"
+    );
+    let v = validate(&out);
+    assert!(
+        v.status.success(),
+        "the merged file reports what its clean inputs did: {}",
+        String::from_utf8_lossy(&v.stdout)
+    );
+}

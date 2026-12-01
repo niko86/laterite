@@ -374,7 +374,7 @@ impl<'a> Merge<'a> {
     /// that decide which rows are the same row (so a group only it defines is
     /// merged on its KEYs rather than on whole rows), a revised parent's
     /// children, and, as the merged file is written, its column order, the
-    /// UNIT/TYPE a blank cell takes, and the findings [`mode`](Merge::mode)
+    /// UNIT/TYPE of a stamped TRAN, and the findings [`mode`](Merge::mode)
     /// judges by.
     #[must_use]
     pub fn dictionary(mut self, path: impl AsRef<Path>) -> Merge<'a> {

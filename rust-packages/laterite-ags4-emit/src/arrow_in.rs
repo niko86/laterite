@@ -327,6 +327,7 @@ fn owned_group_from_arrow(
         type_overrides.as_ref(),
         dict,
         declared,
+        false,
     );
 
     // Per column: the declared UNIT to render a temporal cell against, or

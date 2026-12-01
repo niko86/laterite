@@ -98,6 +98,14 @@ named by text because emit reorders columns and may sort rows, so a position
 the caller computed does not survive. `emit_ags4` is the same call with an
 empty set.
 
+The same set can switch off the UNIT/TYPE fill for a blank the caller gave
+(`KeptCells::keep_blank_unit_type`, #1316): such a cell is written blank,
+TYPE included, where the writer would otherwise write `X`. Unlike the cells,
+it is read in every mode, because the fill runs in every mode. Merge sets it,
+so a column every input left untyped is not judged against a TYPE no input
+declared. Every other caller of `emit_ags4` (`build` on every surface, the
+Arrow door) still fills.
+
 ## Inputs / outputs
 
 In, via two doors that join at the formatted group ([[dec-emit-cell-representation]]):
