@@ -691,8 +691,21 @@ def test_wasm_exports_take_an_options_object_not_a_positional_tail():
         f"An export takes its inputs then ONE options object (max {_MAX_WASM_ARITY} "
         "parameters). Add the option as a field on the export's options struct — "
         "and remember to add it to that struct's `KEYS`, which "
-        "`option_keys_match_the_structs` enforces. If an export genuinely needs "
-        "more, add it to _ARITY_EXEMPT with the reason."
+        "`option_keys_match_the_structs` enforces."
+    )
+
+
+def test_the_arity_exemption_list_stays_empty():
+    """Empty `_ARITY_EXEMPT` is the finished state, so an entry fails here.
+
+    The gate's message once ended by offering the exemption as a way out, and a
+    builder took it (#1308's first draft) where an options object was the fix. An
+    export that truly needs a positional tail is an owner decision: it lands as
+    a change to this test, visible on the PR, never as a quiet list entry (#1350).
+    """
+    assert not _ARITY_EXEMPT, (
+        f"_ARITY_EXEMPT has entries: {sorted(_ARITY_EXEMPT)}. Give the export an "
+        "options object instead; the list is empty by design."
     )
 
 
