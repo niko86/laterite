@@ -1674,6 +1674,8 @@ class Ags4File:
         recode: Mapping[str, Mapping[str, str]] | None = None,
         on_code_case: CodeCaseMode = "keep",
         on_date_mismatch: DateMismatchMode = "values",
+        dictionary: str | Path | builtins.bytes | None = None,
+        dict_replace: bool = False,
     ) -> Ags4File:
         """Repair this file and return a new, repaired [`Ags4File`][laterite.Ags4File] — the fluent
         transform, so ``read(path).fix().validate().save(out)`` reads as one chain.
@@ -1692,6 +1694,11 @@ class Ags4File:
         ``on_date_mismatch`` picks which side of a date column moves, as on the free
         [`fix`][laterite.fix]. The same engine the browser fix UI uses.
 
+        ``dictionary=`` / ``dict_replace=`` judge the file against a custom dictionary,
+        as on [`validate`][laterite.Ags4File.validate]. Left out, they default to the
+        last ``validate`` on this handle, together with the ``dict_version`` that run
+        used, so a fix answers the same dictionary as the report that prompted it.
+
         Non-destructive — the source on disk is untouched; persist the repaired handle
         with [`save`][laterite.Ags4File.save]. The [`FixResult`][laterite.FixResult] — what was applied and the residual
         findings — rides on the returned handle's [`fix_report`][laterite.Ags4File.fix_report]. The new handle
@@ -1703,6 +1710,14 @@ class Ags4File:
         else:
             # A synthesised handle has no retained source — fix its re-emit.
             p, t, d = None, None, self.bytes
+        # As `_mint` does: an explicit `dictionary=` brings its own `dict_replace`.
+        # The inherited one brings the edition it was validated with too, since that
+        # edition is the overlay's base and the dictionary is not the same without it.
+        if dictionary is None and self._last_dictionary is not None:
+            dictionary = self._last_dictionary
+            dict_replace = dict_replace or self._last_dict_replace
+            if dict_version is None:
+                dict_version = self._last_dict_version
         report = fix(
             path=p,
             text=t,
@@ -1715,6 +1730,8 @@ class Ags4File:
             recode=recode,
             on_code_case=on_code_case,
             on_date_mismatch=on_date_mismatch,
+            dictionary=dictionary,
+            dict_replace=dict_replace,
         )
         repaired = read(
             data=report.bytes, backend=self._backend, xn=self._xn, u=self._u
@@ -3749,6 +3766,8 @@ def fix(
     recode: Mapping[str, Mapping[str, str]] | None = None,
     on_code_case: CodeCaseMode = "keep",
     on_date_mismatch: DateMismatchMode = "values",
+    dictionary: str | Path | builtins.bytes | None = None,
+    dict_replace: bool = False,
 ) -> FixResult:
     """Mechanically repair an existing AGS4 file and return a [`FixResult`][laterite.FixResult].
 
@@ -3831,6 +3850,14 @@ def fix(
             needs ``risky=True``, applies only to a column whose every value
             shares one form, and offers nothing on any other column. These are
             rule ``"8"`` repairs for ``only`` / ``exclude``.
+        dictionary: A custom AGS4 dictionary to judge the file against, a path or
+            the raw ``.ags``/JSON bytes of one, with [`validate`][laterite.validate]'s
+            meaning. The fixes offered and the residual ``findings`` both answer to
+            it: a bespoke group's KEY, for one, decides which of its rows are
+            duplicates.
+        dict_replace: Treat ``dictionary`` as a full replacement, as on
+            [`validate`][laterite.validate] (default ``False``). Cannot be combined
+            with ``dict_version``.
 
     Returns:
         FixResult: The repaired UTF-8 ``bytes``, the residual ``findings`` that the
@@ -3846,9 +3873,10 @@ def fix(
             ``on_date_mismatch="unit"`` is asked for without ``risky=True`` or
             while ``only`` leaves out rule ``"8"`` or ``exclude`` names it.
         BadDictError: ``on_code_case`` is not ``"keep"`` or ``"standard"``,
-            ``on_date_mismatch`` is not ``"values"`` or ``"unit"``, or a
+            ``on_date_mismatch`` is not ``"values"`` or ``"unit"``, a
             ``recode`` entry names a heading the file does not type ``PA`` or a
-            code it does not use there.
+            code it does not use there, or ``dictionary`` is malformed /
+            contradicts ``dict_replace``.
         Ags4Error: If ``in_place=True`` but the source is not a path (so there is
             nothing to overwrite) — use ``out=<path>`` or [`FixResult.save`][laterite.FixResult.save]
             instead.
@@ -3882,6 +3910,7 @@ def fix(
                 'only= / exclude= leave rule "8" out'
             )
     p, txt, raw = _resolve_source(source, path=path, text=text, data=data)
+    dict_path, dict_bytes = _split_dict(dictionary)
     res = raise_for(
         _native.fix_file(
             path=p,
@@ -3892,6 +3921,9 @@ def fix(
             include_risky=risky,
             only=only,
             exclude=exclude,
+            dict_path=dict_path,
+            dict_bytes=dict_bytes,
+            dict_replace=dict_replace,
             on_code_case=on_code_case,
             recode=(
                 None

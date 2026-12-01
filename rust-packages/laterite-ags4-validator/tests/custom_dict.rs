@@ -82,3 +82,45 @@ fn overlay_makes_a_bespoke_group_valid() {
         "the overlay makes XTRA a recognised group ({with_n} residual XTRA findings)"
     );
 }
+
+/// `fix` judges a file against the dictionary it was told to use, as `check` does
+/// (#1306). The delivery repeats one `XTRA` row word for word. Only the custom
+/// dictionary gives `XTRA` a KEY, so only with it is the repeat a Rule 10a
+/// duplicate with a fix; the bundled dictionary has no KEY to compare on.
+#[test]
+fn fix_uses_the_custom_dictionary_it_is_given() {
+    use laterite_ags4_validator::{CodeRewrite, DateMismatchMode, FixKind, fix_document_directed};
+
+    let raw = std::fs::read(fixture("delivery_with_xtra_twice.ags")).expect("read delivery");
+    let fix = |opts: &CheckOptions| {
+        fix_document_directed(
+            &raw,
+            opts,
+            false,
+            None,
+            &[],
+            &CodeRewrite::default(),
+            DateMismatchMode::Values,
+        )
+        .expect("fixes")
+    };
+    let mut without = CheckOptions::default();
+    without.include_warnings = true;
+    let mut with = without.clone();
+    with.custom_dict = Some(parse_fixture_dict("xtra.dict.ags"));
+
+    let plain = fix(&without);
+    assert!(plain.applied.is_empty(), "{:?}", plain.applied);
+
+    let custom = fix(&with);
+    let kinds: Vec<_> = custom.applied.iter().map(|f| (f.kind, f.line)).collect();
+    assert_eq!(kinds, vec![(FixKind::RemoveDuplicateRow, Some(26))]);
+    // The residual is judged against the same dictionary, so XTRA is known there.
+    let xtra = custom
+        .residual
+        .values()
+        .flatten()
+        .filter(|f| f.group == "XTRA" || f.desc.contains("XTRA"))
+        .count();
+    assert_eq!(xtra, 0, "{:?}", custom.residual);
+}

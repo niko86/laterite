@@ -750,6 +750,14 @@ export interface FixOptions {
    *  repairs for `only` / `exclude`; asking for `"unit"` without `risky`, or
    *  while leaving rule 8 out, throws `TypeError`. */
   onDateMismatch?: "values" | "unit";
+  /** A custom AGS4 dictionary to judge the file against, a file path or the raw
+   *  `.ags`/JSON bytes of one, with `validate`'s meaning. The fixes offered and
+   *  the residual findings both answer to it: a bespoke group's KEY, for one,
+   *  decides which of its rows are duplicates. */
+  dictionary?: string | Uint8Array;
+  /** Treat `dictionary` as a FULL REPLACEMENT, as on `validate` (default
+   *  `false`). Cannot be combined with `dictVersion`. */
+  dictReplace?: boolean;
 }
 
 /** Mechanically repair AGS4 — the headless twin of the browser's Fix engine.
@@ -775,7 +783,8 @@ export interface FixOptions {
  * @param opts - {@link FixOptions} — `text` source, `risky` fixes, `only` /
  *   `exclude` rule selection, `inPlace` / `out` write-back, `dictVersion`
  *   override, source `encoding`, the `recode` / `onCodeCase` ABBR code
- *   rewrite, and `onDateMismatch` for which side of a date column moves.
+ *   rewrite, `onDateMismatch` for which side of a date column moves, and the
+ *   `dictionary` / `dictReplace` custom dictionary `validate` takes.
  * @throws {TypeError} If both `inPlace` and `out` are given, a code rewrite
  *   is asked for while `only` / `exclude` leave rule `"16"` out, or
  *   `onDateMismatch: "unit"` is asked for without `risky` or while `only` /
@@ -858,6 +867,7 @@ export function fix(
       "fix(): `inPlace` needs a path source; use `out` or `.save(path)`",
     );
   }
+  const [dictPath, dictBytes] = splitDict(opts.dictionary);
   const r = fixFile(
     path,
     opts.text,
@@ -867,9 +877,9 @@ export function fix(
     opts.risky,
     opts.only,
     opts.exclude,
-    undefined,
-    undefined,
-    undefined,
+    dictPath,
+    dictBytes,
+    opts.dictReplace,
     opts.onCodeCase,
     opts.recode,
     opts.onDateMismatch,

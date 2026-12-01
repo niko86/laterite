@@ -175,3 +175,56 @@ def test_cli_fix_accepts_dict(tmp_path, capsys):
     # 0 clean / 1 residual — either way the fix ran and wrote a file, not a dict refusal.
     assert rc in (0, 1)
     assert out.is_file()
+
+
+# --- fix: judged against the same dictionary as validate (#1306) -------------
+
+#: The delivery with its one XTRA row written twice. Only the custom dictionary
+#: gives XTRA a KEY, so only with it is the repeat a Rule 10a duplicate to remove.
+_TWICE = _CUSTOM / "delivery_with_xtra_twice.ags"
+
+
+def _rows_removed(result) -> list[int]:
+    return [a["line"] for a in result.applied if a["kind"] == "remove_duplicate_row"]
+
+
+def test_fix_takes_the_dictionary_validate_takes():
+    assert _rows_removed(laterite.fix(str(_TWICE))) == []
+    assert _rows_removed(laterite.fix(str(_TWICE), dictionary=str(_DICT_AGS))) == [26]
+    assert _rows_removed(
+        laterite.fix(str(_TWICE), dictionary=_DICT_JSON.read_bytes())
+    ) == [26]
+
+
+def test_fix_dict_replace_contradicts_dict_version():
+    with pytest.raises(laterite.BadDictError):
+        laterite.fix(
+            str(_TWICE),
+            dictionary=str(_DICT_JSON),
+            dict_replace=True,
+            dict_version="4.1",
+        )
+
+
+def test_handle_fix_takes_the_dictionary():
+    ags = laterite.read(str(_TWICE))
+    assert _rows_removed(ags.fix().fix_report) == []
+    assert _rows_removed(ags.fix(dictionary=str(_DICT_AGS)).fix_report) == [26]
+
+
+def test_handle_fix_uses_the_dictionary_the_handle_was_validated_against():
+    ags = laterite.read(str(_TWICE)).validate(dictionary=str(_DICT_AGS))
+    assert _rows_removed(ags.fix().fix_report) == [26]
+    # A later validate without one is what the handle then carries.
+    assert _rows_removed(ags.validate().fix().fix_report) == []
+
+
+def test_cli_fix_dict_changes_the_fixes(tmp_path, capsys):
+    def applied(*extra: str) -> list[tuple[str, int | None]]:
+        out = tmp_path / "fixed.ags"
+        _cli.main(["fix", str(_TWICE), *extra, "--json", "--fix-out", str(out)])
+        report = json.loads(capsys.readouterr().out)
+        return [(a["kind"], a["line"]) for a in report["applied"]]
+
+    assert applied() == []
+    assert applied("--dict", str(_DICT_AGS)) == [("remove_duplicate_row", 26)]

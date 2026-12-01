@@ -2383,7 +2383,7 @@ dependencies = [
 
 [[package]]
 name = "laterite-ags4-validator"
-version = "0.22.0"
+version = "0.22.1"
 dependencies = [
  "chrono",
  "criterion",

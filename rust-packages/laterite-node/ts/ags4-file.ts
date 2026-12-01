@@ -446,14 +446,28 @@ export class Ags4File {
    * fluent transform, so `read(p).fix().validate().save(out)` reads as one chain.
    * The `FixResult` (what was applied + residual findings) rides on the returned
    * handle's `.fixReport`. Safe fixes always apply; `risky` adds the intent-
-   * guessing set. `encoding` defaults to this handle's read encoding. Non-
-   * destructive — the source on disk is untouched. Mirrors
-   * `laterite.Ags4File.fix()`. */
+   * guessing set. `encoding` defaults to this handle's read encoding.
+   * `dictionary` / `dictReplace` default to the last `.validate()` on this
+   * handle, together with the `dictVersion` that run used, so a fix answers the
+   * same dictionary as the report that prompted it. Non-destructive — the
+   * source on disk is untouched. Mirrors `laterite.Ags4File.fix()`. */
   fix(opts: Omit<FixOptions, "text"> = {}): Ags4File {
     const [source, base] = this.#freeSource();
+    // As `#mint` does: an explicit `dictionary` brings its own `dictReplace`.
+    // The inherited one brings the edition it was validated with too, since that
+    // edition is the overlay's base and the dictionary is not the same without it.
+    const inherited =
+      opts.dictionary === undefined && this.#lastDictionary !== undefined
+        ? {
+            dictionary: this.#lastDictionary,
+            dictReplace: (opts.dictReplace ?? false) || this.#lastDictReplace,
+            dictVersion: opts.dictVersion ?? this.#lastDictVersion,
+          }
+        : {};
     const result = fixFree(source, {
       ...base,
       ...opts,
+      ...inherited,
       encoding: opts.encoding ?? base.encoding,
     });
     // The repaired handle's source IS the repaired UTF-8 bytes (BOM-stripped).
