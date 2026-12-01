@@ -88,10 +88,10 @@ excel = ["dep:laterite-ags4-excel", "dep:laterite-ags4-core"]
 # Typed Arrow IPC: `ParsedDataset::arrow_ipc` (feeding duckdb-wasm) and
 # `build_ags4_ipc` (its reverse). ~35% of the code section. A plain JS caller
 # with no duckdb-wasm has no use for IPC bytes, which is why `rows_json` is
-# ungated and this is not.
+# ungated and this is not. The keys `arrow_ipc` carries come from the ungated
+# keychain (`keys_json`, #1311), so this no longer reaches core for them.
 arrow = [
     "dep:arrow",
-    "dep:laterite-ags4-core",
     "laterite-ags4-emit/arrow",
     "laterite-ags4-types/arrow",
 ]
@@ -108,17 +108,19 @@ censor = ["dep:laterite-ags4-censor", "dep:sha2", "dep:hex"]
 [dependencies]
 # The engine — pure-Rust, wasm-safe leaf after the Phase 0 CLI split.
 laterite-ags4-validator = { path = "../laterite-ags4-validator", version = "0.23.0" }
-# The content-addressed keychain (#303): `registry()` + `keychain::group_row_ids`
-# so `arrow_ipc(code, keys=true)` carries the `_id`/`_parent_id` columns from the
-# ONE shared id maths every surface uses (byte-identical to the extension + wheel
-# + Node). `default-features = false` drops core's `transport` module — its `age`
+# The AGS4 read codec `ags4_to_xlsx` configures (`excel`), and nothing else
+# here. `default-features = false` drops core's `transport` module — its `age`
 # pulls getrandom, which won't build on wasm32, and the crypto has no place in a
-# browser binary. The keychain itself is RNG-free (sha2 + uuid-v8-from-bytes).
-#
-# Optional because only two surfaces reach it directly: the keychain (`arrow`)
-# and the AGS4 read codec `ags4_to_xlsx` configures (`excel`). Validation and
-# the JSON read path go through the parse leaf, never core.
+# browser binary. Validation and the JSON read path go through the parse leaf,
+# never core.
 laterite-ags4-core = { path = "../laterite-ags4-core", version = "0.18.0", default-features = false, optional = true }
+# The content-addressed keychain (#303) and the registry it mints from, so
+# `keys_json` / `content_hash_json` (every build, #1311) and `arrow_ipc(code,
+# keys, contentHash)` carry the `_id`/`_parent_id`/`_content_hash` the ONE
+# shared id maths gives every surface (byte-identical to the extension + wheel
+# + Node). Already in the graph through the validator; RNG-free (sha2 +
+# uuid-v8-from-bytes).
+laterite-ags4-reference = { path = "../laterite-ags4-reference", version = "0.17.0" }
 # The certificate trust model — ONE decision about whether a cert may stand in for
 # the engine, shared by every surface. This crate used to make that call itself.
 laterite-ags4-trust = { path = "../laterite-ags4-trust", version = "0.21.0", optional = true }

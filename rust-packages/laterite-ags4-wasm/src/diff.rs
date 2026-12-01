@@ -6,7 +6,7 @@
 //! only real one here, and getting it wrong silently changes what counts as
 //! "the same row".
 use crate::boundary::{WasmOptions, decode_opts, to_js};
-use crate::resolve::{build_custom_dict, resolve_encoding};
+use crate::resolve::{build_custom_dict, resolve_dict_override, resolve_encoding};
 use laterite_ags4_parse::parse_bytes;
 use laterite_ags4_validator::{
     ValidatorError, dict::Dictionary, resolve_dict_version, tran_ags_of,
@@ -94,6 +94,10 @@ extern "C" {
 #[derive(serde::Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub(crate) struct DiffOptions {
+    /// Force the edition instead of reading it from `b`'s `TRAN_AGS` (#1311):
+    /// `merge`'s and `validate`'s option, and what every other surface's diff
+    /// takes. With a `dictionary` it is that dictionary's base.
+    dict_version: Option<String>,
     encoding: Option<String>,
     max_rows_per_group: Option<u32>,
     /// A custom dictionary's bytes (#1305): it supplies the KEY headings, as
@@ -105,8 +109,13 @@ pub(crate) struct DiffOptions {
 
 #[cfg(feature = "diff")]
 impl WasmOptions for DiffOptions {
-    const KEYS: &'static [&'static str] =
-        &["encoding", "maxRowsPerGroup", "dictionary", "dictReplace"];
+    const KEYS: &'static [&'static str] = &[
+        "dictVersion",
+        "encoding",
+        "maxRowsPerGroup",
+        "dictionary",
+        "dictReplace",
+    ];
     const WHAT: &'static str = "diff options";
 }
 
@@ -115,6 +124,10 @@ impl WasmOptions for DiffOptions {
 const TS_DIFF_OPTIONS: &'static str = r#"
 /** Named options for `diff`. */
 export interface DiffOptions {
+  /** Force the edition rather than reading it from `b`'s `TRAN_AGS`. It
+   *  decides which headings are a group's KEY, so which rows are the same
+   *  row. With `dictionary` it is that dictionary's base. */
+  dictVersion?: "auto" | "4.0.3" | "4.0.4" | "4.1" | "4.1.1" | "4.2";
   /** `"utf-8"` (default) or `"windows-1252"`, applied to BOTH inputs. */
   encoding?: "utf-8" | "windows-1252";
   /** Cap how many per-row deltas each group SERIALISES. The
@@ -123,13 +136,14 @@ export interface DiffOptions {
    *  everything. */
   maxRowsPerGroup?: number;
   /** A custom AGS4 dictionary (`.ags` or JSON) as raw bytes, layered over a
-   *  base edition detected from the dictionary itself. It supplies the KEY
+   *  base edition detected from the dictionary itself unless `dictVersion`
+   *  forces it. It supplies the KEY
    *  headings rows are matched on, so a group only it defines pairs a revised
    *  row with its prior self instead of reading as a removal and an addition.
    *  `b`'s `TRAN_AGS` is then not consulted. */
   dictionary?: Uint8Array;
   /** With `dictionary`, replace the bundled base entirely rather than
-   *  overlaying on it. */
+   *  overlaying on it. Contradicts `dictVersion`; both is an error. */
   dictReplace?: boolean;
 }
 "#;
@@ -161,9 +175,9 @@ pub fn diff(a: &[u8], b: &[u8], opts: Option<DiffOptionsJs>) -> Result<RevisionD
 ///
 /// Which edition is a real decision and it is made here — KEY headings come
 /// from the dictionary, and picking the wrong one silently changes what counts
-/// as "the same row". It reads `b`'s `TRAN_AGS` (the newer file) and falls back
-/// to the standard, and neither half of that could be reached from a test while
-/// it sat behind `RevisionDeltaJs`.
+/// as "the same row". It reads `b`'s `TRAN_AGS` (the newer file) unless
+/// `dictVersion` forces one, and falls back to the standard, and none of that
+/// could be reached from a test while it sat behind `RevisionDeltaJs`.
 #[cfg(feature = "diff")]
 fn diff_core(
     a: &[u8],
@@ -175,13 +189,15 @@ fn diff_core(
     let pb = parse_bytes(b, encoding).map_err(|e| ValidatorError::from(e).to_string())?;
 
     // KEY headings come from the dictionary: a custom one when given (#1305),
-    // else the edition from the revision's TRAN_AGS (the "new" file), falling
-    // back to the standard. This door takes no `dictVersion`, so a custom
-    // dictionary's base is detected from the dictionary itself.
+    // else the edition `dictVersion` forces (#1311), else the revision's
+    // TRAN_AGS (the "new" file), falling back to the standard. Without
+    // `dictVersion` a custom dictionary's base is detected from the dictionary
+    // itself, as before.
+    let over = resolve_dict_override(o.dict_version.as_deref())?;
     let custom = build_custom_dict(
         o.dictionary.as_deref(),
         o.dict_replace.unwrap_or(false),
-        None,
+        over,
         encoding,
     )?
     .map(|c| c.build_delta().map_err(|e| e.to_string()))
@@ -189,7 +205,7 @@ fn diff_core(
     let dict = match &custom {
         Some(overlay) => Dictionary::layered(overlay),
         None => Dictionary::bundled(
-            resolve_dict_version(None, tran_ags_of(&pb).as_deref())
+            resolve_dict_version(over, tran_ags_of(&pb).as_deref())
                 .map(|(dv, _)| dv)
                 .unwrap_or(laterite_ags4_validator::dict::FALLBACK),
         ),
@@ -263,6 +279,65 @@ mod tests {
             ..Default::default()
         };
         assert!(diff_core(A, B, &junk).is_err());
+    }
+
+    /// One `DISC` row whose `DISC_DIP` is `dip`, with no TYPE for that heading
+    /// so the dictionary supplies it: `0DP` in 4.0.3, `X` from 4.0.4 on. No
+    /// `TRAN_AGS`, so the edition is the fallback unless one is forced.
+    #[cfg(feature = "diff")]
+    fn disc(dip: &str) -> Vec<u8> {
+        format!(
+            "\"GROUP\",\"DISC\"\r\n\
+             \"HEADING\",\"LOCA_ID\",\"DISC_TOP\",\"DISC_BASE\",\"FRAC_SET\",\"DISC_NUMB\",\"DISC_DIP\"\r\n\
+             \"UNIT\",\"\",\"m\",\"m\",\"\",\"\",\"deg\"\r\n\
+             \"TYPE\",\"ID\",\"2DP\",\"2DP\",\"X\",\"X\"\r\n\
+             \"DATA\",\"BH01\",\"1.00\",\"2.00\",\"S1\",\"1\",\"{dip}\"\r\n"
+        )
+        .into_bytes()
+    }
+
+    /// `DISC`'s changed-row count between `disc("45")` and `disc("045")`.
+    #[cfg(feature = "diff")]
+    fn disc_changed(o: &DiffOptions) -> Result<usize, String> {
+        let d = diff_core(&disc("45"), &disc("045"), o)?;
+        Ok(d.groups
+            .iter()
+            .find(|g| g.code == "DISC")
+            .map_or(0, |g| g.changed))
+    }
+
+    #[cfg(feature = "diff")]
+    #[test]
+    fn a_forced_edition_decides_how_a_cell_is_compared() {
+        // #1311: `045` against `45` is a change as text and none as a number,
+        // and which one `DISC_DIP` is depends on the edition alone.
+        assert_eq!(disc_changed(&DiffOptions::default()), Ok(1));
+        let forced = |dv: &str| DiffOptions {
+            dict_version: Some(dv.into()),
+            ..Default::default()
+        };
+        assert_eq!(disc_changed(&forced("4.0.3")), Ok(0));
+        assert_eq!(disc_changed(&forced("4.2")), Ok(1));
+        assert!(disc_changed(&forced("4.9")).is_err());
+    }
+
+    #[cfg(feature = "diff")]
+    #[test]
+    fn a_forced_edition_is_a_custom_dictionarys_base() {
+        // With `dictionary`, `dictVersion` is its base, as on `merge`: DISC is
+        // not in the XTRA dictionary, so the base types its `DISC_DIP`.
+        const DICT: &[u8] = include_bytes!(
+            "../../laterite-ags4-validator/tests/fixtures/custom_dict/xtra.dict.json"
+        );
+        let with = |dv: &str, replace: bool| DiffOptions {
+            dict_version: Some(dv.into()),
+            dictionary: Some(DICT.to_vec()),
+            dict_replace: Some(replace),
+            ..Default::default()
+        };
+        assert_eq!(disc_changed(&with("4.0.3", false)), Ok(0));
+        assert_eq!(disc_changed(&with("4.2", false)), Ok(1));
+        assert!(disc_changed(&with("4.2", true)).is_err());
     }
 
     #[cfg(feature = "diff")]

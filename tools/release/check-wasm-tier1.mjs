@@ -111,7 +111,15 @@ if (!EXPECTED_FUNCTIONS.some((n) => n === "certify")) {
 // carried the entire Arrow stack.
 const EXPECTED_CLASSES = {
   MergeResult: ["bytes", "revisions_json", "warnings_json"],
-  ParsedDataset: ["group_codes", "meta", "rows_json"],
+  ParsedDataset: [
+    "bytes",
+    "content_hash_json",
+    "group_codes",
+    "keys_json",
+    "meta",
+    "rows_json",
+    "text",
+  ],
 };
 
 // Measured 2026-08-16 by the shared gate's own `gzipSync(level: 9)`, on the

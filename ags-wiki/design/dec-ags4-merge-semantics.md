@@ -472,14 +472,14 @@ In a rounded column they are compared **after rounding**, so rounding alone
 is never a revision (no later file changed anything; `type_rounded` reports
 it) and `12.55` restated as `12.6` is not one either, in either order.
 
-**Cardinality differs by surface, deliberately.** `lat merge <files...>
---out`, `laterite.merge(*sources, …)`, and Node's `merge(sources[], …)` are
-all N-ary (2+ files) — the same reconciliation a delivery of any batch size
-needs. The browser **Tools → Merge** tab is 2-file only
-(`repo:rust-packages/laterite-ags4-wasm/src/merge.rs::merge`,
-`repo:web/src/components/tools/MergeTool.tsx`) — a deliberately narrower UI
-for the common "merge one incoming delivery into what I'm working on" case,
-not a capability gap in the underlying leaf (which is N-ary).
+**Cardinality differs by UI, not by engine.** `lat merge <files...>
+--out`, `laterite.merge(*sources, …)`, Node's `merge(sources[], …)` and, since
+#1311, the browser engine's `merge_all(files, opts)` are all N-ary (2+ files) —
+the same reconciliation a delivery of any batch size needs; the browser's
+`merge(a, b, opts)` stays the two-file call beside it. The browser **Tools →
+Merge** tab is 2-file only (`repo:web/src/components/tools/MergeTool.tsx`) — a
+deliberately narrower UI for the common "merge one incoming delivery into what
+I'm working on" case, not a capability gap in the engine underneath.
 
 **DICT is unioned like any other group, and may be pruned on request.**
 Exporters often restate the dictionary in DICT, so the union can carry many

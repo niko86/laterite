@@ -26,7 +26,7 @@ This register is the **I/O-form** axis of cross-surface parity — does a capabi
 ## Findings backlog (find-only — fixes are follow-ups)
 
 - **🔴 P1** (0): —
-- **🟠 P2** (4): read/cli (in.stdin); validate/cli (in.stdin); build/browser (in.text); emit/browser (out.bytes)
+- **🟠 P2** (3): read/cli (in.stdin); validate/cli (in.stdin); build/browser (in.text)
 - **🟡 P3** (4): validate/rust (in.file-like); transport-pack/browser (in.bytes); read_typed/node (out.handle); read-output-view/python (out.table)
 - **⚪ by-design** (17): intentional absences, rationale in each cell below.
 
@@ -410,15 +410,13 @@ _Notes:_
 |---|---|---|---|---|
 | python (chained) | ✓ | ✓ | ✓ |   |
 | node (chained) | ✓ | ✓ | ✓ |   |
-| browser (chained) |   | — | — | ✓ |
+| browser (chained) |   | ✓ | ✓ | ✓ |
 | rust (chained) | ✓ | ✓ | ✓ |   |
 | duckdb (n/a) | — | — | — | — |
 | cli (absent) |   |   |   |   |
 
-_Findings:_
-- 🟠 P2 · **browser** out.bytes `wasm-read-emit` — the wasm read handle (ParsedDataset) exposes only group_codes/meta/rows_json — and arrow_ipc where the `arrow` feature is built (#330; the published package is the slim build, which has rows_json only). All are typed table-out: no .text/.bytes AGS4 re-emit on the handle itself, so there is no round-trip AGS4 out of a browser read the way Python/Node Ags4File have .text/.bytes/.save. Assemblable rather than absent since #330 — meta() + rows_json() together ARE build_ags4's input shape, so read -> edit -> write composes through the separate build verb (held by `rows_json_feeds_build_ags4_straight_back` in the crate's tests); the gap is that the handle does not do it for you.
-
 _Notes:_
+- _browser_: `text()` / `bytes()` on the read handle since #1311, on every build: the writer Python's `.text` uses (`canonical_matrix_blocks` + `write_ags4_matrix`), under the file's own headings, refusing a row wider than its headings unless `read` was given `truncateExcessFields`, as Python and Node do.
 - _rust_: Partial. `Written` exposes bytes only. The earlier note here claimed a String door needed a lossy/strict decision first — that was wrong: the concern applies to READING arbitrary files, not to our own emitter's output, which is UTF-8 by construction. Python already treats it that way, with `Ags4File.text` primary and `.bytes` its UTF-8 encoding.
 - _duckdb_: **by-design.** The extension is a read-only reader: its canonical manifest (`../laterite-duckdb/functions.json`, gated against the `register_table()` calls by that repo's `tests/functions_manifest.rs`) declares `read_only: true`, and this capability writes.
 - _cli_: **by-design — but NOT because of the file-tool promise, which does not exclude it**: a normalising re-emit reads a path and writes a file. The reason is that emit is a *component* on this surface rather than a user-facing verb — there is no handle to emit from, and `lat fix --fix-out`, `lat merge --out` and `lat excel` already do the emitting. A reader who sees the promise cited elsewhere on this row will correctly notice it does not fit here.

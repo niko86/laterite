@@ -9,7 +9,7 @@ import { defineConfig } from "vitest/config";
 // `npm run test:wasm`.
 //
 // The built-ENGINE suites (content-hash, repeated-heading, excess-fields,
-// diff-numeric-key) run here as
+// diff-numeric-key, browser-doors) run here as
 // well as in the `unit` lane. There they self-skip, because that lane builds
 // no wasm, and a suite that skips in every lane a PR runs has tested nothing.
 // This lane is the one that has the engines, so `LATERITE_REQUIRE_BUILT_WASM`
@@ -28,6 +28,7 @@ export default defineConfig({
       "src/lib/repeated-heading.test.ts",
       "src/lib/excess-fields.test.ts",
       "src/lib/diff-numeric-key.test.ts",
+      "src/lib/browser-doors.test.ts",
     ],
     env: { LATERITE_REQUIRE_BUILT_WASM: "1" },
     setupFiles: ["./vitest.wasm.setup.ts"],

@@ -54,7 +54,15 @@ if (EXPECTED_FUNCTIONS.length === 0) {
 // the reason the shared gate's header gives: `arrow`'s door into this build is
 // `arrow_ipc`, a method on this class, which a top-level-only check cannot see.
 const EXPECTED_CLASSES = {
-  ParsedDataset: ["group_codes", "meta", "rows_json"],
+  ParsedDataset: [
+    "bytes",
+    "content_hash_json",
+    "group_codes",
+    "keys_json",
+    "meta",
+    "rows_json",
+    "text",
+  ],
 };
 
 // A dated record, not the current artifact: measured 2026-08-16 (post-#342),

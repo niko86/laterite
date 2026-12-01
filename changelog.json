@@ -74,6 +74,18 @@
       },
       {
         "text": "**`lat validate`, `read`, `fix` and `certify` read the file from stdin when it is `-`.** `lat validate - < delivery.ags` checks the file as it would `lat validate delivery.ags`, and a report names the input `<stdin>`. `--encoding` decodes stdin as it does a file. A verb that needs a folder or a name beside the file refuses stdin without one (exit 5): `fix -` needs `--fix-out` and refuses `--in-place`, `certify -` needs `--out`, and `validate -` refuses `--check-files`. The other verbs refuse `-` (exit 5), where it used to be read as a file named `-`; write `./-` for such a file. On all three launchers (#1310)."
+      },
+      {
+        "text": "**The browser engine's `diff` takes `dictVersion`.** `diff(a, b, { dictVersion: \"4.0.3\" })` compares the files under that edition rather than the one the newer file's `TRAN_AGS` names, as every other surface's diff does. With a custom `dictionary` it is that dictionary's base, as on `merge` (#1311)."
+      },
+      {
+        "text": "**The browser engine merges any number of files with `merge_all`.** `merge_all([a, b, c], opts)` takes the options and returns the result `merge(a, b, opts)` does; a later file wins a KEY conflict and the edition comes from the last file. `merge(a, b, opts)` is unchanged. It is in the builds that have `merge` (#1311)."
+      },
+      {
+        "text": "**A file read in the browser can be written back as AGS4.** The `read` handle has `text()` and `bytes()`, as `.text` and `.bytes` are in Python and Node: every group under the file's own headings, with its values as written, so a clean file comes back byte for byte. A row with more fields than its headings throws unless `read` was given `truncateExcessFields`. In every build, the npm package included (#1311)."
+      },
+      {
+        "text": "**Keys and content hash in the browser without Arrow.** The `read` handle's `keys_json(code)` and `content_hash_json(code)` give the `_id` / `_parent_id` and `_content_hash` values `arrow_ipc` carries, one per row of `rows_json`, in every build, the npm package included (#1311)."
       }
     ],
     "changed": [
