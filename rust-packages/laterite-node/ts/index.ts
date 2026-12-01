@@ -64,6 +64,30 @@ export interface ReadOptions extends FileOptions {
    *  keeping revisions. Off by default — the plain table is byte-identical
    *  without it. Mirrors Python `read(content_hash=…)`. */
   contentHash?: boolean;
+  /** Keep only these groups: the handle lists, reads and writes those, in
+   *  file order, and a name the file does not hold is not one of them.
+   *  `validate()` still judges the whole source. Mirrors Python
+   *  `read(groups=…)` and the Rust crate's `Read::only`. */
+  groups?: string[];
+  /** Read a group whose HEADING row names one heading twice, which is
+   *  otherwise refused, with the 2nd..nth occurrence renamed `NAME__2`,
+   *  `NAME__3`, …, as `lat read --recover-duplicate-headings` names them. The
+   *  names are not AGS4 headings: this is for reading the data out of a broken
+   *  file. They are what the handle's accessors show; `text`, `save()` and
+   *  `validate()` keep the file's own. Default `false`. */
+  recoverDuplicateHeadings?: boolean;
+}
+
+/** Options for {@link toExcel} and {@link Ags4File.toExcel}. */
+export interface ToExcelOptions {
+  /** The groups to write, in this order (default every group, source order). */
+  groups?: string[];
+  /** Write a group that repeats a heading with the repeat suffixed `__2`, as
+   *  {@link read} names it, instead of refusing it. Default `false`. */
+  recoverDuplicateHeadings?: boolean;
+  /** Drop the fields of a DATA row that has more of them than its group has
+   *  headings, instead of refusing the file. Default `false`. */
+  truncateExcessFields?: boolean;
 }
 
 /**
@@ -107,7 +131,14 @@ export function read(
     // Retain the source so the chained verbs (`ags.validate()`/`fix()`/`diff()`)
     // re-run against the TRUE bytes + read encoding, not the `.bytes` re-emit.
     handle = new Ags4File(
-      parseArrow(path, opts.text, data, opts.encoding),
+      parseArrow(
+        path,
+        opts.text,
+        data,
+        opts.encoding,
+        opts.recoverDuplicateHeadings,
+        opts.groups,
+      ),
       {
         path,
         text: opts.text,
@@ -115,6 +146,7 @@ export function read(
         encoding: opts.encoding,
       },
       opts.contentHash ?? false,
+      opts.recoverDuplicateHeadings ?? false,
     );
   } catch (e) {
     throw fromNativeError(e);
@@ -1332,7 +1364,10 @@ function excelStatsOf(r: ExcelBytesResult): ExcelStats {
  * A group whose HEADING row names one heading twice is not written: asked
  * for, by name or by leaving `groups` out, it throws the `Ags4Error`
  * {@link Ags4File.table} throws for that group. Left out of `groups`, it does
- * not stop the groups asked for. `fix({ risky: true })` renames the repeat.
+ * not stop the groups asked for. `fix({ risky: true })` renames the repeat,
+ * and `recoverDuplicateHeadings` writes the group with the repeat suffixed
+ * `__2`, as {@link read} names it. A DATA row with more fields than its group
+ * has headings is refused; `truncateExcessFields` drops the extra fields.
  *
  * @throws {FileNotFoundError} `source` is a path that could not be opened: the
  *   error {@link read} throws for it. Nothing is written.
@@ -1340,43 +1375,52 @@ function excelStatsOf(r: ExcelBytesResult): ExcelStats {
 export function toExcel(
   source: string | Uint8Array,
   xlsxPath: string,
-  opts?: { groups?: string[] },
+  opts?: ToExcelOptions,
 ): ExcelStats;
 export function toExcel(
   source: string | Uint8Array,
   xlsxPath?: undefined,
-  opts?: { groups?: string[] },
+  opts?: ToExcelOptions,
 ): Buffer;
 export function toExcel(
   source: string | Uint8Array,
   xlsxPath?: string,
-  opts: { groups?: string[] } = {},
+  opts: ToExcelOptions = {},
 ): ExcelStats | Buffer {
+  const recover = opts.recoverDuplicateHeadings ?? false;
+  const truncate = opts.truncateExcessFields ?? false;
   try {
-    // Fast path: a real AGS4 file → an `.xlsx` file, straight through the path core.
-    if (typeof source === "string" && xlsxPath !== undefined) {
+    // Fast path: a real AGS4 file → an `.xlsx` file, straight through the path
+    // core, which takes no read options.
+    if (
+      typeof source === "string" &&
+      xlsxPath !== undefined &&
+      !recover &&
+      !truncate
+    ) {
       return ags4ToExcel(source, xlsxPath, opts.groups);
     }
     const agsBytes = typeof source === "string" ? readFileSync(source) : source;
-    const r = ags4BytesToXlsx(agsBytes, opts.groups);
+    const r = ags4BytesToXlsx(agsBytes, opts.groups, recover, truncate);
     if (xlsxPath === undefined) return r.bytes; // bytes-out
     writeFileSync(xlsxPath, r.bytes); // bytes-in → file
     return excelStatsOf(r);
   } catch (e) {
-    throw exportError(source, e, opts.groups);
+    throw exportError(source, e, opts.groups, recover);
   }
 }
 
 /** What a failed {@link toExcel} throws. The engine's read codec refuses a
- * repeated heading in words of its own, as a plain `Error`, and points at a
- * recovery mode `toExcel` does not offer. The caller is owed the refusal
- * every other accessor gives for that group, so a file that failed to convert
- * is read once more to see whether one of the groups asked for is such a
- * group. Any other failure is thrown as it came. */
+ * repeated heading in words of its own, as a plain `Error`, and names a Rust
+ * spelling of the recovery. The caller is owed the refusal every other
+ * accessor gives for that group, so a file that failed to convert is read
+ * once more to see whether one of the groups asked for is such a group under
+ * `recover`. Any other failure is thrown as it came. */
 function exportError(
   source: string | Uint8Array,
   e: unknown,
   groups: string[] | undefined,
+  recover: boolean,
 ): unknown {
   let file: Ags4File;
   try {
@@ -1389,7 +1433,7 @@ function exportError(
     return unread instanceof FileNotFoundError ? unread : e;
   }
   try {
-    return file._refusal(groups) ?? e;
+    return file._refusal(groups, recover) ?? e;
   } finally {
     file.close();
   }

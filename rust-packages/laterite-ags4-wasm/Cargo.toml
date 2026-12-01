@@ -126,7 +126,7 @@ laterite-ags4-trust = { path = "../laterite-ags4-trust", version = "0.21.0", opt
 # `field_span` come straight from the leaf (encoding_rs + memchr only — wasm-safe).
 # Its `ParseError` → ValidatorError via the Phase-2 `From` bridge so the
 # `classify`/`to_string` error text is unchanged. Validator dep stays for rules.
-laterite-ags4-parse = { path = "../laterite-ags4-parse", version = "0.14.0" }
+laterite-ags4-parse = { path = "../laterite-ags4-parse", version = "0.15.0" }
 # The shared AGS4 emit orchestrator (`to_ags4`): typed/string cells ->
 # valid AGS4 + AutoFix. Same core the native PyO3 binding uses; depends
 # only on laterite-ags4-types + laterite-ags4-validator, so it adds no wasm-hostile weight.

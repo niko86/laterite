@@ -582,17 +582,9 @@ fn resolve_headings(
             None => Ok(headings),
         };
     }
-    let mut seen: HashMap<String, usize> = HashMap::with_capacity(headings.len());
-    let mut out: Vec<String> = Vec::with_capacity(headings.len());
-    for h in headings {
-        let n = seen.entry(h.clone()).or_insert(0);
-        *n += 1;
-        if *n == 1 {
-            out.push(h);
-            continue;
-        }
-        out.push(format!("{h}__{n}"));
-    }
+    // The parse leaf's, so the libraries that read without this codec name the
+    // recovered columns as this read does.
+    let out = laterite_ags4_parse::suffix_repeated_headings(&headings);
     if let Some(heading) = repeated_heading(&out) {
         return Err(CliError::DuplicateHeading {
             group: code.to_string(),

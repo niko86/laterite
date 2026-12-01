@@ -1427,6 +1427,77 @@ fn parse_compat_arrow(
 #[pyclass]
 struct Reading {
     parsed: laterite_ags4_parse::ParsedFile,
+    /// The names `read(recover_duplicate_headings=True)` gave the groups that
+    /// repeat a heading, by group. Beside the parse, not in it: `validate` and
+    /// `certify` judge the retained parse, which must stay what the file says.
+    recovered: std::collections::HashMap<String, Vec<String>>,
+    /// The groups `read(groups=…)` kept, in file order, or `None` for all.
+    /// Only what this handle shows and writes; the parse keeps every group.
+    only: Option<Vec<String>>,
+}
+
+impl Reading {
+    /// A parse as `read` was asked to show it: the repeats renamed where the
+    /// recovery can name them apart, and only `only`'s groups listed.
+    fn new(
+        parsed: laterite_ags4_parse::ParsedFile,
+        recover_duplicate_headings: bool,
+        only: Option<Vec<String>>,
+    ) -> Reading {
+        let recovered = if recover_duplicate_headings {
+            recovered_headings(&parsed)
+        } else {
+            std::collections::HashMap::new()
+        };
+        let only = only.map(|codes| {
+            parsed
+                .group_order
+                .iter()
+                .filter(|code| codes.contains(code))
+                .cloned()
+                .collect()
+        });
+        Reading {
+            parsed,
+            recovered,
+            only,
+        }
+    }
+
+    /// The headings a group is read under: the recovered names, or the file's.
+    fn headings_of<'a>(
+        &'a self,
+        code: &str,
+        g: &'a laterite_ags4_parse::ParsedGroup,
+    ) -> &'a [String] {
+        self.recovered.get(code).map_or(&g.headings, Vec::as_slice)
+    }
+
+    /// The group codes this handle shows, in file order.
+    fn order(&self) -> &[String] {
+        self.only.as_deref().unwrap_or(&self.parsed.group_order)
+    }
+}
+
+/// The recovered names of every group whose HEADING row repeats a name and
+/// whose recovery names every column apart (`lat read
+/// --recover-duplicate-headings`'s, through the same parse-leaf function). A
+/// group the recovery cannot name apart keeps its own names, and is refused.
+fn recovered_headings(
+    parsed: &laterite_ags4_parse::ParsedFile,
+) -> std::collections::HashMap<String, Vec<String>> {
+    use laterite_ags4_core::ags4_codec::repeated_heading;
+    parsed
+        .groups
+        .iter()
+        .filter(|(_, g)| repeated_heading(&g.headings).is_some())
+        .filter_map(|(code, g)| {
+            let renamed = laterite_ags4_parse::suffix_repeated_headings(&g.headings);
+            repeated_heading(&renamed)
+                .is_none()
+                .then(|| (code.clone(), renamed))
+        })
+        .collect()
 }
 
 #[pymethods]
@@ -1438,7 +1509,12 @@ impl Reading {
         // The block build is the shared constructor beside the writer — one
         // copy for this surface and the xcheck reference leg, so the two
         // cannot drift apart (#847 retired the byte-identical pair).
-        let blocks = laterite_ags4_emit::canonical_matrix_blocks(&self.parsed);
+        let mut blocks = laterite_ags4_emit::canonical_matrix_blocks(&self.parsed);
+        // Only the groups `read(groups=…)` kept, under the file's own headings:
+        // a recovered name is a reading of the file, not a heading to write.
+        if let Some(only) = &self.only {
+            blocks.retain(|(code, _)| only.contains(code));
+        }
         // The ONE guarded verbatim writer (was this crate's private `emit::emit`, now
         // gone). `trailing_blank_line = false` — the canonical shape every other surface
         // emits, so `.text` no longer carries the trailing blank line that made the Python
@@ -1457,6 +1533,23 @@ impl Reading {
     fn line_numbers(&self, code: &str) -> Option<Vec<u32>> {
         let g = self.parsed.groups.get(code)?;
         Some(g.rows.iter().map(|r| r.line).collect())
+    }
+
+    /// The heading that stops `code` being a table, or `None` where nothing
+    /// does: the first the file names twice, or, with `recover`, the first the
+    /// recovery would still name twice (a name the group already has). From
+    /// the file's own headings, whatever `read` was asked, so a writer given
+    /// the recovery and a handle read without it agree. `None` for a group not
+    /// in the file.
+    fn repeated_heading(&self, code: &str, recover: bool) -> Option<String> {
+        use laterite_ags4_core::ags4_codec::repeated_heading;
+        let g = self.parsed.groups.get(code)?;
+        let heading = repeated_heading(&g.headings)?;
+        if !recover {
+            return Some(heading.to_string());
+        }
+        let renamed = laterite_ags4_parse::suffix_repeated_headings(&g.headings);
+        repeated_heading(&renamed).map(str::to_string)
     }
 
     /// `{group: parent}` for every group in the file that names a parent —
@@ -1514,6 +1607,9 @@ impl Reading {
         let Some(g) = self.parsed.groups.get(code) else {
             return Ok(None);
         };
+        // The recovered names, when `read` renamed this group's repeats: the
+        // columns, the KEY lookup and the hash all go by the names it shows.
+        let headings = self.headings_of(code, g);
         // Relational layer is **always-keyed**: a KNOWN group's batch carries the
         // two content-addressed key columns (`_id` col 0, `_parent_id` col 1) so a
         // cross-group join in `.sql()` works with no opt-in — the Python frame
@@ -1548,7 +1644,7 @@ impl Reading {
                 Some(laterite_ags4_core::keychain::group_row_ids(
                     reg,
                     code,
-                    &g.headings,
+                    headings,
                     g.rows.len(),
                     |col, row| g.cell(col, row),
                 ))
@@ -1560,7 +1656,7 @@ impl Reading {
                     reg,
                     &fd,
                     code,
-                    &g.headings,
+                    headings,
                     g.rows.len(),
                     |col, row| g.cell(col, row),
                 );
@@ -1572,7 +1668,7 @@ impl Reading {
         let hashes = if content_hash {
             Some(laterite_ags4_core::keychain::group_content_hashes(
                 code,
-                &g.headings,
+                headings,
                 &g.units,
                 &g.types,
                 g.rows.len(),
@@ -1588,7 +1684,7 @@ impl Reading {
                 ids: ids.as_deref(),
                 hashes: hashes.as_deref(),
             },
-            &g.headings,
+            headings,
             &g.types,
             &g.units,
             g.rows.len(),
@@ -1855,8 +1951,13 @@ impl PySidecar {
 /// `laterite_ags4_types::arrow_cols`, byte-identical to the browser's IPC path). The
 /// raw parse stays Rust-side in that `Reading` handle, also feeding
 /// byte-faithful `write()`; no per-cell `PyObject` rows cross the boundary.
+///
+/// `recover_duplicate_headings` reads a group that repeats a heading under the
+/// names `lat read --recover-duplicate-headings` gives it; `groups` keeps only
+/// the groups named. Both shape what the handle shows, never the parse it
+/// retains (see `Reading`).
 #[pyfunction]
-#[pyo3(signature = (path=None, text=None, data=None, encoding=None))]
+#[pyo3(signature = (path=None, text=None, data=None, encoding=None, recover_duplicate_headings=false, groups=None))]
 // PyO3 boundary: owns the deserialized input
 #[allow(clippy::needless_pass_by_value)]
 fn parse_arrow(
@@ -1865,6 +1966,8 @@ fn parse_arrow(
     text: Option<String>,
     data: Option<Vec<u8>>,
     encoding: Option<String>,
+    recover_duplicate_headings: bool,
+    groups: Option<Vec<String>>,
 ) -> PyResult<Bound<'_, PyDict>> {
     let Some(enc) = laterite_ags4_parse::resolve_encoding(encoding.as_deref()) else {
         let label = encoding.as_deref().unwrap_or("");
@@ -1896,13 +1999,15 @@ fn parse_arrow(
         }
     };
 
+    let reading = Reading::new(pf, recover_duplicate_headings, groups);
+    let pf = &reading.parsed;
     let d = PyDict::new(py);
     d.set_item("ok", true)?;
-    d.set_item("group_order", pf.group_order.clone())?;
-    d.set_item("tran_ags", laterite_ags4_validator::tran_ags_of(&pf))?;
+    d.set_item("group_order", reading.order().to_vec())?;
+    d.set_item("tran_ags", laterite_ags4_validator::tran_ags_of(pf))?;
 
     let groups = PyDict::new(py);
-    for code in &pf.group_order {
+    for code in reading.order() {
         let Some(g) = pf.groups.get(code) else {
             continue;
         };
@@ -1911,7 +2016,7 @@ fn parse_arrow(
         gd.set_item("heading_line", g.heading_line)?;
         gd.set_item("unit_line", g.unit_line)?;
         gd.set_item("type_line", g.type_line)?;
-        gd.set_item("headings", g.headings.clone())?;
+        gd.set_item("headings", reading.headings_of(code, g).to_vec())?;
         gd.set_item("units", g.units.clone())?;
         gd.set_item("types", g.types.clone())?;
         // No eager line-number list either (#1094): one Python int per DATA row,
@@ -1925,7 +2030,7 @@ fn parse_arrow(
     d.set_item("groups", groups)?;
     // Keep the parse Rust-side for byte-faithful write (no per-cell PyObject
     // rows cross; Reading::emit reproduces the source DATA values exactly).
-    d.set_item("_handle", Reading { parsed: pf })?;
+    d.set_item("_handle", reading)?;
     Ok(d)
 }
 

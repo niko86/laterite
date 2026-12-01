@@ -16,12 +16,16 @@ a `read()` returns. This is the full surface; for the guided tour, see the
 | `diff`      | `diff(a, b, opts?)`                                       | `RevisionDelta` |
 | `merge`     | `merge(sources, opts?)`                                   | `MergeResult` (two or more sources) |
 | `listRules` | `listRules()`                                             | `RuleMeta[]`    |
-| `toExcel`   | `toExcel(agsPath, xlsxPath, { groups? })`                 | `ExcelStats`    |
+| `toExcel`   | `toExcel(agsPath, xlsxPath, { groups?, recoverDuplicateHeadings?, truncateExcessFields? })` | `ExcelStats`    |
 | `fromExcel` | `fromExcel(xlsxPath, agsPath, { formatNumericColumns? })` | `ExcelStats`    |
 | `toDuckdb`  | `toDuckdb(source, output, { groups? })`                   | `Promise<DuckdbStats>` (needs the `@duckdb/node-api` peer) |
 
 `source` is a path (`string`) or `Uint8Array`; `read`/`validate` also take
-`{ text }` in `opts` to read from an in-memory string. `validate`/`fix` accept
+`{ text }` in `opts` to read from an in-memory string. `read` also takes
+`{ groups }` to keep only the groups named, and `{ recoverDuplicateHeadings }`
+to read a group whose `HEADING` row names one heading twice, with the second
+and later uses renamed `NAME__2`, `NAME__3` as `lat read
+--recover-duplicate-headings` names them. `validate`/`fix` accept
 `{ warnings, fyi, checkFiles, encoding, dictVersion }`, and `validate` also takes
 `{ maxFindingsPerRule }` (see [Validate a delivery](../cookbook/validate-a-delivery.md#cap-a-large-report)).
 
@@ -78,7 +82,7 @@ chained verbs return something you keep working on.
 | `save(path)`             | `string`                  | write to disk                                         |
 | `sql(query, { arrow? })` | `Promise<Row[] \| Table>` | SQL across groups (loads the `@duckdb/node-api` peer) |
 | `at(group, values)`      | `AgsSubset`               | a group filtered to KEY values                        |
-| `toExcel(xlsxPath?, { groups? })` | `ExcelStats \| Buffer`   | one worksheet per group; omit the path for the `.xlsx` bytes |
+| `toExcel(xlsxPath?, { groups?, recoverDuplicateHeadings?, truncateExcessFields? })` | `ExcelStats \| Buffer`   | one worksheet per group; omit the path for the `.xlsx` bytes |
 | `toDuckdb(path, { groups? })` | `Promise<DuckdbStats>`  | one born-typed, keyed table per group (the peer again) |
 | `close()`                | `void`                    | drop caches + close the DuckDB engine; `using f = read(…)` runs it automatically |
 

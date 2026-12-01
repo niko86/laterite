@@ -8842,7 +8842,12 @@ def merge_files(
     dict_replace: Any = ...,
 ) -> Any: ...
 def parse_arrow(
-    path: Any = ..., text: Any = ..., data: Any = ..., encoding: Any = ...
+    path: Any = ...,
+    text: Any = ...,
+    data: Any = ...,
+    encoding: Any = ...,
+    recover_duplicate_headings: Any = ...,
+    groups: Any = ...,
 ) -> Any: ...
 def parse_compat_arrow(
     path: Any = ...,

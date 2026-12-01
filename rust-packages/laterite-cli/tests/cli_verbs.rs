@@ -838,6 +838,25 @@ fn a_refusal_under_the_recovery_flag_does_not_offer_that_flag() {
     assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
 }
 
+#[test]
+fn the_recovered_read_is_the_one_the_libraries_are_held_to() {
+    // The Python, Node and browser tests compare their recovering `read` with
+    // this file rather than spawn this binary, which their test jobs do not
+    // build. So the file must stay what this binary prints.
+    let inputs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../laterite-ags4-xcheck/cases/inputs");
+    let o = lat([
+        "read",
+        inputs.join("repeated_heading_thrice.ags").to_str().unwrap(),
+        "LOCA",
+        "--recover-duplicate-headings",
+        "--json",
+    ]);
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+    let held = std::fs::read_to_string(inputs.join("repeated_heading_thrice.LOCA.recovered.json"))
+        .unwrap();
+    assert_eq!(stdout(&o), held);
+}
+
 // --- merge ------------------------------------------------------------------
 
 /// A base file and a revision of it: the revision changes PROJ P1's `PROJ_NAME`

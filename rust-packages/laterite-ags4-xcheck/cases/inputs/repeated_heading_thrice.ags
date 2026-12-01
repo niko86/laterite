@@ -1,0 +1,12 @@
+"GROUP","PROJ"
+"HEADING","PROJ_ID","PROJ_NAME"
+"UNIT","",""
+"TYPE","ID","X"
+"DATA","P1","Demo"
+
+"GROUP","LOCA"
+"HEADING","LOCA_ID","LOCA_REM","LOCA_REM","LOCA_STAT","LOCA_REM"
+"UNIT","","","","",""
+"TYPE","ID","X","X","X","X"
+"DATA","BH01","first","second","open","third"
+"DATA","BH02","a","b","closed","c"

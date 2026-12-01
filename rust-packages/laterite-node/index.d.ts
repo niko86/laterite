@@ -18,6 +18,15 @@ export declare const __napiBindingTarget: 'native' | 'wasm32-wasi' | 'wasm32-was
 export declare class Reading {
   /** Group codes in file order (the order to load tables in). */
   groupCodes(): Array<string>
+  /**
+   * The heading that stops `code` being a table, or `null` where nothing
+   * does: the first the file names twice, or, with `recover`, the first the
+   * recovery would still name twice (a name the group already has). From
+   * the file's own headings, whatever `read` was asked, so `toExcel` given
+   * the recovery and a handle read without it agree. `null` for a group not
+   * in the file.
+   */
+  repeatedHeading(code: string, recover: boolean): string | null
   /** The file's `TRAN_AGS` edition string, if present. */
   get tranAgs(): string | null
   /**
@@ -441,8 +450,12 @@ export interface PackStats {
  * `Reading` handle. `encoding`: `"utf-8"` (default) / `"windows-1252"` / a label
  * — applies to `path` / `data` (text is already decoded). Throws the classified
  * `kind␟code␟message` (see the error-protocol note) on bad input.
+ *
+ * `recoverDuplicateHeadings` reads a group that repeats a heading under the
+ * names `lat read --recover-duplicate-headings` gives it; `groups` keeps only
+ * the groups named. Both shape what the handle shows, never the parse it holds.
  */
-export declare function parseArrow(path?: string | undefined | null, text?: string | undefined | null, data?: Uint8Array | undefined | null, encoding?: string | undefined | null): Reading
+export declare function parseArrow(path?: string | undefined | null, text?: string | undefined | null, data?: Uint8Array | undefined | null, encoding?: string | undefined | null, recoverDuplicateHeadings?: boolean | undefined | null, groups?: Array<string> | undefined | null): Reading
 
 /**
  * Parse an AGS4-shaped raw string into its canonical value — the same engine

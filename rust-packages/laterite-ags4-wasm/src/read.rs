@@ -30,6 +30,10 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 pub struct ParsedDataset {
     parsed: ParsedFile,
+    /// Whether `read` was asked to recover a repeated heading. A group that
+    /// still repeats one under it is a group the recovery could not rename,
+    /// and is refused in words that do not offer the recovery again.
+    recovered: bool,
 }
 
 ts_section! {
@@ -106,8 +110,9 @@ impl ParsedDataset {
     /// without an `_id`. (#448)
     ///
     /// A group whose HEADING row names one heading twice cannot be a table, so
-    /// this throws naming the group and the heading. The risky fix from
-    /// `compute_fixes` renames the repeat; the file's other groups read as usual.
+    /// this throws naming the group and the heading, unless `read` was given
+    /// `recover_duplicate_headings`. The risky fix from `compute_fixes` renames
+    /// the repeat; the file's other groups read as usual.
     ///
     /// Behind the `arrow` feature (#330). The Arrow machinery exists to feed
     /// duckdb-wasm; a caller without it wants [`Self::rows_json`], which is
@@ -154,8 +159,9 @@ impl ParsedDataset {
     /// its length with `null` when a DATA row is short — so the two zip.
     ///
     /// A group whose HEADING row names one heading twice cannot be a table, so
-    /// this throws naming the group and the heading. The risky fix from
-    /// `compute_fixes` renames the repeat; the file's other groups read as usual.
+    /// this throws naming the group and the heading, unless `read` was given
+    /// `recover_duplicate_headings`. The risky fix from `compute_fixes` renames
+    /// the repeat; the file's other groups read as usual.
     pub fn rows_json(&self, code: &str) -> Result<String, JsError> {
         self.rows_json_core(code).map_err(|m| JsError::new(&m))
     }
@@ -164,6 +170,20 @@ impl ParsedDataset {
 /// The host-testable half of [`ParsedDataset`]. Same methods, plain Rust types —
 /// the `#[wasm_bindgen]` block above is now only defaults and error marshalling.
 impl ParsedDataset {
+    /// Why a group with these headings cannot be a table, or `None` where it
+    /// can. Asked by both row doors, so they refuse a group alike.
+    fn refusal(&self, code: &str, headings: &[String]) -> Option<String> {
+        let heading = repeated_heading(headings)?;
+        if !self.recovered {
+            return Some(repeated_heading_refusal(code, heading));
+        }
+        // `read_core` left this group's names as written because the recovery
+        // would still repeat one: name the one it would repeat.
+        let renamed = laterite_ags4_parse::suffix_repeated_headings(headings);
+        let taken = repeated_heading(&renamed).unwrap_or(heading);
+        Some(suffix_taken_refusal(code, taken))
+    }
+
     /// The core of [`ParsedDataset::meta`]: `None` for a code the file does not
     /// contain, which the caller renders as JS `null`.
     ///
@@ -219,8 +239,8 @@ impl ParsedDataset {
             .groups
             .get(code)
             .ok_or_else(|| format!("group {code:?} not in dataset"))?;
-        if let Some(heading) = repeated_heading(&group.headings) {
-            return Err(repeated_heading_refusal(code, heading));
+        if let Some(refusal) = self.refusal(code, &group.headings) {
+            return Err(refusal);
         }
         let cols = group.headings.len();
         let rows: Vec<serde_json::Value> = (0..group.rows.len())
@@ -256,8 +276,8 @@ impl ParsedDataset {
             .groups
             .get(code)
             .ok_or_else(|| format!("group {code:?} not in dataset"))?;
-        if let Some(heading) = repeated_heading(&group.headings) {
-            return Err(repeated_heading_refusal(code, heading));
+        if let Some(refusal) = self.refusal(code, &group.headings) {
+            return Err(refusal);
         }
 
         // Typed columns + IPC framing both come from laterite-ags4-types now
@@ -348,23 +368,79 @@ pub(crate) fn repeated_heading_refusal(code: &str, heading: &str) -> String {
     )
 }
 
+/// The refusal for a group `read` was asked to recover and could not: the name
+/// the recovery gives a repeat, `heading`, is a heading of the group already.
+/// The sentence above would offer the recovery again, so this one offers only
+/// the fix, as `lat read` does under its flag.
+fn suffix_taken_refusal(code: &str, heading: &str) -> String {
+    format!(
+        "group '{code}' cannot be read as a table even with \
+         recover_duplicate_headings: the name it gives a repeated heading, \
+         '{heading}', is already a heading of the group (AGS4 Rule 7). Applying \
+         the risky fix from compute_fixes() renames the repeat; the other groups \
+         in this file read as usual."
+    )
+}
+
 /// Parse AGS4 bytes into a typed dataset for the explorer. Validation is
 /// a separate concern (`validate`); this is permissive — it builds typed
 /// columns for whatever parsed, so the explorer works even on a file with
 /// findings. Only an unparseable-as-AGS4 input returns `Err`.
+///
+/// `recover_duplicate_headings` (default `false`) reads a group whose HEADING
+/// row names one heading twice with the 2nd..nth occurrence renamed `NAME__2`,
+/// `NAME__3`, …, as `lat read --recover-duplicate-headings` does, in `meta`
+/// and in both row doors. The names are not AGS4 headings: this is for reading
+/// the data out of a broken file. Without it such a group is refused.
 #[wasm_bindgen]
-pub fn read(data: &[u8], encoding_label: Option<String>) -> Result<ParsedDataset, JsError> {
+pub fn read(
+    data: &[u8],
+    encoding_label: Option<String>,
+    recover_duplicate_headings: Option<bool>,
+) -> Result<ParsedDataset, JsError> {
     console_error_panic_hook::set_once();
-    read_core(data, encoding_label.as_deref()).map_err(|m| JsError::new(&m))
+    read_core_with(
+        data,
+        encoding_label.as_deref(),
+        recover_duplicate_headings.unwrap_or(false),
+    )
+    .map_err(|m| JsError::new(&m))
 }
 
-/// The host-testable core of [`read`]. The `ParseError` → `ValidatorError`
-/// bridge is the point: an unparseable file must report the SAME text here as
-/// it does from `validate`, and only this conversion makes that true.
+/// The host-testable core of [`read`] as called without the recovery. The
+/// `ParseError` → `ValidatorError` bridge is the point: an unparseable file
+/// must report the SAME text here as it does from `validate`, and only this
+/// conversion makes that true.
+#[cfg(test)]
 fn read_core(data: &[u8], encoding_label: Option<&str>) -> Result<ParsedDataset, String> {
+    read_core_with(data, encoding_label, false)
+}
+
+/// The host-testable core of [`read`].
+fn read_core_with(
+    data: &[u8],
+    encoding_label: Option<&str>,
+    recover_duplicate_headings: bool,
+) -> Result<ParsedDataset, String> {
     let encoding = resolve_encoding(encoding_label)?;
-    let parsed = parse_bytes(data, encoding).map_err(|e| ValidatorError::from(e).to_string())?;
-    Ok(ParsedDataset { parsed })
+    let mut parsed =
+        parse_bytes(data, encoding).map_err(|e| ValidatorError::from(e).to_string())?;
+    if recover_duplicate_headings {
+        for group in parsed.groups.values_mut() {
+            if repeated_heading(&group.headings).is_some() {
+                let renamed = laterite_ags4_parse::suffix_repeated_headings(&group.headings);
+                // A recovery that would still repeat a name renames nothing;
+                // the row doors refuse the group.
+                if repeated_heading(&renamed).is_none() {
+                    group.headings = renamed;
+                }
+            }
+        }
+    }
+    Ok(ParsedDataset {
+        parsed,
+        recovered: recover_duplicate_headings,
+    })
 }
 
 #[cfg(test)]
@@ -553,6 +629,7 @@ mod tests {
 \"UNIT\",\"\",\"hh:mm\"\r\n\"TYPE\",\"ID\",\"DT\"\r\n\"DATA\",\"P1\",\"09:15\"\r\n";
         let ds = ParsedDataset {
             parsed: parse_bytes(SRC, encoding_rs::UTF_8).expect("parses"),
+            recovered: false,
         };
         assert_eq!(ds.meta_core("PROJ").unwrap().sql_types, ["VARCHAR", "TIME"]);
         let ipc = ds.arrow_ipc_core("PROJ", false, false).unwrap();
@@ -579,6 +656,7 @@ mod tests {
 \"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\"PROJ_ID\"\r\n\"UNIT\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"ID\"\r\n\"DATA\",\"BH1\",\"P1\"\r\n";
         let ds = ParsedDataset {
             parsed: parse_bytes(SRC, encoding_rs::UTF_8).expect("parses"),
+            recovered: false,
         };
 
         // First-row string cell of `col` in an IPC stream, or None (missing col / null).
@@ -961,5 +1039,83 @@ mod tests {
         assert_eq!(repeated_heading(&h(&["A", "B", "B", "A"])), Some("B"));
         // Case is the file's: two spellings are two headings.
         assert_eq!(repeated_heading(&h(&["A", "a"])), None);
+    }
+
+    // --- recover_duplicate_headings (#1308) -------------------------------
+
+    /// A group naming one heading three times, beside a sound one, and what
+    /// `lat read <it> LOCA --recover-duplicate-headings --json` prints for it:
+    /// the Rust binary's own output, held to it by `laterite-cli`'s
+    /// `the_recovered_read_is_the_one_the_libraries_are_held_to`.
+    const THRICE: &[u8] =
+        include_bytes!("../../laterite-ags4-xcheck/cases/inputs/repeated_heading_thrice.ags");
+    const THRICE_RECOVERED: &str = include_str!(
+        "../../laterite-ags4-xcheck/cases/inputs/repeated_heading_thrice.LOCA.recovered.json"
+    );
+
+    #[test]
+    fn a_recovered_read_names_and_fills_the_columns_as_lat_read_does() {
+        let ds = read_core_with(THRICE, None, true).expect("reads");
+        let headings = ds.meta_core("LOCA").expect("LOCA is present").headings;
+        // The order of the keys in the binary's first object, as printed: a
+        // parsed JSON object would not keep it.
+        let first_object = THRICE_RECOVERED.split('}').next().unwrap();
+        let printed: Vec<&str> = first_object
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix('"')?.split_once("\":"))
+            .map(|(key, _)| key)
+            .collect();
+        assert_eq!(headings, printed);
+        // Every cell, under its heading. The fixture's columns are all text,
+        // so `rows_json`'s typed values are the binary's strings.
+        let rows: Vec<Vec<serde_json::Value>> =
+            serde_json::from_str(&ds.rows_json_core("LOCA").expect("LOCA reads")).unwrap();
+        let objects: Vec<serde_json::Value> = rows
+            .into_iter()
+            .map(|row| serde_json::Value::Object(headings.iter().cloned().zip(row).collect()))
+            .collect();
+        let held: Vec<serde_json::Value> = serde_json::from_str(THRICE_RECOVERED).unwrap();
+        assert_eq!(objects, held);
+        #[cfg(feature = "arrow")]
+        ds.arrow_ipc_core("LOCA", true, true)
+            .expect("the Arrow door reads it too");
+    }
+
+    #[test]
+    fn without_the_recovery_the_group_is_still_refused() {
+        let ds = read_core_with(THRICE, None, false).expect("the file still opens");
+        assert_eq!(
+            ds.meta_core("LOCA").unwrap().headings,
+            ["LOCA_ID", "LOCA_REM", "LOCA_REM", "LOCA_STAT", "LOCA_REM"]
+        );
+        assert!(
+            err(ds.rows_json_core("LOCA"))
+                .starts_with("group 'LOCA' repeats the heading 'LOCA_REM'")
+        );
+    }
+
+    #[test]
+    fn a_recovery_that_would_repeat_a_name_refuses_without_offering_itself() {
+        let taken = String::from_utf8(TWICE.to_vec())
+            .unwrap()
+            .replace("LOCA_FDEP", "LOCA_ID__2");
+        let ds = read_core_with(taken.as_bytes(), None, true).expect("the file still opens");
+        // Nothing was renamed: the names are the file's.
+        assert_eq!(
+            ds.meta_core("LOCA").unwrap().headings,
+            ["LOCA_ID", "LOCA_ID", "LOCA_ID__2"]
+        );
+        let refusal = "group 'LOCA' cannot be read as a table even with \
+             recover_duplicate_headings: the name it gives a repeated heading, \
+             'LOCA_ID__2', is already a heading of the group (AGS4 Rule 7). Applying \
+             the risky fix from compute_fixes() renames the repeat; the other groups \
+             in this file read as usual.";
+        assert_eq!(err(ds.rows_json_core("LOCA")), refusal);
+        #[cfg(feature = "arrow")]
+        assert_eq!(err(ds.arrow_ipc_core("LOCA", false, false)), refusal);
+        ds.rows_json_core("PROJ").expect("a sound group reads");
+        // Without the recovery, the usual sentence.
+        let ds = read_core_with(taken.as_bytes(), None, false).unwrap();
+        assert_eq!(err(ds.rows_json_core("LOCA")), REFUSAL);
     }
 }

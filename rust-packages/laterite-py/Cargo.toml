@@ -83,7 +83,7 @@ laterite-ags4-validator = { path = "../laterite-ags4-validator", version = "0.23
 # `ParseError` is converted to ValidatorError via the Phase-2 `From` bridge so
 # the exit-code/message map stays byte-identical. The validator dep stays for
 # the FS entry (`parse_file_with_encoding`), the rule engine, and ValidatorError.
-laterite-ags4-parse = { path = "../laterite-ags4-parse", version = "0.14.0" }
+laterite-ags4-parse = { path = "../laterite-ags4-parse", version = "0.15.0" }
 # S3b (release/v0.1.0-prep): pure-string AGS modules from laterite-ags4-core —
 # registry, ags_types, transport, ddl, ags4_codec, ags4_writer, error.
 # No DuckDB. The DuckDB-bound function module + typed_graph read/write live in
