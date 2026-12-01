@@ -126,6 +126,17 @@ fn resolve_encoding_label(label: Option<&str>) -> Option<String> {
     laterite_ags4_parse::resolve_encoding(label).map(|e| e.name().to_string())
 }
 
+/// What the wheel's `lat` says to an `--encoding` label, or `None` for one it
+/// takes: the sentence the Rust binary prints, from the one place it is
+/// written (`hostopts`), asked of the same resolver as the function above.
+#[pyfunction]
+fn cli_encoding_refusal(label: &str) -> Option<String> {
+    match laterite_ags4_parse::resolve_encoding(Some(label)) {
+        Some(_) => None,
+        None => Some(laterite_ags4_hostopts::unknown_encoding("--encoding", label).message),
+    }
+}
+
 /// The bundled AGS4 editions, oldest first — `["4.0.3", … "4.2"]`.
 ///
 /// GENERATED, all the way down: `DictVersion::ALL` is emitted by the reference
@@ -223,6 +234,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(registry_abbreviations_json, m)?)?;
     m.add_function(wrap_pyfunction!(registry_editions, m)?)?;
     m.add_function(wrap_pyfunction!(resolve_encoding_label, m)?)?;
+    m.add_function(wrap_pyfunction!(cli_encoding_refusal, m)?)?;
     m.add_function(wrap_pyfunction!(registry_fallback_edition, m)?)?;
     m.add_function(wrap_pyfunction!(registry_type_clash_modes, m)?)?;
     m.add_function(wrap_pyfunction!(registry_missing_tran_modes, m)?)?;

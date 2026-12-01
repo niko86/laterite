@@ -991,6 +991,17 @@ def check_file(
 # --- Stage 2b: Rust-backed AGS4 ↔ XLSX conversion -------------------
 
 
+def _raise_if_unopenable(input_file: str) -> None:
+    """Raise the ``OSError`` that opening ``input_file`` raises, if it does.
+
+    Asked once a conversion has failed. The converter words a path it cannot
+    open as its own ``RuntimeError``; python-ags4 raises ``FileNotFoundError``
+    for a missing input, and a script written against it catches that.
+    """
+    with Path(input_file).open("rb"):
+        pass
+
+
 def AGS4_to_excel(
     input_file: str,
     output_file: str,
@@ -1019,6 +1030,7 @@ def AGS4_to_excel(
 
     Raises:
         AGS4Error: if the input contains no valid AGS4 group data.
+        FileNotFoundError: if ``input_file`` does not exist, as in python-ags4.
     """
     del encoding, rename_duplicate_headers  # python-ags4 API parity
 
@@ -1041,10 +1053,11 @@ def AGS4_to_excel(
     # The native binding raises Ags4Error (== AGS4Error) directly on invalid input,
     # so this arm catches only *other* RuntimeErrors; the no-data translation is
     # unreachable on the current binding but kept as a guard against binding drift.
-    except RuntimeError as exc:  # pragma: no cover
-        if "No valid AGS4 data" in str(exc):
+    except RuntimeError as exc:
+        _raise_if_unopenable(input_file)
+        if "No valid AGS4 data" in str(exc):  # pragma: no cover
             raise AGS4Error(str(exc)) from exc
-        raise
+        raise  # pragma: no cover
 
 
 def excel_to_AGS4(
@@ -1078,6 +1091,7 @@ def excel_to_AGS4(
             ``excel_to_AGS4(dictionary=...)`` behaviour.
 
     Raises:
+        FileNotFoundError: if ``input_file`` does not exist, as in python-ags4.
         AGS4Error: if no sheets had a HEADING column.
         BadDictError: if ``dictionary`` is supplied but is neither a
             bundled version string nor an AGS4 dict file we can read.
@@ -1092,6 +1106,7 @@ def excel_to_AGS4(
         # A no-data XLSX surfaces as Ags4Error (== AGS4Error) directly from the
         # binding, so this translation is unreachable; a genuine open/parse
         # RuntimeError (e.g. "Cannot detect file format") falls through to re-raise.
+        _raise_if_unopenable(input_file)
         if "No valid AGS4 data" in str(exc):
             raise AGS4Error(str(exc)) from exc  # pragma: no cover
         raise

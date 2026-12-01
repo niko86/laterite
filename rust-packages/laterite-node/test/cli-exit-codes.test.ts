@@ -219,7 +219,9 @@ describe("the severity dials", () => {
       "--warnings-as-errors",
     ]);
     expect(code).toBe(5);
-    expect(stderr).toContain("cannot be used together");
+    expect(stderr).toContain(
+      "'--no-warnings' cannot be used with '--warnings-as-errors'",
+    );
   });
 
   it("cannot fail a file that has no warnings to promote", () => {

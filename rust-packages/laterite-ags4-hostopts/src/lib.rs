@@ -107,6 +107,29 @@ pub fn write_mode(label: Option<&str>) -> Result<EmitMode, OptError> {
     }
 }
 
+/// The refusal of a source-encoding label nothing resolves, named behind the
+/// flag the caller typed (`--encoding`).
+///
+/// The three `lat` launchers print this one sentence (#1296). The Rust binary
+/// used to word it here and the other two passed on their bindings' shorter
+/// one, so the same typo read two ways. Resolving the label stays with the
+/// caller, which already asks the parse leaf; this is only what to say when
+/// that returns nothing.
+#[must_use]
+pub fn unknown_encoding(flag: &str, label: &str) -> OptError {
+    // Names the labels AGS4 files actually turn up in, then says what the real
+    // rule is. The accepted set is every WHATWG label plus the parse leaf's
+    // extra aliases, which is far too long to list and would rot once written.
+    OptError::bad(
+        "bad_args",
+        format!(
+            "{flag} {label:?} not recognised \
+             (common: utf-8 / cp1252 / latin1 / iso-8859-1 / latin-9; \
+             any WHATWG encoding label is accepted)"
+        ),
+    )
+}
+
 /// How a surface spells the custom-dictionary knobs, for error text only.
 ///
 /// The logic below is one copy; what a user TYPED is not — `--dict-replace`
@@ -293,6 +316,19 @@ mod tests {
             err.message.contains("autofix|report|strict"),
             "{}",
             err.message
+        );
+    }
+
+    /// The whole sentence, because the launchers print it as it stands and a
+    /// label is quoted so a stray space or an empty one can be seen.
+    #[test]
+    fn an_unknown_encoding_is_refused_behind_the_flag_it_was_given_to() {
+        let err = unknown_encoding("--encoding", "cp1252x");
+        assert_eq!((err.code, err.kind), (5, "bad_args"));
+        assert_eq!(
+            err.message,
+            "--encoding \"cp1252x\" not recognised (common: utf-8 / cp1252 / latin1 / \
+             iso-8859-1 / latin-9; any WHATWG encoding label is accepted)"
         );
     }
 

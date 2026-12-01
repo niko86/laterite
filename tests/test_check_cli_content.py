@@ -18,6 +18,7 @@ fix_facts_binary = _mod.fix_facts_binary
 fix_facts_npx = _mod.fix_facts_npx
 refusal_facts = _mod.refusal_facts
 printed_facts = _mod.printed_facts
+noted_facts = _mod.noted_facts
 workbook_facts = _mod.workbook_facts
 validate_facts_binary = _mod.validate_facts_binary
 validate_facts_npx = _mod.validate_facts_npx
@@ -214,6 +215,7 @@ def test_refusal_is_the_whole_first_error_or_note_line():
         "invalid digit found in string",
         "possible": None,
         "similar": None,
+        "usage": None,
     }
     assert refusal_facts(BINARY_NOTE)["line"].endswith("running the full check")
 
@@ -223,13 +225,14 @@ def test_refusal_carries_the_closed_set_and_the_near_miss():
         "line": "error: invalid value 'erro' for '--on-type-clash <MODE>'",
         "possible": "[possible values: error, promote, coerce, widen, round]",
         "similar": "tip: a similar value exists: 'error'",
+        "usage": None,
     }
 
 
 def test_refusal_pre_fix_outputs_disagree_not_agree():
     """Each launcher's own words extract to a different line, and a launcher that
     printed no such line at all extracts to None, the gate's no-facts arm."""
-    nothing = {"line": None, "possible": None, "similar": None}
+    nothing = {"line": None, "possible": None, "similar": None, "usage": None}
     assert refusal_facts(NPX_REFUSAL_PRE_1288) != refusal_facts(BINARY_REFUSAL)
     assert refusal_facts(UVX_REFUSAL_PRE_1288) == nothing
     assert refusal_facts("") == nothing
@@ -294,3 +297,137 @@ def test_a_workbook_is_its_sheets_and_cells_not_the_time_it_was_made():
 def test_no_workbook_is_no_fact():
     assert workbook_facts(None) == {"parts": None}
     assert workbook_facts(_workbook({"docProps/core.xml": b"x"})) == {"parts": None}
+
+
+# --- the launcher leftovers (#1296) -------------------------------------------
+# Canned from real runs. Each PRE-fix output must extract to facts that differ
+# from the binary's, or to none: that is the split the gate's new checks hold.
+
+#: `--out a --out b`: the binary refuses; the wheel and npx used the second.
+BINARY_FLAG_TWICE = (
+    "error: the argument '--out <PATH>' cannot be used multiple times\n"
+    "\n"
+    "Usage: lat validate [OPTIONS] <FILE>\n"
+    "\n"
+    "For more information, try '--help'.\n"
+)
+NPX_FLAG_TWICE_PRE_1296 = "written to b.json\n"
+#: `--json --ndjson --quiet`: one sentence on the binary, another on the others.
+BINARY_CONFLICT = (
+    "error: the argument '--json' cannot be used with '--ndjson'\n"
+    "\n"
+    "Usage: lat validate --json --quiet <FILE>\n"
+    "\n"
+    "For more information, try '--help'.\n"
+)
+UVX_CONFLICT_PRE_1296 = "error: --json and --ndjson are mutually exclusive\n"
+#: `excel --export --import` on the wheel BEFORE: argparse's block, no `error:`
+#: line at the start of any line, and a lower-case usage that is not clap's.
+UVX_EXCEL_CONFLICT_PRE_1296 = (
+    "usage: lat excel [--quiet] [--export | --import] [--no-format-numeric]\n"
+    "                 input output\n"
+    "lat excel: error: argument --import: not allowed with argument --export\n"
+)
+BINARY_ENCODING = (
+    'error: --encoding "bogus" not recognised (common: utf-8 / cp1252 / latin1 / '
+    "iso-8859-1 / latin-9; any WHATWG encoding label is accepted)\n"
+)
+UVX_ENCODING_PRE_1296 = 'error: unknown encoding "bogus"\n'
+BINARY_DICT = (
+    "error: cannot read --dict no.ags: No such file or directory (os error 2)\n"
+)
+NPX_DICT_PRE_1296 = (
+    "error: cannot read dict no.ags: No such file or directory (os error 2)\n"
+)
+BINARY_EXCEL_DONE = "exported in.ags → out.xlsx (4 sheet(s), 6 row(s))\n"
+UVX_EXCEL_DONE_PRE_1296 = "exported in.ags → out.xlsx\n"
+BINARY_IMPORT_DONE = (
+    "imported in.xlsx → out.ags (3 sheet(s), 3 row(s))\n"
+    "  warning: Column LOCA_ID__2 dropped as name does not conform to AGS4 Rule 19.\n"
+)
+BINARY_OUT_LINE = "wrote 5 finding(s) to o.txt\n"
+UVX_OUT_LINE_PRE_1296 = "f.ags: 5 finding(s)\n"
+#: Under the recovery flag: the usual sentence offered the flag in use, and the
+#: wheel's and npx's `excel` named the heading as read without it.
+BINARY_SUFFIX_TAKEN_PRE_1296 = (
+    "error: group 'LOCA' repeats the heading 'LOCA_ID__2' (AGS4 Rule 7), so it "
+    "cannot be written as a worksheet: two columns would share one name. `lat "
+    "fix --risky` renames the repeat, and --recover-duplicate-headings writes "
+    "the workbook with the repeat suffixed __2.\n"
+)
+UVX_SUFFIX_TAKEN_PRE_1296 = BINARY_SUFFIX_TAKEN_PRE_1296.replace(
+    "'LOCA_ID__2'", "'LOCA_ID'"
+)
+
+
+def test_refusal_carries_claps_usage_line():
+    """Under a repeated flag and under a refused pair the usage line is what
+    differs between a launcher that reads the command line back and one that
+    prints a fixed form, so the first line alone would agree over either."""
+    twice = refusal_facts(BINARY_FLAG_TWICE)
+    assert twice["line"] == (
+        "error: the argument '--out <PATH>' cannot be used multiple times"
+    )
+    assert twice["usage"] == "Usage: lat validate [OPTIONS] <FILE>"
+    pair = refusal_facts(BINARY_CONFLICT)
+    assert pair["usage"] == "Usage: lat validate --json --quiet <FILE>"
+    dropped = BINARY_CONFLICT.replace(" --quiet", "")
+    assert refusal_facts(dropped)["line"] == pair["line"]
+    assert refusal_facts(dropped) != pair
+
+
+def test_leftover_pre_fix_refusals_disagree_not_agree():
+    nothing = {"line": None, "possible": None, "similar": None, "usage": None}
+    # A launcher that ran the verb printed no refusal at all.
+    assert refusal_facts(NPX_FLAG_TWICE_PRE_1296) == nothing
+    assert refusal_facts(UVX_CONFLICT_PRE_1296) != refusal_facts(BINARY_CONFLICT)
+    # argparse's lower-case usage block is not clap's `Usage:` line.
+    assert refusal_facts(UVX_EXCEL_CONFLICT_PRE_1296) == nothing
+    assert refusal_facts(UVX_ENCODING_PRE_1296) != refusal_facts(BINARY_ENCODING)
+    assert refusal_facts(NPX_DICT_PRE_1296) != refusal_facts(BINARY_DICT)
+    assert refusal_facts(UVX_SUFFIX_TAKEN_PRE_1296) != refusal_facts(
+        BINARY_SUFFIX_TAKEN_PRE_1296
+    )
+
+
+def test_what_a_verb_notes_is_compared_whole_and_none_when_absent():
+    assert noted_facts(BINARY_EXCEL_DONE) == {"stderr": BINARY_EXCEL_DONE}
+    assert noted_facts(UVX_EXCEL_DONE_PRE_1296) != noted_facts(BINARY_EXCEL_DONE)
+    # A warning under the line is content: a launcher that drops it disagrees.
+    first_line_only = BINARY_IMPORT_DONE.splitlines(keepends=True)[0]
+    assert noted_facts(first_line_only) != noted_facts(BINARY_IMPORT_DONE)
+    assert noted_facts("") == {"stderr": None}
+    assert printed_facts(UVX_OUT_LINE_PRE_1296) != printed_facts(BINARY_OUT_LINE)
+
+
+def test_the_gate_runs_a_check_for_each_leftover():
+    ids = {check_id for check_id, _, _ in _mod.CHECKS}
+    assert {
+        "refusal.flag_twice",
+        "refusal.flag_twice_no_value",
+        "refusal.conflict_json_ndjson",
+        "refusal.conflict_warning_dials",
+        "refusal.conflict_read_json_csv",
+        "refusal.conflict_fix_destination",
+        "refusal.conflict_excel_direction",
+        "refusal.encoding_unknown",
+        "refusal.dict_unreadable",
+        "refusal.read_excess_fields",
+        "refusal.read_suffix_taken",
+        "refusal.excel_suffix_taken",
+        "excel.export_line",
+        "validate.out_line",
+    } <= ids
+
+
+def test_a_check_that_would_write_runs_on_a_copy():
+    """A launcher that let a refused pair through would write: `fix --in-place`
+    over its input. Such a check names its fixture by basename, which only
+    resolves in the temp dir the gate copies it to."""
+    for check_id in (
+        "refusal.conflict_fix_destination",
+        "refusal.conflict_excel_direction",
+    ):
+        argv = next(a for i, _, a in _mod.CHECKS if i == check_id)
+        assert check_id in _mod.TEMPDIR_FIXTURES
+        assert "/" not in argv[1]

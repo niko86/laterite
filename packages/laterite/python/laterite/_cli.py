@@ -226,20 +226,25 @@ def _box_table(headings: list[str], rows: list[list[str]], *, colour: bool) -> s
 
 
 def _usage_error(
-    first_line: str, values: Iterable[str] = (), similar: str | None = None
+    first_line: str,
+    values: Iterable[str] = (),
+    similar: str | None = None,
+    usage: str | None = None,
 ) -> NoReturn:
     """Refuse the command line in the Rust binary's words.
 
     The three launchers agreed these cases are exit 5 and each said so in its own
     parser's voice (#1288). clap is the reference, so its line, the closed set it
-    lists under a mode flag, the near miss it suggests and its closing tip are
-    written out here. `main` turns the exit into 5.
+    lists under a mode flag, the near miss it suggests, the usage line it prints
+    under some refusals and its closing tip are written out here. `main` turns
+    the exit into 5.
     """
     possible = ", ".join(values)
     print(
         f"error: {first_line}"
         + (f"\n  [possible values: {possible}]" if possible else "")
         + (f"\n\n  tip: a similar value exists: '{similar}'" if similar else "")
+        + (f"\n\nUsage: {usage}" if usage else "")
         + "\n\nFor more information, try '--help'.",
         file=sys.stderr,
     )
@@ -247,8 +252,97 @@ def _usage_error(
 
 
 def _shown(action: argparse.Action) -> str:
-    """A flag as clap names it in an error: `--level <LEVEL>`."""
-    return f"{action.option_strings[-1]} <{action.metavar or action.dest.upper()}>"
+    """A flag as clap names it in an error: `--level <LEVEL>`, or `--json` for
+    one that takes no value."""
+    flag = action.option_strings[-1]
+    if action.nargs == 0:
+        return flag
+    return f"{flag} <{action.metavar or action.dest.upper()}>"
+
+
+def _usage(
+    parser: argparse.ArgumentParser,
+    given: list[argparse.Action] | None = None,
+    args: argparse.Namespace | None = None,
+) -> str:
+    """The usage line clap prints under a refusal of a verb's command line.
+
+    For a flag given twice it is the verb's general form: `[OPTIONS]`, a flag
+    the verb requires, the operands. For two flags that cannot be used together
+    it is the command line as written, less the second of the pair: the flags
+    `given`, in the order they were written, and an optional operand in angle
+    brackets once `args` holds one.
+    """
+    words = [parser.prog]
+    if given is None:
+        words.append("[OPTIONS]")
+        words += [_shown(a) for a in parser._actions if a.option_strings and a.required]
+    else:
+        words += [_shown(a) for a in given]
+    for a in parser._actions:
+        if a.option_strings:
+            continue
+        name = a.dest.upper()
+        if a.nargs == "+":
+            # `merge`'s files, which clap declares as two or more.
+            words.append(f"<{name}> <{name}>...")
+        elif a.nargs == "?" and (args is None or getattr(args, a.dest) is None):
+            words.append(f"[{name}]")
+        else:
+            words.append(f"<{name}>")
+    return " ".join(words)
+
+
+def _once(
+    action: argparse.Action,
+    parser: argparse.ArgumentParser,
+    namespace: argparse.Namespace,
+) -> None:
+    """Refuse a flag given a second time, as clap does (#1296).
+
+    argparse keeps the last and says nothing, so `--out a.json --out b.json`
+    wrote `b.json` and a script could not tell. Every flag `lat` has is
+    single-use on the binary; none appends or counts. The flags met so far are
+    kept on the namespace, in the order written, which is also what the usage
+    line under a refused pair of flags lists.
+    """
+    if not action.option_strings:
+        return
+    given: list[argparse.Action] = namespace.__dict__.setdefault("_given", [])
+    if action in given:
+        _usage_error(
+            f"the argument '{_shown(action)}' cannot be used multiple times",
+            usage=_usage(parser),
+        )
+    given.append(action)
+
+
+class _Flag(argparse._StoreTrueAction):
+    """A flag that takes no value, refused when given twice."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: Any,
+        option_string: str | None = None,
+    ) -> None:
+        _once(self, parser, namespace)
+        super().__call__(parser, namespace, values, option_string)
+
+
+class _Text(argparse._StoreAction):
+    """A flag that takes text, refused when given twice."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: Any,
+        option_string: str | None = None,
+    ) -> None:
+        _once(self, parser, namespace)
+        super().__call__(parser, namespace, values, option_string)
 
 
 def _jaro(a: str, b: str) -> float:
@@ -333,6 +427,17 @@ class _Parser(argparse.ArgumentParser):
     flag, a missing operand) is still argparse's.
     """
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        # Every flag is built as one of the single-use actions, so one added
+        # later is refused when repeated too.
+        self.register("action", None, _Text)
+        self.register("action", "store", _Text)
+        self.register("action", "store_true", _Flag)
+        #: The pairs of flags (by `dest`) clap refuses together on this verb:
+        #: its `conflicts_with` and its two-flag `ArgGroup`s in `cli.rs`.
+        self.conflicts: tuple[tuple[str, str], ...] = ()
+
     def add_argument(self, *args: Any, **kwargs: Any) -> argparse.Action:
         action = super().add_argument(*args, **kwargs)
         # Every text-valued flag, so one added later is read this way too. A
@@ -409,6 +514,7 @@ class _Int(argparse.Action):
         values: Any,
         option_string: str | None = None,
     ) -> None:
+        _once(self, parser, namespace)
         try:
             n = _whole_number(values, self.held, self.within)
         except ValueError as why:
@@ -603,6 +709,7 @@ def _run_validate(args: argparse.Namespace) -> int:
     if args.json_out:
         with Path(args.json_out).open("w", encoding="utf-8", newline="") as fh:
             fh.write(found.json() + "\n")
+        print(f"note: JSON written to {args.json_out}", file=sys.stderr)
         sys.stdout.write(
             _plain(
                 r["file"],
@@ -618,9 +725,7 @@ def _run_validate(args: argparse.Namespace) -> int:
     if args.out:
         with Path(args.out).open("w", encoding="utf-8", newline="") as fh:
             fh.write(active)
-        print(
-            f"{r['file']}: {n} finding(s)" if n else f"{r['file']}: clean (0 findings)"
-        )
+        print(f"wrote {n} finding(s) to {args.out}")
         return code
 
     sys.stdout.write(active)
@@ -685,10 +790,6 @@ def _run_fix(args: argparse.Namespace) -> int:
     Exit 0 clean · 1 residual · 3/4/5 read/parse/dict errors."""
     import json
     from pathlib import Path
-
-    if args.in_place and args.fix_out:
-        print("error: --in-place and --fix-out are mutually exclusive", file=sys.stderr)
-        return 5
 
     recode, code = _read_recode(args.recode)
     if code is not None:
@@ -1076,10 +1177,25 @@ def _run_read(args: argparse.Namespace) -> int:
             args.truncate_excess_fields,
         )
     except Exception as e:
+        # A file that is there and does not read is the codec's refusal, which
+        # is exit 6 on the binary whatever it is (an excess field, a file that
+        # is not text). This said 4, the code for a group the file lacks.
         print(f"error: {e}", file=sys.stderr)
-        return 4
+        return 6
 
     order = raw["order"]
+    if args.group in raw["refused"] and args.recover_duplicate_headings:
+        # The flag is in use and the name it gives the repeat is taken, so the
+        # sentence below would offer what the caller already did.
+        print(
+            f"error: group '{args.group}' cannot be read as a table even with "
+            "--recover-duplicate-headings: the name that flag gives a repeated "
+            f"heading, '{raw['refused'][args.group]}', is already a heading of "
+            "the group (AGS4 Rule 7). `lat fix --risky` renames the repeat; the "
+            "other groups in this file read as usual.",
+            file=sys.stderr,
+        )
+        return 6
     if args.group in raw["refused"]:
         print(
             f"error: group '{args.group}' repeats the heading "
@@ -1247,20 +1363,33 @@ def _run_excel(args: argparse.Namespace) -> int:
         if export and args.recover_duplicate_headings:
             # The library's `to_excel` has no recovery option; the engine's
             # bytes door does, and is what the binary's flag reaches.
-            xlsx, _ = _native.ags4_bytes_to_xlsx(
+            xlsx, stats = _native.ags4_bytes_to_xlsx(
                 Path(args.input).read_bytes(), None, True
             )
             Path(args.output).write_bytes(xlsx)
         elif export:
-            laterite.to_excel(args.input, args.output)
+            stats = laterite.to_excel(args.input, args.output)
         else:
-            laterite.from_excel(
+            stats = laterite.from_excel(
                 args.input,
                 args.output,
                 format_numeric_columns=not args.no_format_numeric,
             )
     except Exception as e:
-        refused = _first_repeated_heading(args.input) if export else None
+        recover = args.recover_duplicate_headings
+        refused = _first_repeated_heading(args.input, recover) if export else None
+        if refused is not None and recover:
+            # The flag is in use and the name it gives the repeat is taken, so
+            # the sentence below would offer what the caller already did.
+            group, heading = refused
+            print(
+                f"error: group '{group}' cannot be written as a worksheet even "
+                "with --recover-duplicate-headings: the name that flag gives a "
+                f"repeated heading, '{heading}', is already a heading of the "
+                "group (AGS4 Rule 7). `lat fix --risky` renames the repeat.",
+                file=sys.stderr,
+            )
+            return 6
         if refused is not None:
             # The library says this in its own words and points at its own
             # `fix(risky=True)`; a shell is owed the flags, as the binary gives.
@@ -1276,19 +1405,27 @@ def _run_excel(args: argparse.Namespace) -> int:
             return 6
         print(f"error: {e}", file=sys.stderr)
         return 6
+    # The converter's own counts and warnings, as the binary prints them: a
+    # column the import dropped is named here and nowhere else.
+    done = cast("dict[str, Any]", dict(cast("Any", stats)))
     print(
-        f"{'exported' if export else 'imported'} {args.input} → {args.output}",
+        f"{'exported' if export else 'imported'} {args.input} → {args.output} "
+        f"({done['sheets_written']} sheet(s), {done['rows_written']} row(s))",
         file=sys.stderr,
     )
+    for warning in done["warnings"]:
+        print(f"  warning: {warning}", file=sys.stderr)
     return 0
 
 
-def _first_repeated_heading(path: str) -> tuple[str, str] | None:
+def _first_repeated_heading(path: str, recover: bool = False) -> tuple[str, str] | None:
     """The first group of the file that repeats a heading, with the heading, or
-    None where no group does or the file does not read. Asked only once an
-    export has failed, so a file that exports is read once."""
+    None where no group does or the file does not read. Under `recover` it is
+    the first group the recovery flag cannot read either, with the suffixed
+    name that is taken. Asked only once an export has failed, so a file that
+    exports is read once."""
     try:
-        refused = _native.read_groups_raw(path)["refused"]
+        refused = _native.read_groups_raw(path, recover)["refused"]
     except Exception:
         return None
     return next(iter(refused.items()), None)
@@ -1328,6 +1465,34 @@ def _subcommands(p: argparse.ArgumentParser) -> tuple[str, ...]:
         (a for a in p._actions if isinstance(a, argparse._SubParsersAction)), None
     )
     return tuple(subs.choices) if subs else ()
+
+
+def _verb_parser(p: argparse.ArgumentParser, verb: str) -> _Parser:
+    """The parser of one verb, which holds its flags and the pairs of them it
+    refuses together."""
+    subs = next(a for a in p._actions if isinstance(a, argparse._SubParsersAction))
+    return cast("_Parser", subs.choices[verb])
+
+
+def _refuse_conflicts(parser: _Parser, args: argparse.Namespace) -> None:
+    """Refuse two flags clap will not take together, in clap's words (#1296).
+
+    Checked here, once the whole line is parsed, because the usage line clap
+    prints under the refusal lists every flag given, the ones after the pair
+    included. The first flag written that has its partner on the line is the
+    one named, as on the binary. argparse's own mutually exclusive group stops
+    at the second flag of the pair, in its own words.
+    """
+    given: list[argparse.Action] = getattr(args, "_given", [])
+    for action in given:
+        pair = next((c for c in parser.conflicts if action.dest in c), ())
+        other = next((b for b in given if b is not action and b.dest in pair), None)
+        if other is not None:
+            _usage_error(
+                f"the argument '{_shown(action)}' cannot be used with "
+                f"'{_shown(other)}'",
+                usage=_usage(parser, [b for b in given if b is not other], args),
+            )
 
 
 def _with_default_subcommand(argv: list[str], p: argparse.ArgumentParser) -> list[str]:
@@ -1389,6 +1554,9 @@ def _build_parser() -> argparse.ArgumentParser:
     pv.add_argument("--json-out", metavar="PATH")
     # Keep at most N findings per rule; the verdict and counts still cover them all.
     pv.add_argument("--max-findings-per-rule", action=_Int, held=_USIZE, metavar="N")
+    # The two severity dials contradict each other: one hides the warning tier,
+    # the other makes it fatal (#321).
+    pv.conflicts = (("json", "ndjson"), ("no_warnings", "warnings_as_errors"))
 
     prd = sub.add_parser("read", add_help=False, parents=[gp])
     prd.add_argument("file")
@@ -1400,6 +1568,7 @@ def _build_parser() -> argparse.ArgumentParser:
     # surface on both, or the cross-surface output gate diverges.
     prd.add_argument("--recover-duplicate-headings", action="store_true")
     prd.add_argument("--truncate-excess-fields", action="store_true")
+    prd.conflicts = (("json", "csv"),)
 
     pf = sub.add_parser("fix", add_help=False, parents=[gp, dp])
     pf.add_argument("file")
@@ -1422,6 +1591,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default="values",
         metavar="SIDE",
     )
+    pf.conflicts = (("in_place", "fix_out"),)
 
     pdf = sub.add_parser("diff", add_help=False, parents=[gp, dp])
     pdf.add_argument("file")
@@ -1514,9 +1684,9 @@ def _build_parser() -> argparse.ArgumentParser:
     pe = sub.add_parser("excel", add_help=False, parents=[gp])
     pe.add_argument("input")
     pe.add_argument("output")
-    _exdir = pe.add_mutually_exclusive_group()
-    _exdir.add_argument("--export", action="store_true")
-    _exdir.add_argument("--import", dest="import_", action="store_true")
+    pe.add_argument("--export", action="store_true")
+    pe.add_argument("--import", dest="import_", action="store_true")
+    pe.conflicts = (("export", "import_"),)
     pe.add_argument(
         "--no-format-numeric", dest="no_format_numeric", action="store_true"
     )
@@ -1686,22 +1856,16 @@ def main(argv: list[str] | None = None) -> int:
     # the native engine (validate/fix) or the library (certify), so there is no refusal
     # here any more. The dict's own errors (unreadable file, malformed dict,
     # `--dict-replace` + `--dict-version`) surface as exit 5 from the engine, in its words.
-    if getattr(args, "json", False) and getattr(args, "ndjson", False):
-        print("error: --json and --ndjson are mutually exclusive", file=sys.stderr)
+    try:
+        _refuse_conflicts(_verb_parser(p, args.cmd), args)
+    except SystemExit:
         return 5
 
-    # The two severity dials contradict each other — one hides the warning tier,
-    # the other makes it fatal (#321) — so refuse rather than silently pick a
-    # winner. The binary spells this as clap's `conflicts_with`, which also
-    # exits 5; stated here for the same reason `--json`/`--ndjson` is, since
-    # argparse's own mutual exclusion would exit 2.
-    if getattr(args, "no_warnings", False) and getattr(
-        args, "warnings_as_errors", False
-    ):
-        print(
-            "error: --no-warnings and --warnings-as-errors are mutually exclusive",
-            file=sys.stderr,
-        )
+    # After the flags are settled and before anything is opened, as the binary
+    # orders it; the sentence is the one the binary prints.
+    label = getattr(args, "encoding", None)
+    if label is not None and (why := _native.cli_encoding_refusal(label)):
+        print(f"error: {why}", file=sys.stderr)
         return 5
 
     if args.cmd == "rules":

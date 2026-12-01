@@ -481,6 +481,71 @@ fn a_duplicate_heading_is_refused_by_default_and_recoverable_on_request() {
     );
 }
 
+/// #1296. `only` names the groups the caller wants, so a HEADING row repeated in
+/// a group it did not name is no reason to withhold the ones it did. Naming the
+/// bad group is still refused, as the same error.
+#[test]
+fn only_reads_the_named_groups_beside_one_that_repeats_a_heading() {
+    const MIXED: &str = concat!(
+        "\"GROUP\",\"PROJ\"\r\n",
+        "\"HEADING\",\"PROJ_ID\",\"PROJ_NAME\"\r\n",
+        "\"UNIT\",\"\",\"\"\r\n",
+        "\"TYPE\",\"ID\",\"X\"\r\n",
+        "\"DATA\",\"P1\",\"Demo\"\r\n",
+        "\"GROUP\",\"LOCA\"\r\n",
+        "\"HEADING\",\"LOCA_ID\",\"LOCA_ID\"\r\n",
+        "\"UNIT\",\"\",\"\"\r\n",
+        "\"TYPE\",\"ID\",\"ID\"\r\n",
+        "\"DATA\",\"BH01\",\"BH02\"\r\n",
+        "\"GROUP\",\"SAMP\"\r\n",
+        "\"HEADING\",\"LOCA_ID\",\"SAMP_TOP\"\r\n",
+        "\"UNIT\",\"\",\"m\"\r\n",
+        "\"TYPE\",\"ID\",\"2DP\"\r\n",
+        "\"DATA\",\"BH01\",\"0.50\"\r\n",
+    );
+    let whole = ags4::read_str(MIXED).run().unwrap_err();
+
+    let doc = ags4::read_str(MIXED)
+        .only(["SAMP", "PROJ"])
+        .run()
+        .expect("neither named group repeats a heading");
+    assert_eq!(doc.codes(), ["PROJ", "SAMP"], "file order, LOCA left out");
+    let samp = doc.group("SAMP").unwrap();
+    assert_eq!(samp.row(0).unwrap().cell("SAMP_TOP"), Some("0.50"));
+
+    let named = ags4::read_str(MIXED)
+        .only(["PROJ", "LOCA"])
+        .run()
+        .unwrap_err();
+    assert_eq!(named.kind(), whole.kind());
+    assert_eq!(format!("{named:#}"), format!("{whole:#}"));
+}
+
+/// A file with no repeated heading reads through `only` as it reads whole and
+/// is then filtered: the same groups, in the same order, with the same cells.
+#[test]
+fn only_on_a_sound_file_is_the_whole_read_filtered() {
+    let whole = sample();
+    let doc = ags4::read_str(SAMPLE).only(["LOCA"]).run().unwrap();
+    assert_eq!(doc.codes(), ["LOCA"]);
+    let (got, want) = (doc.group("LOCA").unwrap(), whole.group("LOCA").unwrap());
+    assert_eq!(got.headings(), want.headings());
+    assert_eq!(got.units(), want.units());
+    assert_eq!(got.types(), want.types());
+    assert_eq!(got.len(), want.len());
+    for i in 0..want.len() {
+        for heading in want.headings() {
+            assert_eq!(
+                got.row(i).unwrap().cell(heading),
+                want.row(i).unwrap().cell(heading)
+            );
+        }
+    }
+    // A group the file does not hold is still simply absent.
+    let none = ags4::read_str(SAMPLE).only(["GEOL"]).run().unwrap();
+    assert!(none.codes().is_empty());
+}
+
 /// #776. `PROJ_NAME` was one authored value and lost its quotes, so the comma
 /// AGS4 Rule 5 reserves as a separator split it in two — and the second half
 /// binds to no heading at all.

@@ -347,7 +347,8 @@ describe("cli (in-process): read", () => {
     expect(code).toBe(0);
     expect(existsSync(out)).toBe(true);
     expect(readFileSync(out, "utf8")).toContain("PROJ");
-    expect(stderr).toContain(`written to ${out}`);
+    // The other two launchers' line, prefix included.
+    expect(stderr).toBe(`note: written to ${out}\n`);
   });
 
   it("read of a file with no groups says so and exits 0", () => {
@@ -419,25 +420,41 @@ describe("cli (in-process): validate", () => {
     expect(() => JSON.parse(stdout.trimEnd().split("\n")[0]!)).not.toThrow();
   });
 
-  it("--json-out writes the JSON report to a file", () => {
+  it("--json-out writes the JSON report to a file, and notes where", () => {
     const out = join(tmp(), "report.json");
-    const { code } = runCli(["validate", CLEAN, "--json-out", out]);
+    const { code, stderr } = runCli(["validate", CLEAN, "--json-out", out]);
     expect(code).toBe(0);
     expect(() => JSON.parse(readFileSync(out, "utf8"))).not.toThrow();
+    expect(stderr).toBe(`note: JSON written to ${out}\n`);
   });
 
-  it("--out writes the human summary to a file", () => {
+  it("--out writes the human summary to a file, and confirms on stdout", () => {
+    // The line the other two launchers print, on their stream. This one said
+    // `written to <path>` on stderr.
     const out = join(tmp(), "summary.txt");
-    const { code, stderr } = runCli([
+    const clean = runCli(["validate", CLEAN, "--no-warnings", "--out", out]);
+    expect(clean.code).toBe(0);
+    expect(readFileSync(out, "utf8")).toContain("clean — no findings");
+    expect(clean.stdout).toBe(`wrote 0 finding(s) to ${out}\n`);
+    expect(clean.stderr).toBe("");
+
+    const n = validate(DIRTY).count;
+    expect(n).toBeGreaterThan(0);
+    for (const mode of [[], ["--json"], ["--ndjson"]]) {
+      const dirty = runCli(["validate", DIRTY, "--out", out, ...mode]);
+      expect(dirty.code).toBe(1);
+      expect(dirty.stdout).toBe(`wrote ${n} finding(s) to ${out}\n`);
+    }
+    // The count is the total, whatever the cap kept.
+    const capped = runCli([
       "validate",
-      CLEAN,
-      "--no-warnings",
+      DIRTY,
       "--out",
       out,
+      "--max-findings-per-rule",
+      "0",
     ]);
-    expect(code).toBe(0);
-    expect(existsSync(out)).toBe(true);
-    expect(stderr).toContain(`written to ${out}`);
+    expect(capped.stdout).toBe(`wrote ${n} finding(s) to ${out}\n`);
   });
 
   it("--dict-version auto is the no-pin sentinel (does not fail)", () => {
@@ -449,6 +466,31 @@ describe("cli (in-process): validate", () => {
 
   it("--json and --ndjson together → exit 5", () => {
     expect(runCli(["validate", CLEAN, "--json", "--ndjson"]).code).toBe(5);
+  });
+
+  it.each(["validate", "fix", "diff", "merge", "certify"])(
+    "%s --encoding with a label nothing resolves → exit 5, in the binary's words",
+    (verb) => {
+      // Before anything is opened, so a missing file is not what is reported:
+      // the binary settles its flags first.
+      const { code, stderr } = runCli([
+        verb,
+        "/no/such/file.ags",
+        "--encoding",
+        "cp1252x",
+      ]);
+      expect(code).toBe(5);
+      expect(stderr).toBe(
+        'error: --encoding "cp1252x" not recognised (common: utf-8 / cp1252 / ' +
+          "latin1 / iso-8859-1 / latin-9; any WHATWG encoding label is accepted)\n",
+      );
+    },
+  );
+
+  it("a --dict that cannot be read names the flag, as the other two do", () => {
+    const { code, stderr } = runCli(["validate", CLEAN, "--dict", "no.ags"]);
+    expect(code).toBe(5);
+    expect(stderr.startsWith("error: cannot read --dict no.ags: ")).toBe(true);
   });
 
   it("an unknown flag is rejected → exit 5", () => {
@@ -945,6 +987,225 @@ describe("cli (in-process): a refused flag value, in the binary's words", () => 
   it("--max-findings-per-rule +1 is a count", () => {
     const { code } = runCli(["validate", DIRTY, "--max-findings-per-rule=+1"]);
     expect(code).toBe(1);
+  });
+});
+
+// ---- a flag given twice, and two flags that cannot be used together ---------
+// The binary refused both, exit 5 (#1296). This launcher kept the last of a
+// repeated flag and ran, and worded a refused pair its own way where it refused
+// it at all. The text is the Rust binary's, pinned in the wheel's suite too and
+// compared across the three by `tools/xcheck/check_cli_content.py`.
+describe("cli (in-process): a repeated flag and a refused pair, in the binary's words", () => {
+  const TIP = "\n\nFor more information, try '--help'.\n";
+  // The operands of each verb as clap writes them in its usage line.
+  const USAGE_OPERANDS: Record<string, string> = {
+    certify: " <FILE>",
+    diff: " <FILE> <OTHER>",
+    excel: " <INPUT> <OUTPUT>",
+    fix: " <FILE>",
+    lock: " <INPUT> <OUTPUT>",
+    merge: " --out <PATH> <FILES> <FILES>...",
+    pack: " <INPUT> <OUTPUT>",
+    read: " <FILE> [GROUP]",
+    rules: "",
+    unlock: " <INPUT> <OUTPUT>",
+    unpack: " <INPUT> <OUTPUT>",
+    validate: " <FILE>",
+  };
+  const VALUE_NAMES: Record<string, string> = {
+    "--dict": "PATH",
+    "--dict-rows": "MODE",
+    "--dict-version": "V",
+    "--encoding": "NAME",
+    "--fix-out": "PATH",
+    "--index": "PATH",
+    "--json-out": "PATH",
+    "--level": "LEVEL",
+    "--log-n": "N",
+    "--max-findings-per-rule": "N",
+    "--on-code-case": "MODE",
+    "--on-date-mismatch": "SIDE",
+    "--on-missing-tran": "MODE",
+    "--on-type-clash": "MODE",
+    "--out": "PATH",
+    "--password-file": "PATH",
+    "--recode": "PATH",
+    "--row-order": "ORDER",
+    "--tran-date": "DATE",
+    "--tran-description": "TEXT",
+    "--tran-issue": "ISNO",
+    "--tran-producer": "NAME",
+    "--tran-recipient": "NAME",
+    "--tran-remarks": "TEXT",
+    "--tran-status": "STATUS",
+  };
+  interface Arg {
+    name: string;
+    takes_value: boolean;
+    values: string[];
+  }
+  const tables = census() as {
+    verbs: { verb: string; args: Arg[] }[];
+    global_args: Arg[];
+  };
+  // Every (verb, flag, a value it takes) the launcher's own table declares,
+  // `--quiet` included: it is declared once and reaches every verb.
+  const everyFlag = tables.verbs.flatMap((v) =>
+    [...v.args, ...tables.global_args]
+      .filter((a) => a.name.startsWith("--"))
+      .map((a): [string, string, string | undefined] => [
+        v.verb,
+        a.name,
+        a.takes_value ? (a.values[0] ?? "x") : undefined,
+      ]),
+  );
+
+  it("every verb has its usage operands pinned", () => {
+    expect(Object.keys(USAGE_OPERANDS).sort()).toEqual(
+      tables.verbs.map((v) => v.verb).sort(),
+    );
+  });
+
+  describe.each(["separate", "equals"])(
+    "a flag given twice (%s) → exit 5",
+    (form) => {
+      it.each(everyFlag)("%s %s", (verb, flag, value) => {
+        const once =
+          value === undefined
+            ? [flag]
+            : form === "equals"
+              ? [`${flag}=${value}`]
+              : [flag, value];
+        const { code, stderr, stdout } = runCli([verb, ...once, ...once]);
+        expect(code).toBe(5);
+        expect(stdout).toBe("");
+        const name =
+          value === undefined ? flag : `${flag} <${VALUE_NAMES[flag]}>`;
+        expect(stderr).toBe(
+          `error: the argument '${name}' cannot be used multiple times\n\nUsage: lat ${verb} [OPTIONS]${USAGE_OPERANDS[verb]}${TIP}`,
+        );
+      });
+    },
+  );
+
+  it("a flag given twice does not run the verb", () => {
+    // The case that was reported: the second `--out` was used, exit 1.
+    const dir = tmp();
+    const [a, b] = [join(dir, "a.json"), join(dir, "b.json")];
+    const { code, stdout } = runCli([CLEAN, "--out", a, "--out", b]);
+    expect(code).toBe(5);
+    expect(stdout).toBe("");
+    expect(existsSync(a)).toBe(false);
+    expect(existsSync(b)).toBe(false);
+  });
+
+  it("--quiet ahead of a verb and after it is each given once, as on the binary", () => {
+    expect(runCli(["--quiet", "validate", CLEAN, "--quiet"]).code).toBe(0);
+    // Twice ahead of the verb is the root command's refusal.
+    const twice = runCli(["--quiet", "--quiet", "validate", CLEAN]);
+    expect(twice.code).toBe(5);
+    expect(twice.stderr).toBe(
+      `error: the argument '--quiet' cannot be used multiple times\n\nUsage: lat [OPTIONS] <COMMAND>${TIP}`,
+    );
+    // With no verb written, both are the default verb's.
+    const bare = runCli(["--quiet", CLEAN, "--quiet"]);
+    expect(bare.code).toBe(5);
+    expect(bare.stderr).toContain("Usage: lat validate [OPTIONS] <FILE>");
+  });
+
+  // Every pair clap declares as unusable together, on a command line that
+  // carries the pair among other flags, with the usage line the binary prints:
+  // the line as written, less the second of the pair.
+  const CONFLICTS: [string[], string, string][] = [
+    [
+      ["validate", "F", "--json", "--ndjson"],
+      "'--json' cannot be used with '--ndjson'",
+      "lat validate --json <FILE>",
+    ],
+    [
+      ["validate", "--ndjson", "F", "--quiet", "--json"],
+      "'--ndjson' cannot be used with '--json'",
+      "lat validate --ndjson --quiet <FILE>",
+    ],
+    [
+      ["--quiet", "validate", "F", "--json", "--ndjson"],
+      "'--json' cannot be used with '--ndjson'",
+      "lat validate --json <FILE>",
+    ],
+    [
+      ["validate", "F", "--out=O", "--warnings-as-errors", "--no-warnings"],
+      "'--warnings-as-errors' cannot be used with '--no-warnings'",
+      "lat validate --out <PATH> --warnings-as-errors <FILE>",
+    ],
+    [
+      [
+        "validate",
+        "F",
+        "--no-warnings",
+        "--warnings-as-errors",
+        "--json",
+        "--ndjson",
+      ],
+      "'--no-warnings' cannot be used with '--warnings-as-errors'",
+      "lat validate --no-warnings --json --ndjson <FILE>",
+    ],
+    [
+      ["read", "F", "--json", "--csv"],
+      "'--json' cannot be used with '--csv'",
+      "lat read --json <FILE> [GROUP]",
+    ],
+    [
+      ["read", "F", "LOCA", "--csv", "--json", "--out", "O"],
+      "'--csv' cannot be used with '--json'",
+      "lat read --csv --out <PATH> <FILE> <GROUP>",
+    ],
+    [
+      ["fix", "F", "--in-place", "--fix-out", "O"],
+      "'--in-place' cannot be used with '--fix-out <PATH>'",
+      "lat fix --in-place <FILE>",
+    ],
+    [
+      [
+        "fix",
+        "F",
+        "--fix-out",
+        "O",
+        "--in-place",
+        "--risky",
+        "--dict-version",
+        "4.1",
+      ],
+      "'--fix-out <PATH>' cannot be used with '--in-place'",
+      "lat fix --fix-out <PATH> --risky --dict-version <V> <FILE>",
+    ],
+    [
+      ["excel", "F", "O", "--export", "--import"],
+      "'--export' cannot be used with '--import'",
+      "lat excel --export <INPUT> <OUTPUT>",
+    ],
+    [
+      ["excel", "F", "O", "--import", "--export"],
+      "'--import' cannot be used with '--export'",
+      "lat excel --import <INPUT> <OUTPUT>",
+    ],
+  ];
+
+  it.each(CONFLICTS)("%j → exit 5", (argv, first, usage) => {
+    const dir = tmp();
+    const src = join(dir, "in.ags");
+    const never = join(dir, "never");
+    copyFileSync(CLEAN, src);
+    const line = argv.map((a) =>
+      a === "F" ? src : a === "O" ? never : a.replace("=O", `=${never}`),
+    );
+    const { code, stderr, stdout } = runCli(line);
+    expect(code).toBe(5);
+    expect(stdout).toBe("");
+    expect(stderr).toBe(
+      `error: the argument ${first}\n\nUsage: ${usage}${TIP}`,
+    );
+    expect(existsSync(never)).toBe(false);
+    expect(readFileSync(src)).toEqual(readFileSync(CLEAN));
   });
 });
 
@@ -1677,7 +1938,11 @@ describe("cli (in-process): excel", () => {
     const dir = tmp();
     const xlsx = join(dir, "out.xlsx");
     const back = join(dir, "back.ags");
-    expect(runCli(["excel", CLEAN, xlsx]).code).toBe(0);
+    const exported = runCli(["excel", CLEAN, xlsx]);
+    expect(exported.code).toBe(0);
+    expect(exported.stderr).toBe(
+      `exported ${CLEAN} → ${xlsx} (4 sheet(s), 6 row(s))\n`,
+    );
     expect(existsSync(xlsx)).toBe(true);
     expect(runCli(["excel", xlsx, back]).code).toBe(0);
     expect(existsSync(back)).toBe(true);
@@ -1716,14 +1981,60 @@ describe("cli (in-process): excel", () => {
     expect(refused.stderr).toBe(EXCEL_REFUSAL);
     expect(existsSync(xlsx)).toBe(false);
 
-    expect(
-      runCli(["excel", beside, xlsx, "--recover-duplicate-headings"]).code,
-    ).toBe(0);
+    const written = runCli([
+      "excel",
+      beside,
+      xlsx,
+      "--recover-duplicate-headings",
+    ]);
+    expect(written.code).toBe(0);
+    // The converter's counts, as the binary prints them.
+    expect(written.stderr).toBe(
+      `exported ${beside} → ${xlsx} (2 sheet(s), 2 row(s))\n`,
+    );
+    // The import names the column it drops, here and nowhere else.
+    const back2 = join(dir, "back.ags");
+    expect(runCli(["excel", xlsx, back2]).stderr).toBe(
+      `imported ${xlsx} → ${back2} (2 sheet(s), 2 row(s))\n` +
+        "  warning: Column LOCA_ID__2 dropped as name does not conform to AGS4 Rule 19.\n",
+    );
     // Both groups. The suffixed column is no AGS4 heading, so the import
     // names it as it drops it.
     using back = read(fromExcel(xlsx));
     expect(back.groups).toEqual(["PROJ", "LOCA"]);
     expect(back.headings("LOCA")).toEqual(["LOCA_ID", "LOCA_GL"]);
+  });
+
+  it("a refusal under the recovery flag does not offer that flag", () => {
+    // The name the flag would give the second `LOCA_ID` is a heading already,
+    // so the flag cannot read the group, and the refusal used to end by
+    // offering it.
+    const dir = tmp();
+    const taken = join(dir, "taken.ags");
+    const xlsx = join(dir, "out.xlsx");
+    const flag = "--recover-duplicate-headings";
+    writeFileSync(taken, `${PROJ}\r\n${DUP.replace("LOCA_GL", "LOCA_ID__2")}`);
+
+    const readIt = runCli(["read", taken, "LOCA", flag]);
+    expect(readIt.code).toBe(6);
+    expect(readIt.stderr).toBe(
+      `error: group 'LOCA' cannot be read as a table even with ${flag}: the ` +
+        "name that flag gives a repeated heading, 'LOCA_ID__2', is already a " +
+        "heading of the group (AGS4 Rule 7). `lat fix --risky` renames the " +
+        "repeat; the other groups in this file read as usual.\n",
+    );
+    const write = runCli(["excel", taken, xlsx, flag]);
+    expect(write.code).toBe(6);
+    expect(write.stderr).toBe(
+      `error: group 'LOCA' cannot be written as a worksheet even with ${flag}: ` +
+        "the name that flag gives a repeated heading, 'LOCA_ID__2', is already " +
+        "a heading of the group (AGS4 Rule 7). `lat fix --risky` renames the " +
+        "repeat.\n",
+    );
+    expect(existsSync(xlsx)).toBe(false);
+    // Without the flag the refusal is the usual one, which does offer it.
+    expect(runCli(["read", taken, "LOCA"]).stderr).toBe(READ_REFUSAL);
+    expect(runCli(["excel", taken, xlsx]).stderr).toBe(EXCEL_REFUSAL);
   });
 
   it("import of a file that is not a real workbook → exit 6", () => {

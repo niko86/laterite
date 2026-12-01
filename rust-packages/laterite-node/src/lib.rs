@@ -503,7 +503,9 @@ fn build_custom_dict(
 ) -> std::result::Result<Option<overlay::CustomDict>, (i32, &'static str, String)> {
     // The ladder is `hostopts` (#923) — one copy per workspace. What stays
     // here is this surface's spelling of the knobs, so an error names what a
-    // JS caller actually typed.
+    // JS caller actually typed. The source is spelled as the flag, as the
+    // Python binding spells it: the Node `lat` passes this text on, and the
+    // three launchers name `--dict` alike (#1296).
     laterite_ags4_hostopts::custom_dict(
         dict_path.map(Path::new),
         dict_bytes,
@@ -511,7 +513,7 @@ fn build_custom_dict(
         over,
         enc,
         laterite_ags4_hostopts::DictFlags {
-            source: "dict",
+            source: "--dict",
             replace: "dictReplace",
             version: "dictVersion",
         },
@@ -1964,6 +1966,19 @@ pub fn resolve_encoding_label(label: Option<String>) -> Option<String> {
     resolve_encoding(label.as_deref())
         .ok()
         .map(|e| e.name().to_string())
+}
+
+/// What the Node `lat` says to an `--encoding` label, or `null` for one it
+/// takes: the sentence the Rust binary prints, from the one place it is
+/// written (`hostopts`), asked of the same resolver as the function above.
+#[napi]
+#[must_use]
+#[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
+pub fn cli_encoding_refusal(label: String) -> Option<String> {
+    match resolve_encoding(Some(&label)) {
+        Ok(_) => None,
+        Err(_) => Some(laterite_ags4_hostopts::unknown_encoding("--encoding", &label).message),
+    }
 }
 
 /// The bundled AGS4 editions, oldest first — `["4.0.3", … "4.2"]`.

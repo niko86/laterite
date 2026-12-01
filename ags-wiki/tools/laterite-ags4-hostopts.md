@@ -55,7 +55,9 @@ the PyO3, napi and wasm bindings, the CLI, and (post-#930) the facade.
 `edition` / `edition_or_fallback` · `write_mode` · `custom_dict` (+
 `DictFlags`, the per-surface spelling data) · `staged_write` /
 `staged_write_io` (#938 — the `io::Error`-shaped twin for hosts whose error
-contract carries the OS shape) · `OptError`.
+contract carries the OS shape) · `unknown_encoding` (#1296 — the one
+sentence the three `lat` launchers refuse an `--encoding` label with) ·
+`OptError`.
 
 ## Where it lives
 

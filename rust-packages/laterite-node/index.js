@@ -840,6 +840,7 @@ module.exports.Sidecar = nativeBinding.Sidecar
 module.exports.ags4BytesToXlsx = nativeBinding.ags4BytesToXlsx
 module.exports.ags4ToExcel = nativeBinding.ags4ToExcel
 module.exports.canonicalType = nativeBinding.canonicalType
+module.exports.cliEncodingRefusal = nativeBinding.cliEncodingRefusal
 module.exports.codeCaseModes = nativeBinding.codeCaseModes
 module.exports.dateMismatchModes = nativeBinding.dateMismatchModes
 module.exports.dictRowsModes = nativeBinding.dictRowsModes

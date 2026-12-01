@@ -44,6 +44,9 @@
       },
       {
         "text": "**`laterite-ags4-core` can read a file group by group.** `read_ags4_partial` and `read_ags4_bytes_partial` return a `PartialAgs4`: the groups that can be tables, and beside them each group set aside because its HEADING row repeats a name, with the heading. `repeated_heading` is the test both readers use. The whole-file readers (`read_ags4`, `read_ags4_with` and the bytes pair) refuse such a file as before. In `laterite-ags4-excel`, the export functions now refuse a repeated heading only in a group they are writing: one named in `ordered_keys`, or any group when it is `None` (#1296)."
+      },
+      {
+        "text": "**`laterite-ags4-hostopts` words the refusal of an unknown encoding label.** `unknown_encoding(flag, label)` returns the `OptError` the three `lat` programs print for an `--encoding` nothing resolves. Resolving the label is still the caller's (#1296)."
       }
     ],
     "changed": [
@@ -137,6 +140,21 @@
       },
       {
         "text": "**`merge`'s `coerce_value_kept_verbatim` and `round_value_kept_verbatim` messages say what merge rewrites.** The first said each kept value \"is not a number, or has more than 2 decimal places\", and the second that the values \"are not decimal numbers\". Neither is true of `+1`, `.5` or `1e3`, which are kept as well. Both now say that merge pads or rounds a value written as plain digits, with an optional minus sign and decimal places, and keeps everything else as written. Which values are kept, the counts and the merged file are unchanged; code that compares the whole message text will see the difference (#1296)."
+      },
+      {
+        "text": "**Breaking:** a flag given twice is refused by every `lat`. `lat validate f.ags --out a.json --out b.json` exited 5 on the Rust binary, while the wheel's `lat` and the Node `lat` used the last one and ran: they wrote `b.json` and exited with the file's own code. Both now exit 5 and do nothing, with the Rust binary's message, `error: the argument '--out <PATH>' cannot be used multiple times`, and its usage line. This covers every flag on every verb, with or without a value, `--quiet` included; no `lat` flag can be repeated. `--quiet` before a written verb and again after it is still accepted by the Rust binary and the Node `lat`. A script that builds a command line by appending flags, and so can state one twice, needs to state it once (#1296).",
+        "breaking": true
+      },
+      {
+        "text": "**Breaking:** two flags that cannot be used together are refused by every `lat`, in the same words. The Rust binary refuses five pairs: `--json` with `--ndjson` and `--no-warnings` with `--warnings-as-errors` on `validate`, `--json` with `--csv` on `read`, `--in-place` with `--fix-out` on `fix`, and `--export` with `--import` on `excel`. The other two refused some and ran the rest: `lat read --json --csv` printed JSON on both, the Node `lat fix --in-place --fix-out o.ags` rewrote the source file, and the Node `lat excel --export --import` exported. All three now exit 5 and do nothing, with the Rust binary's message, such as `error: the argument '--json' cannot be used with '--csv'`, and its usage line. The wheel's `lat` no longer prints its own usage block for the `excel` pair. A script that passed one of these pairs and relied on which flag won needs to pass one of the two (#1296).",
+        "breaking": true
+      },
+      {
+        "text": "**`lat validate --out` confirms with one line on every launcher.** The Rust binary prints `wrote 5 finding(s) to report.txt` on stdout. The wheel's `lat` printed `f.ags: 5 finding(s)` there, and the Node `lat` printed `written to report.txt` on stderr. Both now print the Rust binary's line on stdout. `--json-out` adds `note: JSON written to <path>` on stderr on the wheel's `lat` and the Node `lat`, as on the Rust binary, and the Node `lat read --out` note gains the `note: ` prefix the other two print. The files written are unchanged; a script that reads those lines will see the difference (#1296)."
+      },
+      {
+        "text": "**Breaking:** `laterite.compat` raises `FileNotFoundError` for an Excel conversion whose input is missing. `AGS4_to_excel(\"missing.ags\", out)` and `excel_to_AGS4(\"missing.xlsx\", out)` raised a `RuntimeError` reading `schema error … No such file`. python-ags4 raises `FileNotFoundError` for both, so a script written against it and moved to `laterite.compat` did not catch the error. Both now raise the builtin `FileNotFoundError`, and nothing is written. An input that cannot be opened for another reason raises the `OSError` that opening it gives. If your code catches `RuntimeError` here for a missing file, catch `FileNotFoundError` instead. A file that is there and cannot be converted raises what it did (#1296).",
+        "breaking": true
       }
     ],
     "deprecated": [],
@@ -216,6 +234,21 @@
       },
       {
         "text": "**`lat excel` exits 3 for an input file that is not there.** The Rust binary exited 6 with `schema error: read …: No such file or directory`. It now prints `error: <path>: not found` and exits 3, whether the missing file is the `.ags` to export or the `.xlsx` to import, as the wheel's `lat` and the Node `lat` already did and as every other verb does. A script that tested for 6 here needs to test for 3 (#1296)."
+      },
+      {
+        "text": "**The three `lat` programs refuse an unknown `--encoding` and an unreadable `--dict` in the same words.** `--encoding bogus` exited 5 on all three; the Rust binary named the flag and the common labels, and the other two printed `unknown encoding \"bogus\"`. All three now print the Rust binary's line, `error: --encoding \"bogus\" not recognised (common: utf-8 / cp1252 / latin1 / iso-8859-1 / latin-9; any WHATWG encoding label is accepted)`, and the Node `lat` now reports it before it looks for the file, as the other two do. `--dict nosuch.ags` read `cannot read dict nosuch.ags` on the Node `lat` and `cannot read --dict nosuch.ags` on the other two; it is the second on all three. The same two words change in the error Node's `validate()` and `certify()` throw for a `dictionary` path that cannot be read or parsed, which now begins `cannot read --dict` or `bad --dict`, as Python's does (#1296)."
+      },
+      {
+        "text": "**The wheel's `lat read` exits 6 for a file the reader refuses.** A DATA row with more fields than its HEADING row, and any other file that is there and cannot be read, exited 4 on the wheel's `lat` and 6 on the Rust binary and the Node `lat`. It is 6 on all three. A group the file does not hold is still 4, and a missing file 3 (#1296)."
+      },
+      {
+        "text": "**`lat excel` says how much it wrote on every launcher.** The Rust binary ends with `exported in.ags → out.xlsx (4 sheet(s), 6 row(s))` and, on import, one `warning:` line for each column it dropped. The wheel's `lat` and the Node `lat` printed the two paths and nothing else, so a column dropped on import was not reported at all. Both now print the Rust binary's lines, on stderr as it does. What `pack`, `unpack`, `lock` and `unlock` print on success still differs: the Rust binary's line includes the time taken (#1296)."
+      },
+      {
+        "text": "**A refusal under `--recover-duplicate-headings` no longer suggests that flag.** The flag renames a repeated heading by adding `__2`. When the group already has a heading of that name, as in `LOCA_ID`, `LOCA_ID`, `LOCA_ID__2`, the flag cannot read the group, and `lat read` and `lat excel` refused it in the usual message, which ends by offering the flag. With the flag given, all three now say that the name it would use is already a heading of the group and point at `lat fix --risky`, which does rename the repeat. The wheel's `lat excel` and the Node `lat excel` also named the wrong heading in this case. Exit 6 as before (#1296)."
+      },
+      {
+        "text": "**The Rust crate's `Read::only` reads the groups you name when another group repeats a heading.** `ags4::read(path).only([\"SAMP\"]).run()` failed on the whole file if any group's HEADING row named a heading twice, even one that was not asked for. It now returns the named groups. Naming the group that repeats a heading is still refused, with the same error kind and message as before, and a file with no repeated heading reads as it did (#1296)."
       }
     ],
     "security": []

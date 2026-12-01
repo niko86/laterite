@@ -34,7 +34,14 @@ pub fn run(args: &ReadArgs, json: bool) -> ! {
         None => list_groups(read.order(), json),
         Some(code) => {
             if let Some((group, heading)) = read.refused().find(|(group, _)| *group == code) {
-                eprintln!("error: {}", repeated_heading_refusal(group, heading));
+                eprintln!(
+                    "error: {}",
+                    if args.recover_duplicate_headings {
+                        suffix_taken_refusal(group, heading)
+                    } else {
+                        repeated_heading_refusal(group, heading)
+                    }
+                );
                 // The class the read codec gives a duplicate heading.
                 exit(6);
             }
@@ -77,6 +84,20 @@ fn repeated_heading_refusal(group: &str, heading: &str) -> String {
          cannot be read as a table: two columns would share one name. `lat fix \
          --risky` renames the repeat, and --recover-duplicate-headings reads the \
          group with the repeat suffixed __2; the other groups in this file read \
+         as usual."
+    )
+}
+
+/// Why a group is refused although the recovery flag was given: the name the
+/// flag gives a repeat is a heading of the group already, so `heading` is that
+/// suffixed name. The sentence above would offer the flag already in use, so
+/// this one offers only the repair. Held equal across the launchers as it is.
+fn suffix_taken_refusal(group: &str, heading: &str) -> String {
+    format!(
+        "group '{group}' cannot be read as a table even with \
+         --recover-duplicate-headings: the name that flag gives a repeated \
+         heading, '{heading}', is already a heading of the group (AGS4 Rule 7). \
+         `lat fix --risky` renames the repeat; the other groups in this file read \
          as usual."
     )
 }

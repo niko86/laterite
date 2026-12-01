@@ -83,7 +83,7 @@ def test_validate_missing_file_exits_3(capsys: Any, tmp_path: Any) -> None:
 def test_json_and_ndjson_mutually_exclusive(capsys: Any) -> None:
     code, _, err = _run(capsys, "validate", "--json", "--ndjson", str(_CLEAN))
     assert code == 5
-    assert "mutually exclusive" in err
+    assert "'--json' cannot be used with '--ndjson'" in err
 
 
 def test_no_subcommand_exits_5(capsys: Any) -> None:
@@ -336,7 +336,8 @@ def test_fix_in_place_and_fix_out_mutually_exclusive(
         capsys, "fix", str(src), "--in-place", "--fix-out", str(tmp_path / "o.ags")
     )
     assert code == 5
-    assert "mutually exclusive" in err
+    assert "'--in-place' cannot be used with '--fix-out <PATH>'" in err
+    assert src.read_bytes() == _DIRTY.read_bytes()
 
 
 # --- pack / unpack round-trip ---------------------------------------------
@@ -828,3 +829,351 @@ def test_excel_missing_file_exits_3(capsys: Any, tmp_path: Any) -> None:
         _run(capsys, "excel", str(tmp_path / "no.ags"), str(tmp_path / "o.xlsx"))[0]
         == 3
     )
+
+
+# --- a flag given twice, and two flags that cannot be used together (#1296) ---
+# The binary refused both, exit 5. This launcher kept the last of a repeated flag
+# and ran, and worded a refused pair its own way where it refused it at all. The
+# text is the Rust binary's, pinned in the Node suite too and compared across
+# the three by `tools/xcheck/check_cli_content.py`.
+
+#: The operands of each verb as clap writes them in its usage line.
+_USAGE_OPERANDS = {
+    "certify": " <FILE>",
+    "diff": " <FILE> <OTHER>",
+    "excel": " <INPUT> <OUTPUT>",
+    "fix": " <FILE>",
+    "lock": " <INPUT> <OUTPUT>",
+    "merge": " --out <PATH> <FILES> <FILES>...",
+    "pack": " <INPUT> <OUTPUT>",
+    "read": " <FILE> [GROUP]",
+    "rules": "",
+    "unlock": " <INPUT> <OUTPUT>",
+    "unpack": " <INPUT> <OUTPUT>",
+    "validate": " <FILE>",
+}
+
+
+def _every_flag() -> list[tuple[str, str, list[str]]]:
+    """Every (verb, flag, a value it takes) the launcher's own parser declares,
+    `--quiet` included: it is declared once and reaches every verb."""
+    census = _cli.census()
+    out = []
+    for v in census["verbs"]:
+        for a in [*v["args"], *census["global_args"]]:
+            if not a["name"].startswith("--"):
+                continue
+            if not a["takes_value"]:
+                value = []
+            elif a["values"]:
+                value = [a["values"][0]]
+            else:
+                value = ["3"] if a["name"] in _WHOLE_NUMBERS else ["x"]
+            out.append((v["verb"], a["name"], value))
+    return out
+
+
+_WHOLE_NUMBERS = {"--level", "--log-n", "--max-findings-per-rule"}
+
+
+def test_every_verb_has_its_usage_operands_pinned() -> None:
+    assert set(_USAGE_OPERANDS) == set(_cli.verbs())
+
+
+@pytest.mark.parametrize(("verb", "flag", "value"), _every_flag())
+@pytest.mark.parametrize("form", ["separate", "equals"])
+def test_a_flag_given_twice_is_refused_in_the_binarys_words(
+    capsys: Any, verb: str, flag: str, value: list[str], form: str
+) -> None:
+    once = [f"{flag}={value[0]}"] if value and form == "equals" else [flag, *value]
+    code, out, err = _run(capsys, verb, *once, *once)
+    assert code == 5
+    assert out == ""
+    name = f"{flag} <{_VALUE_NAMES[flag]}>" if value else flag
+    assert err == (
+        f"error: the argument '{name}' cannot be used multiple times\n\n"
+        f"Usage: lat {verb} [OPTIONS]{_USAGE_OPERANDS[verb]}{_TIP}"
+    )
+
+
+def test_a_flag_given_twice_does_not_run_the_verb(capsys: Any, tmp_path: Any) -> None:
+    """The case that was reported: the second `--out` was used, exit 0."""
+    a, b = tmp_path / "a.json", tmp_path / "b.json"
+    code, out, _ = _run(
+        capsys, "validate", str(_CLEAN), "--out", str(a), "--out", str(b)
+    )
+    assert code == 5
+    assert out == ""
+    assert not a.exists()
+    assert not b.exists()
+
+
+def test_a_flag_given_once_on_the_default_verb_still_runs(capsys: Any) -> None:
+    assert _run(capsys, "--quiet", str(_CLEAN), "--json")[0] == 0
+
+
+#: Every pair of flags clap declares as unusable together, with a command line
+#: that carries the pair among other flags and the usage line the binary prints:
+#: the line as written, less the second of the pair.
+_CONFLICTS = [
+    (
+        ["validate", "F", "--json", "--ndjson"],
+        "'--json' cannot be used with '--ndjson'",
+        "lat validate --json <FILE>",
+    ),
+    (
+        ["validate", "--ndjson", "F", "--quiet", "--json"],
+        "'--ndjson' cannot be used with '--json'",
+        "lat validate --ndjson --quiet <FILE>",
+    ),
+    (
+        ["validate", "F", "--out=O", "--warnings-as-errors", "--no-warnings"],
+        "'--warnings-as-errors' cannot be used with '--no-warnings'",
+        "lat validate --out <PATH> --warnings-as-errors <FILE>",
+    ),
+    (
+        [
+            "validate",
+            "F",
+            "--no-warnings",
+            "--warnings-as-errors",
+            "--json",
+            "--ndjson",
+        ],
+        "'--no-warnings' cannot be used with '--warnings-as-errors'",
+        "lat validate --no-warnings --json --ndjson <FILE>",
+    ),
+    (
+        ["read", "F", "--json", "--csv"],
+        "'--json' cannot be used with '--csv'",
+        "lat read --json <FILE> [GROUP]",
+    ),
+    (
+        ["read", "F", "LOCA", "--csv", "--json", "--out", "O"],
+        "'--csv' cannot be used with '--json'",
+        "lat read --csv --out <PATH> <FILE> <GROUP>",
+    ),
+    (
+        ["fix", "F", "--in-place", "--fix-out", "O"],
+        "'--in-place' cannot be used with '--fix-out <PATH>'",
+        "lat fix --in-place <FILE>",
+    ),
+    (
+        [
+            "fix",
+            "F",
+            "--fix-out",
+            "O",
+            "--in-place",
+            "--risky",
+            "--dict-version",
+            "4.1",
+        ],
+        "'--fix-out <PATH>' cannot be used with '--in-place'",
+        "lat fix --fix-out <PATH> --risky --dict-version <V> <FILE>",
+    ),
+    (
+        ["excel", "F", "O", "--export", "--import"],
+        "'--export' cannot be used with '--import'",
+        "lat excel --export <INPUT> <OUTPUT>",
+    ),
+    (
+        ["excel", "F", "O", "--import", "--export"],
+        "'--import' cannot be used with '--export'",
+        "lat excel --import <INPUT> <OUTPUT>",
+    ),
+]
+
+
+@pytest.mark.parametrize(("argv", "first", "usage"), _CONFLICTS)
+def test_two_flags_that_conflict_are_refused_in_the_binarys_words(
+    capsys: Any, tmp_path: Any, argv: list[str], first: str, usage: str
+) -> None:
+    src = tmp_path / "in.ags"
+    shutil.copyfile(_CLEAN, src)
+    out_path = tmp_path / "never"
+    line = [{"F": str(src), "O": str(out_path)}.get(a, a) for a in argv]
+    line = [a.replace("=O", f"={out_path}") for a in line]
+    code, out, err = _run(capsys, *line)
+    assert code == 5
+    assert out == ""
+    assert err == f"error: the argument {first}\n\nUsage: {usage}{_TIP}"
+    assert not out_path.exists()
+    assert src.read_bytes() == _CLEAN.read_bytes()
+
+
+def test_every_declared_conflict_is_pinned() -> None:
+    """A pair added to a verb's parser without a row above would go unpinned."""
+    declared = {
+        (verb, frozenset(pair))
+        for verb in _cli.verbs()
+        for pair in _cli._verb_parser(_cli._build_parser(), verb).conflicts
+    }
+    flag = {"import_": "--import"}
+    pinned = {
+        (
+            argv[0],
+            frozenset(
+                a.split("=")[0] for a in argv if a in first.replace("'", " ").split()
+            ),
+        )
+        for argv, first, _ in _CONFLICTS
+    }
+    assert {
+        (verb, frozenset(flag.get(d, "--" + d.replace("_", "-")) for d in pair))
+        for verb, pair in declared
+    } == pinned
+
+
+# --- wording that was the launcher's own (#1296) ----------------------------
+
+
+@pytest.mark.parametrize("verb", ["validate", "fix", "diff", "merge", "certify"])
+def test_an_unknown_encoding_is_refused_in_the_binarys_words(
+    capsys: Any, tmp_path: Any, verb: str
+) -> None:
+    files = [str(_CLEAN)] * (2 if verb in ("diff", "merge") else 1)
+    out = {"merge": ["--out"], "fix": ["--fix-out"], "certify": ["--out"]}.get(verb, [])
+    code, _, err = _run(
+        capsys,
+        verb,
+        *files,
+        *out,
+        *([str(tmp_path / "never")] if out else []),
+        "--encoding",
+        "cp1252x",
+    )
+    assert code == 5
+    assert err == (
+        'error: --encoding "cp1252x" not recognised (common: utf-8 / cp1252 / '
+        "latin1 / iso-8859-1 / latin-9; any WHATWG encoding label is accepted)\n"
+    )
+    assert not (tmp_path / "never").exists()
+
+
+def test_a_dictionary_that_cannot_be_read_names_the_flag(capsys: Any) -> None:
+    code, _, err = _run(capsys, "validate", str(_CLEAN), "--dict", "no-such.ags")
+    assert code == 5
+    assert err.startswith("error: cannot read --dict no-such.ags: ")
+
+
+# --- read: a codec refusal is exit 6 (#1296) --------------------------------
+
+_EXCESS = (
+    '"GROUP","LOCA"\r\n"HEADING","LOCA_ID","LOCA_FDEP"\r\n"UNIT","","m"\r\n'
+    '"TYPE","ID","2DP"\r\n"DATA","BH01","1.00","extra"\r\n'
+)
+
+
+@pytest.mark.parametrize("group", [[], ["LOCA"]], ids=["listing", "group"])
+def test_read_exits_6_for_a_row_with_more_fields_than_headings(
+    capsys: Any, tmp_path: Any, group: list[str]
+) -> None:
+    """The class the binary and the Node `lat` give it. This said 4, which is
+    the code for a group the file does not hold."""
+    f = tmp_path / "excess.ags"
+    f.write_bytes(_EXCESS.encode())
+    code, out, err = _run(capsys, "read", str(f), *group)
+    assert code == 6
+    assert out == ""
+    assert err.startswith('error: row at line 5 in group "LOCA" has 3 field(s)')
+    assert _run(capsys, "read", str(f), "LOCA", "--truncate-excess-fields")[0] == 0
+    assert _run(capsys, "read", str(_CLEAN), "ZZZZ")[0] == 4
+
+
+# --- success lines the binary printed more in (#1296) -----------------------
+
+
+def test_excel_says_how_much_it_wrote_and_what_it_dropped(
+    capsys: Any, tmp_path: Any
+) -> None:
+    src = tmp_path / "twice.ags"
+    src.write_bytes(_TWICE.encode())
+    xlsx, back = tmp_path / "out.xlsx", tmp_path / "back.ags"
+    code, out, err = _run(capsys, "excel", str(_CLEAN), str(xlsx))
+    assert (code, out) == (0, "")
+    assert err == f"exported {_CLEAN} → {xlsx} (4 sheet(s), 6 row(s))\n"
+    code, out, err = _run(
+        capsys, "excel", str(src), str(xlsx), "--recover-duplicate-headings"
+    )
+    assert (code, out) == (0, "")
+    assert err == f"exported {src} → {xlsx} (1 sheet(s), 1 row(s))\n"
+    # The import drops the suffixed column, and says so here and nowhere else.
+    code, out, err = _run(capsys, "excel", str(xlsx), str(back))
+    assert (code, out) == (0, "")
+    assert err == (
+        f"imported {xlsx} → {back} (1 sheet(s), 1 row(s))\n"
+        "  warning: Column LOCA_ID__2 dropped as name does not conform to AGS4 "
+        "Rule 19.\n"
+    )
+
+
+def test_validate_out_confirms_with_the_binarys_line(
+    capsys: Any, tmp_path: Any
+) -> None:
+    out_path = tmp_path / "report.txt"
+    code, out, err = _run(capsys, "validate", str(_DIRTY), "--out", str(out_path))
+    assert code == 1
+    report = json.loads(_run(capsys, "validate", str(_DIRTY), "--json")[1])
+    n = sum(len(found) for found in report["findings"].values())
+    assert n > 0
+    assert out == f"wrote {n} finding(s) to {out_path}\n"
+    assert err == ""
+    code, out, _ = _run(capsys, "validate", str(_CLEAN), "--out", str(out_path))
+    assert (code, out) == (0, f"wrote 0 finding(s) to {out_path}\n")
+
+
+def test_validate_json_out_notes_where_the_json_went(
+    capsys: Any, tmp_path: Any
+) -> None:
+    tee = tmp_path / "report.json"
+    code, out, err = _run(capsys, "validate", str(_CLEAN), "--json-out", str(tee))
+    assert code == 0
+    assert err == f"note: JSON written to {tee}\n"
+    assert out.startswith(f"{_CLEAN}: clean (0 findings)")
+    assert json.loads(tee.read_text())["findings"] == {}
+
+
+# --- the recovery flag's refusal does not offer the recovery flag (#1296) ----
+
+_TWICE = (
+    '"GROUP","LOCA"\r\n"HEADING","LOCA_ID","LOCA_ID"\r\n"UNIT","",""\r\n'
+    '"TYPE","ID","ID"\r\n"DATA","BH01","BH02"\r\n'
+)
+#: The name the flag would give the second `LOCA_ID` is a heading already.
+_TAKEN = (
+    _TWICE.replace('"LOCA_ID","LOCA_ID"', '"LOCA_ID","LOCA_ID","LOCA_ID__2"')
+    .replace('"","ID"', '"","ID","X"')
+    .replace('"UNIT","",""', '"UNIT","","",""')
+    .replace('"BH02"', '"BH02","x"')
+)
+
+
+def test_a_refusal_under_the_recovery_flag_does_not_offer_that_flag(
+    capsys: Any, tmp_path: Any
+) -> None:
+    f = tmp_path / "taken.ags"
+    f.write_bytes(_TAKEN.encode())
+    flag = "--recover-duplicate-headings"
+    code, out, err = _run(capsys, "read", str(f), "LOCA", flag)
+    assert (code, out) == (6, "")
+    assert err == (
+        f"error: group 'LOCA' cannot be read as a table even with {flag}: the "
+        "name that flag gives a repeated heading, 'LOCA_ID__2', is already a "
+        "heading of the group (AGS4 Rule 7). `lat fix --risky` renames the "
+        "repeat; the other groups in this file read as usual.\n"
+    )
+    xlsx = tmp_path / "out.xlsx"
+    code, out, err = _run(capsys, "excel", str(f), str(xlsx), flag)
+    assert (code, out) == (6, "")
+    assert err == (
+        f"error: group 'LOCA' cannot be written as a worksheet even with {flag}: "
+        "the name that flag gives a repeated heading, 'LOCA_ID__2', is already "
+        "a heading of the group (AGS4 Rule 7). `lat fix --risky` renames the "
+        "repeat.\n"
+    )
+    assert not xlsx.exists()
+    # Without the flag the refusal is the usual one, which does offer it.
+    _, _, err = _run(capsys, "read", str(f), "LOCA")
+    assert "repeats the heading 'LOCA_ID' " in err
+    assert f"and {flag} reads the group" in err
