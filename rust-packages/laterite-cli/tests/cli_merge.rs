@@ -296,6 +296,46 @@ fn merge_widen_stops_at_u_for_two_number_types() {
     );
 }
 
+/// One SAMP sample whose `SAMP_TOP` KEY is typed `ty`, with a remark.
+fn samp(ty: &str, top: &str, rem: &str) -> String {
+    format!(
+        "\"GROUP\",\"SAMP\"\r\n\
+         \"HEADING\",\"LOCA_ID\",\"SAMP_TOP\",\"SAMP_REF\",\"SAMP_TYPE\",\"SAMP_ID\",\"SAMP_REM\"\r\n\
+         \"UNIT\",\"\",\"m\",\"\",\"\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"{ty}\",\"X\",\"PA\",\"ID\",\"X\"\r\n\
+         \"DATA\",\"BH1\",\"{top}\",\"1\",\"B\",\"S1\",\"{rem}\"\r\n"
+    )
+}
+
+/// A KEY every delivery types as a number is matched by value (#1317): `1.5`
+/// under 1DP and `1.50` under 2DP are one sample, revised once, written in the
+/// later delivery's form. They used to be two samples.
+#[test]
+fn merge_matches_a_numeric_key_by_value() {
+    let (o, merged) = clash(
+        "numeric-key",
+        "widen",
+        &samp("1DP", "1.5", "old"),
+        &samp("2DP", "1.50", "new"),
+    );
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let rows: Vec<&str> = merged
+        .lines()
+        .filter(|l| l.starts_with("\"DATA\""))
+        .collect();
+    assert_eq!(
+        rows,
+        [r#""DATA","BH1","1.50","1","B","S1","new""#],
+        "{merged}"
+    );
+    let stdout = String::from_utf8_lossy(&o.stdout);
+    let revised: Vec<&str> = stdout.lines().filter(|l| l.contains("changed")).collect();
+    assert_eq!(revised.len(), 1, "{stdout}");
+    assert!(
+        revised[0].contains("SAMP_REM") && !revised[0].contains("SAMP_TOP"),
+        "{stdout}"
+    );
+}
+
 /// With no clash to settle, every value is written as its delivery had it: one
 /// that does not fit its TYPE is not rounded on the way out, and `lat validate`
 /// reports it on the merged file (#1302). Both were rewritten before, with

@@ -82,6 +82,41 @@ whole-union-tuple identity — it dedups only rows identical across every
 column, so it never merges distinct rows and never loses data, but a
 same-content re-send collapses.
 
+**A KEY every input types as a number is matched by value (#1317, owner
+decision 2026-11-30).** Which headings identify a row is the shared definition
+above; how their cells compare is merge's own. A KEY heading that every input
+carrying it declares `nDP`, `nSF`, `nSCI` or `U` is matched on its exact
+decimal value (`laterite_ags4_emit::numeric_key_value`), so `1.5` under `1DP`
+and `1.50` under `2DP` are one record, as non-KEY cells already compare. The
+types and the comparison are the ones `row_order = key` sorts by
+(`is_numeric_key_type`), so the sort never ties two rows merge kept apart.
+Rules, each held by `rust-packages/laterite-ags4-merge/tests/numeric_key.rs`:
+
+- **Conservative on type.** One input typing the column otherwise (`X`, `ID`,
+  `MC`, …) or leaving its TYPE blank keeps the whole column exact text: that
+  producer did not say its KEYs are numbers. Under `coerce`, a column one input
+  declared `X` is therefore still matched as text, though it is padded.
+- **Exact, never through a float.** Two different numbers stay two records
+  however close (`0.1` and `0.10000000000000000001`). A value in the column
+  that is not a number is matched as text.
+- **The later input's form is written.** The KEY cell takes the last input's
+  bytes like every other cell (argument order, and written as given, #1302);
+  under `promote` the pad then applies as before. The KEY cell is never itself
+  a revision; a differing non-KEY cell is one revision, as for a text KEY.
+- **The same inside one input.** `1.5` and `1.50` twice in one file are one KEY,
+  warned as `duplicate_key_in_file`, later row wins, as an exact repeat already
+  was. Rule 10a compares the text, so such a file can pass Rule 10a; one of the
+  two spellings fails Rule 8 under any fixed-form TYPE.
+
+Not shared, and unchanged: `laterite-ags4-diff` still pairs rows on KEY text
+(the same pair is a removal and an addition there), the content-addressed
+`_id` hashes the KEY's trimmed bytes by design
+(`repo:rust-packages/laterite-ags4-reference/src/keychain.rs`), and the
+`recode` KEY collision guard and the validator's Rules 10a and 10c compare
+text. A child row elsewhere that repeats the parent KEY in the form that did
+not survive no longer matches it as text, which Rule 10c reports on the merged
+file.
+
 **A custom dictionary is the dictionary for the whole merge (#1305).**
 `merge_parsed_in` takes the `Dictionary` that `merge_parsed` builds from
 `opts.edition`, and everything merge asks a dictionary reads it: row identity,
@@ -272,12 +307,14 @@ them:
 | drop a row equal to an earlier one in every field | two rows `promote` padded onto one KEY | both written, Rule 10a |
 
 The last two are the least obvious. The `TRAN` fill reaches an unstamped merge
-only (a stamp writes both cells itself). The duplicate row arises when
-`promote` or `coerce` pads a KEY heading two inputs typed differently: `1.5`
-under `1DP` and `1.50` under `2DP` are two KEYs to reconciliation, which matches
-on the text, and one KEY once padded. The old write removed the second row when
-every other field agreed and left both when any differed; now both are always
-written and Rule 10a reports them.
+only (a stamp writes both cells itself). The duplicate row arose when
+`promote` pads a KEY heading two inputs typed differently: `1.5` under `1DP`
+and `1.50` under `2DP` were two KEYs to reconciliation, which matched on the
+text, and one KEY once padded. The old write removed the second row when every
+other field agreed and left both when any differed; #1302 wrote both and let
+Rule 10a report them. Since #1317 such a KEY is matched by value, so the two are
+one record before any pad. It can still arise under `coerce`, where a column
+one input declared `X` is matched as text and then padded.
 
 **`AutoFix` is still a caller's to set, and a kept value survives it (#1278).**
 `MergeOpts::emit_mode` and the facade's `Merge::mode` remain; no binding or
@@ -517,7 +554,9 @@ bytes are written (`lat merge --on-code-case standard`, `--recode <json>`).
   counting and refusals), `as_given.rs` (#1302: under each `on_type_clash`
   value, every value merge was not asked to change is the input's and is
   reported as on the input; one file in, the same bytes out; a merged file
-  merged again is unchanged) and `properties.rs`'s proptest invariants —
+  merged again is unchanged), `numeric_key.rs` (#1317: a numeric KEY matched
+  by value, its surviving form, and the cases that stay text) and
+  `properties.rs`'s proptest invariants —
   order-independence of the merged KEY set, and a reformatted re-send
   collapsing with zero revisions), Python
   (`packages/laterite/tests/test_merge.py`), Node

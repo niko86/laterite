@@ -184,7 +184,7 @@ pub(crate) fn sort_by_keys(
     let keys: Vec<(usize, bool)> = key_names(code, seen, dict)
         .iter()
         .filter_map(|k| headings.iter().position(|h| h == k))
-        .map(|i| (i, types.get(i).is_some_and(|t| is_numeric_type(t))))
+        .map(|i| (i, types.get(i).is_some_and(|t| is_numeric_key_type(t))))
         .collect();
     if keys.is_empty() {
         return;
@@ -226,8 +226,12 @@ pub(crate) fn sort_by_keys(
         .collect();
 }
 
-/// The numeric AGS TYPEs: `nDP`, `nSF`, `nSCI` (any precision) and `U`.
-fn is_numeric_type(t: &str) -> bool {
+/// Whether a KEY declared `t` compares by number: `nDP`, `nSF`, `nSCI` (any
+/// precision) and `U`. Public because merge matches rows by the same rule
+/// (#1317): a sort that ties two KEYs and a merge that keeps them as two rows
+/// would disagree about what one record is.
+#[must_use]
+pub fn is_numeric_key_type(t: &str) -> bool {
     let t = t.trim();
     if t == "U" {
         return true;
@@ -236,6 +240,22 @@ fn is_numeric_type(t: &str) -> bool {
         t.strip_suffix(suffix)
             .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
     })
+}
+
+/// A numeric KEY cell's exact value, as text that is equal for two cells
+/// exactly when [`RowOrder::Key`] ties them (`1.5`, `1.50`, `15E-1`). `None`
+/// for a cell that does not parse as a number, which the sort, and merge,
+/// treat as text. Never through an `f64`, whose rounding can tie two distinct
+/// values: two KEYs that are different numbers must stay two records.
+#[must_use]
+pub fn numeric_key_value(raw: &str) -> Option<String> {
+    let d = Decimal::parse(raw)?;
+    if d.digits.is_empty() {
+        return Some("0".to_string());
+    }
+    let digits: String = d.digits.iter().map(|&x| char::from(b'0' + x)).collect();
+    let sign = if d.negative { "-" } else { "" };
+    Some(format!("{sign}0.{digits}e{}", d.exp))
 }
 
 fn is_blank(s: &str) -> bool {
@@ -491,14 +511,38 @@ mod tests {
     }
 
     #[test]
+    fn numeric_key_value_is_equal_exactly_where_the_sort_ties() {
+        let v = |s: &str| numeric_key_value(s);
+        for (a, b) in [
+            ("1.5", "1.50"),
+            ("15E-1", " 1.5 "),
+            ("-0.0", "0"),
+            ("+2", "2.000"),
+        ] {
+            assert_eq!(v(a), v(b), "{a:?} / {b:?}");
+            assert_eq!(dec(a).cmp(&dec(b)), Ordering::Equal);
+        }
+        for (a, b) in [
+            ("1.5", "-1.5"),
+            ("0.1", "0.10000000000000000001"),
+            ("15", "1.5"),
+        ] {
+            assert_ne!(v(a), v(b), "{a:?} / {b:?}");
+            assert_ne!(dec(a).cmp(&dec(b)), Ordering::Equal);
+        }
+        assert_eq!(v("BH1"), None);
+        assert_eq!(v(""), None);
+    }
+
+    #[test]
     fn numeric_types_are_recognised() {
         for t in ["2DP", "0DP", "3SF", "2SCI", "U", " 1DP "] {
-            assert!(is_numeric_type(t), "{t}");
+            assert!(is_numeric_key_type(t), "{t}");
         }
         for t in [
             "X", "ID", "PA", "DT", "T", "RL", "DP", "MC", "XN", "YN", "SCI",
         ] {
-            assert!(!is_numeric_type(t), "{t}");
+            assert!(!is_numeric_key_type(t), "{t}");
         }
     }
 

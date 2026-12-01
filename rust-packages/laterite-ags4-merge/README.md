@@ -77,8 +77,11 @@ the validator's `fix` on the merged file is the repair. `MergeOpts::emit_mode`
 is `Report` by default for that reason. Setting it to `AutoFix` applies the
 validator's safe repairs in the same call.
 
-Row identity comes from the same keychain definition `laterite-ags4-diff`
-consumes, so what identifies a row is defined once for the whole toolchain.
+Which headings identify a row comes from the same keychain definition
+`laterite-ags4-diff` consumes, so it is defined once for the whole toolchain.
+A KEY that every input declares a number type (`nDP`, `nSF`, `nSCI`, `U`) is
+matched by its exact value, so `1.5` and `1.50` are one row and the later
+file's form is written; any other KEY is matched as text.
 
 Part of the [laterite](https://github.com/niko86/laterite) AGS4 toolchain.
 

@@ -26,7 +26,7 @@ pub use emit::{
     emit_ags4, emit_ags4_keeping, emit_ags4_keeping_in, emit_ags4_owned, emit_ags4_unchecked,
 };
 pub use error::EmitError;
-pub use row_order::RowOrder;
+pub use row_order::{RowOrder, is_numeric_key_type, numeric_key_value};
 pub use writer::{EmitGroup, MatrixStream, canonical_matrix_blocks, write_ags4, write_ags4_matrix};
 
 // Re-export the edition enum so callers configure emit without taking a
