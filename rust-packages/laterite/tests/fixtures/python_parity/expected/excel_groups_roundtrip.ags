@@ -1,0 +1,13 @@
+"GROUP","SAMP"
+"HEADING","LOCA_ID","SAMP_TOP","SAMP_REF","SAMP_TYPE","SAMP_ID"
+"UNIT","","m","","",""
+"TYPE","ID","2DP","X","PA","ID"
+"DATA","BH01","1.00","1","B","S1"
+"DATA","BH01","2.00","2","b","S2"
+"DATA","BH01","3.00","3","UNDIST","S3"
+
+"GROUP","LOCA"
+"HEADING","LOCA_ID","LOCA_TYPE"
+"UNIT","",""
+"TYPE","ID","PA"
+"DATA","BH01","CP"

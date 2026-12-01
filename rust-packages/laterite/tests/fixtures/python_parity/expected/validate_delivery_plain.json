@@ -1,0 +1,286 @@
+{
+  "file": "<bytes>",
+  "findings": {
+    "AGS Format Rule 10a": [
+      {
+        "line": 7,
+        "group": "TRAN",
+        "desc": "KEY field TRAN_ISNO is not present.",
+        "target": "heading",
+        "heading": "TRAN_ISNO"
+      }
+    ],
+    "AGS Format Rule 10b": [
+      {
+        "line": 7,
+        "group": "TRAN",
+        "desc": "REQUIRED field TRAN_ISNO is not present.",
+        "target": "heading",
+        "heading": "TRAN_ISNO"
+      },
+      {
+        "line": 7,
+        "group": "TRAN",
+        "desc": "REQUIRED field TRAN_DATE is not present.",
+        "target": "heading",
+        "heading": "TRAN_DATE"
+      },
+      {
+        "line": 7,
+        "group": "TRAN",
+        "desc": "REQUIRED field TRAN_PROD is not present.",
+        "target": "heading",
+        "heading": "TRAN_PROD"
+      },
+      {
+        "line": 7,
+        "group": "TRAN",
+        "desc": "REQUIRED field TRAN_STAT is not present.",
+        "target": "heading",
+        "heading": "TRAN_STAT"
+      },
+      {
+        "line": 7,
+        "group": "TRAN",
+        "desc": "REQUIRED field TRAN_RECV is not present.",
+        "target": "heading",
+        "heading": "TRAN_RECV"
+      }
+    ],
+    "AGS Format Rule 10c": [
+      {
+        "line": null,
+        "group": "XTRA",
+        "desc": "Could not check parent entries: group not defined in the standard dictionary or DICT group."
+      }
+    ],
+    "AGS Format Rule 15": [
+      {
+        "line": null,
+        "group": "UNIT",
+        "desc": "UNIT group not found."
+      }
+    ],
+    "AGS Format Rule 16": [
+      {
+        "line": null,
+        "group": "ABBR",
+        "desc": "ABBR group not found."
+      }
+    ],
+    "AGS Format Rule 17": [
+      {
+        "line": null,
+        "group": "TYPE",
+        "desc": "TYPE group not found."
+      }
+    ],
+    "AGS Format Rule 18": [
+      {
+        "line": null,
+        "group": "DICT",
+        "desc": "DICT group not found, but the file uses non-standard headings (see Rule 9) that must be defined in a DICT group."
+      }
+    ],
+    "AGS Format Rule 2a": [
+      {
+        "line": 1,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 2,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 3,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 4,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 5,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 6,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 7,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 8,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 9,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 10,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 11,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 12,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 13,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 14,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 15,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 16,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 17,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 18,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 19,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 20,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 21,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 22,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 23,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 24,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 25,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      }
+    ],
+    "AGS Format Rule 7": [
+      {
+        "line": 22,
+        "group": "XTRA",
+        "desc": "Heading order cannot be checked: one or more headings are not in the standard dictionary or DICT group (see Rule 9)."
+      }
+    ],
+    "AGS Format Rule 9": [
+      {
+        "line": 22,
+        "group": "XTRA",
+        "desc": "Heading \"LOCA_ID\" is not in the standard dictionary or the file's DICT group.",
+        "target": "heading",
+        "field_index": 0,
+        "heading": "LOCA_ID"
+      },
+      {
+        "line": 22,
+        "group": "XTRA",
+        "desc": "Heading \"SAMP_TOP\" is not in the standard dictionary or the file's DICT group.",
+        "target": "heading",
+        "field_index": 1,
+        "heading": "SAMP_TOP"
+      },
+      {
+        "line": 22,
+        "group": "XTRA",
+        "desc": "Heading \"SAMP_REF\" is not in the standard dictionary or the file's DICT group.",
+        "target": "heading",
+        "field_index": 2,
+        "heading": "SAMP_REF"
+      },
+      {
+        "line": 22,
+        "group": "XTRA",
+        "desc": "Heading \"SAMP_TYPE\" is not in the standard dictionary or the file's DICT group.",
+        "target": "heading",
+        "field_index": 3,
+        "heading": "SAMP_TYPE"
+      },
+      {
+        "line": 22,
+        "group": "XTRA",
+        "desc": "Heading \"SAMP_ID\" is not in the standard dictionary or the file's DICT group.",
+        "target": "heading",
+        "field_index": 4,
+        "heading": "SAMP_ID"
+      },
+      {
+        "line": 22,
+        "group": "XTRA",
+        "desc": "Heading \"XTRA_NO\" is not in the standard dictionary or the file's DICT group.",
+        "target": "heading",
+        "field_index": 5,
+        "heading": "XTRA_NO"
+      },
+      {
+        "line": 22,
+        "group": "XTRA",
+        "desc": "Heading \"XTRA_VAL\" is not in the standard dictionary or the file's DICT group.",
+        "target": "heading",
+        "field_index": 6,
+        "heading": "XTRA_VAL"
+      },
+      {
+        "line": 22,
+        "group": "XTRA",
+        "desc": "Heading \"XTRA_REM\" is not in the standard dictionary or the file's DICT group.",
+        "target": "heading",
+        "field_index": 7,
+        "heading": "XTRA_REM"
+      }
+    ]
+  }
+}

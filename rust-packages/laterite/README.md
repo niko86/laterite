@@ -124,10 +124,13 @@ bytes in memory. The optional `excel` feature adds XLSX conversion in both
 directions (`ags4::to_excel` / `ags4::from_excel`), kept behind a feature so the
 XLSX machinery stays out of every build that never touches Excel.
 
-The crate is at **parity** with the Python and Node surfaces — per capability,
-at least what the weaker of those two offers — and carries the **product
-version**: `cargo add laterite` and `pip install laterite` name the same
-release, in beta together with every other surface.
+The crate is at **parity** with the Python and Node surfaces as the capability
+register measures it: each verb takes the inputs and gives the outputs the
+weaker of those two does, with Arrow output left out by design. That is a floor
+on verbs, not on everything the two offer: SQL query and the typed group
+classes are not in the crate, and not every option is either. The crate
+carries the **product version**: `cargo add laterite` and `pip install
+laterite` name the same release, in beta together with every other surface.
 [What beta means here](https://docs.laterite.dev/reference/support/).
 
 ## Performance

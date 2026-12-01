@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use laterite_ags4_emit::GroupInput;
 
-use super::{Document, Finding, WriteMode, Written, emit_groups};
+use super::{DictRows, Document, Finding, RowOrder, WriteMode, Written, emit_groups};
 use crate::{Error, ErrorKind};
 
 /// One cell's value, before AGS4 formatting.
@@ -254,6 +254,8 @@ pub struct Build {
     edition: Option<String>,
     synthesise_metadata: bool,
     tran: Option<laterite_ags4_emit::TranStamp>,
+    dict_rows: DictRows,
+    row_order: RowOrder,
 }
 
 /// Build AGS4 from data you hold.
@@ -286,6 +288,8 @@ pub fn build(groups: Vec<GroupData>) -> Build {
         edition: None,
         synthesise_metadata: true,
         tran: None,
+        dict_rows: DictRows::default(),
+        row_order: RowOrder::default(),
     }
 }
 
@@ -372,6 +376,20 @@ impl Build {
         self
     }
 
+    /// What to do with the `DICT` rows given — see [`DictRows`].
+    #[must_use]
+    pub fn dict_rows(mut self, dict_rows: DictRows) -> Build {
+        self.dict_rows = dict_rows;
+        self
+    }
+
+    /// The order each group's rows are written in — see [`RowOrder`].
+    #[must_use]
+    pub fn row_order(mut self, row_order: RowOrder) -> Build {
+        self.row_order = row_order;
+        self
+    }
+
     /// Do it.
     pub fn run(self) -> Result<Written, Error> {
         let groups = self
@@ -385,6 +403,8 @@ impl Build {
             self.edition.as_deref(),
             self.synthesise_metadata,
             self.tran,
+            self.dict_rows,
+            self.row_order,
         )
     }
 
@@ -558,6 +578,8 @@ impl std::fmt::Debug for Build {
             .field("edition", &self.edition)
             .field("synthesise_metadata", &self.synthesise_metadata)
             .field("transmission", &self.tran.is_some())
+            .field("dict_rows", &self.dict_rows)
+            .field("row_order", &self.row_order)
             .finish()
     }
 }

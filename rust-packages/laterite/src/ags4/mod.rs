@@ -15,6 +15,7 @@ mod document;
 mod excel;
 mod fix;
 mod merge;
+mod reference;
 mod report;
 
 use std::path::{Path, PathBuf};
@@ -40,11 +41,15 @@ pub use document::{Document, Group, Row, Rows};
 pub use excel::{
     Converted, FromExcel, ToExcel, Workbook, from_excel, from_excel_bytes, to_excel, to_excel_bytes,
 };
-pub use fix::{Fix, Fixed, Repair, fix, fix_bytes, fix_str, fixable_rules};
+pub use fix::{DateMismatch, Fix, Fixed, Repair, fix, fix_bytes, fix_str, fixable_rules};
 pub use merge::{
     Merge, Merged, MissingTran, Note, Revision, TypeClash, merge, merge_bytes, merge_documents,
 };
-pub use report::{Finding, Report, Severity, Truncation};
+pub use reference::{
+    Abbreviation, Dictionary, DictionaryGroup, DictionaryHeading, Rule, RuleObservation,
+    abbreviations, ancestor_chain, dictionary, engine_fingerprint, engine_version, rules,
+};
+pub use report::{Finding, Report, Resolution, Severity, Truncation};
 
 use crate::{Error, ErrorKind};
 
@@ -102,24 +107,15 @@ fn validator_kind(token: &str) -> ErrorKind {
 ///
 /// The engine keys them by rule label in a `BTreeMap`, which is what keeps two
 /// runs diffable; flattening in key order preserves that while keeping its map
-/// type out of our signatures.
+/// type out of our signatures. Each engine finding moves into ours whole — see
+/// [`Finding`] for why it is kept.
 fn convert(findings: laterite_ags4_validator::Findings) -> Vec<Finding> {
     findings
         .into_iter()
         .flat_map(|(rule, group_findings)| {
-            group_findings.into_iter().map(move |f| Finding {
+            group_findings.into_iter().map(move |inner| Finding {
                 rule: rule.clone(),
-                group: f.group,
-                description: f.desc,
-                line: f.line,
-                // Exhaustive on purpose: the engine's `Severity` is not
-                // `#[non_exhaustive]`, so a new level there SHOULD stop this
-                // compiling until someone decides what it means here.
-                severity: match f.severity {
-                    laterite_ags4_validator::findings::Severity::Error => Severity::Error,
-                    laterite_ags4_validator::findings::Severity::Warning => Severity::Warning,
-                    laterite_ags4_validator::findings::Severity::Fyi => Severity::Fyi,
-                },
+                inner,
             })
         })
         .collect()
@@ -207,6 +203,25 @@ pub fn read_str(text: impl Into<String>) -> Read {
         cert: None,
         only: Vec::new(),
     }
+}
+
+/// Read AGS4 from any [`std::io::Read`] — standard input, a socket, an archive
+/// entry, a decompressor.
+///
+/// The reader is drained here, before this returns, and the read then proceeds
+/// as [`read_bytes`] over what it yielded: every option applies,
+/// [`Read::encoding`] included. Draining up front is why this returns a
+/// `Result` where the other doors do not: the stream can fail now, and holding
+/// it open inside the builder would tie the builder to the reader's type.
+///
+/// # Errors
+/// [`ErrorKind::Io`] if the reader fails.
+pub fn read_reader(mut reader: impl std::io::Read) -> Result<Read, Error> {
+    let mut bytes = Vec::new();
+    reader
+        .read_to_end(&mut bytes)
+        .map_err(|e| Error::with_source(ErrorKind::Io, "cannot read from the reader", e))?;
+    Ok(read_bytes(bytes))
 }
 
 impl Read {
@@ -444,6 +459,9 @@ pub struct Validate {
     encoding: Option<String>,
     check_files: bool,
     max_findings_per_rule: Option<usize>,
+    dictionary: Option<DictSource>,
+    dictionary_replace: bool,
+    warnings_as_errors: bool,
 }
 
 /// Validate an AGS4 file on disk against the numbered rules.
@@ -461,6 +479,9 @@ pub fn validate(path: impl AsRef<Path>) -> Validate {
         encoding: None,
         check_files: false,
         max_findings_per_rule: None,
+        dictionary: None,
+        dictionary_replace: false,
+        warnings_as_errors: false,
     }
 }
 
@@ -488,6 +509,9 @@ pub fn validate_bytes(bytes: impl Into<Vec<u8>>) -> Validate {
         encoding: None,
         check_files: false,
         max_findings_per_rule: None,
+        dictionary: None,
+        dictionary_replace: false,
+        warnings_as_errors: false,
     }
 }
 
@@ -509,6 +533,9 @@ pub fn validate_str(text: impl Into<String>) -> Validate {
         encoding: None,
         check_files: false,
         max_findings_per_rule: None,
+        dictionary: None,
+        dictionary_replace: false,
+        warnings_as_errors: false,
     }
 }
 
@@ -594,6 +621,49 @@ impl Validate {
         self
     }
 
+    /// Judge the file against a custom AGS4 dictionary — an `.ags` file with a
+    /// `DICT` group, or JSON in the bundled dictionary's shape — layered over a
+    /// base edition detected from the dictionary itself, or the one
+    /// [`edition`](Validate::edition) names.
+    ///
+    /// The bundled edition is no longer picked from `TRAN_AGS`: the dictionary
+    /// fixes its own base, and [`Report::edition`] and [`Report::resolution`]
+    /// say which. Every override of a standard group or heading is reported, so
+    /// a bespoke dictionary cannot reshape the standard silently.
+    #[must_use]
+    pub fn dictionary(mut self, path: impl AsRef<Path>) -> Validate {
+        self.dictionary = Some(DictSource::Path(path.as_ref().to_path_buf()));
+        self
+    }
+
+    /// [`dictionary`](Validate::dictionary), from a dictionary already in memory.
+    #[must_use]
+    pub fn dictionary_bytes(mut self, bytes: impl Into<Vec<u8>>) -> Validate {
+        self.dictionary = Some(DictSource::Bytes(bytes.into()));
+        self
+    }
+
+    /// Treat the [`dictionary`](Validate::dictionary) as a full replacement: no
+    /// bundled edition contributes. Cannot be combined with
+    /// [`edition`](Validate::edition), which would name a base to replace.
+    #[must_use]
+    pub fn dictionary_replace(mut self, yes: bool) -> Validate {
+        self.dictionary_replace = yes;
+        self
+    }
+
+    /// Let WARNING-severity findings decide the verdict too:
+    /// [`Report::is_valid`] is false when there is any.
+    ///
+    /// The verdict dial, separate from [`warnings`](Validate::warnings), which
+    /// decides whether warnings are collected at all. Set without it, it has
+    /// nothing to escalate.
+    #[must_use]
+    pub fn warnings_as_errors(mut self, yes: bool) -> Validate {
+        self.warnings_as_errors = yes;
+        self
+    }
+
     /// Do it.
     pub fn run(self) -> Result<Report, Error> {
         let mut opts = CheckOptions::default();
@@ -605,6 +675,20 @@ impl Validate {
         opts.encoding = laterite_ags4_parse::resolve_encoding(self.encoding.as_deref())
             .ok_or_else(|| bad_encoding(self.encoding.as_deref().unwrap_or_default()))?;
         opts.max_findings_per_rule = self.max_findings_per_rule;
+        opts.custom_dict = custom_dict(
+            self.dictionary.as_ref(),
+            self.dictionary_replace,
+            opts.dict_version,
+            self.encoding.as_deref(),
+        )?;
+        // The label the JSON renderings name the input by, as the Python
+        // surface labels it.
+        let file = match &self.source {
+            Source::Path(p) => p.display().to_string(),
+            Source::Bytes(_) => "<bytes>".to_string(),
+            Source::Text(_) => "<text>".to_string(),
+        };
+        let warnings_as_errors = self.warnings_as_errors;
         // Text is decoded already, so its bytes must be read back as UTF-8
         // whatever `encoding` says. `resolve_encoding(None)` is UTF-8 — the same
         // fact the comment above relies on.
@@ -684,6 +768,12 @@ impl Validate {
                 },
                 outcome.certified,
                 outcome.revalidate_reason.map(|r| r.as_str().to_string()),
+                report::Provenance {
+                    file,
+                    edition: outcome.dict_version,
+                    resolution: outcome.resolution,
+                    warnings_as_errors,
+                },
             ));
         }
 
@@ -694,21 +784,20 @@ impl Validate {
         // two dictionaries depending on whether it arrived as a path or as bytes.
         // Whatever this does, it must not become a fifth place that gets it wrong.
         let result = match &self.source {
-            Source::Path(p) => check_file_with_dict(p, &opts).map(|(f, _, _)| f),
+            Source::Path(p) => check_file_with_dict(p, &opts),
             Source::Bytes(b) => parse_bytes(b, opts.encoding).and_then(|parsed| {
                 // `WorldScope::None` is the honest scope for bytes, and it is what
                 // turns `check_files` into an error inside the engine rather than a
                 // silent pass here.
-                check_parsed_with_dict(&parsed, &opts, &WorldScope::None).map(|(f, _, _)| f)
+                check_parsed_with_dict(&parsed, &opts, &WorldScope::None)
             }),
             // UTF-8 explicitly, not `opts.encoding`: the text is decoded, so the
             // only faithful reading of its bytes is the one that round-trips them.
-            Source::Text(s) => parse_bytes(s.as_bytes(), utf8).and_then(|parsed| {
-                check_parsed_with_dict(&parsed, &opts, &WorldScope::None).map(|(f, _, _)| f)
-            }),
+            Source::Text(s) => parse_bytes(s.as_bytes(), utf8)
+                .and_then(|parsed| check_parsed_with_dict(&parsed, &opts, &WorldScope::None)),
         };
 
-        let findings = result.map_err(|e| {
+        let (findings, edition, resolution) = result.map_err(|e| {
             let kind = validator_kind(e.kind());
             let subject = match &self.source {
                 Source::Path(p) => format!("cannot validate {}", p.display()),
@@ -739,7 +828,17 @@ impl Validate {
                 Error::with_source(kind, subject, e)
             }
         })?;
-        Ok(Report::new(findings, false, None))
+        Ok(Report::new(
+            findings,
+            false,
+            None,
+            report::Provenance {
+                file,
+                edition,
+                resolution,
+                warnings_as_errors,
+            },
+        ))
     }
 }
 
@@ -759,6 +858,8 @@ impl Document {
         Certify {
             doc: self,
             edition: None,
+            dictionary: None,
+            dictionary_replace: false,
         }
     }
 }
@@ -777,6 +878,92 @@ pub enum WriteMode {
     Report,
     /// Refuse, writing nothing, if any error-severity rule would be broken.
     Strict,
+}
+
+/// What a build or merge does with the `DICT` rows it is given.
+///
+/// Several exporters write a `DICT` row for every heading they emit, standard
+/// ones included, and a merge unions those rows, so a file can carry dozens of
+/// rows restating the dictionary beside the few that define something.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DictRows {
+    /// Write `DICT` exactly as given. The default.
+    #[default]
+    Keep,
+    /// Drop each `DICT` row that restates the output edition's standard
+    /// dictionary, or defines a group or heading the output does not contain.
+    /// Never adds a finding: a `DICT` that Rule 18 still needs is kept whole.
+    Prune,
+}
+
+impl DictRows {
+    fn to_engine(self) -> laterite_ags4_emit::DictRows {
+        match self {
+            DictRows::Keep => laterite_ags4_emit::DictRows::Keep,
+            DictRows::Prune => laterite_ags4_emit::DictRows::Prune,
+        }
+    }
+}
+
+/// The order each group's DATA rows are written in.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RowOrder {
+    /// The order the rows were given in — for a merge, first seen across the
+    /// inputs. The default, because some producers rely on their own order.
+    #[default]
+    Input,
+    /// Sorted by the group's KEY headings, parent keys first: numeric keys by
+    /// value, others in natural order (`BH2` before `BH10`), blanks last. The
+    /// metadata groups and groups without KEY headings keep input order.
+    Key,
+}
+
+impl RowOrder {
+    fn to_engine(self) -> laterite_ags4_emit::RowOrder {
+        match self {
+            RowOrder::Input => laterite_ags4_emit::RowOrder::Input,
+            RowOrder::Key => laterite_ags4_emit::RowOrder::Key,
+        }
+    }
+}
+
+/// What to do with ABBR codes under one heading that differ only by case
+/// (`"Undisturbed"` beside `"UNDISTURBED"`), for [`Fix::on_code_case`] and
+/// [`Merge::on_code_case`].
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CodeCase {
+    /// Leave every spelling as written. The default: a rewrite changes cell
+    /// values, so it is something you ask for.
+    #[default]
+    Keep,
+    /// Rewrite a set of case variants to the edition's one standard code that
+    /// matches them ignoring case. A set with no standard match, or several, is
+    /// left as written; choosing among them would be a guess.
+    Standard,
+}
+
+impl CodeCase {
+    fn to_engine(self) -> laterite_ags4_reference::recode::CodeCaseMode {
+        use laterite_ags4_reference::recode::CodeCaseMode;
+        match self {
+            CodeCase::Keep => CodeCaseMode::Keep,
+            CodeCase::Standard => CodeCaseMode::Standard,
+        }
+    }
+}
+
+/// One `{heading: {from: to}}` entry into a code-rewrite map, shared by the
+/// `recode` builder methods on [`Fix`] and [`Merge`].
+fn add_recode(
+    recode: &mut laterite_ags4_reference::recode::Recode,
+    heading: String,
+    from: String,
+    to: String,
+) {
+    recode.entry(heading).or_default().insert(from, to);
 }
 
 /// A pending write. Configure it, then [`Write::to_bytes`] or [`Write::to_path`].
@@ -891,6 +1078,10 @@ impl<'a> Write<'a> {
             self.edition.as_deref(),
             self.synthesise_metadata,
             self.tran,
+            // `write` re-emits a document as it stands; reordering or pruning it
+            // is what `build_document` offers.
+            DictRows::Keep,
+            RowOrder::Input,
         )
     }
 
@@ -940,8 +1131,8 @@ pub(crate) fn read_options(
 /// refuses, naming the accepted set), absence means the dictionary's
 /// generated fallback. ONE copy (#939) — a hand-written fallback literal in
 /// a door is the exact class the editions sweep retired.
-/// A custom dictionary named on [`Diff::dictionary`] / [`Merge::dictionary`]
-/// or their `_bytes` twins.
+/// A custom dictionary named on a builder's `dictionary` or its `_bytes` twin
+/// ([`Validate`], [`Fix`], [`Certify`], [`Diff`], [`Merge`]).
 pub(crate) enum DictSource {
     Path(PathBuf),
     Bytes(Vec<u8>),
@@ -969,6 +1160,24 @@ pub(crate) fn custom_overlay(
     over: Option<DictVersion>,
     encoding: Option<&str>,
 ) -> Result<Option<laterite_ags4_validator::overlay::OwnedDelta>, Error> {
+    custom_dict(source, replace, over, encoding)?
+        .map(|c| {
+            c.build_delta()
+                .map_err(|e| Error::new(ErrorKind::BadDictionary, e.to_string()))
+        })
+        .transpose()
+}
+
+/// [`custom_overlay`] one step earlier: the parsed dictionary itself, which is
+/// what the validator's `CheckOptions::custom_dict` takes. The doors that judge
+/// a file (validate, fix, certify) hand it to the engine; the doors that only
+/// need a dictionary to ask (diff, merge) build the overlay from it.
+pub(crate) fn custom_dict(
+    source: Option<&DictSource>,
+    replace: bool,
+    over: Option<DictVersion>,
+    encoding: Option<&str>,
+) -> Result<Option<laterite_ags4_validator::overlay::CustomDict>, Error> {
     // Resolved here rather than passed in, to keep `encoding_rs` out of this
     // crate's manifest (see `bad_encoding`).
     let enc = laterite_ags4_parse::resolve_encoding(encoding)
@@ -983,14 +1192,8 @@ pub(crate) fn custom_overlay(
         replace: "dictionary_replace",
         version: "edition",
     };
-    let custom = laterite_ags4_hostopts::custom_dict(path, bytes, replace, over, enc, flags)
-        .map_err(|e| Error::new(validator_kind(e.kind), e.message))?;
-    custom
-        .map(|c| {
-            c.build_delta()
-                .map_err(|e| Error::new(ErrorKind::BadDictionary, e.to_string()))
-        })
-        .transpose()
+    laterite_ags4_hostopts::custom_dict(path, bytes, replace, over, enc, flags)
+        .map_err(|e| Error::new(validator_kind(e.kind), e.message))
 }
 
 pub(crate) fn edition_or_fallback(
@@ -1015,17 +1218,16 @@ fn emit_groups(
     edition: Option<&str>,
     synthesise_metadata: bool,
     tran: Option<TranStamp>,
+    dict_rows: DictRows,
+    row_order: RowOrder,
 ) -> Result<Written, Error> {
     let opts = EmitOpts {
         mode: emit_mode(mode),
         edition: edition_or_fallback(edition)?,
         tran,
         synthesise_metadata,
-        // #1011 put DICT pruning on the bindings and `lat`; the facade keeps
-        // the default until it is asked for here.
-        dict_rows: laterite_ags4_emit::DictRows::Keep,
-        // #1008 put row ordering on the bindings and `lat`; same stance.
-        row_order: laterite_ags4_emit::RowOrder::Input,
+        dict_rows: dict_rows.to_engine(),
+        row_order: row_order.to_engine(),
     };
     let result = emit_ags4(groups, &opts)
         .map_err(|e| Error::with_source(ErrorKind::Emit, "cannot write as AGS4", e))?;
@@ -1152,6 +1354,12 @@ impl std::fmt::Debug for Validate {
             )
             .field("check_files", &self.check_files)
             .field("max_findings_per_rule", &self.max_findings_per_rule)
+            .field(
+                "dictionary",
+                &self.dictionary.as_ref().map(DictSource::describe),
+            )
+            .field("dictionary_replace", &self.dictionary_replace)
+            .field("warnings_as_errors", &self.warnings_as_errors)
             .finish()
     }
 }

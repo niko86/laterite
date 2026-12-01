@@ -403,11 +403,12 @@
           "spelling": "chained",
           "verbs": [
             {
-              "name": "read/read_bytes/read_str",
+              "name": "read/read_bytes/read_str/read_reader",
               "in_forms": [
                 "path",
                 "bytes",
-                "text"
+                "text",
+                "file-like"
               ],
               "out_forms": [
                 "handle"
@@ -427,21 +428,13 @@
             "path": "present",
             "bytes": "present",
             "text": "present",
-            "file-like": "absent",
+            "file-like": "present",
             "cert": "present"
           },
           "output": {
             "handle": "present"
           },
-          "gaps": [
-            {
-              "direction": "in",
-              "form": "file-like",
-              "verdict": "gap",
-              "reason": "Above the facade floor — node does not offer it either — so the floor does not owe it. Recorded anyway because node's by-design reason ('no universal Node file-like') cannot be borrowed here: Rust has one, `impl std::io::Read`. Cheap to add; the floor is a minimum, not a cap on what gets built.",
-              "priority": "P3"
-            }
-          ],
+          "gaps": [],
           "facade_verdict": "planned",
           "note": "Partial. `text` is `read_bytes(s.as_bytes())` behind a name. The `cert` door (2026-08-05, phase 4b) is not the python/node one: there a cert parked on the handle lets a later `.validate()` skip the engine, which this facade has no `Document::validate()` to do. Here it carries the BYTE INDEX, so `read(f).index(c).only([\"LOCA\"])` parses that group out of its byte range and never looks at the rest of the file — `Document::sliced()` says whether it did. It declines rather than risks: a stale cert, a group the index places in two sections, or a transcode that moved the offsets all fall back to the whole-file parse."
         },

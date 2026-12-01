@@ -1,0 +1,199 @@
+{
+  "file": "<bytes>",
+  "findings": {
+    "AGS Format Rule 10a": [
+      {
+        "line": 7,
+        "group": "TRAN",
+        "desc": "KEY field TRAN_ISNO is not present.",
+        "target": "heading",
+        "heading": "TRAN_ISNO"
+      }
+    ],
+    "AGS Format Rule 10b": [
+      {
+        "line": 7,
+        "group": "TRAN",
+        "desc": "REQUIRED field TRAN_ISNO is not present.",
+        "target": "heading",
+        "heading": "TRAN_ISNO"
+      },
+      {
+        "line": 7,
+        "group": "TRAN",
+        "desc": "REQUIRED field TRAN_DATE is not present.",
+        "target": "heading",
+        "heading": "TRAN_DATE"
+      },
+      {
+        "line": 7,
+        "group": "TRAN",
+        "desc": "REQUIRED field TRAN_PROD is not present.",
+        "target": "heading",
+        "heading": "TRAN_PROD"
+      },
+      {
+        "line": 7,
+        "group": "TRAN",
+        "desc": "REQUIRED field TRAN_STAT is not present.",
+        "target": "heading",
+        "heading": "TRAN_STAT"
+      },
+      {
+        "line": 7,
+        "group": "TRAN",
+        "desc": "REQUIRED field TRAN_RECV is not present.",
+        "target": "heading",
+        "heading": "TRAN_RECV"
+      }
+    ],
+    "AGS Format Rule 15": [
+      {
+        "line": null,
+        "group": "UNIT",
+        "desc": "UNIT group not found."
+      }
+    ],
+    "AGS Format Rule 16": [
+      {
+        "line": null,
+        "group": "ABBR",
+        "desc": "ABBR group not found."
+      }
+    ],
+    "AGS Format Rule 17": [
+      {
+        "line": null,
+        "group": "TYPE",
+        "desc": "TYPE group not found."
+      }
+    ],
+    "AGS Format Rule 2a": [
+      {
+        "line": 1,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 2,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 3,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 4,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 5,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 6,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 7,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 8,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 9,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 10,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 11,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 12,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 13,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 14,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 15,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 16,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 17,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 18,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 19,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 20,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 21,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 22,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 23,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 24,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      },
+      {
+        "line": 25,
+        "group": "",
+        "desc": "Line is not terminated by a carriage return + line feed (CR LF)."
+      }
+    ]
+  }
+}

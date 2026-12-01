@@ -2,9 +2,13 @@
 
 use std::path::Path;
 
-use laterite_ags4_validator::{CheckOptions, fix_document_selective, fixes::FixRisk};
+use laterite_ags4_validator::fixes::{CodeRewrite, FixError, FixRisk, Recode};
+use laterite_ags4_validator::{CheckOptions, DateMismatchMode, fix_document_directed};
 
-use super::{Finding, Source, bad_encoding, convert, resolve_edition, validator_kind};
+use super::{
+    CodeCase, DictSource, Finding, Source, bad_encoding, convert, custom_dict, resolve_edition,
+    validator_kind,
+};
 use crate::{Error, ErrorKind};
 
 /// The AGS Format Rule labels whose findings the fixer can repair — the
@@ -18,6 +22,29 @@ pub fn fixable_rules() -> Vec<&'static str> {
     laterite_ags4_validator::fixes::FIXABLE_RULE_LABELS.to_vec()
 }
 
+/// Which side moves when a `DT` column's values disagree with its declared
+/// UNIT — see [`Fix::on_date_mismatch`].
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DateMismatch {
+    /// Rewrite the values to follow the UNIT. The default: the declaration is
+    /// the reference.
+    #[default]
+    Values,
+    /// Rewrite the UNIT to declare the values as they stand, for a column whose
+    /// every value shares one form. A risky repair, so it needs [`Fix::risky`].
+    Unit,
+}
+
+impl DateMismatch {
+    fn to_engine(self) -> DateMismatchMode {
+        match self {
+            DateMismatch::Values => DateMismatchMode::Values,
+            DateMismatch::Unit => DateMismatchMode::Unit,
+        }
+    }
+}
+
 /// A pending repair. Configure it, then [`Fix::run`] or [`Fix::to_path`].
 pub struct Fix {
     source: Source,
@@ -26,6 +53,11 @@ pub struct Fix {
     risky: bool,
     only: Option<Vec<String>>,
     exclude: Vec<String>,
+    dictionary: Option<DictSource>,
+    dictionary_replace: bool,
+    recode: Recode,
+    on_code_case: CodeCase,
+    on_date_mismatch: DateMismatch,
 }
 
 fn pending(source: Source) -> Fix {
@@ -36,6 +68,11 @@ fn pending(source: Source) -> Fix {
         risky: false,
         only: None,
         exclude: Vec::new(),
+        dictionary: None,
+        dictionary_replace: false,
+        recode: Recode::new(),
+        on_code_case: CodeCase::default(),
+        on_date_mismatch: DateMismatch::default(),
     }
 }
 
@@ -131,8 +168,108 @@ impl Fix {
         self
     }
 
+    /// Judge the file, before and after repair, against a custom AGS4
+    /// dictionary — see [`Validate::dictionary`](super::Validate::dictionary).
+    /// It is the dictionary the repairs consult too: the TYPE a numeric column
+    /// is reformatted to, and the KEY headings a code rewrite must not collide
+    /// on.
+    #[must_use]
+    pub fn dictionary(mut self, path: impl AsRef<Path>) -> Fix {
+        self.dictionary = Some(DictSource::Path(path.as_ref().to_path_buf()));
+        self
+    }
+
+    /// [`dictionary`](Fix::dictionary), from a dictionary already in memory.
+    #[must_use]
+    pub fn dictionary_bytes(mut self, bytes: impl Into<Vec<u8>>) -> Fix {
+        self.dictionary = Some(DictSource::Bytes(bytes.into()));
+        self
+    }
+
+    /// Treat the [`dictionary`](Fix::dictionary) as a full replacement: no
+    /// bundled edition contributes. Cannot be combined with
+    /// [`edition`](Fix::edition).
+    #[must_use]
+    pub fn dictionary_replace(mut self, yes: bool) -> Fix {
+        self.dictionary_replace = yes;
+        self
+    }
+
+    /// Rewrite ABBR code `from` to `to` under `heading`, in the `ABBR` group and
+    /// in every cell of a `PA` column with that heading. Call once per rewrite.
+    ///
+    /// Your explicit instruction, so it applies without [`Fix::risky`]; it is a
+    /// rule `"16"` repair, so [`Fix::only`] and [`Fix::exclude`] select it, and
+    /// asking for it while they leave rule 16 out is refused. A heading the
+    /// file does not type `PA`, or a code it does not use there, is refused
+    /// with [`ErrorKind::InvalidArgument`]. A set whose rewrite would give two
+    /// rows one KEY is left as written rather than refusing the whole repair.
+    #[must_use]
+    pub fn recode(
+        mut self,
+        heading: impl Into<String>,
+        from: impl Into<String>,
+        to: impl Into<String>,
+    ) -> Fix {
+        super::add_recode(&mut self.recode, heading.into(), from.into(), to.into());
+        self
+    }
+
+    /// What to do with ABBR codes that differ only by case — see [`CodeCase`].
+    /// Applied after [`recode`](Fix::recode), never to a code it names; a rule
+    /// `"16"` repair like it.
+    #[must_use]
+    pub fn on_code_case(mut self, mode: CodeCase) -> Fix {
+        self.on_code_case = mode;
+        self
+    }
+
+    /// Which side moves when a `DT` column's values disagree with its UNIT —
+    /// see [`DateMismatch`]. [`DateMismatch::Unit`] is a risky rule `"8"`
+    /// repair: asked for without [`Fix::risky`], or with [`Fix::only`] /
+    /// [`Fix::exclude`] leaving rule 8 out, it is refused rather than handing
+    /// back an untouched file.
+    #[must_use]
+    pub fn on_date_mismatch(mut self, mode: DateMismatch) -> Fix {
+        self.on_date_mismatch = mode;
+        self
+    }
+
+    /// The requests that contradict this run's own rule selection — the
+    /// refusals the Python surface makes, made here too, before any work.
+    fn refusal(&self) -> Option<&'static str> {
+        let leaves_out = |rule: &str| {
+            self.only
+                .as_ref()
+                .is_some_and(|only| !only.iter().any(|r| r == rule))
+                || self.exclude.iter().any(|r| r == rule)
+        };
+        if (!self.recode.is_empty() || self.on_code_case == CodeCase::Standard) && leaves_out("16")
+        {
+            return Some(
+                "recode / on_code_case Standard ask for an ABBR code rewrite, which is a rule \
+                 \"16\" repair, but only / exclude leave rule \"16\" out",
+            );
+        }
+        if self.on_date_mismatch == DateMismatch::Unit {
+            if let Some(why) = self.on_date_mismatch.to_engine().refusal(self.risky) {
+                return Some(why);
+            }
+            if leaves_out("8") {
+                return Some(
+                    "on_date_mismatch Unit is a rule \"8\" repair, but only / exclude leave \
+                     rule \"8\" out",
+                );
+            }
+        }
+        None
+    }
+
     /// Do it, leaving the result in memory.
     pub fn run(self) -> Result<Fixed, Error> {
+        if let Some(why) = self.refusal() {
+            return Err(Error::new(ErrorKind::InvalidArgument, why));
+        }
         let raw = match &self.source {
             Source::Path(p) => std::fs::read(p).map_err(|e| {
                 Error::with_source(ErrorKind::Io, format!("cannot read {}", p.display()), e)
@@ -150,7 +287,12 @@ impl Fix {
         let opts = {
             let mut o = CheckOptions::default();
             o.dict_version = self.edition.as_deref().map(resolve_edition).transpose()?;
-            o.custom_dict = None;
+            o.custom_dict = custom_dict(
+                self.dictionary.as_ref(),
+                self.dictionary_replace,
+                o.dict_version,
+                self.encoding.as_deref(),
+            )?;
             // Errors AND warnings in the residual, unconditionally — not this
             // crate's errors-only `validate` default. A fix run's residual is an
             // account of what it could not put right, and an errors-only account
@@ -164,16 +306,33 @@ impl Fix {
             o
         };
 
-        let outcome =
-            fix_document_selective(&raw, &opts, self.risky, self.only.as_deref(), &self.exclude)
-                .map_err(|e| {
-                    let subject = match &self.source {
-                        Source::Path(p) => format!("cannot fix {}", p.display()),
-                        Source::Bytes(b) => format!("cannot fix {} bytes", b.len()),
-                        Source::Text(s) => format!("cannot fix {} characters", s.chars().count()),
-                    };
-                    Error::with_source(validator_kind(e.kind()), subject, e)
-                })?;
+        let rewrite = CodeRewrite {
+            recode: self.recode.clone(),
+            on_code_case: self.on_code_case.to_engine(),
+        };
+        let outcome = fix_document_directed(
+            &raw,
+            &opts,
+            self.risky,
+            self.only.as_deref(),
+            &self.exclude,
+            &rewrite,
+            self.on_date_mismatch.to_engine(),
+        )
+        .map_err(|e| match e {
+            FixError::Validator(e) => {
+                let subject = match &self.source {
+                    Source::Path(p) => format!("cannot fix {}", p.display()),
+                    Source::Bytes(b) => format!("cannot fix {} bytes", b.len()),
+                    Source::Text(s) => format!("cannot fix {} characters", s.chars().count()),
+                };
+                Error::with_source(validator_kind(e.kind()), subject, e)
+            }
+            // A recode naming what the file does not have is the caller's
+            // argument. The engine's message names the heading and code, so it
+            // is the message rather than a cause.
+            FixError::Recode(e) => Error::new(ErrorKind::InvalidArgument, e.to_string()),
+        })?;
 
         Ok(Fixed {
             // The engine's contract is that `fixed` is always valid UTF-8 — a
@@ -363,6 +522,14 @@ impl std::fmt::Debug for Fix {
             .field("risky", &self.risky)
             .field("only", &self.only)
             .field("exclude", &self.exclude)
+            .field(
+                "dictionary",
+                &self.dictionary.as_ref().map(DictSource::describe),
+            )
+            .field("dictionary_replace", &self.dictionary_replace)
+            .field("recode", &self.recode)
+            .field("on_code_case", &self.on_code_case)
+            .field("on_date_mismatch", &self.on_date_mismatch)
             .finish()
     }
 }

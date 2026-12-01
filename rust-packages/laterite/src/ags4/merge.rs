@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use laterite_ags4_merge::{MergeError, MergeOpts, MissingTranMode, TypeClashMode, merge_parsed_in};
 use laterite_ags4_reference::dict::Dictionary;
 
-use super::{DictSource, Document, WriteMode, custom_overlay, validator_kind};
+use super::{
+    CodeCase, DictRows, DictSource, Document, RowOrder, WriteMode, custom_overlay, validator_kind,
+};
 use crate::{Error, ErrorKind};
 
 /// How to settle a heading two files typed differently.
@@ -271,6 +273,10 @@ pub struct Merge<'a> {
     tran: Option<laterite_ags4_emit::TranStamp>,
     dictionary: Option<DictSource>,
     dictionary_replace: bool,
+    dict_rows: DictRows,
+    row_order: RowOrder,
+    on_code_case: CodeCase,
+    recode: laterite_ags4_merge::Recode,
 }
 
 fn pending(sources: Vec<Source<'_>>) -> Merge<'_> {
@@ -287,6 +293,10 @@ fn pending(sources: Vec<Source<'_>>) -> Merge<'_> {
         tran: None,
         dictionary: None,
         dictionary_replace: false,
+        dict_rows: DictRows::default(),
+        row_order: RowOrder::default(),
+        on_code_case: CodeCase::default(),
+        recode: laterite_ags4_merge::Recode::new(),
     }
 }
 
@@ -450,6 +460,50 @@ impl<'a> Merge<'a> {
         self
     }
 
+    /// What to do with the inputs' `DICT` rows — see [`DictRows`]. Pruning
+    /// matters most here: a merge unions every input's restatements of the
+    /// standard dictionary.
+    #[must_use]
+    pub fn dict_rows(mut self, dict_rows: DictRows) -> Merge<'a> {
+        self.dict_rows = dict_rows;
+        self
+    }
+
+    /// The order each group's rows are written in — see [`RowOrder`].
+    /// Reordering changes no row's content, and no [`Revision`] or [`Note`].
+    #[must_use]
+    pub fn row_order(mut self, row_order: RowOrder) -> Merge<'a> {
+        self.row_order = row_order;
+        self
+    }
+
+    /// What to do with ABBR codes that differ only by case across the inputs —
+    /// see [`CodeCase`]. A [`Note`] lists every such set whichever you choose.
+    /// Applied after [`recode`](Merge::recode), never to a code it names.
+    #[must_use]
+    pub fn on_code_case(mut self, mode: CodeCase) -> Merge<'a> {
+        self.on_code_case = mode;
+        self
+    }
+
+    /// Rewrite ABBR code `from` to `to` under `heading`, in the `ABBR` group and
+    /// in every cell of a `PA` column with that heading. Call once per rewrite.
+    ///
+    /// Refused with [`ErrorKind::InvalidArgument`] when no input types
+    /// `heading` as `PA` or uses `from` under it, rather than ignored: a
+    /// rewrite that silently did nothing would look like one that worked. A
+    /// rewrite that would give two rows one KEY refuses the merge.
+    #[must_use]
+    pub fn recode(
+        mut self,
+        heading: impl Into<String>,
+        from: impl Into<String>,
+        to: impl Into<String>,
+    ) -> Merge<'a> {
+        super::add_recode(&mut self.recode, heading.into(), from.into(), to.into());
+        self
+    }
+
     /// Do it.
     pub fn run(self) -> Result<Merged, Error> {
         if self.sources.len() < 2 {
@@ -503,14 +557,10 @@ impl<'a> Merge<'a> {
             edition: dict.version(),
             emit_mode: super::emit_mode(self.mode),
             tran: self.tran,
-            // #1011 put DICT pruning on the bindings and `lat`; the facade
-            // keeps the default until it is asked for here.
-            dict_rows: laterite_ags4_merge::DictRows::Keep,
-            // #1008 put row ordering on the bindings and `lat`; same stance.
-            row_order: laterite_ags4_merge::RowOrder::Input,
-            // #1010 put code rewriting on the bindings and `lat`; same stance.
-            on_code_case: laterite_ags4_merge::CodeCaseMode::Keep,
-            recode: laterite_ags4_merge::Recode::new(),
+            dict_rows: self.dict_rows.to_engine(),
+            row_order: self.row_order.to_engine(),
+            on_code_case: self.on_code_case.to_engine(),
+            recode: self.recode,
         };
 
         let result = merge_parsed_in(&parsed, &opts, &dict).map_err(|e| {
@@ -524,8 +574,10 @@ impl<'a> Merge<'a> {
                 }
                 MergeError::UnitConflict { .. } => ErrorKind::UnitConflict,
                 MergeError::MissingTran => ErrorKind::MissingTran,
-                // Neither is reachable while this facade never asks for a code
-                // rewrite (above); they get kinds of their own if it does.
+                // A recode naming what the inputs do not have is the caller's
+                // argument, as the other surfaces class it. A rewrite that would
+                // fold two rows into one is a merge refusal with no kind of its
+                // own here; `Other` shares its exit code with the others.
                 MergeError::Recode(_) => ErrorKind::InvalidArgument,
                 MergeError::KeyCollision { .. } => ErrorKind::Other,
                 MergeError::Emit(_) => ErrorKind::Emit,
@@ -598,6 +650,10 @@ impl std::fmt::Debug for Merge<'_> {
                 &self.dictionary.as_ref().map(DictSource::describe),
             )
             .field("dictionary_replace", &self.dictionary_replace)
+            .field("dict_rows", &self.dict_rows)
+            .field("row_order", &self.row_order)
+            .field("on_code_case", &self.on_code_case)
+            .field("recode", &self.recode)
             .finish()
     }
 }

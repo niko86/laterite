@@ -16,8 +16,10 @@ validator.
 | **[Browser](../reference/wasm-api.md)** &nbsp;(`@laterite/ags4-wasm`, npm) | `npm i @laterite/ags4-wasm`            | validate / read / fix inside the page (nothing uploaded)  |
 
 Every one of these is **[in beta](../reference/support.md)**, and so is the
-**Rust crate** (`cargo add laterite`): it reached parity with the Python and
-Node surfaces and joined the product line at 0.12.0. It is a library for Rust
+**Rust crate** (`cargo add laterite`), which joined the product line at 0.12.0.
+It reads, validates, fixes, builds, merges, diffs, certifies, packs and locks,
+and converts to and from Excel. Its main gaps against Python and Node are SQL
+query, Arrow output and the typed group classes. It is a library for Rust
 programs rather than a door you pick from this table, so the tour below sticks
 to the five above.
 

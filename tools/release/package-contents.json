@@ -13,6 +13,7 @@
     "src/ags4/fix.rs",
     "src/ags4/merge.rs",
     "src/ags4/mod.rs",
+    "src/ags4/reference.rs",
     "src/ags4/report.rs",
     "src/error.rs",
     "src/lib.rs",

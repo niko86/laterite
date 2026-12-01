@@ -61,8 +61,11 @@
 //! - **One [`Error`]** with a coarse, `#[non_exhaustive]` [`ErrorKind`] and a
 //!   stable [`Error::kind_str`] shared with the Python, Node and `lat` surfaces.
 //!
-//! The crate is at **parity** with the Python and Node surfaces — per
-//! capability, at least what the weaker of those two offers — and carries the
+//! The crate is at **parity** with the Python and Node surfaces as the
+//! capability register measures it: each verb takes the inputs and gives the
+//! outputs the weaker of those two does, with Arrow output left out by design.
+//! That is a floor on verbs, not on everything the two offer: SQL query and the
+//! typed group classes are not here, and not every option is either. It carries the
 //! **product version**: `cargo add laterite` and `pip install laterite` name
 //! the same release. While the product line is pre-1.0 a breaking change takes
 //! the minor, and Cargo will not carry you across a `0.x` minor on the caret
@@ -81,7 +84,10 @@
 //!
 //! Read, validate, fix, build, write, certify, diff, merge, [`transport`]
 //! (compress / encrypt any file), and — behind the optional `excel` feature —
-//! XLSX conversion in both directions.
+//! XLSX conversion in both directions. Beside the verbs, the reference data
+//! the engine judges by: the rule catalogue ([`ags4::rules`]), the engine's
+//! identity, and the bundled standard dictionary
+//! ([`ags4::dictionary`], [`ags4::abbreviations`], [`ags4::ancestor_chain`]).
 //!
 //! Parity was reached once, then the crate left `0.1.x` for the product line
 //! in a single jump — there was never a 0.2, deliberately: a waypoint version
