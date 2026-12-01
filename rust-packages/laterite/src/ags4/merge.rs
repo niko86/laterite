@@ -2,9 +2,10 @@
 
 use std::path::{Path, PathBuf};
 
-use laterite_ags4_merge::{MergeError, MergeOpts, MissingTranMode, TypeClashMode, merge_parsed};
+use laterite_ags4_merge::{MergeError, MergeOpts, MissingTranMode, TypeClashMode, merge_parsed_in};
+use laterite_ags4_reference::dict::Dictionary;
 
-use super::{Document, WriteMode, validator_kind};
+use super::{DictSource, Document, WriteMode, custom_overlay, validator_kind};
 use crate::{Error, ErrorKind};
 
 /// How to settle a heading two files typed differently.
@@ -268,6 +269,8 @@ pub struct Merge<'a> {
     encoding: Option<String>,
     mode: WriteMode,
     tran: Option<laterite_ags4_emit::TranStamp>,
+    dictionary: Option<DictSource>,
+    dictionary_replace: bool,
 }
 
 fn pending(sources: Vec<Source<'_>>) -> Merge<'_> {
@@ -282,6 +285,8 @@ fn pending(sources: Vec<Source<'_>>) -> Merge<'_> {
         // (#1302).
         mode: WriteMode::Report,
         tran: None,
+        dictionary: None,
+        dictionary_replace: false,
     }
 }
 
@@ -357,6 +362,39 @@ impl<'a> Merge<'a> {
     #[must_use]
     pub fn edition(mut self, edition: impl Into<String>) -> Merge<'a> {
         self.edition = Some(edition.into());
+        self
+    }
+
+    /// Merge under a custom AGS4 dictionary — an `.ags` file with a `DICT`
+    /// group, or JSON in the bundled dictionary's shape — layered over a base
+    /// edition detected from the dictionary itself, or the one
+    /// [`edition`](Merge::edition) names.
+    ///
+    /// It is the dictionary for everything a merge asks one: the KEY headings
+    /// that decide which rows are the same row (so a group only it defines is
+    /// merged on its KEYs rather than on whole rows), a revised parent's
+    /// children, and, as the merged file is written, its column order, the
+    /// UNIT/TYPE a blank cell takes, and the findings [`mode`](Merge::mode)
+    /// judges by.
+    #[must_use]
+    pub fn dictionary(mut self, path: impl AsRef<Path>) -> Merge<'a> {
+        self.dictionary = Some(DictSource::Path(path.as_ref().to_path_buf()));
+        self
+    }
+
+    /// [`dictionary`](Merge::dictionary), from a dictionary already in memory.
+    #[must_use]
+    pub fn dictionary_bytes(mut self, bytes: impl Into<Vec<u8>>) -> Merge<'a> {
+        self.dictionary = Some(DictSource::Bytes(bytes.into()));
+        self
+    }
+
+    /// Treat the [`dictionary`](Merge::dictionary) as a full replacement: no
+    /// bundled edition contributes. Cannot be combined with
+    /// [`edition`](Merge::edition), which would name a base to replace.
+    #[must_use]
+    pub fn dictionary_replace(mut self, yes: bool) -> Merge<'a> {
+        self.dictionary_replace = yes;
         self
     }
 
@@ -443,10 +481,26 @@ impl<'a> Merge<'a> {
             );
         }
 
+        let forced = self
+            .edition
+            .as_deref()
+            .map(super::resolve_edition)
+            .transpose()?;
+        let custom = custom_overlay(
+            self.dictionary.as_ref(),
+            self.dictionary_replace,
+            forced,
+            self.encoding.as_deref(),
+        )?;
+        let dict = match &custom {
+            Some(overlay) => Dictionary::layered(overlay),
+            None => Dictionary::bundled(super::edition_or_fallback(self.edition.as_deref())?),
+        };
+
         let opts = MergeOpts {
             on_type_clash: self.on_type_clash.to_engine(),
             on_missing_tran: self.on_missing_tran.to_engine(),
-            edition: super::edition_or_fallback(self.edition.as_deref())?,
+            edition: dict.version(),
             emit_mode: super::emit_mode(self.mode),
             tran: self.tran,
             // #1011 put DICT pruning on the bindings and `lat`; the facade
@@ -459,7 +513,7 @@ impl<'a> Merge<'a> {
             recode: laterite_ags4_merge::Recode::new(),
         };
 
-        let result = merge_parsed(&parsed, &opts).map_err(|e| {
+        let result = merge_parsed_in(&parsed, &opts, &dict).map_err(|e| {
             // Kind by variant here, not by a token, because merge is the one
             // engine that does NOT publish a `kind()`. The tokens are still the
             // siblings' — `type_conflict`, `unit_conflict` — so a caller routing
@@ -539,6 +593,11 @@ impl std::fmt::Debug for Merge<'_> {
             .field("encoding", &self.encoding)
             .field("mode", &self.mode)
             .field("transmission", &self.tran.is_some())
+            .field(
+                "dictionary",
+                &self.dictionary.as_ref().map(DictSource::describe),
+            )
+            .field("dictionary_replace", &self.dictionary_replace)
             .finish()
     }
 }

@@ -185,7 +185,7 @@ export interface ValidateOptions extends FileOptions {
 }
 
 /** Split a `dictionary` custom-dict override (laterite-dev#568) into the `[dictPath, dictBytes]`
- *  the native `runCheck`/`fixFile`/`Sidecar.mint` take. A string is a filesystem path;
+ *  the native `runCheck`/`fixFile`/`Sidecar.mint`/`diff`/`merge` take. A string is a filesystem path;
  *  raw bytes are the in-memory spelling. */
 function splitDict(
   dictionary: string | Uint8Array | undefined,
@@ -958,10 +958,21 @@ export interface RevisionDelta {
 
 export interface DiffOptions {
   /** Force the edition used to resolve each group's KEY headings (`"4.0.3"`…
-   * `"4.2"`); default takes it from the revision's `TRAN_AGS`. */
+   * `"4.2"`); default takes it from the revision's `TRAN_AGS`. With
+   * `dictionary`, selects the overlay base. */
   dictVersion?: string;
   /** Source encoding label for path / bytes inputs (default `"utf-8"`). */
   encoding?: string;
+  /** A custom AGS4 dictionary — a file path or the raw `.ags`/JSON bytes of one —
+   *  layered over a base edition detected from the dictionary itself unless
+   *  `dictVersion` forces it or `dictReplace` drops it. It supplies the KEY
+   *  headings rows are matched on, so a group only it defines pairs a revised
+   *  row with its prior self instead of reading as a removal and an addition.
+   *  The revision's `TRAN_AGS` is then not consulted. */
+  dictionary?: string | Uint8Array;
+  /** Treat `dictionary` as a FULL REPLACEMENT — no bundled edition contributes
+   *  (default `false`). Cannot be combined with `dictVersion`. */
+  dictReplace?: boolean;
 }
 
 /** A diff input: a file path (`string`), raw bytes, or an already-read `Ags4File`. */
@@ -1007,7 +1018,8 @@ function diffBytes(x: DiffSource): Uint8Array {
  *   `groups_removed`, and the `total_added`/`total_removed`/`total_changed` counts.
  * @throws {FileNotFoundError} a path input could not be opened.
  * @throws {NotAgs4Error} either side is not decodable AGS4.
- * @throws {BadDictError} an invalid `opts.dictVersion`.
+ * @throws {BadDictError} an invalid `opts.dictVersion`, or an `opts.dictionary`
+ *   that cannot be read or is not a dictionary.
  */
 export function diff(
   a: DiffSource,
@@ -1017,7 +1029,16 @@ export function diff(
   const aBytes = diffBytes(a);
   const bBytes = diffBytes(b);
   try {
-    const raw = nativeDiff(aBytes, bBytes, opts.dictVersion, opts.encoding);
+    const [dictPath, dictBytes] = splitDict(opts.dictionary);
+    const raw = nativeDiff(
+      aBytes,
+      bBytes,
+      opts.dictVersion,
+      opts.encoding,
+      dictPath,
+      dictBytes,
+      opts.dictReplace,
+    );
     const delta = JSON.parse(raw) as RevisionDelta;
     Object.defineProperty(delta, "toJson", {
       value: () => raw,
@@ -1124,10 +1145,23 @@ export interface MergeOptions {
    * `UNIT` has none. */
   onTypeClash?: "error" | "promote" | "coerce" | "widen" | "round";
   /** Force the edition used to resolve KEY headings; default takes it from the
-   * newest file's `TRAN_AGS`. */
+   * newest file's `TRAN_AGS`. With `dictionary`, selects the overlay base. */
   dictVersion?: string;
   /** Source encoding label for path / bytes inputs (default `"utf-8"`). */
   encoding?: string;
+  /** A custom AGS4 dictionary — a file path or the raw `.ags`/JSON bytes of one —
+   *  layered over a base edition detected from the dictionary itself unless
+   *  `dictVersion` forces it or `dictReplace` drops it. It is the dictionary for
+   *  everything merge asks one: the KEY headings that decide which rows are the
+   *  same row (so a group only it defines is merged on its KEYs, not on whole
+   *  rows), a revised parent's children, and, as the merged file is written,
+   *  its column order, the UNIT/TYPE a blank cell takes, the keys
+   *  `rowOrder: "key"` sorts by and the rows `dictRows: "prune"` counts as
+   *  restating it. The newest file's `TRAN_AGS` is then not consulted. */
+  dictionary?: string | Uint8Array;
+  /** Treat `dictionary` as a FULL REPLACEMENT — no bundled edition contributes
+   *  (default `false`). Cannot be combined with `dictVersion`. */
+  dictReplace?: boolean;
   /** The transmission the merged file represents. Omit it and `TRAN` is
    *  reconciled like any other group, with a warning noting no
    *  merge-transmission stamp was supplied — and because `TRAN_ISNO` is a KEY
@@ -1219,8 +1253,9 @@ export type MergeSource = string | Uint8Array | Ags4File;
  *   mode), a code rewrite that would give two rows one KEY, or the output failed
  *   to emit.
  * @throws {NotAgs4Error} a source is not decodable AGS4.
- * @throws {BadDictError} an invalid `opts.dictVersion`, or an `opts.recode`
- *   entry naming a heading no source types `PA` or a code no source uses.
+ * @throws {BadDictError} an invalid `opts.dictVersion`, an `opts.recode`
+ *   entry naming a heading no source types `PA` or a code no source uses, or
+ *   an `opts.dictionary` that cannot be read or is not a dictionary.
  * @throws {RangeError} fewer than two sources.
  */
 export function merge(
@@ -1230,6 +1265,7 @@ export function merge(
   if (sources.length < 2)
     throw new RangeError("merge needs at least two source documents");
   const files = sources.map(diffBytes);
+  const [dictPath, dictBytes] = splitDict(opts.dictionary);
   try {
     const out = nativeMerge(
       files,
@@ -1242,6 +1278,9 @@ export function merge(
       opts.rowOrder,
       opts.onCodeCase,
       opts.recode,
+      dictPath,
+      dictBytes,
+      opts.dictReplace,
     );
     const bytes = new Uint8Array(out.bytes);
     return {

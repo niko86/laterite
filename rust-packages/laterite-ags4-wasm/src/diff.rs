@@ -6,7 +6,7 @@
 //! only real one here, and getting it wrong silently changes what counts as
 //! "the same row".
 use crate::boundary::{WasmOptions, decode_opts, to_js};
-use crate::resolve::resolve_encoding;
+use crate::resolve::{build_custom_dict, resolve_encoding};
 use laterite_ags4_parse::parse_bytes;
 use laterite_ags4_validator::{
     ValidatorError, dict::Dictionary, resolve_dict_version, tran_ags_of,
@@ -96,11 +96,17 @@ extern "C" {
 pub(crate) struct DiffOptions {
     encoding: Option<String>,
     max_rows_per_group: Option<u32>,
+    /// A custom dictionary's bytes (#1305): it supplies the KEY headings, as
+    /// `validate`'s `dictionary` supplies the definitions.
+    #[serde(with = "serde_bytes")]
+    dictionary: Option<Vec<u8>>,
+    dict_replace: Option<bool>,
 }
 
 #[cfg(feature = "diff")]
 impl WasmOptions for DiffOptions {
-    const KEYS: &'static [&'static str] = &["encoding", "maxRowsPerGroup"];
+    const KEYS: &'static [&'static str] =
+        &["encoding", "maxRowsPerGroup", "dictionary", "dictReplace"];
     const WHAT: &'static str = "diff options";
 }
 
@@ -116,6 +122,15 @@ export interface DiffOptions {
    *  bounds the payload without lying about the size of the change. Omit for
    *  everything. */
   maxRowsPerGroup?: number;
+  /** A custom AGS4 dictionary (`.ags` or JSON) as raw bytes, layered over a
+   *  base edition detected from the dictionary itself. It supplies the KEY
+   *  headings rows are matched on, so a group only it defines pairs a revised
+   *  row with its prior self instead of reading as a removal and an addition.
+   *  `b`'s `TRAN_AGS` is then not consulted. */
+  dictionary?: Uint8Array;
+  /** With `dictionary`, replace the bundled base entirely rather than
+   *  overlaying on it. */
+  dictReplace?: boolean;
 }
 "#;
 
@@ -159,12 +174,26 @@ fn diff_core(
     let pa = parse_bytes(a, encoding).map_err(|e| ValidatorError::from(e).to_string())?;
     let pb = parse_bytes(b, encoding).map_err(|e| ValidatorError::from(e).to_string())?;
 
-    // KEY headings come from the dictionary; pick the edition from the
-    // revision's TRAN_AGS (the "new" file), falling back to the standard.
-    let dv = resolve_dict_version(None, tran_ags_of(&pb).as_deref())
-        .map(|(dv, _)| dv)
-        .unwrap_or(laterite_ags4_validator::dict::FALLBACK);
-    let dict = Dictionary::bundled(dv);
+    // KEY headings come from the dictionary: a custom one when given (#1305),
+    // else the edition from the revision's TRAN_AGS (the "new" file), falling
+    // back to the standard. This door takes no `dictVersion`, so a custom
+    // dictionary's base is detected from the dictionary itself.
+    let custom = build_custom_dict(
+        o.dictionary.as_deref(),
+        o.dict_replace.unwrap_or(false),
+        None,
+        encoding,
+    )?
+    .map(|c| c.build_delta().map_err(|e| e.to_string()))
+    .transpose()?;
+    let dict = match &custom {
+        Some(overlay) => Dictionary::layered(overlay),
+        None => Dictionary::bundled(
+            resolve_dict_version(None, tran_ags_of(&pb).as_deref())
+                .map(|(dv, _)| dv)
+                .unwrap_or(laterite_ags4_validator::dict::FALLBACK),
+        ),
+    };
     let cap = o.max_rows_per_group.map(|c| c as usize);
 
     // The KEY-aware/type-aware comparison itself lives in the shared
@@ -198,6 +227,42 @@ mod tests {
         let o = DiffOptions::default();
         assert!(diff_core(b"junk", LOCA_B, &o).is_err());
         assert!(diff_core(LOCA_A, b"junk", &o).is_err());
+    }
+
+    #[cfg(feature = "diff")]
+    #[test]
+    fn a_custom_dictionary_decides_which_rows_are_the_same_row() {
+        // XTRA is a group only the dictionary keys (#1305): bare, its revised
+        // row is a removal and an addition; under the dictionary, one change.
+        const A: &[u8] = include_bytes!(
+            "../../laterite-ags4-validator/tests/fixtures/custom_dict/xtra_rev_a.ags"
+        );
+        const B: &[u8] = include_bytes!(
+            "../../laterite-ags4-validator/tests/fixtures/custom_dict/xtra_rev_b.ags"
+        );
+        const DICT: &[u8] = include_bytes!(
+            "../../laterite-ags4-validator/tests/fixtures/custom_dict/xtra.dict.json"
+        );
+        let xtra = |o: &DiffOptions| {
+            let d = diff_core(A, B, o).expect("diffs");
+            let g = d
+                .groups
+                .into_iter()
+                .find(|g| g.code == "XTRA")
+                .expect("XTRA");
+            (g.keyed, g.added, g.removed, g.changed)
+        };
+        assert_eq!(xtra(&DiffOptions::default()), (false, 1, 1, 0));
+        let with = DiffOptions {
+            dictionary: Some(DICT.to_vec()),
+            ..Default::default()
+        };
+        assert_eq!(xtra(&with), (true, 0, 0, 1));
+        let junk = DiffOptions {
+            dictionary: Some(b"not a dictionary".to_vec()),
+            ..Default::default()
+        };
+        assert!(diff_core(A, B, &junk).is_err());
     }
 
     #[cfg(feature = "diff")]

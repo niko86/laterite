@@ -480,14 +480,29 @@ pub fn emit_ags4_keeping(
     opts: &EmitOpts,
     kept: &KeptCells,
 ) -> Result<EmitResult, EmitError> {
-    let dict = Dictionary::bundled(opts.edition);
-    let mut stream = EmitStream::new(opts, &dict);
-    look_ahead_cells(&mut stream, groups, &dict);
+    emit_ags4_keeping_in(groups, opts, kept, &Dictionary::bundled(opts.edition))
+}
+
+/// [`emit_ags4_keeping`] against `dict` rather than the bundled edition
+/// `opts.edition` names — so a custom dictionary (a
+/// [`Dictionary::layered`] overlay) decides everything the dictionary decides
+/// here: the column order, the UNIT/TYPE a blank cell is filled from, the
+/// keys [`RowOrder::Key`] sorts by, which DICT rows [`DictRows::Prune`] counts
+/// as restating it, and the findings the validity mode judges by. Merge
+/// writes through this when it is given a custom dictionary (#1305).
+pub fn emit_ags4_keeping_in(
+    groups: &[GroupInput],
+    opts: &EmitOpts,
+    kept: &KeptCells,
+    dict: &Dictionary,
+) -> Result<EmitResult, EmitError> {
+    let mut stream = EmitStream::new(opts, dict);
+    look_ahead_cells(&mut stream, groups, dict);
     for g in groups {
         // Per-group: the formatted copy is written and dropped before the
         // next group formats — no whole-file OwnedGroup slab exists
         // (dec-emit-streamed-verdict).
-        stream.push(owned_group(g, &dict, stream.declared()))?;
+        stream.push(owned_group(g, dict, stream.declared()))?;
     }
     stream.finish_keeping(kept)
 }
@@ -868,6 +883,7 @@ impl<'a> EmitStream<'a> {
                 &og.types,
                 &mut og.rows,
                 &self.dict_seen,
+                self.dict,
             );
         }
         if let Some(prune) = &mut self.prune {
@@ -944,9 +960,9 @@ impl<'a> EmitStream<'a> {
 
     /// [`Self::finish`], with `kept` cells left out of `AutoFix`'s repairs.
     pub(crate) fn finish_keeping(self, kept: &KeptCells) -> Result<EmitResult, EmitError> {
-        let opts = self.opts;
+        let (opts, dict) = (self.opts, *self.dict);
         let (parsed, emitted_len) = self.assemble()?;
-        judge(parsed, emitted_len, opts, kept)
+        judge(parsed, emitted_len, opts, kept, &dict)
     }
 
     /// Assemble and STOP — the unchecked doors' finisher (#858). The rule
@@ -1016,10 +1032,11 @@ fn judge(
     emitted_len: usize,
     opts: &EmitOpts,
     kept: &KeptCells,
+    dict: &Dictionary,
 ) -> Result<EmitResult, EmitError> {
-    let dict = Dictionary::bundled(opts.edition);
+    let dict = *dict;
     let mut copts = CheckOptions::default();
-    copts.dict_version = Some(opts.edition);
+    copts.dict_version = Some(dict.version());
     // Content-only by construction: bytes produced in memory have no
     // directory to sit beside, so there is no world to look at.
     let found = check_parsed(&parsed, &dict, &copts, &WorldScope::None)
@@ -1077,7 +1094,7 @@ fn judge(
             let fixed_bytes = fixed.into_bytes();
             // Residual findings on the *fixed* output — a genuinely different
             // document, so this bounded re-parse is real work, not a repeat.
-            let (_, residual) = validate(&fixed_bytes, opts.edition)?;
+            let (_, residual) = validate(&fixed_bytes, &dict)?;
             Ok(EmitResult {
                 bytes: fixed_bytes,
                 findings: residual,
@@ -1212,13 +1229,12 @@ fn format_cell(value: &Cell, ags_type: &str) -> String {
 /// Content-only by construction: the emitter re-validates bytes it just produced
 /// in memory, which have no directory to sit beside, so there is no world to look
 /// at ([`WorldScope::None`]) and `check_files` stays default-off.
-fn validate(bytes: &[u8], edition: DictVersion) -> Result<(ParsedFile, Findings), EmitError> {
+fn validate(bytes: &[u8], dict: &Dictionary) -> Result<(ParsedFile, Findings), EmitError> {
     let parsed =
         parse_bytes(bytes, encoding_rs::UTF_8).map_err(|e| EmitError::Reparse(e.to_string()))?;
-    let dict = Dictionary::bundled(edition);
     let mut opts = CheckOptions::default();
-    opts.dict_version = Some(edition);
-    let found = check_parsed(&parsed, &dict, &opts, &WorldScope::None)
+    opts.dict_version = Some(dict.version());
+    let found = check_parsed(&parsed, dict, &opts, &WorldScope::None)
         .map_err(|e| EmitError::Reparse(e.to_string()))?
         .findings;
     Ok((parsed, found))

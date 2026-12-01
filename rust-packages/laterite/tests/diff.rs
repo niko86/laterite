@@ -532,3 +532,59 @@ fn debug_reports_shape_and_never_the_data() {
         "Debug leaked the data: {rendered}"
     );
 }
+
+/// The shared custom-dictionary fixtures: two revisions of one bespoke `XTRA`
+/// test, and the dictionary that defines `XTRA` and its KEYs.
+fn custom_fixture(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../laterite-ags4-validator/tests/fixtures/custom_dict")
+        .join(name)
+}
+
+#[test]
+fn a_custom_dictionary_decides_which_rows_are_the_same_row() {
+    // `XTRA` is a group only the dictionary keys. Bare, its revised row reads
+    // as a removal and an addition; under the dictionary, as one change (#1305).
+    let (a, b) = (
+        custom_fixture("xtra_rev_a.ags"),
+        custom_fixture("xtra_rev_b.ags"),
+    );
+    let xtra = |d: &ags4::Delta| {
+        let g = d.groups().iter().find(|g| g.code() == "XTRA").unwrap();
+        (g.keyed(), g.added(), g.removed(), g.changed())
+    };
+
+    let bare = ags4::diff(&a, &b).run().unwrap();
+    assert_eq!(xtra(&bare), (false, 1, 1, 0));
+
+    let with = ags4::diff(&a, &b)
+        .dictionary(custom_fixture("xtra.dict.json"))
+        .run()
+        .unwrap();
+    assert_eq!(xtra(&with), (true, 0, 0, 1));
+
+    let bytes = fs::read(custom_fixture("xtra.dict.ags")).unwrap();
+    let from_bytes = ags4::diff(&a, &b).dictionary_bytes(bytes).run().unwrap();
+    assert_eq!(xtra(&from_bytes), (true, 0, 0, 1));
+}
+
+#[test]
+fn a_custom_dictionary_is_refused_as_every_surface_refuses_it() {
+    let (a, b) = (
+        custom_fixture("xtra_rev_a.ags"),
+        custom_fixture("xtra_rev_b.ags"),
+    );
+    let err = ags4::diff(&a, &b)
+        .dictionary(custom_fixture("nosuch.ags"))
+        .run()
+        .unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::BadDictionary, "{err}");
+
+    let err = ags4::diff(&a, &b)
+        .dictionary(custom_fixture("xtra.dict.json"))
+        .dictionary_replace(true)
+        .edition("4.2")
+        .run()
+        .unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::BadDictionary, "{err}");
+}

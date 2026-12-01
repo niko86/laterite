@@ -93,11 +93,12 @@ plus more behind the features described below
   file as **UTF-8 bytes**; thrown as a JS exception on failure since 2026-07-14 —
   it used to be infallible). Decodes with the given encoding then re-encodes UTF-8,
   so applying a fix to a cp1252 file also normalises its encoding.
-- `diff(a_bytes, b_bytes, { encoding, maxRowsPerGroup })` → a type-aware,
+- `diff(a_bytes, b_bytes, { encoding, maxRowsPerGroup, dictionary, dictReplace })` → a type-aware,
   KEY-matched `RevisionDelta` between two files (the Tools revision-diff),
   engine-consistent because it parses both to the typed graph via [[laterite-ags4-types]].
   The dictionary edition is derived **internally** from the new (B) file's
-  `TRAN_AGS` (not an option); `maxRowsPerGroup` caps how many per-row
+  `TRAN_AGS` (there is no edition option); a custom `dictionary` (bytes)
+  replaces it and supplies the KEY headings (#1305). `maxRowsPerGroup` caps how many per-row
   deltas are serialized per group (the counts stay true totals).
 - `build_ags4(groups_json, opts)` → `{ text, findings, applied, fixes_applied }` —
   the **AGS4 *producer*** (the read path reversed): a JSON array of

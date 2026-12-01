@@ -66,7 +66,7 @@
 //!   (#1278): the warning has already said it was.
 //!
 //! Row identity comes from the ONE shared definition
-//! ([`laterite_ags4_reference::keychain::key_heading_names`]) that
+//! ([`laterite_ags4_reference::keychain::key_heading_names_in`]) that
 //! `laterite-ags4-diff` also consumes — merge never re-derives "what identifies a
 //! row". The merged bytes are written through [`laterite_ags4_emit`], the same
 //! byte-faithful writer every other surface uses.
@@ -74,10 +74,10 @@
 use std::collections::{BTreeSet, HashMap};
 
 use laterite_ags4_emit::Cell;
-use laterite_ags4_emit::{EmitMode, EmitOpts, GroupInput, KeptCells, emit_ags4_keeping};
+use laterite_ags4_emit::{EmitMode, EmitOpts, GroupInput, KeptCells, emit_ags4_keeping_in};
 use laterite_ags4_parse::{ParsedFile, ParsedGroup};
 use laterite_ags4_reference::dict::{DictVersion, Dictionary};
-use laterite_ags4_reference::keychain::key_heading_names;
+use laterite_ags4_reference::keychain::{key_heading_names_in, parent_group_in};
 use laterite_ags4_reference::recode::{CellEdit, RowRef, plan_rewrite, resolve_mapping};
 use laterite_ags4_reference::union::registry;
 use laterite_ags4_types::{decimal_places, pad_decimals, parse_value};
@@ -510,6 +510,27 @@ pub struct MergeResult {
 
 /// Merge `files` (in argument order — later wins a KEY conflict) into one AGS4 file.
 pub fn merge_parsed(files: &[ParsedFile], opts: &MergeOpts) -> Result<MergeResult, MergeError> {
+    merge_parsed_in(files, opts, &Dictionary::bundled(opts.edition))
+}
+
+/// [`merge_parsed`] against `dict` rather than the bundled edition
+/// `opts.edition` names — the way a custom dictionary (a
+/// [`Dictionary::layered`] overlay) reaches a merge (#1305).
+///
+/// `dict` is the dictionary for everything merge asks one: which rows are the
+/// same row and which heading `round` may not touch (its KEYs), which group a
+/// revised parent's children are, the standard ABBR spellings, and, through
+/// the write, the column order, the UNIT/TYPE a blank cell is filled from, the
+/// keys `row_order` sorts by and which DICT rows `dict_rows` prunes. Its
+/// edition (`dict.version()`) stands in for `opts.edition`, which is not read:
+/// a merge-TRAN's `TRAN_AGS` names it, as it names the edition merged against.
+pub fn merge_parsed_in(
+    files: &[ParsedFile],
+    opts: &MergeOpts,
+    dict: &Dictionary,
+) -> Result<MergeResult, MergeError> {
+    let dict = *dict;
+    let edition = dict.version();
     let mut warnings = Vec::new();
     let mut revisions = Vec::new();
 
@@ -522,7 +543,6 @@ pub fn merge_parsed(files: &[ParsedFile], opts: &MergeOpts) -> Result<MergeResul
     // rows — it can never surface as a revision. The plan is the shared one
     // the validator's `fix` uses; merge's own policy is only what follows it:
     // a KEY collision refuses, where `fix` skips the set.
-    let dict = Dictionary::bundled(opts.edition);
     let resolution = resolve_mapping(files, &dict, &opts.recode, opts.on_code_case)
         .map_err(|e| MergeError::Recode(e.to_string()))?;
     for set in resolution.case_sets {
@@ -575,7 +595,7 @@ pub fn merge_parsed(files: &[ParsedFile], opts: &MergeOpts) -> Result<MergeResul
         if code == "TRAN" {
             match &opts.tran {
                 Some(stamp) => {
-                    inputs.push(synthesise_tran(files, stamp, opts.edition));
+                    inputs.push(synthesise_tran(files, stamp, edition));
                     continue;
                 }
                 // Refuse where the warning would have fired, not merely where a
@@ -602,6 +622,7 @@ pub fn merge_parsed(files: &[ParsedFile], opts: &MergeOpts) -> Result<MergeResul
             code,
             files,
             opts,
+            &dict,
             GroupEdits::of(code, &cells, &dropped),
             &mut warnings,
             &mut revisions,
@@ -656,13 +677,26 @@ pub fn merge_parsed(files: &[ParsedFile], opts: &MergeOpts) -> Result<MergeResul
         .flat_map(|f| f.groups.keys().map(String::as_str))
         .collect();
     let revised: BTreeSet<&str> = revisions.iter().map(|r| r.group.as_str()).collect();
+    // Registry order first, as before, then the groups only a custom
+    // dictionary knows; the parent each has is `dict`'s say where it has one.
+    let reg = registry();
+    let candidates: Vec<&str> = reg
+        .iter()
+        .map(|g| g.code.as_str())
+        .chain(
+            present_codes
+                .iter()
+                .copied()
+                .filter(|c| reg.get(c).is_none()),
+        )
+        .collect();
     for parent in &revised {
-        let children: Vec<String> = registry()
+        let children: Vec<String> = candidates
             .iter()
-            .filter(|g| {
-                g.parent.as_deref() == Some(parent) && present_codes.contains(g.code.as_str())
+            .filter(|c| {
+                present_codes.contains(**c) && parent_group_in(&dict, c).as_deref() == Some(*parent)
             })
-            .map(|g| g.code.clone())
+            .map(|c| (*c).to_string())
             .collect();
         if !children.is_empty() {
             warnings.push(MergeWarning {
@@ -681,7 +715,7 @@ pub fn merge_parsed(files: &[ParsedFile], opts: &MergeOpts) -> Result<MergeResul
     // --- emit through the byte-faithful writer --------------------------------
     let emit_opts = EmitOpts {
         mode: opts.emit_mode,
-        edition: opts.edition,
+        edition,
         // Metadata synthesis inherits the default, which is now OFF (2026-07-24).
         // A merge combines files the caller already has; inventing catalogs on
         // top of that is exactly the surprise the opt-in exists to prevent.
@@ -692,7 +726,7 @@ pub fn merge_parsed(files: &[ParsedFile], opts: &MergeOpts) -> Result<MergeResul
     // Nothing is repaired under the default `Report`. A caller who set
     // `AutoFix` gets its repairs — but not on the cells a
     // `*_value_kept_verbatim` warning has just told them were kept.
-    let out = emit_ags4_keeping(&inputs, &emit_opts, &kept_cells)
+    let out = emit_ags4_keeping_in(&inputs, &emit_opts, &kept_cells, &dict)
         .map_err(|e| MergeError::Emit(e.to_string()))?;
     Ok(MergeResult {
         bytes: out.bytes,
@@ -1010,6 +1044,7 @@ fn merged_type(
     heading: &str,
     declared: &[String],
     opts: &MergeOpts,
+    dict: &Dictionary,
     warnings: &mut Vec<MergeWarning>,
     unsettled: &mut Vec<UnsettledColumn>,
 ) -> Result<TypeResolution, MergeError> {
@@ -1141,10 +1176,10 @@ fn merged_type(
             // A rounded KEY is a different row identity: two rows the inputs
             // kept apart could collide, and a child's reference to its parent
             // would stop matching. Same definition of KEY reconciliation uses;
-            // a group the registry does not know has no KEY to protect.
-            if registry()
-                .get(code)
-                .is_some_and(|g| key_heading_names(g).contains(&heading))
+            // a group no dictionary keys has no KEY to protect.
+            if key_heading_names_in(dict, code)
+                .iter()
+                .any(|k| k == heading)
             {
                 return stop("round never rewrites a KEY heading, whose value identifies the row");
             }
@@ -1263,6 +1298,7 @@ fn reconcile_group(
     code: &str,
     files: &[ParsedFile],
     opts: &MergeOpts,
+    dict: &Dictionary,
     edits: Option<GroupEdits<'_>>,
     warnings: &mut Vec<MergeWarning>,
     revisions: &mut Vec<RevisionNote>,
@@ -1314,12 +1350,12 @@ fn reconcile_group(
             }
         }
         units[ui] = merged_unit(code, h, &declared_units)?;
-        let resolved = merged_type(code, h, &declared_types, opts, warnings, unsettled)?;
+        let resolved = merged_type(code, h, &declared_types, opts, dict, warnings, unsettled)?;
         types[ui] = resolved.ty;
         rules[ui] = resolved.rule;
     }
 
-    // Row identity: the ONE shared definition (`key_heading_names`), filtered to
+    // Row identity: the ONE shared definition (`key_heading_names_in`), filtered to
     // the KEY headings present in this group's union schema (a child that doesn't
     // carry an ancestor KEY — e.g. LOCA without PROJ_ID — keys on what it has).
     // This is the same source `laterite-ags4-diff` consumes; merge never
@@ -1327,19 +1363,18 @@ fn reconcile_group(
     // passthrough group, has no spec identity → it dedups only rows identical
     // across the WHOLE union schema (safe: never merges distinct rows, never loses
     // data; exact cross-delivery re-sends collapse, everything else is kept).
-    let (id_headings, keyed): (Vec<&str>, bool) = match registry().get(code) {
-        Some(g) => {
-            let ks: Vec<&str> = key_heading_names(g)
-                .into_iter()
-                .filter(|k| union_idx.contains_key(k))
-                .collect();
-            if ks.is_empty() {
-                (union_h.iter().map(String::as_str).collect(), false)
-            } else {
-                (ks, true)
-            }
-        }
-        None => (union_h.iter().map(String::as_str).collect(), false),
+    // `dict` is the say a custom dictionary has, so a user-defined group it
+    // keys is merged on its KEYs (#1305).
+    let named = key_heading_names_in(dict, code);
+    let ks: Vec<&str> = named
+        .iter()
+        .map(String::as_str)
+        .filter(|k| union_idx.contains_key(k))
+        .collect();
+    let (id_headings, keyed): (Vec<&str>, bool) = if ks.is_empty() {
+        (union_h.iter().map(String::as_str).collect(), false)
+    } else {
+        (ks, true)
     };
 
     let rows = reconcile_rows(

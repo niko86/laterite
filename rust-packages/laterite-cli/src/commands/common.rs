@@ -72,6 +72,25 @@ pub fn apply_dict_args(mut opts: CheckOptions, d: &DictArgs) -> CheckOptions {
     opts
 }
 
+/// The overlay a `--dict` folded onto `opts` stands for, for the verbs that
+/// hand the engine a `Dictionary` themselves (`diff`, `merge`) rather than
+/// `CheckOptions`. `None` without `--dict`; a dictionary that will not build
+/// exits 5, as `validate` refuses it.
+pub fn custom_delta(opts: &CheckOptions) -> Option<laterite_ags4_validator::overlay::OwnedDelta> {
+    let custom = opts.custom_dict.as_ref()?;
+    match custom.build_delta() {
+        Ok(delta) => Some(delta),
+        Err(e) => {
+            let e = laterite_ags4_validator::ValidatorError::BadDict {
+                path: PathBuf::from(&custom.name),
+                reason: e.to_string(),
+            };
+            eprintln!("error: {e}");
+            exit(e.exit_code());
+        }
+    }
+}
+
 /// `<source>.ags.idx` — append `.idx` to the full filename, so
 /// `delivery.ags` → `delivery.ags.idx` (matching Python `.certify()`).
 pub fn default_index_path(path: &Path) -> PathBuf {

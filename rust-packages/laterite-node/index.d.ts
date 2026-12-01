@@ -207,9 +207,11 @@ export declare function dictRowsModes(): Array<string>
  * (default UTF-8). Returns the serialised `RevisionDelta` JSON — the shared
  * `laterite-ags4-diff` leaf's `{groups, groups_added, groups_removed,
  * total_added, total_removed, total_changed}` shape — that the TS `diff()`
- * parses. Parse failure throws the mapped error (`NotAgs4Error`, …).
+ * parses. Parse failure throws the mapped error (`NotAgs4Error`, …). A custom
+ * dictionary (`dict_path` or `dict_bytes`, `dict_replace`) supplies the KEY
+ * headings instead, and `TRAN_AGS` is not consulted (#1305).
  */
-export declare function diff(a: Uint8Array, b: Uint8Array, dictVersion?: string | undefined | null, encoding?: string | undefined | null): string
+export declare function diff(a: Uint8Array, b: Uint8Array, dictVersion?: string | undefined | null, encoding?: string | undefined | null, dictPath?: string | undefined | null, dictBytes?: Uint8Array | undefined | null, dictReplace?: boolean | undefined | null): string
 
 /**
  * Presentation hint for a numeric AGS type: `"2DP"` → `"%.2f"`, `"3SF"` →
@@ -401,9 +403,11 @@ export declare function listRules(): string
  * A complete `tran` stamps a synthesised merge-TRAN; omit it and TRAN is
  * reconciled like any other group — or, with `onMissingTran: "error"`, the
  * merge is refused before any bytes are produced. The edition is the newest file's `TRAN_AGS`
- * unless `dictVersion` forces it. Parse failure throws the mapped error.
+ * unless `dictVersion` forces it, or a custom dictionary (`dict_path` /
+ * `dict_bytes`, `dict_replace`) is the dictionary for the whole merge (#1305).
+ * Parse failure throws the mapped error.
  */
-export declare function merge(files: Array<Uint8Array>, onTypeClash?: string | undefined | null, onMissingTran?: string | undefined | null, dictVersion?: string | undefined | null, encoding?: string | undefined | null, tran?: TranInput | undefined | null, dictRows?: string | undefined | null, rowOrder?: string | undefined | null, onCodeCase?: string | undefined | null, recode?: Record<string, Record<string, string>> | undefined | null): MergeOutput
+export declare function merge(files: Array<Uint8Array>, onTypeClash?: string | undefined | null, onMissingTran?: string | undefined | null, dictVersion?: string | undefined | null, encoding?: string | undefined | null, tran?: TranInput | undefined | null, dictRows?: string | undefined | null, rowOrder?: string | undefined | null, onCodeCase?: string | undefined | null, recode?: Record<string, Record<string, string>> | undefined | null, dictPath?: string | undefined | null, dictBytes?: Uint8Array | undefined | null, dictReplace?: boolean | undefined | null): MergeOutput
 
 export interface MergeOutput {
   bytes: Buffer

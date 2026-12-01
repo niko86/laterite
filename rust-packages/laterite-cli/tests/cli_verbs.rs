@@ -1964,6 +1964,114 @@ fn fix_dict_changes_the_fixes_offered() {
     );
 }
 
+/// `diff --dict` decides which rows are the same row (#1305). `XTRA` is a group
+/// only the dictionary keys: bare, the revised test reads as one row removed and
+/// one added; with the dictionary it is one changed row. Both runs must differ —
+/// the flag was once parsed and then dropped, and a run that only exits 0 could
+/// not tell.
+#[test]
+fn diff_dict_keys_a_user_defined_group() {
+    let a = fixture("custom_dict/xtra_rev_a.ags");
+    let b = fixture("custom_dict/xtra_rev_b.ags");
+    let dict = fixture("custom_dict/xtra.dict.json");
+    let xtra = |o: &Output| -> serde_json::Value {
+        assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(o));
+        let v: serde_json::Value = serde_json::from_str(&stdout(o)).unwrap();
+        v["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["code"] == "XTRA")
+            .cloned()
+            .expect("XTRA changed")
+    };
+
+    let bare = xtra(&lat([
+        "diff",
+        a.to_str().unwrap(),
+        b.to_str().unwrap(),
+        "--json",
+    ]));
+    assert_eq!(
+        (
+            &bare["keyed"],
+            &bare["added"],
+            &bare["removed"],
+            &bare["changed"]
+        ),
+        (&false.into(), &1.into(), &1.into(), &0.into())
+    );
+
+    let with = xtra(&lat([
+        "diff",
+        a.to_str().unwrap(),
+        b.to_str().unwrap(),
+        "--dict",
+        dict.to_str().unwrap(),
+        "--json",
+    ]));
+    assert_eq!(
+        (
+            &with["keyed"],
+            &with["added"],
+            &with["removed"],
+            &with["changed"]
+        ),
+        (&true.into(), &0.into(), &0.into(), &1.into())
+    );
+}
+
+/// `merge --dict` merges a group the dictionary keys on its KEY (#1305): the two
+/// revisions of one `XTRA` test are one row, revised by the later file, where
+/// bare they are two rows and no revision.
+#[test]
+fn merge_dict_keys_a_user_defined_group() {
+    let a = fixture("custom_dict/xtra_rev_a.ags");
+    let b = fixture("custom_dict/xtra_rev_b.ags");
+    let dict = fixture("custom_dict/xtra.dict.json");
+    let dir = scratch();
+    let run = |out: &str, with_dict: bool| -> (serde_json::Value, String) {
+        let out = dir.join(out);
+        let mut args = vec![
+            "merge".to_string(),
+            a.to_str().unwrap().to_string(),
+            b.to_str().unwrap().to_string(),
+            "--out".to_string(),
+            out.to_str().unwrap().to_string(),
+            "--json".to_string(),
+        ];
+        if with_dict {
+            args.extend(["--dict".to_string(), dict.to_str().unwrap().to_string()]);
+        }
+        let o = lat(&args);
+        assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+        (
+            serde_json::from_str(&stdout(&o)).unwrap(),
+            std::fs::read_to_string(out).unwrap(),
+        )
+    };
+    let xtra_rows = |text: &str| {
+        text.split("\"GROUP\"")
+            .find(|s| s.starts_with(",\"XTRA\""))
+            .map_or(0, |s| s.matches("\"DATA\"").count())
+    };
+    let revised = |v: &serde_json::Value| {
+        v["revisions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["group"] == "XTRA")
+    };
+
+    let (bare, bare_text) = run("bare.ags", false);
+    assert_eq!(xtra_rows(&bare_text), 2);
+    assert!(!revised(&bare));
+
+    let (with, with_text) = run("with.ags", true);
+    assert_eq!(xtra_rows(&with_text), 1, "{with_text}");
+    assert!(revised(&with), "{with}");
+}
+
 /// `--encoding` resolves a valid label and rejects an unknown one (exit 5). A
 /// clean file read as utf-8 still validates clean; a bogus label is named and
 /// refused. Guards `resolve_encoding` against returning a blanket `None`, which

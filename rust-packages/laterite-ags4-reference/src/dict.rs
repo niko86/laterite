@@ -500,6 +500,20 @@ impl<'a> Dictionary<'a> {
         self.delta().is_none_or(|d| d.fall_through)
     }
 
+    /// Whether a custom dictionary has a say about group `code`: it defines or
+    /// redefines the group or one of its headings, or it replaces the standard
+    /// outright. Always false for a bundled edition, so a reader that asks this
+    /// before leaving the union registry keeps every bundled answer as it was.
+    pub(crate) fn customises(&self, code: &str) -> bool {
+        self.delta().is_some_and(|d| {
+            let prefix = heading_key(code, "");
+            !d.fall_through
+                || d.groups.contains_key(code)
+                || d.group_headings.contains_key(code)
+                || d.headings.keys().any(|k| k.starts_with(&prefix))
+        })
+    }
+
     /// Canonical description for an abbreviation in the standard ABBR table.
     /// v1: always the base's picklist — custom ABBR is a v2 cut (laterite-dev#568 §6).
     #[must_use]

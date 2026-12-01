@@ -228,3 +228,92 @@ def test_cli_fix_dict_changes_the_fixes(tmp_path, capsys):
 
     assert applied() == []
     assert applied("--dict", str(_DICT_AGS)) == [("remove_duplicate_row", 26)]
+
+
+# --- diff / merge: the dictionary decides which rows are the same row (#1305) ---
+#
+# Two revisions of one bespoke XTRA test. Only the dictionary gives XTRA a KEY, so
+# without it the revised row reads as one removal and one addition (diff) or two
+# rows (merge); with it, as one changed row. Every test runs both ways and asserts
+# they differ: these flags were once accepted and dropped, and a test that only
+# checked a result came back could not tell.
+
+_REV_A = _CUSTOM / "xtra_rev_a.ags"
+_REV_B = _CUSTOM / "xtra_rev_b.ags"
+
+
+def _xtra_delta(delta: dict) -> tuple:
+    g = next(g for g in delta["groups"] if g["code"] == "XTRA")
+    return g["keyed"], g["added"], g["removed"], g["changed"]
+
+
+def _xtra_rows(text: str) -> int:
+    section = next(s for s in text.split('"GROUP"') if s.startswith(',"XTRA"'))
+    return section.count('"DATA"')
+
+
+def test_diff_dictionary_keys_a_user_defined_group():
+    assert _xtra_delta(laterite.diff(str(_REV_A), str(_REV_B))) == (False, 1, 1, 0)
+    with_path = laterite.diff(str(_REV_A), str(_REV_B), dictionary=str(_DICT_JSON))
+    assert _xtra_delta(with_path) == (True, 0, 0, 1)
+    with_bytes = laterite.diff(
+        str(_REV_A), str(_REV_B), dictionary=_DICT_AGS.read_bytes()
+    )
+    assert _xtra_delta(with_bytes) == (True, 0, 0, 1)
+
+
+def test_ags4file_diff_takes_the_dictionary():
+    handle = laterite.read(str(_REV_A))
+    assert _xtra_delta(handle.diff(str(_REV_B))) == (False, 1, 1, 0)
+    assert _xtra_delta(handle.diff(str(_REV_B), dictionary=str(_DICT_JSON))) == (
+        True,
+        0,
+        0,
+        1,
+    )
+
+
+def test_merge_dictionary_keys_a_user_defined_group():
+    bare = laterite.merge(str(_REV_A), str(_REV_B))
+    assert _xtra_rows(bare.text) == 2
+    assert not any(r["group"] == "XTRA" for r in bare.revisions)
+
+    with_dict = laterite.merge(str(_REV_A), str(_REV_B), dictionary=str(_DICT_JSON))
+    assert _xtra_rows(with_dict.text) == 1
+    assert any(r["group"] == "XTRA" for r in with_dict.revisions)
+
+
+def test_diff_and_merge_refuse_a_dictionary_they_cannot_read():
+    for call in (
+        lambda: laterite.diff(str(_REV_A), str(_REV_B), dictionary="nosuch.ags"),
+        lambda: laterite.merge(str(_REV_A), str(_REV_B), dictionary="nosuch.ags"),
+    ):
+        with pytest.raises(laterite.BadDictError):
+            call()
+
+
+def test_cli_diff_dict_keys_a_user_defined_group(capsys):
+    args = ["diff", str(_REV_A), str(_REV_B), "--json"]
+    assert _cli.main(args) == 0
+    assert _xtra_delta(json.loads(capsys.readouterr().out)) == (False, 1, 1, 0)
+    assert _cli.main([*args, "--dict", str(_DICT_JSON)]) == 0
+    assert _xtra_delta(json.loads(capsys.readouterr().out)) == (True, 0, 0, 1)
+
+
+def test_cli_merge_dict_keys_a_user_defined_group(tmp_path, capsys):
+    bare, with_dict = tmp_path / "bare.ags", tmp_path / "with.ags"
+    args = ["merge", str(_REV_A), str(_REV_B)]
+    assert _cli.main([*args, "--out", str(bare)]) == 0
+    assert _cli.main([*args, "--out", str(with_dict), "--dict", str(_DICT_JSON)]) == 0
+    capsys.readouterr()
+    assert _xtra_rows(bare.read_text()) == 2
+    assert _xtra_rows(with_dict.read_text()) == 1
+
+
+@pytest.mark.parametrize("verb", ["diff", "merge"])
+def test_cli_diff_and_merge_refuse_an_unreadable_dict(verb, tmp_path, capsys):
+    args = [verb, str(_REV_A), str(_REV_B), "--dict", str(_CUSTOM / "nope.json")]
+    if verb == "merge":
+        args += ["--out", str(tmp_path / "m.ags")]
+    assert _cli.main(args) == 5
+    assert "nope.json" in capsys.readouterr().err

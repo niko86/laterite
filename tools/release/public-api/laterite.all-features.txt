@@ -268,6 +268,9 @@ impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::Delta
 impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::Delta
 pub struct laterite::ags4::Diff<'a>
 impl<'a> laterite::ags4::Diff<'a>
+pub fn laterite::ags4::Diff<'a>::dictionary(self, impl core::convert::AsRef<std::path::Path>) -> laterite::ags4::Diff<'a>
+pub fn laterite::ags4::Diff<'a>::dictionary_bytes(self, impl core::convert::Into<alloc::vec::Vec<u8>>) -> laterite::ags4::Diff<'a>
+pub fn laterite::ags4::Diff<'a>::dictionary_replace(self, bool) -> laterite::ags4::Diff<'a>
 pub fn laterite::ags4::Diff<'a>::edition(self, impl core::convert::Into<alloc::string::String>) -> laterite::ags4::Diff<'a>
 pub fn laterite::ags4::Diff<'a>::encoding(self, impl core::convert::Into<alloc::string::String>) -> laterite::ags4::Diff<'a>
 pub fn laterite::ags4::Diff<'a>::max_rows_per_group(self, usize) -> laterite::ags4::Diff<'a>
@@ -439,6 +442,9 @@ impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::GroupData
 impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::GroupData
 pub struct laterite::ags4::Merge<'a>
 impl<'a> laterite::ags4::Merge<'a>
+pub fn laterite::ags4::Merge<'a>::dictionary(self, impl core::convert::AsRef<std::path::Path>) -> laterite::ags4::Merge<'a>
+pub fn laterite::ags4::Merge<'a>::dictionary_bytes(self, impl core::convert::Into<alloc::vec::Vec<u8>>) -> laterite::ags4::Merge<'a>
+pub fn laterite::ags4::Merge<'a>::dictionary_replace(self, bool) -> laterite::ags4::Merge<'a>
 pub fn laterite::ags4::Merge<'a>::edition(self, impl core::convert::Into<alloc::string::String>) -> laterite::ags4::Merge<'a>
 pub fn laterite::ags4::Merge<'a>::encoding(self, impl core::convert::Into<alloc::string::String>) -> laterite::ags4::Merge<'a>
 pub fn laterite::ags4::Merge<'a>::mode(self, laterite::ags4::WriteMode) -> laterite::ags4::Merge<'a>

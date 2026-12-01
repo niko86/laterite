@@ -5,9 +5,11 @@
 //! browser cannot accept a token the CLI rejects or word the rejection
 //! differently.
 use crate::boundary::{TranInput, WasmOptions, decode_opts};
-use crate::resolve::{resolve_dict_override, resolve_encoding};
+use crate::resolve::{build_custom_dict, resolve_dict_override, resolve_encoding};
 use laterite_ags4_parse::parse_bytes;
-use laterite_ags4_validator::{ValidatorError, resolve_dict_version, tran_ags_of};
+use laterite_ags4_validator::{
+    ValidatorError, dict::Dictionary, resolve_dict_version, tran_ags_of,
+};
 use wasm_bindgen::prelude::*;
 
 /// The result of a merge: the reconciled `bytes` (a JS `Uint8Array` — the merged
@@ -76,6 +78,11 @@ pub(crate) struct MergeOptions {
     on_code_case: Option<String>,
     /// `{heading: {fromCode: toCode}}` — caller-named code rewrites (#1010).
     recode: Option<laterite_ags4_merge::Recode>,
+    /// A custom dictionary's bytes (#1305), the dictionary for the whole
+    /// merge; `dict_version` becomes its base, as on `validate`.
+    #[serde(with = "serde_bytes")]
+    dictionary: Option<Vec<u8>>,
+    dict_replace: Option<bool>,
 }
 
 #[cfg(feature = "merge")]
@@ -90,6 +97,8 @@ impl WasmOptions for MergeOptions {
         "rowOrder",
         "onCodeCase",
         "recode",
+        "dictionary",
+        "dictReplace",
     ];
     const WHAT: &'static str = "merge options";
 }
@@ -155,6 +164,19 @@ export interface MergeOptions {
    *  `onCodeCase: "standard"` and before it. A heading neither input types
    *  `PA`, or a code neither uses under it, is an error. */
   recode?: Record<string, Record<string, string>>;
+  /** A custom AGS4 dictionary (`.ags` or JSON) as raw bytes, layered over a
+   *  base edition detected from the dictionary itself unless `dictVersion`
+   *  forces it. It is the dictionary for everything merge asks one: the KEY
+   *  headings that decide which rows are the same row (so a group only it
+   *  defines is merged on its KEYs, not on whole rows), a revised parent's
+   *  children, and, as the merged file is written, its column order, the
+   *  UNIT/TYPE a blank cell takes, the keys `rowOrder: "key"` sorts by and
+   *  the rows `dictRows: "prune"` counts as restating it. `b`'s `TRAN_AGS`
+   *  is then not consulted. */
+  dictionary?: Uint8Array;
+  /** With `dictionary`, replace the bundled base entirely rather than
+   *  overlaying on it. Contradicts `dictVersion`; both is an error. */
+  dictReplace?: boolean;
 }
 "#;
 
@@ -208,7 +230,8 @@ pub fn merge(a: &[u8], b: &[u8], opts: Option<MergeOptionsJs>) -> Result<MergeRe
 #[cfg(feature = "merge")]
 fn merge_core(a: &[u8], b: &[u8], o: MergeOptions) -> Result<MergeResult, String> {
     use laterite_ags4_merge::{
-        CodeCaseMode, DictRows, MergeOpts, MissingTranMode, RowOrder, TypeClashMode, merge_parsed,
+        CodeCaseMode, DictRows, MergeOpts, MissingTranMode, RowOrder, TypeClashMode,
+        merge_parsed_in,
     };
 
     let tran = o.tran.map(TranInput::fold).transpose()?.flatten();
@@ -216,11 +239,25 @@ fn merge_core(a: &[u8], b: &[u8], o: MergeOptions) -> Result<MergeResult, String
     let pa = parse_bytes(a, encoding).map_err(|e| ValidatorError::from(e).to_string())?;
     let pb = parse_bytes(b, encoding).map_err(|e| ValidatorError::from(e).to_string())?;
 
-    // Edition from the newest file (b)'s TRAN_AGS, falling back to the standard.
+    // Edition from the newest file (b)'s TRAN_AGS, falling back to the standard —
+    // unless a custom dictionary is given, which fixes its own base (#1305).
     let over = resolve_dict_override(o.dict_version.as_deref())?;
-    let dv = resolve_dict_version(over, tran_ags_of(&pb).as_deref())
-        .map(|(dv, _)| dv)
-        .unwrap_or(laterite_ags4_validator::dict::FALLBACK);
+    let custom = build_custom_dict(
+        o.dictionary.as_deref(),
+        o.dict_replace.unwrap_or(false),
+        over,
+        encoding,
+    )?
+    .map(|c| c.build_delta().map_err(|e| e.to_string()))
+    .transpose()?;
+    let dict = match &custom {
+        Some(overlay) => Dictionary::layered(overlay),
+        None => Dictionary::bundled(
+            resolve_dict_version(over, tran_ags_of(&pb).as_deref())
+                .map(|(dv, _)| dv)
+                .unwrap_or(laterite_ags4_validator::dict::FALLBACK),
+        ),
+    };
 
     // One vocabulary for every surface: accepted tokens + rejection message come
     // from the merge crate's FromStr, so the browser cannot drift from the CLI.
@@ -237,7 +274,7 @@ fn merge_core(a: &[u8], b: &[u8], o: MergeOptions) -> Result<MergeResult, String
     let opts = MergeOpts {
         on_type_clash: clash,
         on_missing_tran: missing_tran,
-        edition: dv,
+        edition: dict.version(),
         tran,
         dict_rows,
         row_order,
@@ -246,7 +283,7 @@ fn merge_core(a: &[u8], b: &[u8], o: MergeOptions) -> Result<MergeResult, String
         ..Default::default()
     };
 
-    let res = merge_parsed(&[pa, pb], &opts).map_err(|e| e.to_string())?;
+    let res = merge_parsed_in(&[pa, pb], &opts, &dict).map_err(|e| e.to_string())?;
     let revisions: Vec<_> = res
         .revisions
         .iter()
@@ -289,6 +326,44 @@ mod tests {
     // ---------------------------------------------------------------
     // merge_core
     // ---------------------------------------------------------------
+
+    #[cfg(feature = "merge")]
+    #[test]
+    fn a_custom_dictionary_keys_the_rows_of_a_group_only_it_defines() {
+        // Two revisions of one bespoke XTRA test (#1305): bare, XTRA has no KEY
+        // and both rows survive; under the dictionary they are one, revised.
+        const A: &[u8] = include_bytes!(
+            "../../laterite-ags4-validator/tests/fixtures/custom_dict/xtra_rev_a.ags"
+        );
+        const B: &[u8] = include_bytes!(
+            "../../laterite-ags4-validator/tests/fixtures/custom_dict/xtra_rev_b.ags"
+        );
+        const DICT: &[u8] = include_bytes!(
+            "../../laterite-ags4-validator/tests/fixtures/custom_dict/xtra.dict.json"
+        );
+        let xtra_rows = |r: &MergeResult| {
+            String::from_utf8(r.bytes.clone())
+                .unwrap()
+                .split("\"GROUP\"")
+                .find(|s| s.starts_with(",\"XTRA\""))
+                .map_or(0, |s| s.matches("\"DATA\"").count())
+        };
+        let bare = merge_core(A, B, MergeOptions::default()).expect("merges");
+        assert_eq!(xtra_rows(&bare), 2);
+        assert!(!bare.revisions_json.contains("\"XTRA\""));
+
+        let with = merge_core(
+            A,
+            B,
+            MergeOptions {
+                dictionary: Some(DICT.to_vec()),
+                ..Default::default()
+            },
+        )
+        .expect("merges");
+        assert_eq!(xtra_rows(&with), 1);
+        assert!(with.revisions_json.contains("\"XTRA\""));
+    }
 
     #[cfg(feature = "merge")]
     #[test]

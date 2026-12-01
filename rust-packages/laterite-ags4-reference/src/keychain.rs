@@ -32,8 +32,9 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use crate::dict::Dictionary;
 use crate::effective_dict::FileDict;
-use crate::union::{GroupDescriptor, Registry};
+use crate::union::{GroupDescriptor, Registry, registry};
 
 /// The KEY heading names of `g`, in declaration order — the ONE definition of
 /// "what identifies a row", so the content-addressed `_id` (via
@@ -42,6 +43,60 @@ use crate::union::{GroupDescriptor, Registry};
 #[must_use]
 pub fn key_heading_names(g: &GroupDescriptor) -> Vec<&str> {
     g.key_headings().map(|h| h.name.as_str()).collect()
+}
+
+/// The KEY heading names of group `code` under `dict`: [`key_heading_names`]
+/// with a custom dictionary's say included. Diff, merge and a key-ordered
+/// write read row identity here, so a custom dictionary changes it for all
+/// three at once (#1305).
+///
+/// A bundled edition, and a group a custom dictionary leaves alone, answer
+/// from the union registry exactly as [`key_heading_names`] does, so nothing
+/// run without a custom dictionary changes. A group the custom dictionary
+/// defines or redefines answers from it, in its order: that is how a
+/// user-defined group gets a KEY at all, and where an override of a standard
+/// heading's status takes effect. Under a full replacement every group answers
+/// from it, so a group it does not define has no KEY.
+#[must_use]
+pub fn key_heading_names_in(dict: &Dictionary<'_>, code: &str) -> Vec<String> {
+    if !dict.customises(code) {
+        return registry()
+            .get(code)
+            .map(|g| {
+                key_heading_names(g)
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+    }
+    dict.group_headings(code)
+        .iter()
+        .filter(|h| {
+            // The registry's own KEY test (`Heading::is_key`): statuses come
+            // combined, as `KEY+REQUIRED`.
+            dict.heading(code, h).is_some_and(|e| {
+                e.status
+                    .split('+')
+                    .any(|p| p.trim().eq_ignore_ascii_case("KEY"))
+            })
+        })
+        .map(|h| (*h).to_string())
+        .collect()
+}
+
+/// The parent group of `code` under `dict`, by the rule
+/// [`key_heading_names_in`] follows: the union registry's unless a custom
+/// dictionary has a say about the group. `None` for a root group, and for a
+/// group neither knows.
+#[must_use]
+pub fn parent_group_in(dict: &Dictionary<'_>, code: &str) -> Option<String> {
+    let parent = if dict.customises(code) {
+        dict.group(code).map(|g| g.parent.to_string())
+    } else {
+        registry().get(code).and_then(|g| g.parent.clone())
+    };
+    parent.filter(|p| !p.is_empty())
 }
 
 /// The row's own key-chain: `(heading, raw value)` for each KEY heading of
@@ -628,6 +683,50 @@ mod tests {
             names.contains(&"LOCA_ID"),
             "inherited KEY missing: {names:?}"
         );
+    }
+
+    fn custom(json: &[u8], base: crate::overlay::BaseSpec) -> crate::overlay::OwnedDelta {
+        use crate::overlay::{DictFormat, parse_dict};
+        parse_dict(json, DictFormat::Json, encoding_rs::UTF_8, base, "t")
+            .unwrap()
+            .build_delta()
+            .unwrap()
+    }
+
+    /// One user-defined group, `XTRA`, hung off `SAMP` and keyed on `XTRA_NO`.
+    const XTRA: &[u8] = br#"{"groups":{"XTRA":{"parent":"SAMP","description":"x","headings":[
+        {"name":"XTRA_NO","type":"ID","status":"KEY"},
+        {"name":"XTRA_VAL","type":"2DP","status":"OTHER"}]}}}"#;
+
+    #[test]
+    fn key_heading_names_in_answers_from_a_custom_dictionary_only_where_it_has_a_say() {
+        use crate::dict::{DictVersion, Dictionary};
+        use crate::overlay::BaseSpec;
+        let bundled = Dictionary::bundled(DictVersion::V4_2);
+        let samp: Vec<String> = key_heading_names(registry().get("SAMP").unwrap())
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        assert_eq!(key_heading_names_in(&bundled, "SAMP"), samp);
+        assert!(key_heading_names_in(&bundled, "XTRA").is_empty());
+        assert_eq!(parent_group_in(&bundled, "SAMP").as_deref(), Some("LOCA"));
+        assert_eq!(parent_group_in(&bundled, "XTRA"), None);
+
+        let overlay = custom(XTRA, BaseSpec::Auto);
+        let layered = Dictionary::layered(&overlay);
+        assert_eq!(key_heading_names_in(&layered, "XTRA"), vec!["XTRA_NO"]);
+        assert_eq!(parent_group_in(&layered, "XTRA").as_deref(), Some("SAMP"));
+        // A group the overlay leaves alone keeps the registry's answer.
+        assert_eq!(key_heading_names_in(&layered, "SAMP"), samp);
+
+        // A full replacement defines XTRA and nothing else, so XTRA must be a
+        // root: there is no SAMP left to hang it off.
+        let root = String::from_utf8_lossy(XTRA).replace("\"SAMP\"", "null");
+        let replaced = custom(root.as_bytes(), BaseSpec::Replace);
+        let replaced = Dictionary::layered(&replaced);
+        assert_eq!(key_heading_names_in(&replaced, "XTRA"), vec!["XTRA_NO"]);
+        assert!(key_heading_names_in(&replaced, "SAMP").is_empty());
+        assert_eq!(parent_group_in(&replaced, "SAMP"), None);
     }
 
     #[test]

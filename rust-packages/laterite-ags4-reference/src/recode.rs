@@ -31,8 +31,7 @@ use std::collections::BTreeMap;
 use laterite_ags4_parse::{ParsedFile, ParsedGroup};
 
 use crate::dict::Dictionary;
-use crate::keychain::key_heading_names;
-use crate::union::registry;
+use crate::keychain::key_heading_names_in;
 
 /// Whether case variants of one ABBR code are left alone or settled on the
 /// edition's standard spelling.
@@ -576,7 +575,7 @@ pub fn plan_rewrite(files: &[ParsedFile], dict: &Dictionary<'_>, mapping: &Mappi
     out.edits.sort_unstable_by(|a, b| {
         (&a.group, a.input, a.row, a.col).cmp(&(&b.group, b.input, b.row, b.col))
     });
-    out.collisions = collisions(files, mapping, &out.edits);
+    out.collisions = collisions(files, dict, mapping, &out.edits);
     out
 }
 
@@ -593,7 +592,12 @@ struct Landing {
 /// The KEY collisions `edits` cause. ABBR is exempt: its rows collapse by
 /// design, through `dropped`, never through a shared identity.
 #[inline(never)]
-fn collisions(files: &[ParsedFile], mapping: &Mapping, edits: &[CellEdit]) -> Vec<KeyCollision> {
+fn collisions(
+    files: &[ParsedFile],
+    dict: &Dictionary<'_>,
+    mapping: &Mapping,
+    edits: &[CellEdit],
+) -> Vec<KeyCollision> {
     // `edits` arrive sorted by group, then position (see `plan_rewrite`).
     let mut touched: Vec<&str> = edits
         .iter()
@@ -605,7 +609,8 @@ fn collisions(files: &[ParsedFile], mapping: &Mapping, edits: &[CellEdit]) -> Ve
     let mut found: Vec<(usize, KeyCollision)> = Vec::new();
     for code in touched {
         // The identity merge keys on: the KEY headings present in the union of
-        // the inputs' headings, else every heading of that union.
+        // the inputs' headings, else every heading of that union. From `dict`,
+        // so a custom dictionary's KEYs guard the rewrite as they key merge.
         let mut union: Vec<&str> = Vec::new();
         for g in files.iter().filter_map(|f| f.groups.get(code)) {
             for h in &g.headings {
@@ -614,15 +619,12 @@ fn collisions(files: &[ParsedFile], mapping: &Mapping, edits: &[CellEdit]) -> Ve
                 }
             }
         }
-        let keys: Vec<&str> = registry()
-            .get(code)
-            .map(|g| {
-                key_heading_names(g)
-                    .into_iter()
-                    .filter(|k| union.contains(k))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let named = key_heading_names_in(dict, code);
+        let keys: Vec<&str> = named
+            .iter()
+            .map(String::as_str)
+            .filter(|k| union.contains(k))
+            .collect();
         let ids: Vec<&str> = if keys.is_empty() { union } else { keys };
 
         let mut landed: Vec<Landing> = Vec::new();
