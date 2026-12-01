@@ -4,14 +4,19 @@
 
 use std::process::exit;
 
-use laterite_ags4_core::ags4_codec::{AgsGroup, ReadOptions, read_ags4_partial};
+use laterite_ags4_core::ags4_codec::{AgsGroup, ReadOptions, read_ags4_bytes_partial};
+use laterite_ags4_core::error::CliError;
 use laterite_ags4_core::read_render;
 use laterite_cliutil::{colour_enabled, styled_table, write_atomic};
 
 use crate::cli::ReadArgs;
+use crate::commands::common::{decoded, encoding_flag};
 
 pub fn run(args: &ReadArgs, json: bool) -> ! {
     let path = args.file.as_path();
+    // Before anything is opened, as the verbs that take the dictionary flags
+    // refuse an unknown label.
+    let encoding = encoding_flag(args.encoding.as_deref());
     // `read_ags4` maps a missing file to a Schema error (exit 4); a genuine I/O
     // miss should be exit 3, so pre-check existence.
     if !path.exists() {
@@ -20,9 +25,15 @@ pub fn run(args: &ReadArgs, json: bool) -> ! {
     }
     let read_opts =
         ReadOptions::from_flags(args.recover_duplicate_headings, args.truncate_excess_fields);
+    // The words `read_ags4_partial` refuses a file it cannot open with, which
+    // this read used to go through: the bytes are read here so they can be
+    // decoded first.
+    let raw = std::fs::read(path)
+        .map_err(|e| CliError::Schema(format!("open AGS4 file: {e}")))
+        .map(|raw| decoded(raw, encoding));
     // Group by group: a group that repeats a heading is refused when it is the
     // one asked for, and is no reason to refuse the listing or another group.
-    let read = match read_ags4_partial(path, read_opts) {
+    let read = match raw.and_then(|bytes| read_ags4_bytes_partial(&bytes, read_opts)) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("error: {e}");

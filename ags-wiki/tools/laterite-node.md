@@ -80,8 +80,10 @@ ID/X → Utf8). Engine crates reused unchanged:
   (`ts/cli.ts`) had its own, separate bug: its flag parser is global (one
   valued-flag set for every verb, unlike clap's per-verb declarations), so
   `--encoding` was silently accepted and dropped on `validate`/`fix`/`diff`/
-  `certify` — now threaded through; `read`/`excel` genuinely cannot honour one and
-  now refuse the flag instead of swallowing it. [[surface-census]] gained a third
+  `certify` — now threaded through; `read`/`excel` could not honour one then and
+  refused the flag instead of swallowing it (both take it on all three launchers
+  since #1310, through an `encoding` argument on `readGroupsRaw` and
+  `ags4BytesToXlsx`). [[surface-census]] gained a third
   table (`encodings`) that calls `resolveEncodingLabel` to check this launcher
   against the others. See [[data-single-source-audit]].
 

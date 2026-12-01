@@ -38,6 +38,7 @@
         },
         "read": {
           "--csv": false,
+          "--encoding": true,
           "--json": false,
           "--out": true,
           "--recover-duplicate-headings": false,
@@ -50,11 +51,13 @@
           "--dict-replace": false,
           "--dict-version": true,
           "--encoding": true,
+          "--exclude": true,
           "--fix-out": true,
           "--in-place": false,
           "--json": false,
           "--on-code-case": true,
           "--on-date-mismatch": true,
+          "--only": true,
           "--recode": true,
           "--risky": false,
           "<file>": true
@@ -65,6 +68,7 @@
           "--dict-version": true,
           "--encoding": true,
           "--json": false,
+          "--max-rows-per-group": true,
           "<file>": true,
           "<other>": true
         },
@@ -124,7 +128,9 @@
           "<output>": true
         },
         "excel": {
+          "--encoding": true,
           "--export": false,
+          "--groups": true,
           "--import": false,
           "--no-format-numeric": false,
           "--recover-duplicate-headings": false,
@@ -136,6 +142,19 @@
         "--quiet": false
       },
       "arg_values": {
+        "fix --exclude": [
+          "1",
+          "10a",
+          "11a",
+          "11b",
+          "16",
+          "2a",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8"
+        ],
         "fix --on-code-case": [
           "keep",
           "standard"
@@ -143,6 +162,19 @@
         "fix --on-date-mismatch": [
           "unit",
           "values"
+        ],
+        "fix --only": [
+          "1",
+          "10a",
+          "11a",
+          "11b",
+          "16",
+          "2a",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8"
         ],
         "merge --dict-rows": [
           "keep",
@@ -222,11 +254,14 @@
           "--dict-version": true,
           "--encoding": true,
           "--json": false,
+          "--max-rows-per-group": true,
           "<file>": true,
           "<other>": true
         },
         "excel": {
+          "--encoding": true,
           "--export": false,
+          "--groups": true,
           "--import": false,
           "--no-format-numeric": false,
           "--recover-duplicate-headings": false,
@@ -238,11 +273,13 @@
           "--dict-replace": false,
           "--dict-version": true,
           "--encoding": true,
+          "--exclude": true,
           "--fix-out": true,
           "--in-place": false,
           "--json": false,
           "--on-code-case": true,
           "--on-date-mismatch": true,
+          "--only": true,
           "--recode": true,
           "--risky": false,
           "<file>": true
@@ -283,6 +320,7 @@
         },
         "read": {
           "--csv": false,
+          "--encoding": true,
           "--json": false,
           "--out": true,
           "--recover-duplicate-headings": false,
@@ -324,6 +362,19 @@
         "--quiet": false
       },
       "arg_values": {
+        "fix --exclude": [
+          "1",
+          "10a",
+          "11a",
+          "11b",
+          "16",
+          "2a",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8"
+        ],
         "fix --on-code-case": [
           "keep",
           "standard"
@@ -331,6 +382,19 @@
         "fix --on-date-mismatch": [
           "unit",
           "values"
+        ],
+        "fix --only": [
+          "1",
+          "10a",
+          "11a",
+          "11b",
+          "16",
+          "2a",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8"
         ],
         "merge --dict-rows": [
           "keep",
@@ -410,11 +474,14 @@
           "--dict-version": true,
           "--encoding": true,
           "--json": false,
+          "--max-rows-per-group": true,
           "<file>": true,
           "<other>": true
         },
         "excel": {
+          "--encoding": true,
           "--export": false,
+          "--groups": true,
           "--import": false,
           "--no-format-numeric": false,
           "--recover-duplicate-headings": false,
@@ -426,11 +493,13 @@
           "--dict-replace": false,
           "--dict-version": true,
           "--encoding": true,
+          "--exclude": true,
           "--fix-out": true,
           "--in-place": false,
           "--json": false,
           "--on-code-case": true,
           "--on-date-mismatch": true,
+          "--only": true,
           "--recode": true,
           "--risky": false,
           "<file>": true
@@ -471,6 +540,7 @@
         },
         "read": {
           "--csv": false,
+          "--encoding": true,
           "--json": false,
           "--out": true,
           "--recover-duplicate-headings": false,
@@ -512,6 +582,19 @@
         "--quiet": false
       },
       "arg_values": {
+        "fix --exclude": [
+          "1",
+          "10a",
+          "11a",
+          "11b",
+          "16",
+          "2a",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8"
+        ],
         "fix --on-code-case": [
           "keep",
           "standard"
@@ -519,6 +602,19 @@
         "fix --on-date-mismatch": [
           "unit",
           "values"
+        ],
+        "fix --only": [
+          "1",
+          "10a",
+          "11a",
+          "11b",
+          "16",
+          "2a",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8"
         ],
         "merge --dict-rows": [
           "keep",

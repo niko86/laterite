@@ -296,11 +296,25 @@ describe("lat node CLI", () => {
     });
 
     it("a verb that cannot honour --encoding REFUSES it instead of ignoring it", () => {
-      // `read` has no encoding on ANY surface (readGroupsRaw takes none), and clap
-      // rejects the flag on the native `read`. This launcher used to accept it and
-      // silently drop it, leaving the user believing their file was read as cp1252.
+      // `rules` reads no file, so it has nothing to decode, and clap rejects the
+      // flag on the native `rules`. This launcher used to accept the flag on
+      // every verb and silently drop it, leaving the user believing their file
+      // was read as cp1252. `read` was this test's verb until it took the flag
+      // on all three launchers (#1310), which the test below holds.
+      expect(run(["rules", "--encoding", "cp1252"]).code).toBe(5);
+    });
+
+    it("`read` honours --encoding", () => {
       const f = cp1252File();
-      expect(run(["read", f, "PROJ", "--encoding", "cp1252"]).code).toBe(5);
+      const { code, stdout } = run([
+        "read",
+        f,
+        "PROJ",
+        "--csv",
+        "--encoding",
+        "cp1252",
+      ]);
+      expect([code, stdout]).toEqual([0, "PROJ_ID,PROJ_NAME\nP1,Café 90°\n"]);
     });
   });
 });

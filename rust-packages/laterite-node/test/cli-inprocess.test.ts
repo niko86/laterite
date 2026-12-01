@@ -64,6 +64,9 @@ const EXCEL_REFUSAL =
   "fix --risky` renames the repeat, and --recover-duplicate-headings writes " +
   "the workbook with the repeat suffixed __2.\n";
 
+/** The rule labels `fix --only` / `--exclude` take, in the binary's order. */
+const FIXABLE = "1, 2a, 4, 5, 6, 7, 8, 10a, 11a, 11b, 16";
+
 /** A fresh temp dir for outputs — each verb that writes (`--out`, `fix`, `certify`,
  *  `merge`, `transport`, `excel`) needs somewhere off the fixtures tree. */
 const tmp = (): string => mkdtempSync(join(tmpdir(), "lat-inproc-"));
@@ -723,12 +726,16 @@ describe("cli (in-process): a refused flag value, in the binary's words", () => 
     "--dict-rows": "MODE",
     "--dict-version": "V",
     "--encoding": "NAME",
+    "--exclude": "RULES",
     "--fix-out": "PATH",
+    "--groups": "CODES",
     "--index": "PATH",
     "--json-out": "PATH",
     "--level": "LEVEL",
     "--log-n": "N",
     "--max-findings-per-rule": "N",
+    "--max-rows-per-group": "N",
+    "--only": "RULES",
     "--on-code-case": "MODE",
     "--on-date-mismatch": "SIDE",
     "--on-missing-tran": "MODE",
@@ -809,8 +816,10 @@ describe("cli (in-process): a refused flag value, in the binary's words", () => 
 
   // Every flag with a closed set, and the set in the order the binary lists it.
   const CLOSED_SETS: [string, string, string][] = [
+    ["fix", "--exclude", FIXABLE],
     ["fix", "--on-code-case", "keep, standard"],
     ["fix", "--on-date-mismatch", "values, unit"],
+    ["fix", "--only", FIXABLE],
     ["merge", "--dict-rows", "keep, prune"],
     ["merge", "--on-code-case", "keep, standard"],
     ["merge", "--on-missing-tran", "reconcile, error"],
@@ -893,14 +902,22 @@ describe("cli (in-process): a refused flag value, in the binary's words", () => 
     "--level",
     "--log-n",
     "--max-findings-per-rule",
+    "--max-rows-per-group",
   ]);
+  // A list flag's empty value is an empty item, refused as a value not
+  // supplied (#1310).
+  const LIST_FLAGS = new Set(["--exclude", "--groups", "--only"]);
   /** The line clap refuses an empty value of `flag` with, or `undefined`
    *  where it takes one. */
   const emptyRefusal = (verb: string, flag: string): string | undefined => {
     const name = VALUE_NAMES[flag];
     if (INTEGER_FLAGS.has(flag))
       return `invalid value '' for '${flag} <${name}>': cannot parse integer from empty string`;
-    if (name === "PATH" || listedFor(verb, flag) !== undefined)
+    if (
+      name === "PATH" ||
+      LIST_FLAGS.has(flag) ||
+      listedFor(verb, flag) !== undefined
+    )
       return `a value is required for '${flag} <${name}>' but none was supplied`;
     return undefined;
   };
@@ -1017,12 +1034,16 @@ describe("cli (in-process): a repeated flag and a refused pair, in the binary's 
     "--dict-rows": "MODE",
     "--dict-version": "V",
     "--encoding": "NAME",
+    "--exclude": "RULES",
     "--fix-out": "PATH",
+    "--groups": "CODES",
     "--index": "PATH",
     "--json-out": "PATH",
     "--level": "LEVEL",
     "--log-n": "N",
     "--max-findings-per-rule": "N",
+    "--max-rows-per-group": "N",
+    "--only": "RULES",
     "--on-code-case": "MODE",
     "--on-date-mismatch": "SIDE",
     "--on-missing-tran": "MODE",
@@ -2083,6 +2104,173 @@ describe("cli (in-process): excel", () => {
     expect(
       runCli(["excel", bogus, join(dir, "out.ags"), "--import"]).code,
     ).toBe(6);
+  });
+});
+
+// ---- the flags #1310 added --------------------------------------------------
+// The binary's tests (`cli_verbs.rs`) pin the same outcomes, and the content
+// gate holds the three launchers' words equal.
+describe("the flags #1310 added", () => {
+  const INPUTS = resolve(
+    pkgDir,
+    "..",
+    "laterite-ags4-xcheck",
+    "cases",
+    "inputs",
+  );
+  const CP1252 = join(INPUTS, "cp1252_cell.ags");
+  const RULE8 = join(FIX, "rule8_dp_wrong_precision.ags");
+
+  it("read --encoding reads a file the default refuses", () => {
+    const refused = runCli(["read", CP1252, "PROJ", "--csv"]);
+    expect([refused.code, refused.stderr]).toEqual([
+      6,
+      "error: schema error: input is not valid UTF-8\n",
+    ]);
+    const r = runCli(["read", CP1252, "PROJ", "--csv", "--encoding", "cp1252"]);
+    expect([r.code, r.stdout]).toEqual([
+      0,
+      "PROJ_ID,PROJ_NAME\nP1,Café at 5°\n",
+    ]);
+  });
+
+  it("excel --groups writes only the named groups, in their order", () => {
+    const dir = tmp();
+    const xlsx = join(dir, "out.xlsx");
+    const r = runCli([
+      "excel",
+      join(INPUTS, "diff_base.ags"),
+      xlsx,
+      "--groups",
+      "LOCA,NOPE,PROJ",
+    ]);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain(
+      "(2 sheet(s), 3 row(s))\n  warning: skip NOPE: not in parsed AGS4 input\n",
+    );
+    const back = join(dir, "back.ags");
+    expect(runCli(["excel", xlsx, back]).code).toBe(0);
+    const body = readFileSync(back, "utf8");
+    expect(body.indexOf('"LOCA"')).toBeLessThan(body.indexOf('"PROJ"'));
+  });
+
+  it("excel --groups refuses only a named group that repeats a heading", () => {
+    const xlsx = join(tmp(), "out.xlsx");
+    const twice = join(INPUTS, "repeated_heading.ags");
+    expect(runCli(["excel", twice, xlsx, "--groups", "PROJ,SAMP"]).code).toBe(
+      0,
+    );
+    const r = runCli(["excel", twice, xlsx, "--groups", "SAMP,LOCA"]);
+    expect(r.code).toBe(6);
+    expect(r.stderr).toMatch(
+      /^error: group 'LOCA' repeats the heading 'LOCA_ID'/,
+    );
+  });
+
+  it("excel --encoding decodes the source before export", () => {
+    const dir = tmp();
+    const xlsx = join(dir, "out.xlsx");
+    expect(runCli(["excel", CP1252, xlsx]).code).toBe(6);
+    expect(runCli(["excel", CP1252, xlsx, "--encoding", "cp1252"]).code).toBe(
+      0,
+    );
+    const back = join(dir, "back.ags");
+    expect(runCli(["excel", xlsx, back]).code).toBe(0);
+    const body = readFileSync(back, "utf8");
+    expect(body).toContain("Café at 5°");
+    expect(body).toContain("½ m below");
+  });
+
+  it.each([
+    ["--groups", "LOCA"],
+    ["--encoding", "cp1252"],
+  ])("excel refuses %s on an import", (flag, value) => {
+    const never = join(tmp(), "never.ags");
+    const r = runCli(["excel", CLEAN, never, flag, value]);
+    expect([r.code, r.stdout, r.stderr]).toEqual([
+      5,
+      "",
+      `error: ${flag} applies only to an export (→ .xlsx), and this is an import (→ .ags)\n`,
+    ]);
+    expect(existsSync(never)).toBe(false);
+  });
+
+  it.each([
+    [[], 1],
+    [["--only", "8"], 1],
+    [["--only", "4,16"], 0],
+    [["--exclude", "8"], 0],
+    [["--exclude", "4"], 1],
+  ])("fix %j applies %i fix(es)", (selection, applied) => {
+    const out = join(tmp(), "out.ags");
+    const r = runCli(["fix", RULE8, "--fix-out", out, "--json", ...selection]);
+    expect(r.code).toBe(1);
+    const report = JSON.parse(r.stdout) as { applied: unknown[] };
+    expect(report.applied).toHaveLength(applied);
+  });
+
+  it("fix refuses a repair its selection leaves out", () => {
+    const dir = tmp();
+    const src = join(dir, "dirty.ags");
+    copyFileSync(RULE8, src);
+    const recode = runCli([
+      "fix",
+      src,
+      "--only",
+      "8",
+      "--on-code-case",
+      "standard",
+    ]);
+    expect([recode.code, recode.stderr]).toEqual([
+      5,
+      "error: --recode / --on-code-case standard ask for an ABBR code rewrite, " +
+        'which is a rule "16" repair, but --only / --exclude leave rule "16" out\n',
+    ]);
+    const unit = ["fix", src, "--exclude", "8", "--on-date-mismatch", "unit"];
+    const r = runCli([...unit, "--risky"]);
+    expect([r.code, r.stderr]).toEqual([
+      5,
+      'error: --on-date-mismatch unit is a rule "8" repair, but --only / ' +
+        '--exclude leave rule "8" out\n',
+    ]);
+    // Without --risky the engine's refusal comes first, as on the binary.
+    const first = runCli(unit);
+    expect(first.code).toBe(5);
+    expect(first.stderr).toContain("ask for the risky fixes as well");
+    expect(readdirSync(dir)).toEqual(["dirty.ags"]);
+  });
+
+  it("fix --only names the item outside the set", () => {
+    const r = runCli(["fix", CLEAN, "--only", "8,9"]);
+    expect([r.code, r.stderr]).toEqual([
+      5,
+      `error: invalid value '9' for '--only <RULES>'\n  [possible values: ${FIXABLE}]\n\nFor more information, try '--help'.\n`,
+    ]);
+  });
+
+  it("diff --max-rows-per-group caps the rows listed, not the counts", () => {
+    const a = join(INPUTS, "diff_base.ags");
+    const b = join(INPUTS, "diff_rev_facts.ags");
+    type Group = Record<string, unknown> & { code: string; rows: unknown[] };
+    const loca = (...extra: string[]): Group => {
+      const r = runCli(["diff", a, b, "--json", ...extra]);
+      expect(r.code).toBe(0);
+      const { groups } = JSON.parse(r.stdout) as { groups: Group[] };
+      const g = groups.find((x) => x.code === "LOCA");
+      if (g === undefined) throw new Error("no LOCA delta");
+      return g;
+    };
+    const whole = loca();
+    expect(whole.rows).toHaveLength(3);
+    for (const [cap, listed] of [
+      ["1", 1],
+      ["0", 0],
+    ] as const) {
+      const capped = loca("--max-rows-per-group", cap);
+      expect(capped.rows).toHaveLength(listed);
+      for (const count of ["added", "removed", "changed"])
+        expect(capped[count]).toBe(whole[count]);
+    }
   });
 });
 

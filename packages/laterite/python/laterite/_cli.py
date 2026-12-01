@@ -63,6 +63,11 @@ _ROW_ORDER_CHOICES = tuple(_native.registry_row_order_modes())
 _CODE_CASE_CHOICES = tuple(_native.registry_code_case_modes())
 #: The `--on-date-mismatch` modes, from `DateMismatchMode::ALL` in laterite-ags4-validator (#1241).
 _DATE_MISMATCH_CHOICES = tuple(_native.registry_date_mismatch_modes())
+#: The rule labels `fix --only` / `--exclude` take: the catalogue's fixable rules,
+#: which the engine gates against its own `FIXABLE_RULE_LABELS`, in its order.
+_FIXABLE_RULES = tuple(
+    r["rule"] for r in json.loads(_native.list_rules())["rules"] if r.get("fixable")
+)
 
 #: Encoding labels the surface census resolves on every launcher. Mirrors
 #: `ENCODING_PROBES` in `commands/census.rs`; `test_census_probe_lists_agree` pins
@@ -442,7 +447,7 @@ class _Parser(argparse.ArgumentParser):
         action = super().add_argument(*args, **kwargs)
         # Every text-valued flag, so one added later is read this way too. A
         # whole-number flag is an `_Int`, which refuses in clap's words itself.
-        takes_text = action.nargs is None and not isinstance(action, _Int)
+        takes_text = action.nargs is None and not isinstance(action, _Int | _List)
         if action.option_strings and takes_text and action.type is None:
             action.type = functools.partial(_flag_value, action)
         return action
@@ -453,7 +458,11 @@ class _Parser(argparse.ArgumentParser):
         if action is not None and why == "expected one argument":
             # clap takes `--dict-version` as text and leaves a bad edition to the
             # engine, so it has no closed set to list for it.
-            listed = () if action.dest == "dict_version" else action.choices or ()
+            listed = (
+                ()
+                if action.dest == "dict_version"
+                else action.choices or getattr(action, "items", None) or ()
+            )
             _usage_error(
                 f"a value is required for '{_shown(action)}' but none was supplied",
                 listed,
@@ -520,6 +529,51 @@ class _Int(argparse.Action):
         except ValueError as why:
             _usage_error(f"invalid value '{values}' for '{_shown(self)}': {why}")
         setattr(namespace, self.dest, n)
+
+
+class _List(argparse.Action):
+    """A flag taking a comma-separated list, refused in clap's words.
+
+    One flag holding a list rather than a flag given once per item, because
+    every `lat` flag is single-use (#1296). `items` is the closed set each item
+    must be in, where the flag has one; argparse's own `choices` would test the
+    whole list against it. Each item is read in the order written and the first
+    bad one refused, as clap reads a delimited value.
+    """
+
+    def __init__(
+        self,
+        option_strings: Sequence[str],
+        dest: str,
+        *,
+        items: Sequence[str] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(option_strings, dest, **kwargs)
+        self.items = tuple(items) if items is not None else None
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: Any,
+        option_string: str | None = None,
+    ) -> None:
+        _once(self, parser, namespace)
+        listed = self.items or ()
+        for item in values.split(","):
+            if not item:
+                _usage_error(
+                    f"a value is required for '{_shown(self)}' but none was supplied",
+                    listed,
+                )
+            if self.items is not None and item not in self.items:
+                _usage_error(
+                    f"invalid value '{item}' for '{_shown(self)}'",
+                    listed,
+                    _similar(item, listed),
+                )
+        setattr(namespace, self.dest, values.split(","))
 
 
 #: Every `--level` zstd itself accepts: its negative (fast) levels and 0 (its own
@@ -794,10 +848,38 @@ def _run_fix(args: argparse.Namespace) -> int:
     recode, code = _read_recode(args.recode)
     if code is not None:
         return code
+
+    def leaves_out(rule: str) -> bool:
+        """A rule left out by `--only` / `--exclude`."""
+        return (args.only is not None and rule not in args.only) or (
+            args.exclude is not None and rule in args.exclude
+        )
+
+    # Usage errors, before the file is read, in the order the binary refuses
+    # them: each asks for a repair the run itself rules out. The refusal of
+    # `--on-date-mismatch unit` without `--risky` is the engine's and comes
+    # between the two, so the second waits for `--risky`.
+    if (recode or args.on_code_case == "standard") and leaves_out("16"):
+        print(
+            "error: --recode / --on-code-case standard ask for an ABBR code "
+            'rewrite, which is a rule "16" repair, but --only / --exclude leave '
+            'rule "16" out',
+            file=sys.stderr,
+        )
+        return 5
+    if args.on_date_mismatch == "unit" and args.risky and leaves_out("8"):
+        print(
+            'error: --on-date-mismatch unit is a rule "8" repair, but --only / '
+            '--exclude leave rule "8" out',
+            file=sys.stderr,
+        )
+        return 5
     r = _native.fix_file(
         path=args.file,
         dict_version=args.dict_version,
         include_risky=args.risky,
+        only=args.only,
+        exclude=args.exclude,
         encoding=args.encoding,
         dict_path=args.dict,
         dict_replace=args.dict_replace,
@@ -914,6 +996,7 @@ def _run_diff(args: argparse.Namespace) -> int:
         encoding=args.encoding,
         dict_path=args.dict,
         dict_replace=args.dict_replace,
+        max_rows_per_group=args.max_rows_per_group,
     )
     if not r.get("ok"):
         print(f"error: {r.get('error')}", file=sys.stderr)
@@ -1184,6 +1267,7 @@ def _run_read(args: argparse.Namespace) -> int:
             args.file,
             args.recover_duplicate_headings,
             args.truncate_excess_fields,
+            encoding=args.encoding,
         )
     except Exception as e:
         # A file that is there and does not read is the codec's refusal, which
@@ -1368,12 +1452,26 @@ def _run_excel(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 5
+    # A workbook has no encoding and is imported whole, so on an import these
+    # two would be dropped without a word. The binary's sentence.
+    if not export:
+        for flag, given in (("--groups", args.groups), ("--encoding", args.encoding)):
+            if given is not None:
+                print(
+                    f"error: {flag} applies only to an export (→ .xlsx), and this "
+                    "is an import (→ .ags)",
+                    file=sys.stderr,
+                )
+                return 5
     try:
-        if export and args.recover_duplicate_headings:
-            # The library's `to_excel` has no recovery option; the engine's
-            # bytes door does, and is what the binary's flag reaches.
+        if export and (args.recover_duplicate_headings or args.groups or args.encoding):
+            # The library's `to_excel` has no recovery or encoding option; the
+            # engine's bytes door has both, and is what the binary's flags reach.
             xlsx, stats = _native.ags4_bytes_to_xlsx(
-                Path(args.input).read_bytes(), None, True
+                Path(args.input).read_bytes(),
+                args.groups,
+                args.recover_duplicate_headings,
+                encoding=args.encoding,
             )
             Path(args.output).write_bytes(xlsx)
         elif export:
@@ -1386,7 +1484,11 @@ def _run_excel(args: argparse.Namespace) -> int:
             )
     except Exception as e:
         recover = args.recover_duplicate_headings
-        refused = _first_repeated_heading(args.input, recover) if export else None
+        refused = (
+            _first_repeated_heading(args.input, recover, args.groups, args.encoding)
+            if export
+            else None
+        )
         if refused is not None and recover:
             # The flag is in use and the name it gives the repeat is taken, so
             # the sentence below would offer what the caller already did.
@@ -1427,17 +1529,24 @@ def _run_excel(args: argparse.Namespace) -> int:
     return 0
 
 
-def _first_repeated_heading(path: str, recover: bool = False) -> tuple[str, str] | None:
+def _first_repeated_heading(
+    path: str,
+    recover: bool = False,
+    groups: list[str] | None = None,
+    encoding: str | None = None,
+) -> tuple[str, str] | None:
     """The first group of the file that repeats a heading, with the heading, or
     None where no group does or the file does not read. Under `recover` it is
     the first group the recovery flag cannot read either, with the suffixed
-    name that is taken. Asked only once an export has failed, so a file that
-    exports is read once."""
+    name that is taken. Under `groups` it is the first of those, in their
+    order, as the converter refuses only a group it was asked for. Asked only
+    once an export has failed, so a file that exports is read once."""
     try:
-        refused = _native.read_groups_raw(path, recover)["refused"]
+        refused = _native.read_groups_raw(path, recover, encoding=encoding)["refused"]
     except Exception:
         return None
-    return next(iter(refused.items()), None)
+    order = refused if groups is None else [g for g in groups if g in refused]
+    return next(((g, refused[g]) for g in order), None)
 
 
 def _global_parent() -> _Parser:
@@ -1577,6 +1686,7 @@ def _build_parser() -> argparse.ArgumentParser:
     # surface on both, or the cross-surface output gate diverges.
     prd.add_argument("--recover-duplicate-headings", action="store_true")
     prd.add_argument("--truncate-excess-fields", action="store_true")
+    prd.add_argument("--encoding", metavar="NAME")
     prd.conflicts = (("json", "csv"),)
 
     pf = sub.add_parser("fix", add_help=False, parents=[gp, dp])
@@ -1600,12 +1710,16 @@ def _build_parser() -> argparse.ArgumentParser:
         default="values",
         metavar="SIDE",
     )
+    pf.add_argument("--only", action=_List, items=_FIXABLE_RULES, metavar="RULES")
+    pf.add_argument("--exclude", action=_List, items=_FIXABLE_RULES, metavar="RULES")
     pf.conflicts = (("in_place", "fix_out"),)
 
     pdf = sub.add_parser("diff", add_help=False, parents=[gp, dp])
     pdf.add_argument("file")
     pdf.add_argument("other")
     pdf.add_argument("--json", action="store_true")
+    # Rows listed per group in `--json`; the counts still cover them all.
+    pdf.add_argument("--max-rows-per-group", action=_Int, held=_USIZE, metavar="N")
 
     pm = sub.add_parser("merge", add_help=False, parents=[gp, dp])
     pm.add_argument("files", nargs="+")
@@ -1701,6 +1815,8 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     # The binary's flag, by the name `lat read` gives it.
     pe.add_argument("--recover-duplicate-headings", action="store_true")
+    pe.add_argument("--groups", action=_List, metavar="CODES")
+    pe.add_argument("--encoding", metavar="NAME")
 
     return p
 
@@ -1725,7 +1841,7 @@ def _arg_json(a: argparse.Action) -> dict:
         "name": name,
         "takes_value": bool(takes_value),
         "required": bool(a.required),
-        "values": sorted(a.choices) if a.choices else [],
+        "values": sorted(a.choices or getattr(a, "items", None) or []),
     }
 
 

@@ -526,12 +526,16 @@ _VALUE_NAMES = {
     "--dict-rows": "MODE",
     "--dict-version": "V",
     "--encoding": "NAME",
+    "--exclude": "RULES",
     "--fix-out": "PATH",
+    "--groups": "CODES",
     "--index": "PATH",
     "--json-out": "PATH",
     "--level": "LEVEL",
     "--log-n": "N",
     "--max-findings-per-rule": "N",
+    "--max-rows-per-group": "N",
+    "--only": "RULES",
     "--on-code-case": "MODE",
     "--on-date-mismatch": "SIDE",
     "--on-missing-tran": "MODE",
@@ -603,10 +607,16 @@ def test_a_mode_flag_given_no_value_lists_its_modes_and_an_edition_does_not(
 # read as the flag being absent. The text is the Rust binary's, pinned in its
 # own `cli_verbs.rs` and in the Node suite too.
 
+#: The rule labels `fix --only` / `--exclude` take, in the order the binary lists
+#: them (#1310).
+_FIXABLE = "1, 2a, 4, 5, 6, 7, 8, 10a, 11a, 11b, 16"
+
 #: Every flag with a closed set, and the set in the order the binary lists it.
 _CLOSED_SETS = [
+    ("fix", "--exclude", _FIXABLE),
     ("fix", "--on-code-case", "keep, standard"),
     ("fix", "--on-date-mismatch", "values, unit"),
+    ("fix", "--only", _FIXABLE),
     ("merge", "--dict-rows", "keep, prune"),
     ("merge", "--on-code-case", "keep, standard"),
     ("merge", "--on-missing-tran", "reconcile, error"),
@@ -678,7 +688,15 @@ def test_a_near_miss_gets_the_binarys_tip(
     )
 
 
-_INTEGER_FLAGS = {"--level", "--log-n", "--max-findings-per-rule"}
+_INTEGER_FLAGS = {
+    "--level",
+    "--log-n",
+    "--max-findings-per-rule",
+    "--max-rows-per-group",
+}
+#: The flags whose value is a comma-separated list: an empty one is an empty
+#: item, refused as a value not supplied (#1310).
+_LIST_FLAGS = {"--exclude", "--groups", "--only"}
 
 
 @pytest.mark.parametrize(("verb", "flag"), _value_flags())
@@ -698,7 +716,7 @@ def test_an_empty_value_is_refused_where_the_binary_refuses_it(
             f"invalid value '' for '{flag} <{name}>': "
             "cannot parse integer from empty string"
         )
-    elif name == "PATH" or listed:
+    elif name == "PATH" or listed or flag in _LIST_FLAGS:
         first = f"a value is required for '{flag} <{name}>' but none was supplied"
     else:
         assert "a value is required for '--" not in err
@@ -873,7 +891,12 @@ def _every_flag() -> list[tuple[str, str, list[str]]]:
     return out
 
 
-_WHOLE_NUMBERS = {"--level", "--log-n", "--max-findings-per-rule"}
+_WHOLE_NUMBERS = {
+    "--level",
+    "--log-n",
+    "--max-findings-per-rule",
+    "--max-rows-per-group",
+}
 
 
 def test_every_verb_has_its_usage_operands_pinned() -> None:
@@ -1177,3 +1200,180 @@ def test_a_refusal_under_the_recovery_flag_does_not_offer_that_flag(
     _, _, err = _run(capsys, "read", str(f), "LOCA")
     assert "repeats the heading 'LOCA_ID' " in err
     assert f"and {flag} reads the group" in err
+
+
+# --- the flags #1310 added --------------------------------------------------
+# The binary's tests (`cli_verbs.rs`) pin the same outcomes, and the content gate
+# holds the three launchers' words equal.
+
+_INPUTS = (
+    Path(__file__).resolve().parents[3]
+    / "rust-packages"
+    / "laterite-ags4-xcheck"
+    / "cases"
+    / "inputs"
+)
+_CP1252 = _INPUTS / "cp1252_cell.ags"
+
+
+def test_read_encoding_reads_a_file_the_default_refuses(capsys: Any) -> None:
+    code, out, err = _run(capsys, "read", str(_CP1252), "PROJ", "--csv")
+    assert (code, out) == (6, "")
+    assert err == "error: schema error: input is not valid UTF-8\n"
+    code, out, err = _run(
+        capsys, "read", str(_CP1252), "PROJ", "--csv", "--encoding", "cp1252"
+    )
+    assert (code, err) == (0, "")
+    assert out == "PROJ_ID,PROJ_NAME\nP1,Café at 5°\n"
+
+
+def test_excel_groups_writes_only_the_named_groups_in_their_order(
+    capsys: Any, tmp_path: Any
+) -> None:
+    xlsx, back = tmp_path / "out.xlsx", tmp_path / "back.ags"
+    src = _INPUTS / "diff_base.ags"
+    code, _, err = _run(
+        capsys, "excel", str(src), str(xlsx), "--groups", "LOCA,NOPE,PROJ"
+    )
+    assert code == 0, err
+    assert err.endswith(
+        "(2 sheet(s), 3 row(s))\n  warning: skip NOPE: not in parsed AGS4 input\n"
+    )
+    assert _run(capsys, "excel", str(xlsx), str(back))[0] == 0
+    body = back.read_text()
+    assert body.index('"LOCA"') < body.index('"PROJ"')
+
+
+def test_excel_groups_refuses_only_a_named_group_that_repeats_a_heading(
+    capsys: Any, tmp_path: Any
+) -> None:
+    f = tmp_path / "twice.ags"
+    shutil.copyfile(_INPUTS / "repeated_heading.ags", f)
+    xlsx = tmp_path / "out.xlsx"
+    assert _run(capsys, "excel", str(f), str(xlsx), "--groups", "PROJ,SAMP")[0] == 0
+    code, _, err = _run(capsys, "excel", str(f), str(xlsx), "--groups", "SAMP,LOCA")
+    assert code == 6
+    assert err.startswith("error: group 'LOCA' repeats the heading 'LOCA_ID'")
+
+
+def test_excel_encoding_decodes_the_source_before_export(
+    capsys: Any, tmp_path: Any
+) -> None:
+    xlsx, back = tmp_path / "out.xlsx", tmp_path / "back.ags"
+    assert _run(capsys, "excel", str(_CP1252), str(xlsx))[0] == 6
+    code, _, err = _run(
+        capsys, "excel", str(_CP1252), str(xlsx), "--encoding", "cp1252"
+    )
+    assert code == 0, err
+    assert _run(capsys, "excel", str(xlsx), str(back))[0] == 0
+    body = back.read_text(encoding="utf-8")
+    assert "Café at 5°" in body
+    assert "½ m below" in body
+
+
+@pytest.mark.parametrize(("flag", "value"), [("--groups", "LOCA"), ("--encoding", "x")])
+def test_excel_refuses_the_export_flags_on_an_import(
+    capsys: Any, tmp_path: Any, flag: str, value: str
+) -> None:
+    code, out, err = _run(
+        capsys, "excel", str(_CLEAN), str(tmp_path / "never.ags"), flag, value
+    )
+    assert (code, out) == (5, "")
+    if flag == "--encoding":
+        # An unknown label is refused first, as on every verb.
+        assert err.startswith('error: --encoding "x" not recognised')
+        return
+    assert err == (
+        f"error: {flag} applies only to an export (→ .xlsx), and this is an "
+        "import (→ .ags)\n"
+    )
+    code, _, err = _run(
+        capsys,
+        "excel",
+        str(_CLEAN),
+        str(tmp_path / "never.ags"),
+        "--encoding",
+        "cp1252",
+    )
+    assert code == 5
+    assert err.startswith("error: --encoding applies only to an export")
+    assert not (tmp_path / "never.ags").exists()
+
+
+_RULE8 = _FIX / "rule8_dp_wrong_precision.ags"
+
+
+@pytest.mark.parametrize(
+    ("selection", "applied"),
+    [
+        ([], 1),
+        (["--only", "8"], 1),
+        (["--only", "4,16"], 0),
+        (["--exclude", "8"], 0),
+        (["--exclude", "4"], 1),
+    ],
+)
+def test_fix_only_and_exclude_choose_the_rules_fixed(
+    capsys: Any, tmp_path: Any, selection: list[str], applied: int
+) -> None:
+    out_path = tmp_path / "out.ags"
+    code, out, _ = _run(
+        capsys, "fix", str(_RULE8), "--fix-out", str(out_path), "--json", *selection
+    )
+    assert code == 1
+    assert len(json.loads(out)["applied"]) == applied
+
+
+def test_fix_refuses_a_repair_its_selection_leaves_out(
+    capsys: Any, tmp_path: Any
+) -> None:
+    src = tmp_path / "dirty.ags"
+    shutil.copyfile(_RULE8, src)
+    code, out, err = _run(
+        capsys, "fix", str(src), "--only", "8", "--on-code-case", "standard"
+    )
+    assert (code, out) == (5, "")
+    assert err == (
+        "error: --recode / --on-code-case standard ask for an ABBR code rewrite, "
+        'which is a rule "16" repair, but --only / --exclude leave rule "16" out\n'
+    )
+    args = ["fix", str(src), "--exclude", "8", "--on-date-mismatch", "unit"]
+    code, out, err = _run(capsys, *args, "--risky")
+    assert (code, out) == (5, "")
+    assert err == (
+        'error: --on-date-mismatch unit is a rule "8" repair, but --only / '
+        '--exclude leave rule "8" out\n'
+    )
+    # Without --risky the engine's refusal comes first, as on the binary.
+    code, _, err = _run(capsys, *args)
+    assert code == 5
+    assert "ask for the risky fixes as well" in err
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["dirty.ags"]
+
+
+def test_fix_only_names_the_item_outside_the_set(capsys: Any) -> None:
+    code, _, err = _run(capsys, "fix", str(_CLEAN), "--only", "8,9")
+    assert code == 5
+    assert err == (
+        f"error: invalid value '9' for '--only <RULES>'\n"
+        f"  [possible values: {_FIXABLE}]{_TIP}"
+    )
+
+
+def test_diff_max_rows_per_group_caps_the_rows_listed_not_the_counts(
+    capsys: Any,
+) -> None:
+    a, b = _INPUTS / "diff_base.ags", _INPUTS / "diff_rev_facts.ags"
+
+    def loca(*extra: str) -> dict:
+        code, out, err = _run(capsys, "diff", str(a), str(b), "--json", *extra)
+        assert code == 0, err
+        return next(g for g in json.loads(out)["groups"] if g["code"] == "LOCA")
+
+    whole = loca()
+    assert len(whole["rows"]) == 3
+    for cap, listed in (("1", 1), ("0", 0)):
+        capped = loca("--max-rows-per-group", cap)
+        assert len(capped["rows"]) == listed
+        for count in ("added", "removed", "changed"):
+            assert capped[count] == whole[count]

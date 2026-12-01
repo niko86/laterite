@@ -19,6 +19,29 @@ pub fn resolve_encoding(label: &str) -> Option<&'static encoding_rs::Encoding> {
     laterite_ags4_parse::resolve_encoding(Some(label))
 }
 
+/// An `--encoding` given to a verb that takes no other dictionary flag (`read`,
+/// `excel`): the encoding, `None` when the flag is absent, or exit 5 in the
+/// words `apply_dict_args` refuses an unknown label with.
+pub fn encoding_flag(label: Option<&str>) -> Option<&'static encoding_rs::Encoding> {
+    let label = label?;
+    if let Some(enc) = resolve_encoding(label) {
+        return Some(enc);
+    }
+    let e = laterite_ags4_hostopts::unknown_encoding("--encoding", label);
+    eprintln!("error: {e}");
+    exit(e.code);
+}
+
+/// The source bytes as UTF-8, decoded from `enc` when `--encoding` named one.
+/// The read codec takes UTF-8, so a verb that reads through it decodes first,
+/// as the library's `Read::encoding` does; left alone without the flag.
+pub fn decoded(raw: Vec<u8>, enc: Option<&'static encoding_rs::Encoding>) -> Vec<u8> {
+    match enc {
+        None => raw,
+        Some(enc) => enc.decode(&raw).0.into_owned().into_bytes(),
+    }
+}
+
 /// Fold the shared `--dict-version` / `--dict` / `--encoding` flags onto a base
 /// `CheckOptions`, exiting 5 with the pre-rework message on a bad value.
 pub fn apply_dict_args(mut opts: CheckOptions, d: &DictArgs) -> CheckOptions {

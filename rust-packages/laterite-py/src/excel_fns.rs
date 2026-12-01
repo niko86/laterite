@@ -66,17 +66,22 @@ fn excel_to_ags4<'py>(
 /// `ags4_to_excel` — the same FS-free core the wasm/browser surface uses. Returns
 /// `(xlsx_bytes, stats)` so a caller who wants the workbook without a temp file
 /// (e.g. streaming it to an upload) gets both.
+///
+/// `encoding` decodes `data` from that label first, as `lat excel --encoding`
+/// does on the binary; the converter takes UTF-8.
 #[pyfunction]
-#[pyo3(signature = (data, ordered_keys=None, recover_duplicate_headings=false, truncate_excess_fields=false))]
+#[pyo3(signature = (data, ordered_keys=None, recover_duplicate_headings=false, truncate_excess_fields=false, encoding=None))]
 fn ags4_bytes_to_xlsx<'py>(
     py: Python<'py>,
     data: &[u8],
     ordered_keys: Option<Vec<String>>,
     recover_duplicate_headings: bool,
     truncate_excess_fields: bool,
+    encoding: Option<&str>,
 ) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyDict>)> {
+    let data = crate::decoded(data.to_vec(), encoding)?;
     let (xlsx, stats) = laterite_ags4_excel::ags4_bytes_to_xlsx_with(
-        data,
+        &data,
         ordered_keys,
         read_opts(recover_duplicate_headings, truncate_excess_fields),
     )

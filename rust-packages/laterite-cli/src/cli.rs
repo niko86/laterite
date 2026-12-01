@@ -22,6 +22,7 @@ use clap::builder::TypedValueParser; // for `.map()` on PossibleValuesParser
 use clap::{ArgGroup, Args, Parser, Subcommand};
 use laterite_ags4_merge::{CodeCaseMode, DictRows, MissingTranMode, RowOrder, TypeClashMode};
 use laterite_ags4_validator::DateMismatchMode;
+use laterite_ags4_validator::fixes::FIXABLE_RULE_LABELS;
 
 /// The known subcommand names — the `main` default-subcommand pre-scan uses this
 /// to decide whether a bare `lat <file>` should have `validate` spliced in.
@@ -216,6 +217,23 @@ pub struct ExcelArgs {
     /// data, it does not repair the file. To repair it, use `lat fix --risky`.
     #[arg(long)]
     pub recover_duplicate_headings: bool,
+    /// (export only) write only these groups, one worksheet each, in this
+    /// order: a comma-separated list of group codes, e.g. `LOCA,SAMP`. A group
+    /// the file does not have is skipped with a warning.
+    // One flag holding a list, not a flag given once per group: every `lat`
+    // flag is single-use, on all three launchers (#1296).
+    #[arg(
+        long,
+        value_name = "CODES",
+        value_delimiter = ',',
+        action = clap::ArgAction::Set,
+        value_parser = clap::builder::NonEmptyStringValueParser::new(),
+    )]
+    pub groups: Option<Vec<String>>,
+    /// (export only) source file encoding (default utf-8): utf-8 | cp1252 |
+    /// latin1 | iso-8859-1 | iso-8859-15.
+    #[arg(long, value_name = "NAME")]
+    pub encoding: Option<String>,
 }
 
 /// Dictionary + encoding flags shared by every file-consuming verb.
@@ -318,6 +336,10 @@ pub struct ReadArgs {
     /// file, and the result must not be certified.
     #[arg(long)]
     pub truncate_excess_fields: bool,
+    /// Source file encoding (default utf-8): utf-8 | cp1252 | latin1 |
+    /// iso-8859-1 | iso-8859-15.
+    #[arg(long, value_name = "NAME")]
+    pub encoding: Option<String>,
 }
 
 #[derive(Args)]
@@ -390,6 +412,28 @@ pub struct FixArgs {
             .map(|s| s.parse::<DateMismatchMode>().expect("clap restricted the value")),
     )]
     pub on_date_mismatch: DateMismatchMode,
+    /// Apply only the fixes for these rules: a comma-separated list of rule
+    /// labels, e.g. `8,4`. `--risky` still decides whether a risky fix among
+    /// them is applied. The labels are the fixable rules `lat rules` marks,
+    /// projected from the engine's own list.
+    #[arg(
+        long,
+        value_name = "RULES",
+        value_delimiter = ',',
+        action = clap::ArgAction::Set,
+        value_parser = clap::builder::PossibleValuesParser::new(FIXABLE_RULE_LABELS),
+    )]
+    pub only: Option<Vec<String>>,
+    /// Apply every fix but those for these rules: a comma-separated list of
+    /// rule labels, as for --only.
+    #[arg(
+        long,
+        value_name = "RULES",
+        value_delimiter = ',',
+        action = clap::ArgAction::Set,
+        value_parser = clap::builder::PossibleValuesParser::new(FIXABLE_RULE_LABELS),
+    )]
+    pub exclude: Option<Vec<String>>,
 }
 
 #[derive(Args)]
@@ -403,6 +447,12 @@ pub struct DiffArgs {
     /// Machine-readable delta (JSON).
     #[arg(long)]
     pub json: bool,
+    /// List at most N changed, added or removed rows per group in --json; the
+    /// counts still cover every row. 0 lists none.
+    // `allow_negative_numbers` for the reason `--log-n` has it: so a `-1`
+    // after a space is refused as this flag's value, not as an unknown flag.
+    #[arg(long, value_name = "N", allow_negative_numbers = true)]
+    pub max_rows_per_group: Option<usize>,
 }
 
 #[derive(Args)]

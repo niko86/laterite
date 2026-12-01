@@ -8,6 +8,7 @@ use laterite_ags4_core::ags4_codec::ReadOptions;
 use laterite_ags4_core::error::CliError;
 
 use crate::cli::ExcelArgs;
+use crate::commands::common::{decoded, encoding_flag};
 
 /// `Some(true)` = export (AGS4 → Excel), `Some(false)` = import, `None` =
 /// ambiguous. Explicit `--export` / `--import` win; otherwise the output
@@ -33,6 +34,9 @@ fn direction(args: &ExcelArgs) -> Option<bool> {
 }
 
 pub fn run(args: &ExcelArgs) -> ! {
+    // Before anything is opened, as the verbs that take the dictionary flags
+    // refuse an unknown label.
+    let encoding = encoding_flag(args.encoding.as_deref());
     // The converter reports a file it cannot open as a schema error (exit 6);
     // a missing file is exit 3 on every verb, so pre-check as `read` does.
     if !args.input.exists() {
@@ -46,14 +50,48 @@ pub fn run(args: &ExcelArgs) -> ! {
         );
         exit(5);
     };
+    // A workbook has no encoding and is imported whole, so on an import these
+    // two would be dropped without a word.
+    if !export {
+        for (flag, given) in [
+            ("--groups", args.groups.is_some()),
+            ("--encoding", args.encoding.is_some()),
+        ] {
+            if given {
+                eprintln!("error: {}", export_only_refusal(flag));
+                exit(5);
+            }
+        }
+    }
 
     let result = if export {
-        laterite_ags4_excel::ags4_to_excel_with(
-            &args.input,
-            &args.output,
-            None,
-            ReadOptions::from_flags(args.recover_duplicate_headings, false),
-        )
+        let read_opts = ReadOptions::from_flags(args.recover_duplicate_headings, false);
+        match encoding {
+            None => laterite_ags4_excel::ags4_to_excel_with(
+                &args.input,
+                &args.output,
+                args.groups.clone(),
+                read_opts,
+            ),
+            // The converter takes UTF-8, so the bytes are decoded first; the
+            // words for a file that will not read or save are the converter's.
+            Some(enc) => std::fs::read(&args.input)
+                .map_err(|e| CliError::Schema(format!("read {}: {e}", args.input.display())))
+                .and_then(|raw| {
+                    laterite_ags4_excel::ags4_bytes_to_xlsx_with(
+                        &decoded(raw, Some(enc)),
+                        args.groups.clone(),
+                        read_opts,
+                    )
+                })
+                .and_then(|(xlsx, stats)| {
+                    std::fs::write(&args.output, xlsx)
+                        .map(|()| stats)
+                        .map_err(|e| {
+                            CliError::Schema(format!("save xlsx {}: {e}", args.output.display()))
+                        })
+                }),
+        }
     } else {
         laterite_ags4_excel::excel_to_ags4(&args.input, &args.output, !args.no_format_numeric)
     };
@@ -91,6 +129,13 @@ pub fn run(args: &ExcelArgs) -> ! {
             exit(e.exit_code());
         }
     }
+}
+
+/// Why an export-only flag is refused on an import. The wheel's and the Node
+/// launcher's `lat excel` print the same sentence, held equal by
+/// `tools/xcheck/check_cli_content.py`.
+fn export_only_refusal(flag: &str) -> String {
+    format!("{flag} applies only to an export (→ .xlsx), and this is an import (→ .ags)")
 }
 
 /// Why a file holding a group that repeats a heading is not exported. The
@@ -131,6 +176,8 @@ mod tests {
             import,
             no_format_numeric: false,
             recover_duplicate_headings: false,
+            groups: None,
+            encoding: None,
         }
     }
 

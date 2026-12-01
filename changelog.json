@@ -59,6 +59,18 @@
       },
       {
         "text": "**Python and Node reach what their native layer already had** (#1309). `diff` takes a row cap, `max_rows_per_group=` in Python and `maxRowsPerGroup` in Node, as the Rust crate and the browser do: each group reports at most that many row changes, and its counts stay the true totals. `merge` takes `mode=` (Node `mode`), the write mode `build_ags4` takes, defaulting to `\"report\"`, so a merge still writes every value as its input had it unless you ask for `\"autofix\"` or `\"strict\"`. `MergeConflictError` now carries `kind`, which names the refusal: `\"type_conflict\"`, `\"unit_conflict\"`, `\"missing_tran\"`, `\"key_collision\"` or `\"emit_error\"`. It is still the one class with exit code `6`, so code that catches it is unchanged. Both surfaces gain `editions()`, the bundled dictionary editions. Python gains `Ags4File.sql_types(code)`, the SQL type each heading's column has, the counterpart of Node's `sqlTypes`; a `DT` column with a time-of-day UNIT is `TIME`, as its table column is. Node gains `dictFor` and `fixableRules()`, as Python's `dict_for` and `fixable_rules`."
+      },
+      {
+        "text": "**`lat read --encoding` and `lat excel --encoding` read a file that is not UTF-8.** `lat read legacy.ags --encoding cp1252` and `lat excel legacy.ags out.xlsx --encoding cp1252` decode the file as the other verbs already did, where both used to refuse it as not valid UTF-8. The labels are the ones `--encoding` takes everywhere else, and an unknown one is refused (exit 5) in the same words. On all three launchers (#1310)."
+      },
+      {
+        "text": "**`lat excel --groups` exports only the groups you name.** `--groups LOCA,SAMP` writes those groups, one sheet each, in that order, as `to_excel(groups=...)` does in the libraries. A group the file lacks is skipped with a warning, and a group that repeats a heading is refused only when you name it. `--groups` and `--encoding` are refused (exit 5) on an import, where they would have no effect (#1310)."
+      },
+      {
+        "text": "**`lat fix --only` and `--exclude` choose which rules are fixed.** Each takes a comma-separated list of the rule labels `lat rules` marks fixable, as the libraries' `only` / `exclude` do: `lat fix delivery.ags --only 8`. A label that is not a fixable rule is refused (exit 5) with the list of labels, and so are `--recode`, `--on-code-case standard` and `--on-date-mismatch unit` when the selection leaves out the rule they repair (#1310)."
+      },
+      {
+        "text": "**`lat diff --max-rows-per-group N` caps the rows `--json` lists for each group.** The counts still cover every row. It is the cap the libraries take as `max_rows_per_group` / `maxRowsPerGroup` (#1310)."
       }
     ],
     "changed": [

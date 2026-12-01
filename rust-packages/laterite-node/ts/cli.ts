@@ -111,8 +111,26 @@ function flagValueSets(): Record<string, readonly string[]> {
     "row-order": rowOrderModes(),
     "on-code-case": codeCaseModes(),
     "on-date-mismatch": dateMismatchModes(),
+    only: fixableRules(),
+    exclude: fixableRules(),
   };
 }
+
+/** The rule labels `fix --only` / `--exclude` take: the catalogue's fixable
+ *  rules, which the engine gates against its own `FIXABLE_RULE_LABELS`, in its
+ *  order. */
+function fixableRules(): string[] {
+  const { rules } = JSON.parse(rulesMetaJson()) as {
+    rules: Array<{ rule: string; fixable?: boolean }>;
+  };
+  return rules.filter((r) => r.fixable).map((r) => r.rule);
+}
+
+/** The flags whose value is a comma-separated list, each item read and refused
+ *  on its own, as clap reads a delimited value. One flag holding a list rather
+ *  than a flag given once per item, because every `lat` flag is single-use
+ *  (#1296). */
+const LIST_FLAGS = new Set(["exclude", "groups", "only"]);
 
 /** Accepted on every verb (a boolean). Mirrors clap's one remaining global arg —
  *  `--json`/`--ndjson` moved onto the report-producing verbs in laterite-dev#545, so a verb that
@@ -167,10 +185,11 @@ const SPECS: Record<string, Spec> = {
       "csv",
       "json",
       "out",
+      "encoding",
       "recover-duplicate-headings",
       "truncate-excess-fields",
     ],
-    valued: ["out"],
+    valued: ["encoding", "out"],
     positionals: ["<file>", "<group>"],
     conflicts: [["json", "csv"]],
     operands: ["<FILE>", "[GROUP]"],
@@ -179,11 +198,13 @@ const SPECS: Record<string, Spec> = {
     run: (p, json) => runFix(p, json),
     flags: [
       ...DICT_FLAGS,
+      "exclude",
       "fix-out",
       "in-place",
       "json",
       "on-code-case",
       "on-date-mismatch",
+      "only",
       "recode",
       "risky",
     ],
@@ -191,9 +212,11 @@ const SPECS: Record<string, Spec> = {
       "dict",
       "dict-version",
       "encoding",
+      "exclude",
       "fix-out",
       "on-code-case",
       "on-date-mismatch",
+      "only",
       "recode",
     ],
     positionals: ["<file>"],
@@ -201,8 +224,8 @@ const SPECS: Record<string, Spec> = {
   },
   diff: {
     run: (p, json) => runDiff(p, json),
-    flags: [...DICT_FLAGS, "json"],
-    valued: ["dict", "dict-version", "encoding"],
+    flags: [...DICT_FLAGS, "json", "max-rows-per-group"],
+    valued: ["dict", "dict-version", "encoding", "max-rows-per-group"],
     positionals: ["<file>", "<other>"],
   },
   merge: {
@@ -284,11 +307,14 @@ const SPECS: Record<string, Spec> = {
   excel: {
     run: (p) => runExcel(p),
     flags: [
+      "encoding",
       "export",
+      "groups",
       "import",
       "no-format-numeric",
       "recover-duplicate-headings",
     ],
+    valued: ["encoding", "groups"],
     positionals: ["<input>", "<output>"],
     conflicts: [["export", "import"]],
   },
@@ -303,11 +329,15 @@ const VALUE_NAMES: Record<string, string> = {
   "dict-rows": "MODE",
   "dict-version": "V",
   encoding: "NAME",
+  exclude: "RULES",
   "fix-out": "PATH",
+  groups: "CODES",
   index: "PATH",
   "json-out": "PATH",
   "log-n": "N",
   "max-findings-per-rule": "N",
+  "max-rows-per-group": "N",
+  only: "RULES",
   "on-code-case": "MODE",
   "on-date-mismatch": "SIDE",
   "on-missing-tran": "MODE",
@@ -659,6 +689,25 @@ function rejectRefusedValues(p: Parsed): void {
     if (typeof v !== "string") continue;
     const set = sets[name];
     const possible = set ? `\n  [possible values: ${set.join(", ")}]` : "";
+    if (LIST_FLAGS.has(name)) {
+      // Each item in the order written, the first bad one refused.
+      for (const item of v.split(",")) {
+        if (item === "")
+          usageError(
+            `a value is required for '${shown(name)}' but none was supplied${possible}`,
+          );
+        if (set && !set.includes(item)) {
+          const near = similar(item, set);
+          const tip = near
+            ? `\n\n  tip: a similar value exists: '${near}'`
+            : "";
+          usageError(
+            `invalid value '${item}' for '${shown(name)}'${possible}${tip}`,
+          );
+        }
+      }
+      continue;
+    }
     if (v === "" && (set || VALUE_NAMES[name] === "PATH")) {
       usageError(
         `a value is required for '${shown(name)}' but none was supplied${possible}`,
@@ -696,6 +745,10 @@ function rejectRefusedValues(p: Parsed): void {
 const note = (msg: string): void => void process.stderr.write(`${msg}\n`);
 const str = (v: string | boolean | undefined): string | undefined =>
   typeof v === "string" ? v : undefined;
+/** A list flag's items. `rejectRefusedValues` has already refused an empty or
+ *  unknown one. */
+const list = (p: Parsed, name: string): string[] | undefined =>
+  str(p.flags[name])?.split(",");
 
 /** The edition pin as the LIBRARY spells it: an edition, or `undefined` for none.
  *
@@ -760,10 +813,6 @@ function runRead(p: Parsed, json: boolean): number {
   const file = p.positionals[0];
   if (!file) fail("read needs a file", 5);
   if (!existsSync(file)) fail(`${file}: not found`, 3);
-  // `read` does not declare `encoding` in SPECS (readGroupsRaw takes none on any
-  // surface, and clap rejects the flag on the native `read` for the same reason), so
-  // `rejectUnknownFlags` now refuses it before we ever get here. It used to be
-  // silently swallowed, leaving the user believing their file was read as cp1252.
   let raw: {
     order: string[];
     groups: Record<string, { headings: string[]; rows: string[][] }>;
@@ -775,6 +824,7 @@ function runRead(p: Parsed, json: boolean): number {
         file,
         Boolean(p.flags["recover-duplicate-headings"]),
         Boolean(p.flags["truncate-excess-fields"]),
+        str(p.flags["encoding"]),
       ),
     ) as typeof raw;
   } catch (e) {
@@ -1094,6 +1144,31 @@ function runFix(p: Parsed, json: boolean): number {
   );
   const recode = readRecode(p);
   const dateSide = mode<string>(p, "on-date-mismatch", "values");
+  const only = list(p, "only");
+  const exclude = list(p, "exclude");
+  // A rule left out by `--only` / `--exclude`.
+  const leavesOut = (rule: string): boolean =>
+    (only !== undefined && !only.includes(rule)) ||
+    (exclude ?? []).includes(rule);
+  // Usage errors, before the file is read, in the order the binary refuses
+  // them: each asks for a repair the run itself rules out. The refusal of
+  // `--on-date-mismatch unit` without `--risky` is the engine's and comes
+  // between the two, so the second waits for `--risky`.
+  if (
+    (Object.keys(recode ?? {}).length > 0 || onCodeCase === "standard") &&
+    leavesOut("16")
+  )
+    fail(
+      "--recode / --on-code-case standard ask for an ABBR code rewrite, " +
+        'which is a rule "16" repair, but --only / --exclude leave rule "16" out',
+      5,
+    );
+  if (dateSide === "unit" && p.flags["risky"] && leavesOut("8"))
+    fail(
+      '--on-date-mismatch unit is a rule "8" repair, but --only / --exclude ' +
+        'leave rule "8" out',
+      5,
+    );
   // Native `fixFile` directly (not the library `fix()`), as the uvx launcher reaches
   // `_native.fix_file(dict_path=…)` past its library `fix()`. That was once the only
   // way to the `--dict` overlay (laterite-dev#568); `FixOptions` carries it since #1306.
@@ -1104,8 +1179,8 @@ function runFix(p: Parsed, json: boolean): number {
     str(p.flags["dict-version"]),
     str(p.flags["encoding"]),
     !!p.flags["risky"],
-    undefined,
-    undefined,
+    only,
+    exclude,
     str(p.flags["dict"]),
     undefined,
     !!p.flags["dict-replace"],
@@ -1168,6 +1243,9 @@ function runFix(p: Parsed, json: boolean): number {
 function runDiff(p: Parsed, json: boolean): number {
   const [a, b] = p.positionals;
   if (!a || !b) fail("diff needs two files", 5);
+  // Settled before a file is looked at: the binary's argument parser refuses
+  // a bad value before it opens anything.
+  const maxRowsPerGroup = intFlag(p, "max-rows-per-group", USIZE);
   for (const f of [a, b]) if (!existsSync(f)) fail(`${f}: not found`, 3);
   let delta;
   try {
@@ -1176,6 +1254,7 @@ function runDiff(p: Parsed, json: boolean): number {
       encoding: str(p.flags["encoding"]),
       dictionary: str(p.flags["dict"]),
       dictReplace: !!p.flags["dict-replace"],
+      maxRowsPerGroup,
     });
   } catch (e) {
     fail((e as Error).message, exitCodeFor(e));
@@ -1471,12 +1550,20 @@ function runTransport(verb: string, p: Parsed): number {
 function firstRepeatedHeading(
   file: string,
   recover: boolean,
+  groups: string[] | undefined,
+  encoding: string | undefined,
 ): [string, string] | undefined {
   try {
-    const raw = JSON.parse(readGroupsRaw(file, recover)) as {
+    const raw = JSON.parse(
+      readGroupsRaw(file, recover, undefined, encoding),
+    ) as {
       refused: Record<string, string>;
     };
-    return Object.entries(raw.refused)[0];
+    // Under `--groups`, the first of those in their order: the converter
+    // refuses only a group it was asked for.
+    const order = groups ?? Object.keys(raw.refused);
+    const code = order.find((g) => raw.refused[g] !== undefined);
+    return code === undefined ? undefined : [code, raw.refused[code] ?? ""];
   } catch {
     return undefined;
   }
@@ -1497,12 +1584,29 @@ function runExcel(p: Parsed): number {
       5,
     );
   const recover = Boolean(p.flags["recover-duplicate-headings"]);
+  const groups = list(p, "groups");
+  const encoding = str(p.flags["encoding"]);
+  // A workbook has no encoding and is imported whole, so on an import these
+  // two would be dropped without a word. The binary's sentence.
+  if (!exp)
+    for (const flag of ["groups", "encoding"])
+      if (p.flags[flag] !== undefined)
+        fail(
+          `--${flag} applies only to an export (→ .xlsx), and this is an import (→ .ags)`,
+          5,
+        );
   let done: { sheetsWritten: number; rowsWritten: number; warnings: string[] };
   try {
-    if (exp && recover) {
-      // The library's `toExcel` has no recovery option; the engine's bytes
-      // door does, and is what the binary's flag reaches.
-      const book = ags4BytesToXlsx(readFileSync(input), undefined, true);
+    if (exp && (recover || groups !== undefined || encoding !== undefined)) {
+      // The library's `toExcel` has no recovery or encoding option; the
+      // engine's bytes door has both, and is what the binary's flags reach.
+      const book = ags4BytesToXlsx(
+        readFileSync(input),
+        groups,
+        recover,
+        undefined,
+        encoding,
+      );
       writeFileSync(output, book.bytes);
       done = book;
     } else if (exp) done = toExcel(input, output);
@@ -1511,7 +1615,9 @@ function runExcel(p: Parsed): number {
         formatNumericColumns: !p.flags["no-format-numeric"],
       });
   } catch (e) {
-    const refused = exp ? firstRepeatedHeading(input, recover) : undefined;
+    const refused = exp
+      ? firstRepeatedHeading(input, recover, groups, encoding)
+      : undefined;
     if (refused !== undefined && recover)
       // The flag is in use and the name it gives the repeat is taken, so the
       // sentence below would offer what the caller already did.
