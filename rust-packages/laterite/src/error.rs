@@ -69,6 +69,29 @@ pub enum ErrorKind {
     /// code, and a caller routing on `kind_str()` should be able to tell which
     /// of merge's three refusals it hit — they need three different fixes.
     MissingTran,
+    /// The file declares an edition this build knows of and refuses: AGS3.
+    ///
+    /// Split from [`ErrorKind::BadDictionary`] because the two are different
+    /// mistakes with different exit codes on `lat`: asking for an edition that
+    /// does not exist is a bad argument, while a file declaring one this build
+    /// will not judge against an AGS4 dictionary is a file it cannot work with.
+    UnsupportedEdition,
+    /// A certificate named as the one for a file does not match it.
+    ///
+    /// Not raised by this crate today: its [`ags4::Validate::index`](crate::ags4::Validate::index)
+    /// and [`ags4::Read::index`](crate::ags4::Read::index) take a certificate as a hint,
+    /// as `lat validate --index` does, so a stale one runs the full check and
+    /// [`ags4::Report::revalidate_reason`](crate::ags4::Report::revalidate_reason)
+    /// says why. The kind exists so a caller routing on the shared `stale_cert`
+    /// token, which the Python and Node surfaces raise, has a variant to name.
+    StaleCertificate,
+    /// The on-disk `FILE/` check (Rule 20) was asked of bytes or text, where
+    /// there is no directory to look beside.
+    ///
+    /// Its own kind rather than [`ErrorKind::InvalidArgument`] so a service
+    /// validating uploads can tell "drop `check_files`" from any other bad
+    /// argument without reading the message.
+    WorldCheckRequiresSource,
 }
 
 impl ErrorKind {
@@ -89,23 +112,39 @@ impl ErrorKind {
             ErrorKind::TypeConflict => "type_conflict",
             ErrorKind::UnitConflict => "unit_conflict",
             ErrorKind::MissingTran => "missing_tran",
+            ErrorKind::UnsupportedEdition => "unsupported_edition",
+            ErrorKind::StaleCertificate => "stale_cert",
+            ErrorKind::WorldCheckRequiresSource => "world_check_requires_source",
             ErrorKind::Other => "error",
         }
     }
 
-    /// The process exit code `lat` uses for this kind, so a wrapper binary can
-    /// exit the same way without restating the mapping.
+    /// The process exit code `lat` exits with for the same failure, so a
+    /// wrapper binary can exit the same way without restating the mapping.
+    ///
+    /// 3 the file could not be read or found · 4 it is not AGS4 or declares an
+    /// edition this build refuses · 5 a bad dictionary or argument · 6 a merge
+    /// refusal, an emit failure, or anything else. The same numbers the Python
+    /// and Node surfaces give. 1 is never returned: on `lat` it means the file
+    /// was checked and has findings, which is a result, not an error.
     #[must_use]
     pub fn exit_code(self) -> i32 {
+        // Held to the binary by `laterite-cli/tests/cli_exit_codes.rs`, which
+        // causes each failure through this crate and through `lat` and compares
+        // the two. A new kind needs a row there as well as an arm here.
         match self {
-            ErrorKind::Io => 2,
-            ErrorKind::NotAgs4 | ErrorKind::BadDictionary | ErrorKind::InvalidArgument => 3,
-            ErrorKind::Emit => 4,
-            // 6, not 4: `lat merge` reports an unresolved schema conflict with
-            // its own code, and this domain is shared verbatim with the other
-            // surfaces — a wrapper routing on it must get the same number here.
-            ErrorKind::TypeConflict | ErrorKind::UnitConflict | ErrorKind::MissingTran => 6,
-            ErrorKind::Other => 1,
+            ErrorKind::Io => 3,
+            // A stale certificate takes 4 from the surfaces that raise it: `lat`
+            // never does (its `--index` is a hint), so it has no number to copy.
+            ErrorKind::NotAgs4 | ErrorKind::UnsupportedEdition | ErrorKind::StaleCertificate => 4,
+            ErrorKind::BadDictionary
+            | ErrorKind::InvalidArgument
+            | ErrorKind::WorldCheckRequiresSource => 5,
+            ErrorKind::Emit
+            | ErrorKind::TypeConflict
+            | ErrorKind::UnitConflict
+            | ErrorKind::MissingTran
+            | ErrorKind::Other => 6,
         }
     }
 }
@@ -174,7 +213,7 @@ impl Error {
         self.kind.as_str()
     }
 
-    /// The process exit code `lat` would use — shorthand for
+    /// The process exit code `lat` exits with for this failure — shorthand for
     /// `self.kind().exit_code()`.
     #[must_use]
     pub fn exit_code(&self) -> i32 {

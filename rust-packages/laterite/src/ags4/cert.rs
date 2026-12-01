@@ -40,7 +40,7 @@ use std::path::Path;
 use laterite_ags4_core::index::Sidecar;
 use laterite_ags4_validator::CheckOptions;
 
-use super::{Document, resolve_edition};
+use super::{Document, resolve_edition, validator_kind};
 use crate::{Error, ErrorKind};
 
 /// A pending [`Document::certify`]. Configure it, then choose an output.
@@ -96,9 +96,15 @@ impl Certify<'_> {
             // validation, so a file with errors has nothing to certify. Saying
             // that with `InvalidArgument` lets a caller branch on it without
             // reading the message.
+            //
+            // A file that cannot be validated at all is the validator's refusal,
+            // so it takes the validator's kind, as it does on every other door:
+            // folding it into `Other` gave an AGS3 file a different kind, and a
+            // different exit code, here than from `validate` or `lat certify`.
             let kind = match &e {
                 laterite_ags4_trust::MintError::NotCertifiable { .. } => ErrorKind::InvalidArgument,
-                _ => ErrorKind::Other,
+                laterite_ags4_trust::MintError::Validate(v) => validator_kind(v.kind()),
+                laterite_ags4_trust::MintError::NotIndexable(_) => ErrorKind::Other,
             };
             Error::with_source(kind, "cannot certify", e)
         })
@@ -111,8 +117,9 @@ impl Certify<'_> {
     ///
     /// # Errors
     /// [`ErrorKind::InvalidArgument`] if the file has error-severity findings and
-    /// so cannot be certified at all; [`ErrorKind::Other`] if validation or
-    /// indexing fails.
+    /// so cannot be certified at all; the kind [`Validate::run`](super::Validate::run)
+    /// gives for a file that cannot be validated, such as
+    /// [`ErrorKind::UnsupportedEdition`]; [`ErrorKind::Other`] if indexing fails.
     pub fn to_bytes(self) -> Result<Vec<u8>, Error> {
         self.mint()?
             .to_json()

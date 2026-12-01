@@ -2451,6 +2451,7 @@ dependencies = [
  "clap",
  "crossterm",
  "encoding_rs",
+ "laterite",
  "laterite-ags4-core",
  "laterite-ags4-diff",
  "laterite-ags4-excel",

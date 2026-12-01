@@ -252,7 +252,7 @@ fn a_missing_source_is_an_io_error() {
         .run()
         .unwrap_err();
     assert_eq!(err.kind_str(), "io");
-    assert_eq!(err.exit_code(), 2);
+    assert_eq!(err.exit_code(), 3);
 }
 
 #[test]
