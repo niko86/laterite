@@ -2679,3 +2679,182 @@ fn diff_max_rows_per_group_caps_the_rows_listed_not_the_counts() {
         "error: invalid value '-1' for '--max-rows-per-group <N>': invalid digit found in string\n"
     ));
 }
+
+// --- stdin (#1310) ------------------------------------------------------------
+
+/// `lat` with `bytes` piped to stdin, run in `dir`.
+fn lat_stdin(args: &[&str], bytes: &[u8], dir: &Path) -> Output {
+    use std::io::Write as _;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_lat"))
+        .args(args)
+        .current_dir(dir)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn lat");
+    // A refusal exits without reading, so a closed pipe is not a failure here.
+    let _ = child.stdin.take().unwrap().write_all(bytes);
+    child.wait_with_output().expect("wait for lat")
+}
+
+#[test]
+fn validate_reads_stdin_and_names_it() {
+    let bytes = std::fs::read(fixture("rule8_dp_wrong_precision.ags")).unwrap();
+    let dir = scratch();
+    // The same report as the file gives, under the stdin label.
+    let file = lat([
+        "validate",
+        fixture("rule8_dp_wrong_precision.ags").to_str().unwrap(),
+        "--json",
+    ]);
+    let o = lat_stdin(&["validate", "-", "--json"], &bytes, &dir);
+    assert_eq!(o.status.code(), Some(1), "stderr: {}", stderr(&o));
+    let (piped, named): (Value, Value) = (
+        serde_json::from_str(&stdout(&o)).unwrap(),
+        serde_json::from_str(&stdout(&file)).unwrap(),
+    );
+    assert_eq!(piped["file"], "<stdin>");
+    assert_eq!(piped["findings"], named["findings"]);
+    assert!(has_rule(&piped, "AGS Format Rule 8"));
+
+    // A bare `-` is the default verb's file, as a bare path is.
+    let o = lat_stdin(&["-", "--quiet"], &bytes, &dir);
+    assert_eq!(o.status.code(), Some(1), "stderr: {}", stderr(&o));
+    assert!(
+        stdout(&o).starts_with("<stdin>: 5 finding(s) — dictionary"),
+        "{}",
+        stdout(&o)
+    );
+}
+
+#[test]
+fn read_stdin_decodes_with_encoding_as_a_file() {
+    let bytes = std::fs::read(case_input("cp1252_cell.ags")).unwrap();
+    let dir = scratch();
+    let o = lat_stdin(&["read", "-", "PROJ", "--csv"], &bytes, &dir);
+    assert_eq!(o.status.code(), Some(6), "stderr: {}", stderr(&o));
+    let o = lat_stdin(
+        &["read", "-", "PROJ", "--csv", "--encoding", "cp1252"],
+        &bytes,
+        &dir,
+    );
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+    assert_eq!(stdout(&o), "PROJ_ID,PROJ_NAME\nP1,Café at 5°\n");
+    // A group stdin lacks is named against the stdin label.
+    let o = lat_stdin(&["read", "-", "NOPE", "--encoding", "cp1252"], &bytes, &dir);
+    assert_eq!(o.status.code(), Some(4), "stderr: {}", stderr(&o));
+    assert!(
+        stderr(&o).starts_with("error: group \"NOPE\" not found in <stdin> (present: "),
+        "{}",
+        stderr(&o)
+    );
+}
+
+#[test]
+fn fix_and_certify_read_stdin_into_the_named_destination() {
+    let dirty = std::fs::read(fixture("rule8_dp_wrong_precision.ags")).unwrap();
+    let clean = std::fs::read(fixture("clean_minimal.ags")).unwrap();
+    let dir = scratch();
+
+    let o = lat_stdin(
+        &["fix", "-", "--fix-out", "out.ags", "--json", "--quiet"],
+        &dirty,
+        &dir,
+    );
+    assert_eq!(o.status.code(), Some(1), "stderr: {}", stderr(&o));
+    let v: Value = serde_json::from_str(&stdout(&o)).unwrap();
+    assert_eq!(v["file"], "<stdin>");
+    assert_eq!(v["dest"], "out.ags");
+    let fixed = std::fs::read_to_string(dir.join("out.ags")).unwrap();
+    assert!(fixed.contains("\"10.50\""), "{fixed}");
+
+    let o = lat_stdin(
+        &["certify", "-", "--out", "c.ags.idx", "--quiet"],
+        &clean,
+        &dir,
+    );
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+    assert_eq!(stdout(&o), "certificate written to c.ags.idx\n");
+    // A certificate of the piped bytes vouches for the file they came from.
+    let o = lat([
+        "validate",
+        fixture("clean_minimal.ags").to_str().unwrap(),
+        "--index",
+        dir.join("c.ags.idx").to_str().unwrap(),
+        "--quiet",
+    ]);
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+    assert!(stderr(&o).contains("rule engine skipped"), "{}", stderr(&o));
+}
+
+#[test]
+fn stdin_refusals_name_what_stdin_lacks() {
+    let clean = std::fs::read(fixture("clean_minimal.ags")).unwrap();
+    let dir = scratch();
+    for (args, why) in [
+        (
+            &["validate", "-", "--check-files"][..],
+            "--check-files cannot be used with '-': Rule 20 looks for a FILE folder \
+             beside the file, and stdin has none",
+        ),
+        (
+            &["fix", "-"][..],
+            "fix needs --fix-out <PATH> to read '-': there is no file to write the \
+             repair beside",
+        ),
+        (
+            &["fix", "-", "--in-place"][..],
+            "--in-place cannot be used with '-': there is no file to overwrite; give \
+             --fix-out <PATH>",
+        ),
+        (
+            &["certify", "-"][..],
+            "certify needs --out <PATH> to read '-': there is no file to write the \
+             certificate beside",
+        ),
+    ] {
+        let o = lat_stdin(args, &clean, &dir);
+        assert_eq!(o.status.code(), Some(5), "{args:?}: {}", stderr(&o));
+        assert_eq!(stderr(&o), format!("error: {why}\n"), "{args:?}");
+        assert_eq!(stdout(&o), "", "{args:?}");
+    }
+    // Nothing was written beside or for stdin.
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+}
+
+#[test]
+fn verbs_that_do_not_read_stdin_refuse_dash() {
+    let clean = std::fs::read(fixture("clean_minimal.ags")).unwrap();
+    let dir = scratch();
+    std::fs::write(dir.join("a.ags"), &clean).unwrap();
+    let mut cases: Vec<(&str, Vec<&str>)> = vec![
+        ("diff", vec!["diff", "-", "a.ags"]),
+        ("diff", vec!["diff", "a.ags", "-"]),
+        ("merge", vec!["merge", "a.ags", "-", "--out", "m.ags"]),
+    ];
+    if cfg!(feature = "transport") {
+        for verb in ["pack", "unpack", "lock", "unlock"] {
+            cases.push((verb, vec![verb, "-", "out.bin"]));
+            cases.push((verb, vec![verb, "a.ags", "-"]));
+        }
+    }
+    if cfg!(feature = "excel") {
+        cases.push(("excel", vec!["excel", "-", "out.xlsx"]));
+        cases.push(("excel", vec!["excel", "a.ags", "-"]));
+    }
+    for (verb, args) in cases {
+        let o = lat_stdin(&args, &clean, &dir);
+        assert_eq!(o.status.code(), Some(5), "{args:?}: {}", stderr(&o));
+        assert_eq!(
+            stderr(&o),
+            format!(
+                "error: '-' reads stdin only on validate, read, fix and certify; \
+                 {verb} needs a file path\n"
+            ),
+            "{args:?}"
+        );
+    }
+    // Only the input the cases were given: nothing was written.
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+}

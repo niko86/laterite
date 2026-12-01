@@ -31,6 +31,7 @@ const SSOT = JSON.parse(
       editions: string[];
       fallback_edition: string;
       encodings: Record<string, string | null>;
+      stdin_verbs: string[];
     }
   >;
 };
@@ -182,5 +183,22 @@ describe("surface census: encodings", () => {
       .encodings;
     expect(mine["latin9"]).toBe("ISO-8859-15");
     expect(mine["latin-9"]).toBe("ISO-8859-15");
+  });
+});
+
+// The verbs that read `-` as stdin (#1310): the set this launcher refuses `-` by on
+// every other verb. A verb read here and refused on the binary would take a command
+// line the binary rejects.
+describe("surface census: stdin", () => {
+  it("reads stdin on exactly the authority's verbs", () => {
+    const recorded = SSOT.surfaces[SSOT.authority]?.stdin_verbs;
+    expect(recorded, "surface-census.json has no authority stdin row").toEqual([
+      "certify",
+      "fix",
+      "read",
+      "validate",
+    ]);
+    const mine = (census() as { stdin_verbs: string[] }).stdin_verbs;
+    expect([...mine].sort()).toEqual(recorded);
   });
 });

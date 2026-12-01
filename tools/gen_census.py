@@ -85,7 +85,8 @@ _LAT_CANDIDATES = [_TARGET / "release" / "lat", _TARGET / "debug" / "lat"]
 
 
 #: The census schema this generator understands. Bumped whenever a TABLE is added
-#: (1: verbs · 2: + editions/fallback_edition · 3: + encodings · 4: + per-verb flags),
+#: (1: verbs · 2: + editions/fallback_edition · 3: + encodings · 4: + per-verb flags
+#: · 7: + stdin_verbs),
 #: in lockstep with `CENSUS_VERSION` in
 #: `commands/census.rs`, `_cli.py::census`, and `cli.ts::census`.
 #:
@@ -95,7 +96,7 @@ _LAT_CANDIDATES = [_TARGET / "release" / "lat", _TARGET / "debug" / "lat"]
 #: the release `lat` from one commit earlier answered `census` perfectly well and
 #: reported no editions at all. Schema 6 adds `engine`, which is not a table but is
 #: refused-when-missing for exactly that reason.
-CENSUS_VERSION = 6
+CENSUS_VERSION = 7
 
 
 class StaleLauncher(Exception):
@@ -201,6 +202,9 @@ def shape(census: dict) -> dict:
         # Each launcher answers through its OWN resolver, not the shared leaf — the
         # leaf was always right, and the bug lived in the wrappers above it.
         "encodings": dict(census.get("encodings", {})),
+        # The verbs that read stdin when given `-` (#1310), the set each launcher
+        # refuses `-` by on every other verb. Sorted: a set of doors.
+        "stdin_verbs": sorted(census.get("stdin_verbs", [])),
     }
 
 
@@ -375,6 +379,22 @@ def divergences(surfaces: dict[str, dict]) -> list[dict]:
                         ),
                     }
                 )
+
+        # --- Stdin: a set of verbs. A verb that reads `-` on one launcher and
+        # refuses it on another takes a command line the other rejects.
+        a_stdin, s_stdin = set(auth["stdin_verbs"]), set(s["stdin_verbs"])
+        found.extend(
+            {
+                "table": "stdin",
+                "surface": name,
+                "key": verb,
+                "detail": (
+                    f"`lat {verb} -` reads stdin on "
+                    f"{AUTHORITY if verb in a_stdin else name} only"
+                ),
+            }
+            for verb in sorted(a_stdin ^ s_stdin)
+        )
 
     return found
 
@@ -559,6 +579,24 @@ def render(ssot: dict) -> str:
         "does. They used to be accepted only by a private table inside the `lat` binary, so",
         "`--encoding latin-9` worked on the CLI and was rejected by the Python library.",
         "",
+        "## Stdin",
+        "",
+        "Which verbs read stdin when their input is `-` (#1310). Every other verb refuses",
+        "a `-` operand, exit 5, so a verb a launcher leaves out of this list is refused",
+        "there and read on the others.",
+        "",
+        "| verb | " + " | ".join(names) + " |",
+        "|---|" + "---|" * len(names),
+    ]
+    for v in auth_verbs:
+        cells = ["✅" if v in surfaces[n]["stdin_verbs"] else "—" for n in names]
+        lines.append(f"| `{v}` | " + " | ".join(cells) + " |")
+    lines += [
+        "",
+        "This table compares the lists the launchers refuse `-` by. That each verb",
+        "listed reads stdin, and says the same thing when it does, is held by the",
+        "launcher content gate, `tools/xcheck/check_cli_content.py`.",
+        "",
         "## Declared divergences",
         "",
     ]
@@ -583,7 +621,7 @@ def render(ssot: dict) -> str:
         "## Scope",
         "",
         "Closed so far: **CLI verbs**, **dictionary editions**, **per-verb arguments**,",
-        "**encoding labels**. Still open: the severity / exit-code map.",
+        "**encoding labels**, **stdin**. Still open: the severity / exit-code map.",
         "",
         "### What the census cannot see",
         "",
@@ -713,7 +751,7 @@ def main() -> int:
                 f"  verbs: - {v} (the census claims it; the launcher lacks it)",
                 file=sys.stderr,
             )
-        for key in ("editions", "fallback_edition", "encodings"):
+        for key in ("editions", "fallback_edition", "encodings", "stdin_verbs"):
             if recorded[name].get(key) != tables[key]:
                 print(
                     f"  {key}: census says {recorded[name].get(key)!r}, "

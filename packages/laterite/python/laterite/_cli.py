@@ -69,6 +69,45 @@ _FIXABLE_RULES = tuple(
     r["rule"] for r in json.loads(_native.list_rules())["rules"] if r.get("fixable")
 )
 
+#: The operand that reads stdin on the verbs that can (#1310), and what a report
+#: names that input. Both are the binary's (`commands/common.rs`), and so are the
+#: refusal sentences below; `tools/xcheck/check_cli_content.py` holds them equal.
+_STDIN = "-"
+_STDIN_LABEL = "<stdin>"
+_STDIN_VERBS = ("validate", "read", "fix", "certify")
+_CHECK_FILES_STDIN = (
+    "--check-files cannot be used with '-': Rule 20 looks for a FILE folder "
+    "beside the file, and stdin has none"
+)
+_IN_PLACE_STDIN = (
+    "--in-place cannot be used with '-': there is no file to overwrite; "
+    "give --fix-out <PATH>"
+)
+_NO_DEST_STDIN = (
+    "fix needs --fix-out <PATH> to read '-': there is no file to write the "
+    "repair beside"
+)
+_NO_OUT_STDIN = (
+    "certify needs --out <PATH> to read '-': there is no file to write the "
+    "certificate beside"
+)
+
+
+def _stdin_bytes() -> bytes:
+    """Everything on stdin, undecoded, so `--encoding` reads it as a file."""
+    return sys.stdin.buffer.read()
+
+
+def _stdin_json(doc: str) -> str:
+    """A findings document for stdin input, named as the binary names it.
+
+    The engine names bytes it was handed `<bytes>`, as the library reports them;
+    `file` is the document's first key, so the label is the head of the text."""
+    return re.sub(
+        r'\A\{\n  "file": "<bytes>"', f'{{\n  "file": "{_STDIN_LABEL}"', doc, count=1
+    )
+
+
 #: Encoding labels the surface census resolves on every launcher. Mirrors
 #: `ENCODING_PROBES` in `commands/census.rs`; `test_census_probe_lists_agree` pins
 #: the two lists equal, so the three launchers cannot end up comparing different
@@ -632,10 +671,12 @@ def _truncated_lines(truncated: dict | None) -> str:
     )
 
 
-def _engine(args: argparse.Namespace) -> dict:
-    """A full rules pass — the `run_check` verdict dict every renderer below reads."""
+def _engine(args: argparse.Namespace, data: bytes | None = None) -> dict:
+    """A full rules pass — the `run_check` verdict dict every renderer below reads.
+    `data` is stdin's bytes, read in place of the file."""
     return _native.run_check(
-        path=args.file,
+        path=None if data is not None else args.file,
+        data=data,
         dict_version=args.dict_version,
         include_warnings=not args.no_warnings,
         include_fyi=args.show_fyi,
@@ -667,7 +708,7 @@ def _pin(args: argparse.Namespace) -> Edition | None:
     return cast("Edition", dv)
 
 
-def _with_cert(args: argparse.Namespace) -> dict:
+def _with_cert(args: argparse.Namespace, data: bytes | None = None) -> dict:
     """`--index <cert>`: give a `.ags.idx` certificate first refusal at the verdict.
 
     The cert POLICY is the library's — :func:`laterite.validate` with ``index=``
@@ -689,7 +730,7 @@ def _with_cert(args: argparse.Namespace) -> dict:
 
     try:
         report = validate(
-            args.file,
+            args.file if data is None else data,
             index=args.index,
             dict_version=_pin(args),
             warnings=not args.no_warnings,
@@ -703,13 +744,13 @@ def _with_cert(args: argparse.Namespace) -> dict:
         )
     except StaleCertError as e:
         print(f"note: --index not used ({e}); running the full check", file=sys.stderr)
-        return _engine(args)
+        return _engine(args, data)
     except (FileNotFoundError, Ags4Error) as e:
         # Whose failure was it? The class cannot say: a missing certificate and a
         # missing source are both FileNotFoundError. So ask the certificate alone,
         # and only now — a certificate that cannot be loaded costs a validation,
         # never the run, while a failure in the FILE must not be blamed on it.
-        if not Path(args.file).exists():
+        if data is None and not Path(args.file).exists():
             # The binary opens the file before it looks at the certificate, so a
             # missing file is the only thing it reports, whatever the cert is.
             return _engine(args)
@@ -720,7 +761,7 @@ def _with_cert(args: argparse.Namespace) -> dict:
                 f"note: --index not used ({why}); running the full check",
                 file=sys.stderr,
             )
-            return _engine(args)
+            return _engine(args, data)
         # Un-validatable input (missing, not AGS4, bad edition, bad --dict) — the
         # same `{ok: False}` shape `run_check` returns, so the caller is none the wiser.
         code = e.exit_code if isinstance(e, Ags4Error) else 3
@@ -737,22 +778,30 @@ def _with_cert(args: argparse.Namespace) -> dict:
 
 
 def _run_validate(args: argparse.Namespace) -> int:
-    r = _with_cert(args) if args.index else _engine(args)
+    stdin = args.file == _STDIN
+    if stdin and args.check_files:
+        print(f"error: {_CHECK_FILES_STDIN}", file=sys.stderr)
+        return 5
+    data = _stdin_bytes() if stdin else None
+    r = _with_cert(args, data) if args.index else _engine(args, data)
     if not r.get("ok"):
         print(f"error: {r.get('error')}", file=sys.stderr)
         return int(r.get("exit_code", 5))
 
     n = r["count"]
     code = r["exit_code"]
+    # What the report names the input: its path, or `<stdin>`.
+    label = _STDIN_LABEL if stdin else r["file"]
 
     found = r["_found"]
+    doc = _stdin_json(found.json()) if stdin else found.json()
     if args.json:
-        active = found.json() + "\n"
+        active = doc + "\n"
     elif args.ndjson:
         active = found.ndjson()
     else:
         active = _plain(
-            r["file"],
+            label,
             found.items(),
             n,
             r["dict_version"],
@@ -762,11 +811,11 @@ def _run_validate(args: argparse.Namespace) -> int:
 
     if args.json_out:
         with Path(args.json_out).open("w", encoding="utf-8", newline="") as fh:
-            fh.write(found.json() + "\n")
+            fh.write(doc + "\n")
         print(f"note: JSON written to {args.json_out}", file=sys.stderr)
         sys.stdout.write(
             _plain(
-                r["file"],
+                label,
                 found.items(),
                 n,
                 r["dict_version"],
@@ -874,8 +923,18 @@ def _run_fix(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 5
+    # Stdin has no file to write beside or over, so the repair needs a
+    # destination named: refused after the two above, before anything is read.
+    stdin = args.file == _STDIN
+    if stdin and args.in_place:
+        print(f"error: {_IN_PLACE_STDIN}", file=sys.stderr)
+        return 5
+    if stdin and args.fix_out is None:
+        print(f"error: {_NO_DEST_STDIN}", file=sys.stderr)
+        return 5
     r = _native.fix_file(
-        path=args.file,
+        path=None if stdin else args.file,
+        data=_stdin_bytes() if stdin else None,
         dict_version=args.dict_version,
         include_risky=args.risky,
         only=args.only,
@@ -917,7 +976,7 @@ def _run_fix(args: argparse.Namespace) -> int:
         # `risky_available` is human-only: the Node FixReport has no risky-count to
         # mirror, so the machine report omits it to stay identical across launchers.
         report = {
-            "file": str(args.file),
+            "file": _STDIN_LABEL if stdin else str(args.file),
             "dest": str(dest),
             "applied": r["applied"],
             "residual": n_residual,
@@ -1201,10 +1260,14 @@ def _run_certify(args: argparse.Namespace) -> int:
     file with errors, which is the one rule there has ever been."""
     from . import Ags4Error, read
 
+    stdin = args.file == _STDIN
+    if stdin and args.out is None:
+        print(f"error: {_NO_OUT_STDIN}", file=sys.stderr)
+        return 5
     dv = None if args.dict_version == "auto" else args.dict_version
     ckw = {"dictionary": args.dict, "dict_replace": args.dict_replace}
     try:
-        handle = read(args.file, encoding=args.encoding)
+        handle = read(_stdin_bytes() if stdin else args.file, encoding=args.encoding)
         dest = (
             handle.certify(args.out, dict_version=dv, **ckw)
             if args.out
@@ -1259,15 +1322,17 @@ def _run_read(args: argparse.Namespace) -> int:
     import json as _json
     from pathlib import Path
 
-    if not Path(args.file).exists():
+    stdin = args.file == _STDIN
+    if not stdin and not Path(args.file).exists():
         print(f"error: {args.file}: not found", file=sys.stderr)
         return 3
     try:
         raw = _native.read_groups_raw(
-            args.file,
+            None if stdin else args.file,
             args.recover_duplicate_headings,
             args.truncate_excess_fields,
             encoding=args.encoding,
+            data=_stdin_bytes() if stdin else None,
         )
     except Exception as e:
         # A file that is there and does not read is the codec's refusal, which
@@ -1314,7 +1379,8 @@ def _run_read(args: argparse.Namespace) -> int:
     if args.group not in raw["groups"]:
         present = ", ".join(order) or "none"
         print(
-            f"error: group {args.group!r} not found in {args.file} (present: {present})",
+            f"error: group {args.group!r} not found in "
+            f"{_STDIN_LABEL if stdin else args.file} (present: {present})",
             file=sys.stderr,
         )
         return 4
@@ -1625,7 +1691,8 @@ def _with_default_subcommand(argv: list[str], p: argparse.ArgumentParser) -> lis
     (before, with the flags global, position was immaterial)."""
     verbs = _subcommands(p)
     for a in argv:
-        if a.startswith("-"):
+        # A bare `-` is not a flag: it is stdin, a file for `validate` (#1310).
+        if a.startswith("-") and a != _STDIN:
             continue
         if a not in verbs:
             return ["validate", *argv]
@@ -1884,7 +1951,7 @@ def census() -> dict:
         # See CENSUS_VERSION in the Rust census — bumped when a TABLE is added, so a
         # launcher built before a table existed fails loudly rather than reporting it
         # empty (which would read as "no drift").
-        "census_version": 6,
+        "census_version": 7,
         "surface": "cli-uvx",
         "authority": False,
         # The ENGINE this launcher carries, asked of the native module rather than
@@ -1907,6 +1974,9 @@ def census() -> dict:
         "encodings": {
             label: _native.resolve_encoding_label(label) for label in _ENCODING_PROBES
         },
+        # The verbs that read stdin as `-`: the list `main` refuses `-` by on
+        # every other verb (#1310).
+        "stdin_verbs": list(_STDIN_VERBS),
     }
 
 
@@ -1984,6 +2054,18 @@ def main(argv: list[str] | None = None) -> int:
     try:
         _refuse_conflicts(_verb_parser(p, args.cmd), args)
     except SystemExit:
+        return 5
+
+    # A `-` given to a verb that does not read stdin: a file path there, and
+    # refused before the verb opens anything, as the binary refuses it.
+    operands = [getattr(args, k, None) for k in ("file", "other", "input", "output")]
+    operands += getattr(args, "files", None) or []
+    if args.cmd not in _STDIN_VERBS and _STDIN in operands:
+        print(
+            "error: '-' reads stdin only on validate, read, fix and certify; "
+            f"{args.cmd} needs a file path",
+            file=sys.stderr,
+        )
         return 5
 
     # After the flags are settled and before anything is opened, as the binary

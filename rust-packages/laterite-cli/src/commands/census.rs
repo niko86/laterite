@@ -29,11 +29,12 @@ use crate::cli::Cli;
 ///    built before the field existed answers with it MISSING, and a missing engine
 ///    is indistinguishable from a launcher that has nothing to hide. Without the
 ///    bump a stale launcher would quietly opt itself out of the identity check.
+/// 7: + `stdin_verbs` — the verbs that read stdin as `-` (#1310).
 ///
 /// `tools/gen_census.py` pins a minimum and refuses anything older, so a launcher
 /// built before a table existed fails loudly instead of reporting that table empty.
 /// All three launchers declare this; they must agree.
-pub const CENSUS_VERSION: u32 = 6;
+pub const CENSUS_VERSION: u32 = 7;
 
 /// The encoding labels the census resolves on every surface.
 ///
@@ -186,6 +187,9 @@ pub fn census_json() -> Value {
         // for `cp1252x` is the POLICY PIN — an unknown label must be refused, never
         // quietly decoded as UTF-8.
         "encodings": encodings_json(),
+        // The fourth table: the verbs that read stdin when given `-`. The list
+        // the binary refuses `-` by on every other verb, so it is what decides.
+        "stdin_verbs": crate::cli::STDIN_VERBS,
     })
 }
 
@@ -403,5 +407,28 @@ mod tests {
             names.iter().any(|n| n.starts_with('<') && n.ends_with('>')),
             "validate's positional argument is missing from the census: {names:?}"
         );
+    }
+
+    /// Each verb the census says reads stdin is a verb clap dispatches: a name
+    /// in `STDIN_VERBS` that is no verb would refuse `-` nowhere it meant to.
+    #[test]
+    fn census_stdin_verbs_are_real_verbs() {
+        let c = census_json();
+        let verbs: Vec<&str> = c["verbs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["verb"].as_str().unwrap())
+            .collect();
+        let stdin: Vec<&str> = c["stdin_verbs"]
+            .as_array()
+            .expect("the census carries stdin_verbs")
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert_eq!(stdin, ["validate", "read", "fix", "certify"]);
+        for verb in stdin {
+            assert!(verbs.contains(&verb), "{verb} is not a verb");
+        }
     }
 }

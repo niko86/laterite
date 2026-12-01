@@ -64,6 +64,12 @@ fn main() {
         }
     };
 
+    // A `-` given to a verb that does not read stdin, refused after clap and
+    // before the verb opens anything (#1310).
+    if let Some(verb) = stdin_refused(&cli.command) {
+        commands::common::refuse_stdin(&commands::common::stdin_not_read(verb));
+    }
+
     // `--json`/`--ndjson` are per-verb now (laterite-dev#545): a verb that renders JSON declares
     // them, one that can't never sees the flag. Only `--quiet` remains global.
     let quiet = cli.quiet;
@@ -89,6 +95,33 @@ fn main() {
     }
 }
 
+/// The verb, when it is not one of `cli::STDIN_VERBS` and an operand is `-`.
+/// `diff` and `merge` read more than one input, and the transport verbs and
+/// `excel` take an output beside the input; none reads stdin.
+fn stdin_refused(cmd: &Commands) -> Option<&'static str> {
+    use std::path::Path;
+    let (verb, operands): (&'static str, Vec<&Path>) = match cmd {
+        Commands::Diff(a) => ("diff", vec![&a.file, &a.other]),
+        Commands::Merge(a) => (
+            "merge",
+            a.files.iter().map(std::path::PathBuf::as_path).collect(),
+        ),
+        #[cfg(feature = "transport")]
+        Commands::Pack(a) => ("pack", vec![&a.input, &a.output]),
+        #[cfg(feature = "transport")]
+        Commands::Unpack(a) => ("unpack", vec![&a.input, &a.output]),
+        #[cfg(feature = "transport")]
+        Commands::Lock(a) => ("lock", vec![&a.input, &a.output]),
+        #[cfg(feature = "transport")]
+        Commands::Unlock(a) => ("unlock", vec![&a.input, &a.output]),
+        #[cfg(feature = "excel")]
+        Commands::Excel(a) => ("excel", vec![&a.input, &a.output]),
+        _ => return None,
+    };
+    (!cli::STDIN_VERBS.contains(&verb) && operands.into_iter().any(commands::common::is_stdin))
+        .then_some(verb)
+}
+
 /// Splice `validate` in when the first non-flag token isn't a known subcommand —
 /// so `lat foo.ags` (and `lat --json foo.ags`) route to `validate`, preserving
 /// the pre-rework "a bare file validates" ergonomics (and the Python byte-parity
@@ -111,7 +144,8 @@ fn with_default_subcommand(mut argv: Vec<String>) -> Vec<String> {
         if a == "-h" || a == "--help" || a == "-V" || a == "--version" {
             return argv;
         }
-        if a.starts_with('-') {
+        // A bare `-` is not a flag: it is stdin, a file for `validate` (#1310).
+        if a.starts_with('-') && a != "-" {
             i += 1; // a valueless bool flag — no value to skip
             continue;
         }
@@ -171,6 +205,9 @@ mod tests {
             spliced(&["lat", "--json", "read", "foo.ags"]),
             "lat --json read foo.ags"
         );
+        // a bare `-` is stdin, a file for validate, not a flag to skip (#1310)
+        assert_eq!(spliced(&["lat", "-"]), "lat validate -");
+        assert_eq!(spliced(&["lat", "--json", "-"]), "lat validate --json -");
         // a hidden verb must not get validate spliced in front of it (the census bug)
         assert_eq!(spliced(&["lat", "census"]), "lat census");
         // help/version pass through to clap unchanged, even with a trailing token

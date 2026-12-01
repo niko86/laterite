@@ -71,6 +71,9 @@
       },
       {
         "text": "**`lat diff --max-rows-per-group N` caps the rows `--json` lists for each group.** The counts still cover every row. It is the cap the libraries take as `max_rows_per_group` / `maxRowsPerGroup` (#1310)."
+      },
+      {
+        "text": "**`lat validate`, `read`, `fix` and `certify` read the file from stdin when it is `-`.** `lat validate - < delivery.ags` checks the file as it would `lat validate delivery.ags`, and a report names the input `<stdin>`. `--encoding` decodes stdin as it does a file. A verb that needs a folder or a name beside the file refuses stdin without one (exit 5): `fix -` needs `--fix-out` and refuses `--in-place`, `certify -` needs `--out`, and `validate -` refuses `--check-files`. The other verbs refuse `-` (exit 5), where it used to be read as a file named `-`; write `./-` for such a file. On all three launchers (#1310)."
       }
     ],
     "changed": [

@@ -2178,24 +2178,31 @@ fn dict_group_unit_type<'py>(
 ///
 /// `encoding` decodes the file from that label first (the read codec takes
 /// UTF-8), as the binary's `lat read --encoding` does.
+///
+/// `data`, when given, is read in place of the file at `path`: the bytes
+/// `lat read -` took from stdin (#1310), decoded as a file's would be.
 #[pyfunction]
-#[pyo3(signature = (path, recover_duplicate_headings = false, truncate_excess_fields = false, encoding = None))]
+#[pyo3(signature = (path = None, recover_duplicate_headings = false, truncate_excess_fields = false, encoding = None, data = None))]
 // PyO3 boundary: owns the deserialized input
 #[allow(clippy::needless_pass_by_value)]
 fn read_groups_raw(
     py: Python<'_>,
-    path: String,
+    path: Option<String>,
     recover_duplicate_headings: bool,
     truncate_excess_fields: bool,
     encoding: Option<String>,
+    data: Option<Vec<u8>>,
 ) -> PyResult<Bound<'_, PyDict>> {
     use laterite_ags4_core::ags4_codec::{ReadOptions, read_ags4_bytes_partial};
     let read_opts = ReadOptions::from_flags(recover_duplicate_headings, truncate_excess_fields);
     // The words `read_ags4_partial` refuses a file it cannot open with: the
     // bytes are read here so they can be decoded first.
-    let raw = std::fs::read(&path)
-        .map_err(|e| CliError::Schema(format!("open AGS4 file: {e}")))
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let raw = match data {
+        Some(d) => d,
+        None => std::fs::read(path.unwrap_or_default())
+            .map_err(|e| CliError::Schema(format!("open AGS4 file: {e}")))
+            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,
+    };
     let bytes = decoded(raw, encoding.as_deref())?;
     let read = read_ags4_bytes_partial(&bytes, read_opts)
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;

@@ -499,8 +499,11 @@ export declare function parseValue(raw: string | undefined | null, agsType: stri
  *
  * `encoding` decodes the file from that label first (the read codec takes
  * UTF-8), as the binary's `lat read --encoding` does.
+ *
+ * `data`, when given, is read in place of the file at `path`: the bytes
+ * `lat read -` took from stdin (#1310), decoded as a file's would be.
  */
-export declare function readGroupsRaw(path: string, recoverDuplicateHeadings?: boolean | undefined | null, truncateExcessFields?: boolean | undefined | null, encoding?: string | undefined | null): string
+export declare function readGroupsRaw(path?: string | undefined | null, recoverDuplicateHeadings?: boolean | undefined | null, truncateExcessFields?: boolean | undefined | null, encoding?: string | undefined | null, data?: Buffer | undefined | null): string
 
 /**
  * The bundled standard abbreviation list for `edition` as JSON, in the

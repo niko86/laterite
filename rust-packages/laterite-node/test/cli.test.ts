@@ -418,3 +418,141 @@ describe("lat node CLI — validate --index", () => {
     expect(stdout).toContain("finding(s)");
   });
 });
+
+// `-` reads stdin on validate, read, fix and certify (#1310). The binary's tests
+// pin the same outcomes and words, and the content gate holds the three equal.
+describe("lat node CLI — stdin", () => {
+  const RULE8 = join(FIX, "rule8_dp_wrong_precision.ags");
+  const CP1252 = resolve(
+    pkgDir,
+    "..",
+    "laterite-ags4-xcheck",
+    "cases",
+    "inputs",
+    "cp1252_cell.ags",
+  );
+  const piped = (
+    args: string[],
+    input: Buffer,
+    cwd?: string,
+  ): { stdout: string; stderr: string; code: number } => {
+    const r = spawnSync("node", [BIN, ...args], {
+      encoding: "utf8",
+      input,
+      cwd,
+    });
+    return {
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+      stdout: r.stdout ?? "",
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+      stderr: r.stderr ?? "",
+      code: r.status ?? 1,
+    };
+  };
+
+  it("validate reads stdin and names it <stdin>", () => {
+    const named = JSON.parse(run(["validate", RULE8, "--json"]).stdout) as {
+      findings: unknown;
+    };
+    const { stdout, code } = piped(
+      ["validate", "-", "--json"],
+      readFileSync(RULE8),
+    );
+    expect(code).toBe(1);
+    const report = JSON.parse(stdout) as { file: string; findings: unknown };
+    expect(report.file).toBe("<stdin>");
+    expect(report.findings).toEqual(named.findings);
+    // A bare `-` is the default verb's file, as a bare path is.
+    const bare = piped(["-"], readFileSync(RULE8));
+    expect(bare.code).toBe(1);
+    expect(bare.stdout.startsWith("<stdin> — ")).toBe(true);
+  });
+
+  it("read decodes stdin with --encoding as it decodes a file", () => {
+    const data = readFileSync(CP1252);
+    expect(piped(["read", "-", "PROJ", "--csv"], data).code).toBe(6);
+    const { stdout, code } = piped(
+      ["read", "-", "PROJ", "--csv", "--encoding", "cp1252"],
+      data,
+    );
+    expect(code).toBe(0);
+    expect(stdout).toBe("PROJ_ID,PROJ_NAME\nP1,Café at 5°\n");
+    const missing = piped(["read", "-", "NOPE", "--encoding", "cp1252"], data);
+    expect(missing.code).toBe(4);
+    expect(missing.stderr).toContain("not found in <stdin> (present: ");
+  });
+
+  it("fix and certify write stdin's result where they are told", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lat-stdin-"));
+    const fixed = piped(
+      ["fix", "-", "--fix-out", "out.ags", "--json"],
+      readFileSync(RULE8),
+      dir,
+    );
+    expect(fixed.code).toBe(1);
+    const report = JSON.parse(fixed.stdout) as { file: string; dest: string };
+    expect([report.file, report.dest]).toEqual(["<stdin>", "out.ags"]);
+    expect(readFileSync(join(dir, "out.ags"), "utf8")).toContain('"10.50"');
+
+    const cert = piped(
+      ["certify", "-", "--out", "c.ags.idx"],
+      readFileSync(CLEAN),
+      dir,
+    );
+    expect(cert.code).toBe(0);
+    expect(cert.stdout).toBe("certificate written to c.ags.idx\n");
+    // A certificate of the piped bytes vouches for the file they came from.
+    const { stderr, code } = run([
+      "validate",
+      CLEAN,
+      "--index",
+      join(dir, "c.ags.idx"),
+    ]);
+    expect(code).toBe(0);
+    expect(stderr).toContain("rule engine skipped");
+  });
+
+  it.each([
+    [
+      ["validate", "-", "--check-files"],
+      "--check-files cannot be used with '-': Rule 20 looks for a FILE folder beside the file, and stdin has none",
+    ],
+    [
+      ["fix", "-"],
+      "fix needs --fix-out <PATH> to read '-': there is no file to write the repair beside",
+    ],
+    [
+      ["fix", "-", "--in-place"],
+      "--in-place cannot be used with '-': there is no file to overwrite; give --fix-out <PATH>",
+    ],
+    [
+      ["certify", "-"],
+      "certify needs --out <PATH> to read '-': there is no file to write the certificate beside",
+    ],
+  ])("refuses %j, exit 5", (args, why) => {
+    const dir = mkdtempSync(join(tmpdir(), "lat-stdin-"));
+    const r = piped(args, readFileSync(CLEAN), dir);
+    expect([r.code, r.stdout, r.stderr]).toEqual([5, "", `error: ${why}\n`]);
+  });
+
+  it.each([
+    ["diff", "-", "a.ags"],
+    ["diff", "a.ags", "-"],
+    ["merge", "a.ags", "-", "--out", "m.ags"],
+    ["pack", "-", "out.bin"],
+    ["unpack", "a.ags", "-"],
+    ["lock", "-", "out.bin"],
+    ["unlock", "a.ags", "-"],
+    ["excel", "-", "out.xlsx"],
+    ["excel", "a.ags", "-"],
+  ])("%s refuses `-`, exit 5", (...args) => {
+    const dir = mkdtempSync(join(tmpdir(), "lat-stdin-"));
+    copyFileSync(CLEAN, join(dir, "a.ags"));
+    const r = piped(args, readFileSync(CLEAN), dir);
+    expect([r.code, r.stdout]).toEqual([5, ""]);
+    expect(r.stderr).toBe(
+      `error: '-' reads stdin only on validate, read, fix and certify; ${args[0]} needs a file path\n`,
+    );
+    expect(existsSync(join(dir, "m.ags"))).toBe(false);
+  });
+});

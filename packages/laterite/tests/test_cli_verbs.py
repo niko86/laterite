@@ -1377,3 +1377,145 @@ def test_diff_max_rows_per_group_caps_the_rows_listed_not_the_counts(
         assert len(capped["rows"]) == listed
         for count in ("added", "removed", "changed"):
             assert capped[count] == whole[count]
+
+
+# --- stdin (#1310) ------------------------------------------------------------
+# `-` reads stdin on validate, read, fix and certify. The binary's tests pin the
+# same outcomes and words, and the content gate holds the three launchers equal.
+
+_RULE8 = _FIX / "rule8_dp_wrong_precision.ags"
+
+
+def _piped(
+    capsys: Any, monkeypatch: Any, data: bytes, *argv: str
+) -> tuple[int, str, str]:
+    """`_run` with `data` on stdin, as a shell pipe hands it over."""
+    import io
+    import sys
+
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(data)))
+    return _run(capsys, *argv)
+
+
+def test_validate_reads_stdin_and_names_it(capsys: Any, monkeypatch: Any) -> None:
+    _, named, _ = _run(capsys, "validate", str(_RULE8), "--json")
+    code, out, err = _piped(
+        capsys, monkeypatch, _RULE8.read_bytes(), "validate", "-", "--json"
+    )
+    assert code == 1, err
+    piped = json.loads(out)
+    assert piped["file"] == "<stdin>"
+    assert piped["findings"] == json.loads(named)["findings"]
+    # A bare `-` is the default verb's file, as a bare path is.
+    code, out, _ = _piped(capsys, monkeypatch, _RULE8.read_bytes(), "-")
+    assert code == 1
+    assert out.startswith("<stdin>: 5 finding(s) — dictionary")
+
+
+def test_read_stdin_decodes_with_encoding_as_a_file(
+    capsys: Any, monkeypatch: Any
+) -> None:
+    data = _CP1252.read_bytes()
+    code, _, _ = _piped(capsys, monkeypatch, data, "read", "-", "PROJ", "--csv")
+    assert code == 6
+    code, out, err = _piped(
+        capsys, monkeypatch, data, "read", "-", "PROJ", "--csv", "--encoding", "cp1252"
+    )
+    assert (code, err) == (0, "")
+    assert out == "PROJ_ID,PROJ_NAME\nP1,Café at 5°\n"
+    code, _, err = _piped(
+        capsys, monkeypatch, data, "read", "-", "NOPE", "--encoding", "cp1252"
+    )
+    assert code == 4
+    assert "not found in <stdin> (present: " in err
+
+
+def test_fix_and_certify_read_stdin_into_the_named_destination(
+    capsys: Any, monkeypatch: Any, tmp_path: Any
+) -> None:
+    out_ags, cert = tmp_path / "out.ags", tmp_path / "c.ags.idx"
+    code, out, err = _piped(
+        capsys,
+        monkeypatch,
+        _RULE8.read_bytes(),
+        "fix",
+        "-",
+        "--fix-out",
+        str(out_ags),
+        "--json",
+    )
+    assert code == 1, err
+    report = json.loads(out)
+    assert (report["file"], report["dest"]) == ("<stdin>", str(out_ags))
+    assert '"10.50"' in out_ags.read_text()
+
+    code, out, err = _piped(
+        capsys, monkeypatch, _CLEAN.read_bytes(), "certify", "-", "--out", str(cert)
+    )
+    assert (code, out) == (0, f"certificate written to {cert}\n"), err
+    # A certificate of the piped bytes vouches for the file they came from.
+    code, _, err = _run(capsys, "validate", str(_CLEAN), "--index", str(cert))
+    assert code == 0
+    assert "rule engine skipped" in err
+
+
+@pytest.mark.parametrize(
+    ("argv", "why"),
+    [
+        (
+            ("validate", "-", "--check-files"),
+            "--check-files cannot be used with '-': Rule 20 looks for a FILE "
+            "folder beside the file, and stdin has none",
+        ),
+        (
+            ("fix", "-"),
+            "fix needs --fix-out <PATH> to read '-': there is no file to write "
+            "the repair beside",
+        ),
+        (
+            ("fix", "-", "--in-place"),
+            "--in-place cannot be used with '-': there is no file to overwrite; "
+            "give --fix-out <PATH>",
+        ),
+        (
+            ("certify", "-"),
+            "certify needs --out <PATH> to read '-': there is no file to write "
+            "the certificate beside",
+        ),
+    ],
+)
+def test_stdin_refusals_name_what_stdin_lacks(
+    capsys: Any, monkeypatch: Any, tmp_path: Any, argv: tuple[str, ...], why: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    code, out, err = _piped(capsys, monkeypatch, _CLEAN.read_bytes(), *argv)
+    assert (code, out, err) == (5, "", f"error: {why}\n")
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("diff", "-", "a.ags"),
+        ("diff", "a.ags", "-"),
+        ("merge", "a.ags", "-", "--out", "m.ags"),
+        ("pack", "-", "out.bin"),
+        ("unpack", "a.ags", "-"),
+        ("lock", "-", "out.bin"),
+        ("unlock", "a.ags", "-"),
+        ("excel", "-", "out.xlsx"),
+        ("excel", "a.ags", "-"),
+    ],
+)
+def test_verbs_that_do_not_read_stdin_refuse_dash(
+    capsys: Any, monkeypatch: Any, tmp_path: Any, argv: tuple[str, ...]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    shutil.copyfile(_CLEAN, tmp_path / "a.ags")
+    code, out, err = _piped(capsys, monkeypatch, _CLEAN.read_bytes(), *argv)
+    assert (code, out) == (5, "")
+    assert err == (
+        "error: '-' reads stdin only on validate, read, fix and certify; "
+        f"{argv[0]} needs a file path\n"
+    )
+    assert [p.name for p in tmp_path.iterdir()] == ["a.ags"]

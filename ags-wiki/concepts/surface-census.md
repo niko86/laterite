@@ -174,6 +174,31 @@ that asked the leaf would have agreed with itself and seen nothing.
 does. They used to be accepted only by a private table inside the `lat` binary, so
 `--encoding latin-9` worked on the CLI and was rejected by the Python library.
 
+## Stdin
+
+Which verbs read stdin when their input is `-` (#1310). Every other verb refuses
+a `-` operand, exit 5, so a verb a launcher leaves out of this list is refused
+there and read on the others.
+
+| verb | cli-native | cli-npx | cli-uvx |
+|---|---|---|---|
+| `certify` | ✅ | ✅ | ✅ |
+| `diff` | — | — | — |
+| `excel` | — | — | — |
+| `fix` | ✅ | ✅ | ✅ |
+| `lock` | — | — | — |
+| `merge` | — | — | — |
+| `pack` | — | — | — |
+| `read` | ✅ | ✅ | ✅ |
+| `rules` | — | — | — |
+| `unlock` | — | — | — |
+| `unpack` | — | — | — |
+| `validate` | ✅ | ✅ | ✅ |
+
+This table compares the lists the launchers refuse `-` by. That each verb
+listed reads stdin, and says the same thing when it does, is held by the
+launcher content gate, `tools/xcheck/check_cli_content.py`.
+
 ## Declared divergences
 
 None — every launcher matches the authority on every table.
@@ -186,7 +211,7 @@ an issue; `by-design` is a deliberate, reasoned difference.
 ## Scope
 
 Closed so far: **CLI verbs**, **dictionary editions**, **per-verb arguments**,
-**encoding labels**. Still open: the severity / exit-code map.
+**encoding labels**, **stdin**. Still open: the severity / exit-code map.
 
 ### What the census cannot see
 

@@ -31,6 +31,11 @@ pub const SUBCOMMANDS: &[&str] = &[
     "unlock", "excel",
 ];
 
+/// The verbs that read stdin when their input operand is `-` (#1310). Every
+/// other verb refuses a `-` operand (see `main`'s `stdin_refused`), and the
+/// surface census holds the wheel's and the Node `lat`'s lists equal to this.
+pub const STDIN_VERBS: &[&str] = &["validate", "read", "fix", "certify"];
+
 #[derive(Parser)]
 #[command(name = "lat", about = "AGS4 validate / read / fix / diff / certify", version, after_help = HELP_EPILOG)]
 pub struct Cli {

@@ -8,6 +8,54 @@ use laterite_ags4_validator::CheckOptions;
 
 use crate::cli::DictArgs;
 
+/// The operand that means "read stdin" on `validate`, `read`, `fix` and
+/// `certify`, as it does to most Unix tools (#1310).
+pub const STDIN: &str = "-";
+
+/// What a report calls the input it read from stdin: where a file's path would
+/// go, in the angle brackets the libraries name `<bytes>` / `<text>` input
+/// with. Held equal on the three launchers by `tools/xcheck/check_cli_content.py`.
+pub const STDIN_LABEL: &str = "<stdin>";
+
+/// Whether an input operand is [`STDIN`].
+pub fn is_stdin(path: &Path) -> bool {
+    path.as_os_str() == STDIN
+}
+
+/// What a report names the input `path` as: the path, or [`STDIN_LABEL`].
+pub fn shown(path: &Path) -> &Path {
+    if is_stdin(path) {
+        Path::new(STDIN_LABEL)
+    } else {
+        path
+    }
+}
+
+/// The input's bytes: stdin's when the operand is [`STDIN`], else the file's.
+/// Undecoded either way, so `--encoding` reads them as it reads a file.
+pub fn read_input(path: &Path) -> std::io::Result<Vec<u8>> {
+    if is_stdin(path) {
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::stdin().lock(), &mut bytes)?;
+        Ok(bytes)
+    } else {
+        std::fs::read(path)
+    }
+}
+
+/// Refuse a stdin read the verb cannot finish, exit 5: `why` is the sentence,
+/// written out word for word by the wheel's and the Node `lat` as well.
+pub fn refuse_stdin(why: &str) -> ! {
+    eprintln!("error: {why}");
+    exit(5);
+}
+
+/// Why a verb that does not read stdin refuses `-`, in any operand: it is a
+/// file path there, and a file called `-` is one nobody means.
+pub fn stdin_not_read(verb: &str) -> String {
+    format!("'-' reads stdin only on validate, read, fix and certify; {verb} needs a file path")
+}
+
 /// Map an `--encoding <name>` label to an `encoding_rs` encoding.
 ///
 /// Straight to the parse leaf — this used to be a PRIVATE table with a wider label

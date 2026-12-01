@@ -16,7 +16,12 @@ use laterite_cliutil::Spinner;
 
 use crate::cli::CertifyArgs;
 use crate::commands::cert;
-use crate::commands::common::apply_dict_args;
+use crate::commands::common::{apply_dict_args, is_stdin, read_input, refuse_stdin, shown};
+
+/// Why `certify -` is refused without `--out`. The wheel's and the Node `lat`
+/// print the same sentence, held equal by `tools/xcheck/check_cli_content.py`.
+const NO_OUT_STDIN: &str =
+    "certify needs --out <PATH> to read '-': there is no file to write the certificate beside";
 
 pub fn run(args: &CertifyArgs, quiet: bool) -> ! {
     // Only the CONTENT knobs. `mint` forces both tiers on regardless — a certificate
@@ -25,13 +30,17 @@ pub fn run(args: &CertifyArgs, quiet: bool) -> ! {
     // directory, and no statement about the certified bytes can speak for a directory.
     let opts = apply_dict_args(CheckOptions::default(), &args.dict);
 
+    // Stdin has no file to write the certificate beside, so it needs `--out`.
+    if is_stdin(&args.file) && args.out.is_none() {
+        refuse_stdin(NO_OUT_STDIN);
+    }
     let path = args.file.as_path();
     let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("file");
 
-    let bytes = match std::fs::read(path) {
+    let bytes = match read_input(path) {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("error: read {}: {e}", path.display());
+            eprintln!("error: read {}: {e}", shown(path).display());
             exit(3);
         }
     };

@@ -1343,19 +1343,28 @@ pub fn merge(
 ///
 /// `encoding` decodes the file from that label first (the read codec takes
 /// UTF-8), as the binary's `lat read --encoding` does.
+///
+/// `data`, when given, is read in place of the file at `path`: the bytes
+/// `lat read -` took from stdin (#1310), decoded as a file's would be.
 #[napi]
 #[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
 pub fn read_groups_raw(
-    path: String,
+    path: Option<String>,
     recover_duplicate_headings: Option<bool>,
     truncate_excess_fields: Option<bool>,
     encoding: Option<String>,
+    data: Option<Buffer>,
 ) -> Result<String> {
     // The words `read_ags4_partial` refuses a file it cannot open with: the
     // bytes are read here so they can be decoded first.
-    let raw = std::fs::read(&path)
-        .map_err(|e| laterite_ags4_core::error::CliError::Schema(format!("open AGS4 file: {e}")))
-        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let raw = match data {
+        Some(d) => d.to_vec(),
+        None => std::fs::read(path.unwrap_or_default())
+            .map_err(|e| {
+                laterite_ags4_core::error::CliError::Schema(format!("open AGS4 file: {e}"))
+            })
+            .map_err(|e| Error::from_reason(e.to_string()))?,
+    };
     let bytes = decoded(raw, encoding.as_deref())?;
     let read = laterite_ags4_core::ags4_codec::read_ags4_bytes_partial(
         &bytes,
