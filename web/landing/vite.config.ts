@@ -80,7 +80,7 @@ export default defineConfig({
     },
   },
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       // Two pages, one build: the landing page and the beta announcement at
       // /beta/. Vite takes a lone index.html by default, so a second page has
       // to be named or it is silently left out of dist.
