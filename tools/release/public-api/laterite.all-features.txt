@@ -842,8 +842,11 @@ pub laterite::ErrorKind::Io
 pub laterite::ErrorKind::MissingTran
 pub laterite::ErrorKind::NotAgs4
 pub laterite::ErrorKind::Other
+pub laterite::ErrorKind::StaleCertificate
 pub laterite::ErrorKind::TypeConflict
 pub laterite::ErrorKind::UnitConflict
+pub laterite::ErrorKind::UnsupportedEdition
+pub laterite::ErrorKind::WorldCheckRequiresSource
 impl laterite::ErrorKind
 pub fn laterite::ErrorKind::as_str(self) -> &'static str
 pub fn laterite::ErrorKind::exit_code(self) -> i32

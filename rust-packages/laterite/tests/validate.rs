@@ -180,7 +180,7 @@ fn requesting_the_on_disk_check_on_bytes_is_refused() {
         .check_files(true)
         .run()
         .expect_err("must refuse rather than report Rule 20 clean");
-    assert_eq!(err.kind(), laterite::ErrorKind::InvalidArgument);
+    assert_eq!(err.kind(), laterite::ErrorKind::WorldCheckRequiresSource);
 
     // The refusal has to say what the caller did wrong. `cannot validate 210
     // bytes` is true, useless, and was what this printed to begin with.
@@ -231,7 +231,7 @@ fn engine_error_tokens_reach_the_kinds_they_map_to() {
     let err = ags4::validate_str(ags3)
         .run()
         .expect_err("AGS3 is not validated against an AGS4 dictionary");
-    assert_eq!(err.kind(), laterite::ErrorKind::BadDictionary);
+    assert_eq!(err.kind(), laterite::ErrorKind::UnsupportedEdition);
 }
 
 /// `{}` stays terse so wrappers do not print the cause twice; `{:#}` shows it.

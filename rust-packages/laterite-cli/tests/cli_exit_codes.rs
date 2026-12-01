@@ -1,0 +1,321 @@
+//! `laterite::ErrorKind::exit_code` against the binary (#1304).
+//!
+//! The facade documents its exit code as the one `lat` exits with, so a wrapper
+//! binary can exit the same way. Nothing held that: the facade numbered its kinds
+//! on a scheme of its own, and every number but one disagreed with `lat`, Python
+//! and Node. So each row here causes ONE failure twice, through the facade and
+//! through the binary, and asserts the two codes agree. The facade's number is
+//! never written down here: if it moves, the binary is what it is compared with.
+//!
+//! A kind is listed under `no_lat_counterpart` instead when no command line can
+//! reach it, with the reason. A new `ErrorKind` needs a row in one or the other.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use laterite::ErrorKind;
+use laterite::ags4::{self, MissingTran};
+
+fn scratch() -> PathBuf {
+    // One directory per caller: the tests run as threads of one process.
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "lat_exit_codes_{}_{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn write(dir: &Path, name: &str, body: &str) -> PathBuf {
+    let p = dir.join(name);
+    std::fs::write(&p, body).unwrap();
+    p
+}
+
+/// The exit code `lat` gives for `args`. A `None` (killed by a signal) fails the
+/// comparison loudly rather than reading as some number.
+fn lat<I, S>(args: I) -> Option<i32>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<std::ffi::OsStr>,
+{
+    Command::new(env!("CARGO_BIN_EXE_lat"))
+        .args(args)
+        .output()
+        .expect("spawn lat")
+        .status
+        .code()
+}
+
+/// The facade's failure must be the kind the row is about (or the row would be
+/// testing a different kind), and its code must be the binary's.
+fn agree(
+    what: &str,
+    want: ErrorKind,
+    facade: Result<impl std::fmt::Debug, laterite::Error>,
+    lat_code: Option<i32>,
+) {
+    let err = facade.expect_err(what);
+    assert_eq!(
+        err.kind(),
+        want,
+        "{what}: the facade raised another kind: {err:#}"
+    );
+    assert_eq!(
+        Some(err.exit_code()),
+        lat_code,
+        "{what}: the facade's {} exits {}, `lat` exits {lat_code:?} for the same failure",
+        err.kind_str(),
+        err.exit_code(),
+    );
+}
+
+const CLEAN: &str = concat!(
+    "\"GROUP\",\"PROJ\"\r\n",
+    "\"HEADING\",\"PROJ_ID\",\"PROJ_NAME\"\r\n",
+    "\"UNIT\",\"\",\"\"\r\n",
+    "\"TYPE\",\"ID\",\"X\"\r\n",
+    "\"DATA\",\"P1\",\"A site\"\r\n",
+    "\r\n",
+    "\"GROUP\",\"TRAN\"\r\n",
+    "\"HEADING\",\"TRAN_ISNO\",\"TRAN_DATE\",\"TRAN_PROD\",\"TRAN_STAT\",\"TRAN_AGS\",\"TRAN_RECV\",\"TRAN_DLIM\",\"TRAN_RCON\"\r\n",
+    "\"UNIT\",\"\",\"yyyy-mm-dd\",\"\",\"\",\"\",\"\",\"\",\"\"\r\n",
+    "\"TYPE\",\"X\",\"DT\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\"\r\n",
+    "\"DATA\",\"1\",\"2020-08-18\",\"Producer\",\"Draft\",\"4.2\",\"Recipient\",\"|\",\"+\"\r\n",
+    "\r\n",
+    "\"GROUP\",\"UNIT\"\r\n",
+    "\"HEADING\",\"UNIT_UNIT\",\"UNIT_DESC\"\r\n",
+    "\"UNIT\",\"\",\"\"\r\n",
+    "\"TYPE\",\"X\",\"X\"\r\n",
+    "\"DATA\",\"yyyy-mm-dd\",\"year month day\"\r\n",
+    "\r\n",
+    "\"GROUP\",\"TYPE\"\r\n",
+    "\"HEADING\",\"TYPE_TYPE\",\"TYPE_DESC\"\r\n",
+    "\"UNIT\",\"\",\"\"\r\n",
+    "\"TYPE\",\"X\",\"X\"\r\n",
+    "\"DATA\",\"ID\",\"Unique identifier\"\r\n",
+    "\"DATA\",\"X\",\"Text\"\r\n",
+    "\"DATA\",\"DT\",\"Date and time\"\r\n",
+);
+
+/// One delivery of a two-file merge. It carries a TRAN so that refusing a merge
+/// with no stamp has a transmission to refuse over.
+fn delivery(level_type: &str, level_unit: &str, isno: &str) -> String {
+    format!(
+        concat!(
+            "\"GROUP\",\"PROJ\"\r\n",
+            "\"HEADING\",\"PROJ_ID\",\"PROJ_NAME\"\r\n",
+            "\"UNIT\",\"\",\"\"\r\n",
+            "\"TYPE\",\"ID\",\"X\"\r\n",
+            "\"DATA\",\"P1\",\"A site\"\r\n",
+            "\"GROUP\",\"LOCA\"\r\n",
+            "\"HEADING\",\"LOCA_ID\",\"LOCA_GL\"\r\n",
+            "\"UNIT\",\"\",\"{unit}\"\r\n",
+            "\"TYPE\",\"ID\",\"{ty}\"\r\n",
+            "\"DATA\",\"BH{isno}\",\"12.50\"\r\n",
+            "\"GROUP\",\"TRAN\"\r\n",
+            "\"HEADING\",\"TRAN_ISNO\",\"TRAN_DATE\",\"TRAN_PROD\",\"TRAN_STAT\",\"TRAN_AGS\",\"TRAN_RECV\"\r\n",
+            "\"UNIT\",\"\",\"yyyy-mm-dd\",\"\",\"\",\"\",\"\"\r\n",
+            "\"TYPE\",\"X\",\"DT\",\"X\",\"X\",\"X\",\"X\"\r\n",
+            "\"DATA\",\"{isno}\",\"2026-08-01\",\"Producer\",\"Draft\",\"4.1.1\",\"Recipient\"\r\n",
+        ),
+        unit = level_unit,
+        ty = level_type,
+        isno = isno,
+    )
+}
+
+#[test]
+fn io_a_missing_file() {
+    let dir = scratch();
+    let missing = dir.join("missing.ags");
+    agree(
+        "a missing file",
+        ErrorKind::Io,
+        ags4::validate(&missing).run(),
+        lat(["validate".as_ref(), missing.as_os_str()]),
+    );
+}
+
+#[test]
+fn not_ags4_a_file_with_no_group_rows() {
+    let dir = scratch();
+    let f = write(&dir, "garbage.ags", "hello\nnot an AGS4 file\n");
+    agree(
+        "no GROUP rows",
+        ErrorKind::NotAgs4,
+        ags4::validate(&f).run(),
+        lat(["validate".as_ref(), f.as_os_str()]),
+    );
+}
+
+#[test]
+fn bad_dictionary_an_edition_that_does_not_exist() {
+    let dir = scratch();
+    let f = write(&dir, "clean.ags", CLEAN);
+    agree(
+        "edition 9.9",
+        ErrorKind::BadDictionary,
+        ags4::validate(&f).edition("9.9").run(),
+        lat(["validate", "--dict-version", "9.9", f.to_str().unwrap()]),
+    );
+}
+
+/// AGS3 is a known edition this build refuses, not a request for one that does
+/// not exist, and `lat` tells the two apart: 4 here, 5 for `9.9` above. It was
+/// folded into `BadDictionary` until #1304, so it could only ever match one.
+#[test]
+fn unsupported_edition_an_ags3_declaration() {
+    let dir = scratch();
+    let f = write(&dir, "ags3.ags", &CLEAN.replace("\"4.2\"", "\"3.1\""));
+    agree(
+        "TRAN_AGS 3.1, validated",
+        ErrorKind::UnsupportedEdition,
+        ags4::validate(&f).run(),
+        lat(["validate".as_ref(), f.as_os_str()]),
+    );
+    // Certifying reaches the same refusal through the mint, which named it
+    // `Other` until #1304 rather than reading the validator's own kind.
+    let doc = ags4::read(&f).run().expect("an AGS4-shaped file reads");
+    agree(
+        "TRAN_AGS 3.1, certified",
+        ErrorKind::UnsupportedEdition,
+        doc.certify().to_bytes(),
+        lat(["certify".as_ref(), f.as_os_str()]),
+    );
+}
+
+#[test]
+fn invalid_argument_an_encoding_label_nothing_recognises() {
+    let dir = scratch();
+    let f = write(&dir, "clean.ags", CLEAN);
+    agree(
+        "encoding `bogus`",
+        ErrorKind::InvalidArgument,
+        ags4::validate(&f).encoding("bogus").run(),
+        lat(["validate", "--encoding", "bogus", f.to_str().unwrap()]),
+    );
+}
+
+#[test]
+fn type_conflict_two_files_type_one_heading_differently() {
+    let dir = scratch();
+    let a = write(&dir, "a.ags", &delivery("X", "m", "1"));
+    let b = write(&dir, "b.ags", &delivery("2DP", "m", "2"));
+    let out = dir.join("m.ags");
+    agree(
+        "LOCA_GL typed X and 2DP",
+        ErrorKind::TypeConflict,
+        ags4::merge([&a, &b]).run(),
+        lat([
+            "merge".as_ref(),
+            a.as_os_str(),
+            b.as_os_str(),
+            "--out".as_ref(),
+            out.as_os_str(),
+        ]),
+    );
+}
+
+#[test]
+fn unit_conflict_two_files_give_one_heading_different_units() {
+    let dir = scratch();
+    let a = write(&dir, "a.ags", &delivery("2DP", "ft", "1"));
+    let b = write(&dir, "b.ags", &delivery("2DP", "m", "2"));
+    let out = dir.join("m.ags");
+    agree(
+        "LOCA_GL in ft and m",
+        ErrorKind::UnitConflict,
+        ags4::merge([&a, &b]).run(),
+        lat([
+            "merge".as_ref(),
+            a.as_os_str(),
+            b.as_os_str(),
+            "--out".as_ref(),
+            out.as_os_str(),
+        ]),
+    );
+}
+
+#[test]
+fn missing_tran_a_refused_merge_with_no_stamp() {
+    let dir = scratch();
+    let a = write(&dir, "a.ags", &delivery("2DP", "m", "1"));
+    let b = write(&dir, "b.ags", &delivery("2DP", "m", "2"));
+    let out = dir.join("m.ags");
+    agree(
+        "no stamp, refuse asked for",
+        ErrorKind::MissingTran,
+        ags4::merge([&a, &b])
+            .on_missing_tran(MissingTran::Refuse)
+            .run(),
+        lat([
+            "merge".as_ref(),
+            a.as_os_str(),
+            b.as_os_str(),
+            "--out".as_ref(),
+            out.as_os_str(),
+            "--on-missing-tran".as_ref(),
+            "error".as_ref(),
+        ]),
+    );
+}
+
+/// `Other` is the engine refusals the facade does not classify. A corrupt
+/// transport envelope is one, and the one `lat` can be pointed at.
+#[cfg(feature = "transport")]
+#[test]
+fn other_bytes_that_are_not_a_zstd_frame() {
+    let dir = scratch();
+    let f = write(&dir, "not.zst", "not compressed at all");
+    let out = dir.join("out.ags");
+    agree(
+        "unpack of plain bytes",
+        ErrorKind::Other,
+        laterite::transport::unpack(&f, &out),
+        lat(["unpack".as_ref(), f.as_os_str(), out.as_os_str()]),
+    );
+}
+
+/// The kinds no command line reaches, and the number each takes from the
+/// documented scheme the other surfaces share (3 not found/io, 4 not AGS4 or an
+/// unsupported edition, 5 bad dictionary or arguments, 6 schema and other).
+///
+/// Asserted against an engine where one exists, so these too are compared with
+/// something rather than restated.
+#[test]
+fn no_lat_counterpart() {
+    use laterite_ags4_validator::ValidatorError;
+
+    // `lat` always validates a path, so it can always look beside the file. The
+    // facade refuses the question on bytes; the code is the validator's, which
+    // is what `lat` exits with for every validator refusal it does meet.
+    let err = ags4::validate_bytes(CLEAN.as_bytes())
+        .check_files(true)
+        .run()
+        .expect_err("check_files on bytes");
+    assert_eq!(err.kind(), ErrorKind::WorldCheckRequiresSource);
+    assert_eq!(
+        err.exit_code(),
+        ValidatorError::WorldCheckRequiresSource.exit_code()
+    );
+
+    // `lat validate --index` takes a certificate as a hint: a stale one prints a
+    // note and the full check runs, as the facade's `index` doors do. Nothing
+    // in either raises a stale certificate today; the kind exists for the
+    // surfaces that do (Python and Node, where naming one asserts it), and takes
+    // their code.
+    assert_eq!(ErrorKind::StaleCertificate.exit_code(), 4);
+
+    // `lat merge` exits 6 when its emitter refuses, but no flag puts the merge
+    // emitter in a mode that refuses (the facade's `WriteMode::Strict` does).
+    let err = ags4::merge_bytes([delivery("2DP", "m", "1"), delivery("2DP", "m", "2")])
+        .mode(ags4::WriteMode::Strict)
+        .run()
+        .expect_err("strict refuses inputs with no TRAN/UNIT/TYPE catalogue");
+    assert_eq!(err.kind(), ErrorKind::Emit);
+    assert_eq!(err.exit_code(), 6);
+}

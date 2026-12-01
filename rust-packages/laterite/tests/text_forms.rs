@@ -136,7 +136,7 @@ fn validate_str_refuses_the_on_disk_check() {
         .check_files(true)
         .run()
         .expect_err("check_files on text must be refused");
-    assert_eq!(err.kind_str(), "invalid_argument");
+    assert_eq!(err.kind_str(), "world_check_requires_source");
 }
 
 // --- emit ---------------------------------------------------------------

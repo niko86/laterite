@@ -91,8 +91,9 @@ fn validator_kind(token: &str) -> ErrorKind {
     match token {
         "io" | "not_found" => ErrorKind::Io,
         "not_ags4" => ErrorKind::NotAgs4,
-        "bad_dict" | "unsupported_edition" => ErrorKind::BadDictionary,
-        "world_check_requires_source" => ErrorKind::InvalidArgument,
+        "bad_dict" => ErrorKind::BadDictionary,
+        "unsupported_edition" => ErrorKind::UnsupportedEdition,
+        "world_check_requires_source" => ErrorKind::WorldCheckRequiresSource,
         _ => ErrorKind::Other,
     }
 }
@@ -571,9 +572,9 @@ impl Validate {
     /// rather than on the bytes — two runs over the same file can then disagree.
     ///
     /// Requires [`validate`]. Setting it on [`validate_bytes`] fails the run with
-    /// [`ErrorKind::InvalidArgument`] instead of reporting Rule 20 clean, because
-    /// "I looked and found nothing" and "I could not look" are different answers
-    /// and only one of them is true.
+    /// [`ErrorKind::WorldCheckRequiresSource`] instead of reporting Rule 20
+    /// clean, because "I looked and found nothing" and "I could not look" are
+    /// different answers and only one of them is true.
     #[must_use]
     pub fn check_files(mut self, yes: bool) -> Validate {
         self.check_files = yes;
@@ -651,9 +652,11 @@ impl Validate {
                     .map_err(|e| match e {
                         laterite_ags4_trust::ReaderError::Io(e) => cannot_read(e),
                         laterite_ags4_trust::ReaderError::Validate(e) => cannot_validate(e),
-                        stale @ laterite_ags4_trust::ReaderError::StaleCert => {
-                            Error::with_source(ErrorKind::InvalidArgument, "cannot validate", stale)
-                        }
+                        stale @ laterite_ags4_trust::ReaderError::StaleCert => Error::with_source(
+                            ErrorKind::StaleCertificate,
+                            "cannot validate",
+                            stale,
+                        ),
                     })?
                 }
                 Source::Bytes(b) => laterite_ags4_trust::check(laterite_ags4_trust::Request {
