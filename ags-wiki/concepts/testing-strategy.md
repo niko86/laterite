@@ -18,6 +18,7 @@ repo_refs:
   modality_output_gate_node: "repo:rust-packages/laterite-node/test/modality-output-parity.test.ts"
   output_value_gate: "repo:rust-packages/laterite-ags4-xcheck/src/bin/xcheck.rs"
   four_laterite_tuple_floor: "repo:rust-packages/laterite-ags4-compliance/src/main.rs"
+  local_gates: "repo:tools/local_gates.py"
 related: [parity-model, parity-confidence-model, modality-register, crate-map, pyo3-boundary, playwright-e2e, surface-census, data-single-source-audit, start-here, laterite-ags4-validator, cert-trust-v2, coverage-campaign, O-42, vendored-authority-faithful]
 sources: []
 ---
@@ -186,6 +187,7 @@ flowchart LR
 - The fix engine (`repo:OBSERVATIONS.md#o-46` non-UTF-8; the risky/safe tier for a date is decided by its whole column — a column whose every value shares one other form and reads with certainty is rewritten by default, see [[O-62]]).
 - Cross-surface parity: value-domain gates complement the finding-verdict [[parity-model]] and the I/O-form [[modality-register]].
 - CI: Rust properties run in the `coverage`/`rust` jobs; Python properties + `pyrage` interop in the `python`/`coverage` jobs (a real `age` oracle, hard dev-dep, not `importorskip`).
+- Locally: `repo:tools/local_gates.py` reads the PR-triggered workflows' path filters and job steps and prints, or with `--run` runs, the gates a diff needs, naming every CI step it cannot run here. Its module docstring holds the decisions (matrix leg, builds, step classes).
 
 ## Related
 
