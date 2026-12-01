@@ -118,13 +118,22 @@ paired row cell by cell, the KEY cell included, as it compares any cell: a
 respelled KEY is no change under `nDP`, `nSF` or `nSCI`, and a changed cell
 under `U`, which diff compares as text everywhere.
 
+The `recode` KEY collision guard compares by the same rule since #1332 (owner
+decision 2026-12-01). It compared text, so a code rewrite that left `1.5` and
+`1.50` as the only difference between two rows reported no collision, and
+reconciliation then folded them into one. It reads the TYPEs from the inputs
+it already receives, so under `merge` every input decides and under `fix` the
+file's own TYPE row does. In `fix` the fold is real too: the Rule 8 reformat
+in the same pass writes `1.5` as `1.50` under `2DP`, so the two rows left with
+one KEY. Both now refuse it as a collision: merge with `KeyCollision`, `fix`
+by skipping the set.
+
 Not shared, and unchanged: the content-addressed `_id` hashes the KEY's
 trimmed bytes by design
 (`repo:rust-packages/laterite-ags4-reference/src/keychain.rs`), and the
-`recode` KEY collision guard and the validator's Rules 10a and 10c compare
-text. A child row elsewhere that repeats the parent KEY in the form that did
-not survive no longer matches it as text, which Rule 10c reports on the merged
-file.
+validator's Rules 10a and 10c compare text. A child row elsewhere that repeats
+the parent KEY in the form that did not survive no longer matches it as text,
+which Rule 10c reports on the merged file.
 
 **A custom dictionary is the dictionary for the whole merge (#1305).**
 `merge_parsed_in` takes the `Dictionary` that `merge_parsed` builds from

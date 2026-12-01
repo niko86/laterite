@@ -1247,6 +1247,44 @@ fn fix_on_code_case_and_recode_rewrite_and_skip_what_would_collide() {
 }
 
 #[test]
+fn fix_skips_a_code_rewrite_that_leaves_one_number_key_written_two_ways() {
+    // #1332: two SAMP rows differ only in `u`/`U` and `1.5`/`1.50` under 2DP.
+    // Settling the case, with the Rule 8 reformat beside it, would write two
+    // rows with one KEY; `fix` leaves the set as written and says so.
+    let dir = scratch();
+    let src = dir.join("case-number.ags");
+    std::fs::write(
+        &src,
+        "\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\"\r\n\"UNIT\",\"\"\r\n\
+         \"TYPE\",\"ID\"\r\n\"DATA\",\"P1\"\r\n\r\n\"GROUP\",\"ABBR\"\r\n\
+         \"HEADING\",\"ABBR_HDNG\",\"ABBR_CODE\",\"ABBR_DESC\"\r\n\
+         \"UNIT\",\"\",\"\",\"\"\r\n\"TYPE\",\"X\",\"X\",\"X\"\r\n\
+         \"DATA\",\"SAMP_TYPE\",\"U\",\"d\"\r\n\"DATA\",\"SAMP_TYPE\",\"u\",\"d\"\r\n\r\n\
+         \"GROUP\",\"SAMP\"\r\n\
+         \"HEADING\",\"LOCA_ID\",\"SAMP_TOP\",\"SAMP_REF\",\"SAMP_TYPE\",\"SAMP_ID\"\r\n\
+         \"UNIT\",\"\",\"m\",\"\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"2DP\",\"X\",\"PA\",\"ID\"\r\n\
+         \"DATA\",\"BH1\",\"1.5\",\"1\",\"u\",\"S1\"\r\n\
+         \"DATA\",\"BH1\",\"1.50\",\"1\",\"U\",\"S1\"\r\n",
+    )
+    .unwrap();
+    let out = dir.join("case-number-fixed.ags");
+    let o = lat([
+        "fix",
+        src.to_str().unwrap(),
+        "--fix-out",
+        out.to_str().unwrap(),
+        "--json",
+        "--on-code-case",
+        "standard",
+    ]);
+    let v: Value = serde_json::from_str(&stdout(&o)).unwrap();
+    assert_eq!(v["skipped"][0]["heading"], "SAMP_TYPE", "{v}");
+    assert_eq!(v["skipped"][0]["group"], "SAMP", "{v}");
+    let fixed = std::fs::read_to_string(&out).unwrap();
+    assert!(fixed.contains("\"1\",\"u\",\"S1\""), "{fixed}");
+}
+
+#[test]
 fn fix_on_date_mismatch_picks_which_side_of_a_date_column_moves() {
     // #1241: two day-first dates under an ISO UNIT. By default the values are
     // rewritten; `unit` (with --risky) rewrites the UNIT and lists it instead.

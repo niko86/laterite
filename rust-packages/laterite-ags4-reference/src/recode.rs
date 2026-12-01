@@ -29,6 +29,7 @@
 use std::collections::BTreeMap;
 
 use laterite_ags4_parse::{ParsedFile, ParsedGroup};
+use laterite_ags4_types::{is_numeric_key_type, numeric_key_value};
 
 use crate::dict::Dictionary;
 use crate::keychain::key_heading_names_in;
@@ -492,8 +493,11 @@ fn rewrite_cell(v: &str, rcon: Option<&str>, map: &BTreeMap<String, String>) -> 
 /// A collision is two rows of one group whose identity — the group's KEY
 /// headings, or every heading for a group without KEYs, over the headings
 /// the inputs carry — differed before the edits and is equal after. Rows that
-/// already shared an identity are not a collision. The edits are returned
-/// whole either way; what to do about a collision is the caller's policy.
+/// already shared an identity are not a collision. A KEY every input types as
+/// a number compares by value, as merge matches it (#1332), so a rewrite
+/// that leaves `1.5` and `1.50` as the only difference is a collision. The
+/// edits are returned whole either way; what to do about a collision is the
+/// caller's policy.
 #[must_use]
 pub fn plan_rewrite(files: &[ParsedFile], dict: &Dictionary<'_>, mapping: &Mapping) -> Rewrite {
     let mut out = Rewrite::default();
@@ -579,18 +583,47 @@ pub fn plan_rewrite(files: &[ParsedFile], dict: &Dictionary<'_>, mapping: &Mappi
     out
 }
 
+/// One cell of an identity as merge compares it: a KEY matched by value
+/// carries its exact number, everything else its text.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Part {
+    Number(String),
+    Text(String),
+}
+
+/// `v` as merge's reconciliation compares it, given whether its column is
+/// matched by value (see `collisions`).
+fn part(v: &str, by_value: bool) -> Part {
+    match by_value.then(|| numeric_key_value(v)).flatten() {
+        Some(n) => Part::Number(n),
+        None => Part::Text(v.to_string()),
+    }
+}
+
 /// The identity a row lands on after the rewrite, with its identity before
-/// it, where it came from, and the mapping entries that rewrote it.
+/// it, where it came from, and the mapping entries that rewrote it. `after`
+/// and `before` are the cells as written, for the report; `after_id` and
+/// `before_id` are what the rows are compared by.
 struct Landing {
+    after_id: Vec<Part>,
     after: Vec<String>,
     input: usize,
     row: usize,
+    before_id: Vec<Part>,
     before: Vec<String>,
     codes: Vec<(String, String)>,
 }
 
 /// The KEY collisions `edits` cause. ABBR is exempt: its rows collapse by
 /// design, through `dropped`, never through a shared identity.
+///
+/// Rows are compared as merge reconciles them, so the guard sees every fold
+/// merge would make: a KEY heading that every input carrying it declares a
+/// number type (`is_numeric_key_type`) compares by exact value
+/// (`numeric_key_value`), so `1.5` and `1.50` are one KEY (#1332, by merge's
+/// rule from #1317). Anything else, including a value in such a column that
+/// is not a number, compares as text. `fix` passes its one file, so there the
+/// file's own TYPE row decides.
 #[inline(never)]
 fn collisions(
     files: &[ParsedFile],
@@ -625,7 +658,18 @@ fn collisions(
             .map(String::as_str)
             .filter(|k| union.contains(k))
             .collect();
-        let ids: Vec<&str> = if keys.is_empty() { union } else { keys };
+        let keyed = !keys.is_empty();
+        let ids: Vec<&str> = if keyed { keys } else { union };
+        let by_value: Vec<bool> = ids
+            .iter()
+            .map(|h| {
+                keyed
+                    && files.iter().filter_map(|f| f.groups.get(code)).all(|g| {
+                        col(g, h)
+                            .is_none_or(|c| g.types.get(c).is_some_and(|t| is_numeric_key_type(t)))
+                    })
+            })
+            .collect();
 
         let mut landed: Vec<Landing> = Vec::new();
         for (input, f) in files.iter().enumerate() {
@@ -636,13 +680,15 @@ fn collisions(
             let cols: Vec<Option<usize>> = ids.iter().map(|h| col(g, h)).collect();
             for row in 0..g.rows.len() {
                 let mut l = Landing {
+                    after_id: Vec::with_capacity(ids.len()),
                     after: Vec::with_capacity(ids.len()),
                     input,
                     row,
+                    before_id: Vec::with_capacity(ids.len()),
                     before: Vec::with_capacity(ids.len()),
                     codes: Vec::new(),
                 };
-                for (h, c) in ids.iter().zip(&cols) {
+                for ((h, c), &num) in ids.iter().zip(&cols).zip(&by_value) {
                     let b = c.map_or("", |c| value(g, row, c));
                     let hit = c.and_then(|c| {
                         edits
@@ -652,11 +698,14 @@ fn collisions(
                             })
                             .ok()
                     });
+                    l.before_id.push(part(b, num));
                     l.before.push(b.to_string());
                     let Some(at) = hit else {
+                        l.after_id.push(part(b, num));
                         l.after.push(b.to_string());
                         continue;
                     };
+                    l.after_id.push(part(&edits[at].value, num));
                     l.after.push(edits[at].value.clone());
                     let map = mapping.get(*h);
                     for p in parts(b, rc) {
@@ -670,9 +719,11 @@ fn collisions(
         }
 
         // Rows landing on one identity from two different ones collide.
-        landed.sort_unstable_by(|a, b| (&a.after, a.input, a.row).cmp(&(&b.after, b.input, b.row)));
-        for run in landed.chunk_by(|a, b| a.after == b.after) {
-            if run.iter().all(|l| l.before == run[0].before) {
+        landed.sort_unstable_by(|a, b| {
+            (&a.after_id, a.input, a.row).cmp(&(&b.after_id, b.input, b.row))
+        });
+        for run in landed.chunk_by(|a, b| a.after_id == b.after_id) {
+            if run.iter().all(|l| l.before_id == run[0].before_id) {
                 continue;
             }
             let mut codes: Vec<(String, String)> = Vec::new();
@@ -1017,5 +1068,63 @@ mod tests {
             &recode("SAMP_TYPE", "u", "U"),
         );
         assert!(res.collisions.is_empty(), "{res:?}");
+    }
+
+    /// A SAMP group alone, `SAMP_TOP` declared `top_type`, one row per
+    /// `(SAMP_TOP, SAMP_TYPE)`.
+    fn samp(top_type: &str, rows: &[(&str, &str)]) -> ParsedFile {
+        let mut s = String::from(
+            "\"GROUP\",\"SAMP\"\r\n\"HEADING\",\"LOCA_ID\",\"SAMP_TOP\",\"SAMP_REF\",\
+             \"SAMP_TYPE\",\"SAMP_ID\"\r\n\"UNIT\",\"\",\"m\",\"\",\"\",\"\"\r\n",
+        );
+        write!(s, "\"TYPE\",\"ID\",\"{top_type}\",\"X\",\"PA\",\"ID\"\r\n").unwrap();
+        for (top, t) in rows {
+            write!(s, "\"DATA\",\"BH1\",\"{top}\",\"1\",\"{t}\",\"S1\"\r\n").unwrap();
+        }
+        parse_str(&s).expect("fixture parses")
+    }
+
+    fn plan(files: &[ParsedFile]) -> Rewrite {
+        plan_rewrite(files, &dict(), &recode("SAMP_TYPE", "u", "U"))
+    }
+
+    /// #1332: merge matches a number KEY by value, so a rewrite that leaves
+    /// `1.5` against `1.50` as the only difference folds two rows into one.
+    #[test]
+    fn a_number_key_equal_by_value_after_the_rewrite_is_a_collision() {
+        for files in [
+            vec![samp("2DP", &[("1.5", "u"), ("1.50", "U")])],
+            vec![samp("1DP", &[("1.5", "u")]), samp("2DP", &[("1.50", "U")])],
+        ] {
+            let w = plan(&files);
+            assert_eq!(w.collisions.len(), 1, "{w:?}");
+            let c = &w.collisions[0];
+            assert_eq!(c.group, "SAMP");
+            let before: Vec<&str> = c.rows.iter().map(|r| r.2[1].as_str()).collect();
+            assert_eq!(before, ["1.5", "1.50"], "each row as written");
+            assert_eq!(c.codes, vec![("SAMP_TYPE".to_string(), "u".to_string())]);
+        }
+    }
+
+    /// The rule is merge's: a KEY any input types as text is compared as
+    /// text, and so is a value in a number column that is not a number.
+    #[test]
+    fn a_text_key_or_a_value_that_is_not_a_number_stays_exact() {
+        for files in [
+            vec![samp("X", &[("1.5", "u"), ("1.50", "U")])],
+            vec![samp("2DP", &[("1.5", "u")]), samp("X", &[("1.50", "U")])],
+            vec![samp("2DP", &[("1.5x", "u"), ("1.50x", "U")])],
+        ] {
+            let w = plan(&files);
+            assert!(w.collisions.is_empty(), "{w:?}");
+        }
+    }
+
+    /// Two rows one number KEY already joined, before any rewrite, are one
+    /// record to merge already: the rewrite does not fold them.
+    #[test]
+    fn rows_already_equal_by_value_are_not_a_collision() {
+        let w = plan(&[samp("2DP", &[("1.5", "u"), ("1.50", "u")])]);
+        assert!(w.collisions.is_empty(), "{w:?}");
     }
 }

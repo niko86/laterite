@@ -59,7 +59,7 @@ Three load-bearing decisions (the full rationale is
   standard match only) rewrite the ABBR rows and every `PA` cell under the
   heading before reconciliation, through the shared plan in
   [[laterite-ags4-reference]]'s `recode` module; a rewrite giving two rows one
-  KEY is `MergeError::KeyCollision`.
+  KEY, a number KEY compared by value (#1332), is `MergeError::KeyCollision`.
 
 Row identity comes from the ONE shared definition
 (`laterite_ags4_reference::keychain::key_heading_names`) that

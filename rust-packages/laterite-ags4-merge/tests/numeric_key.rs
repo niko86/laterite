@@ -10,7 +10,9 @@
 
 use std::fmt::Write as _;
 
-use laterite_ags4_merge::{MergeOpts, MergeResult, TypeClashMode, merge_parsed};
+use laterite_ags4_merge::{
+    CodeCaseMode, MergeError, MergeOpts, MergeResult, Recode, TypeClashMode, merge_parsed,
+};
 use laterite_ags4_parse::{ParsedFile, parse_str};
 
 /// One delivery: one SAMP group keyed on `LOCA_ID`, `SAMP_TOP`, `SAMP_REF`,
@@ -167,6 +169,56 @@ fn different_numbers_stay_two_records() {
     ];
     let res = merge(&files, TypeClashMode::Error);
     assert_eq!(samp(&res).len(), 2);
+}
+
+/// A code rewrite that leaves a number KEY written two ways as the only
+/// difference would fold two records into one, so it is refused like any
+/// other rewrite that gives two rows one KEY (#1332). The guard used to
+/// compare the KEY as text and let reconciliation fold them silently.
+#[test]
+fn a_code_rewrite_folding_two_records_by_value_is_a_key_collision() {
+    let with_type = |top: &str, samp_type: &str| {
+        let s = format!(
+            "\"GROUP\",\"PROJ\"\n\"HEADING\",\"PROJ_ID\"\n\"UNIT\",\"\"\n\"TYPE\",\"ID\"\n\
+             \"DATA\",\"P1\"\n\n\"GROUP\",\"ABBR\"\n\
+             \"HEADING\",\"ABBR_HDNG\",\"ABBR_CODE\",\"ABBR_DESC\"\n\
+             \"UNIT\",\"\",\"\",\"\"\n\"TYPE\",\"X\",\"X\",\"X\"\n\
+             \"DATA\",\"SAMP_TYPE\",\"{samp_type}\",\"d\"\n\n\
+             \"GROUP\",\"SAMP\"\n\
+             \"HEADING\",\"LOCA_ID\",\"SAMP_TOP\",\"SAMP_REF\",\"SAMP_TYPE\",\"SAMP_ID\"\n\
+             \"UNIT\",\"\",\"m\",\"\",\"\",\"\"\n\"TYPE\",\"ID\",\"2DP\",\"X\",\"PA\",\"ID\"\n\
+             \"DATA\",\"BH1\",\"{top}\",\"1\",\"{samp_type}\",\"S1\"\n"
+        );
+        parse_str(&s).unwrap()
+    };
+    let files = [with_type("1.5", "u"), with_type("1.50", "U")];
+    let mut recode = Recode::new();
+    recode
+        .entry("SAMP_TYPE".to_string())
+        .or_default()
+        .insert("u".to_string(), "U".to_string());
+    for (on_code_case, recode) in [
+        (CodeCaseMode::Standard, Recode::new()),
+        (CodeCaseMode::Keep, recode),
+    ] {
+        let opts = MergeOpts {
+            on_code_case,
+            recode,
+            ..MergeOpts::default()
+        };
+        match merge_parsed(&files, &opts) {
+            Err(MergeError::KeyCollision { group, rows, .. }) => {
+                assert_eq!(group, "SAMP");
+                let tops: Vec<&str> = rows.iter().map(|(_, k)| k[1].as_str()).collect();
+                assert_eq!(tops, ["1.5", "1.50"], "{on_code_case:?}");
+            }
+            Err(e) => panic!("{on_code_case:?}: expected a key collision, got {e}"),
+            Ok(res) => panic!(
+                "{on_code_case:?}: expected a key collision, merged\n{}",
+                String::from_utf8_lossy(&res.bytes)
+            ),
+        }
+    }
 }
 
 /// Inside one input the rule is the same: `1.5` and `1.50` are one KEY, so
