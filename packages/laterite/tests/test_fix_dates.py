@@ -96,6 +96,59 @@ def test_a_uniform_column_with_no_day_above_12_is_risky_only():
     assert "2009-06-05" in risky.text and "2010-02-01" in risky.text
 
 
+def test_a_month_first_column_is_repaired_under_risky_only():
+    """#1342: every second number is above 12, so no value can be day-first."""
+    src = _dated("yyyy-mm-dd", ["02/18/2009", "", "03/25/2009"])
+    plain = laterite.fix(text=src)
+    assert plain.text == src
+    assert plain.applied == []
+    assert plain.risky_available == 1
+
+    risky = laterite.fix(text=src, risky=True)
+    assert [(a["kind"], a["risk"]) for a in risky.applied] == [
+        ("canonicalize_datetime", "risky")
+    ]
+    assert risky.applied[0]["label"] == (
+        "Rewrite the 2 dates in LOCA.LOCA_STAR from mm/dd/yyyy to yyyy-mm-dd, "
+        "reading each month-first (Rule 8)"
+    )
+    assert risky.text == src.replace("02/18/2009", "2009-02-18").replace(
+        "03/25/2009", "2009-03-25"
+    )
+    assert _count(risky.findings, RULE8) == 0
+
+
+@pytest.mark.parametrize(
+    "values",
+    [["02/18/2009", "03/25/2009", "03/05/2009"], ["2009-03-01", "02/18/2009"]],
+)
+def test_a_column_only_partly_month_first_is_left_at_both_tiers(values: list[str]):
+    src = _dated("yyyy-mm-dd", values)
+    for kwargs in ({}, {"risky": True}):
+        r = laterite.fix(text=src, **kwargs)
+        assert r.text == src
+        assert r.applied == []
+
+
+def test_the_month_first_note_says_so_and_moves_no_error():
+    src = _dated("yyyy-mm-dd", ["02/18/2009", "03/25/2009"])
+    quiet = _validate(src)
+    loud = _validate(src, fyi=True)
+    assert _count(quiet, RULE8) == _count(loud, RULE8) == 2
+    (note,) = [f["desc"] for f in loud if f["rule"] == FYI8]
+    assert "The column looks month-first: no value can be read day-first." in note
+    assert (
+        "a risky fix rewrites the values as yyyy-mm-dd, reading each month-first"
+        in (note)
+    )
+    (unsure,) = [
+        f["desc"]
+        for f in _validate(_dated("yyyy-mm-dd", ["02/18/2009", "03/05/2009"]), fyi=True)
+        if f["rule"] == FYI8
+    ]
+    assert "looks month-first, but 1 of them could be read day-first" in unsure
+
+
 @pytest.mark.parametrize(
     "values",
     [["2009-18-02"], ["2009-02-18", "2009-18-02"], ["18/02/2009", "2009-18-02"]],

@@ -29,6 +29,7 @@ export default defineConfig({
       "src/lib/excess-fields.test.ts",
       "src/lib/diff-numeric-key.test.ts",
       "src/lib/browser-doors.test.ts",
+      "src/lib/month-first-dates.test.ts",
     ],
     env: { LATERITE_REQUIRE_BUILT_WASM: "1" },
     setupFiles: ["./vitest.wasm.setup.ts"],

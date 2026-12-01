@@ -97,6 +97,42 @@ describe("fix: dates by column", () => {
   });
 });
 
+describe("fix: a month-first column (#1342)", () => {
+  it("is rewritten by one risky fix when no value could be day-first", () => {
+    const text = dated("yyyy-mm-dd", ["02/18/2009", "", "03/25/2009"]);
+    const plain = fix(undefined, { text });
+    expect(plain.text).toBe(text);
+    expect(plain.applied).toEqual([]);
+    const risky = fix(undefined, { text, risky: true });
+    expect(risky.applied.map((a) => [a.label, a.risk])).toEqual([
+      [
+        "Rewrite the 2 dates in LOCA.LOCA_STAR from mm/dd/yyyy to yyyy-mm-dd, reading each month-first (Rule 8)",
+        "risky",
+      ],
+    ]);
+    expect(risky.text).toBe(
+      text
+        .replace("02/18/2009", "2009-02-18")
+        .replace("03/25/2009", "2009-03-25"),
+    );
+    expect(count(risky.findings, RULE8)).toBe(0);
+  });
+
+  it("is left at both tiers when one value could be day-first, or some follow the UNIT", () => {
+    for (const values of [
+      ["02/18/2009", "03/25/2009", "03/05/2009"],
+      ["2009-03-01", "02/18/2009"],
+    ]) {
+      const text = dated("yyyy-mm-dd", values);
+      for (const risky of [false, true]) {
+        const res = fix(undefined, { text, risky });
+        expect(res.text).toBe(text);
+        expect(res.applied).toEqual([]);
+      }
+    }
+  });
+});
+
 describe("fix onDateMismatch", () => {
   const text = dated("yyyy-mm-dd", ["18/02/2009", "05/06/2010"]);
 
@@ -219,5 +255,20 @@ describe("validate: the date column note", () => {
     const c = notes(["2009-02-18", "18/02/2009", "2009-18-02"]);
     expect(c).toHaveLength(1);
     expect(c[0]).toContain("2 of 3 values do not follow");
+  });
+
+  it("says a column looks month-first, and moves no Rule 8 error", () => {
+    const text = Buffer.from(dated("yyyy-mm-dd", ["02/18/2009", "03/25/2009"]));
+    const loud = validate(text, { fyi: true }).findings;
+    expect(count(loud, RULE8)).toBe(2);
+    expect(count(validate(text).findings, RULE8)).toBe(2);
+    const d = notes(["02/18/2009", "03/25/2009"]);
+    expect(d).toHaveLength(1);
+    expect(d[0]).toContain(
+      "The column looks month-first: no value can be read day-first.",
+    );
+    expect(notes(["02/18/2009", "03/05/2009"])[0]).toContain(
+      "looks month-first, but 1 of them could be read day-first",
+    );
   });
 });

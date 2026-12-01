@@ -43,7 +43,10 @@
 //!    spelled month), **Risky** when day and month cannot be told apart in at
 //!    least one (read day-first, a guess). A column where only some values are
 //!    off gets nothing safe: each readable odd value is its own **Risky** fix.
-//!    A value that is no real date in any reading is never changed.
+//!    A column whose every value is month-first with a second number above 12
+//!    is one **Risky** fix, read month-first; one that only looks month-first
+//!    gets nothing at either tier (#1342). A value that is no real date in any
+//!    reading is never changed.
 //!  * **Rule 8 (dates, on request)** — [`DateMismatchMode::Unit`] settles the
 //!    same disagreement the other way: the UNIT cell is rewritten to declare
 //!    the values as they stand, and the new unit is listed in the `UNIT` group
@@ -1414,7 +1417,9 @@ fn cell_edit(
 /// and month had to be guessed for any of them, and not offered at all when
 /// some value cannot be written in the declared format without loss. Any other
 /// column gets nothing safe: each odd value that reads as a date is its own
-/// risky fix, and one value never vouches for another.
+/// risky fix, and one value never vouches for another. The exception is a
+/// column that looks month-first: it is rewritten by one risky fix when no
+/// value in it could be day-first, and otherwise gets nothing at all.
 fn date_value_fixes(col: &DateColumn<'_>, line_text: &HashMap<u32, &str>, fixes: &mut Fixes) {
     let unit = col.unit;
     let edit_for = |o: &crate::rules::date_columns::OddDate<'_>| match &o.reading {
@@ -1454,6 +1459,38 @@ fn date_value_fixes(col: &DateColumn<'_>, line_text: &HashMap<u32, &str>, fixes:
                 } else {
                     FixRisk::Risky
                 },
+                edits,
+            });
+        }
+        // A column read month-first is never safe: only a risky fix reads it
+        // so, and only when no value in it could be day-first (#1342).
+        Shape::MonthFirst { form, .. } => {
+            let Some(news) = col.month_first_rewrites() else {
+                return;
+            };
+            let Some(edits) = col
+                .odd
+                .iter()
+                .zip(&news)
+                .map(|(o, new)| cell_edit(line_text, o.line, col.ci, new))
+                .collect::<Option<Vec<_>>>()
+            else {
+                return; // a cell could not be located: all or nothing
+            };
+            let n = edits.len();
+            fixes.push(Fix {
+                kind: FixKind::CanonicalizeDatetime,
+                label: format!(
+                    "Rewrite the {n} date{} in {}.{} from {} to {unit}, reading each month-first \
+                     (Rule 8)",
+                    if n == 1 { "" } else { "s" },
+                    col.code,
+                    col.heading,
+                    form.name,
+                ),
+                rule: RULE_8.to_string(),
+                line: edits.first().map(|e| e.line),
+                risk: FixRisk::Risky,
                 edits,
             });
         }
@@ -2870,6 +2907,76 @@ mod tests {
         let (_, out) = fixed(&src, true, DateMismatchMode::Values);
         assert_eq!(out.applied.len(), 2);
         assert_eq!(rule_count(&out.residual, RULE_8), 1);
+    }
+
+    #[test]
+    fn a_month_first_column_is_rewritten_by_one_risky_fix_and_left_by_plain_fix() {
+        // #1342: every second number is above 12, so no value can be day-first.
+        let values = ["02/18/2009", "", "03/25/2009", "12/13/2010"];
+        let src = dated("yyyy-mm-dd", &values, &["yyyy-mm-dd"]);
+        let (_, found) = check(&src);
+        assert_eq!(
+            rule_count(&found, RULE_8),
+            3,
+            "one error per value, as before"
+        );
+
+        let (text, out) = fixed(&src, false, DateMismatchMode::Values);
+        assert_eq!(text, src, "plain fix changes nothing");
+        assert!(out.applied.is_empty());
+        assert_eq!(out.risky_available, 1, "one fix for the column");
+
+        let (text, out) = fixed(&src, true, DateMismatchMode::Values);
+        assert_eq!(out.applied.len(), 1);
+        assert_eq!(out.applied[0].risk, FixRisk::Risky);
+        assert_eq!(
+            out.applied[0].edits.len(),
+            3,
+            "the blank is not judged or edited"
+        );
+        assert_eq!(
+            out.applied[0].label,
+            "Rewrite the 3 dates in LOCA.LOCA_STAR from mm/dd/yyyy to yyyy-mm-dd, reading each \
+             month-first (Rule 8)"
+        );
+        for iso in ["2009-02-18", "2009-03-25", "2010-12-13"] {
+            assert!(text.contains(iso), "{iso} missing: {text}");
+        }
+        assert_eq!(rule_count(&out.residual, RULE_8), 0);
+
+        // Towards whatever the UNIT declares.
+        let src = dated("dd/mm/yyyy", &["02/18/2009"], &["dd/mm/yyyy"]);
+        let (text, _) = fixed(&src, true, DateMismatchMode::Values);
+        assert!(text.contains("\"18/02/2009\""), "{text}");
+
+        // No UNIT is offered to declare the values month-first.
+        let src = dated("yyyy-mm-dd", &["02/18/2009", "03/25/2009"], &["yyyy-mm-dd"]);
+        let (text, out) = fixed(&src, true, DateMismatchMode::Unit);
+        assert_eq!(text, src);
+        assert!(out.applied.is_empty());
+    }
+
+    #[test]
+    fn a_column_that_is_only_partly_month_first_is_left_whole_at_both_tiers() {
+        for values in [
+            // One value whose second number is 12 or less could be day-first,
+            // and is not converted day-first on its own either.
+            &["02/18/2009", "03/25/2009", "03/05/2009"][..],
+            // Some values follow the UNIT.
+            &["2009-03-01", "02/18/2009"],
+            // Two month-first forms.
+            &["02/18/2009", "03-25-2009"],
+            // A time under a date-only UNIT would be lost.
+            &["02/18/2009 13:45", "03/25/2009 08:00"],
+        ] {
+            let src = dated("yyyy-mm-dd", values, &["yyyy-mm-dd"]);
+            for risky in [false, true] {
+                let (text, out) = fixed(&src, risky, DateMismatchMode::Values);
+                assert_eq!(text, src, "{values:?} risky={risky}");
+                assert!(out.applied.is_empty(), "{values:?} risky={risky}");
+                assert_eq!(out.risky_available, 0, "{values:?}");
+            }
+        }
     }
 
     #[test]

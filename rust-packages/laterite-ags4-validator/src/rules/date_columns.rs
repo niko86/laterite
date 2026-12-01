@@ -38,6 +38,9 @@ pub(crate) enum DateLayout {
     /// Spelled month (`%d-%b-%Y`, `%d %B %Y`): the month is a name, so the day
     /// can never be confused with it.
     TextualMonth,
+    /// Numeric month-first (`%m/%d/%Y`, …). Never a reading of one value on
+    /// its own: only a whole column is read this way (see [`MONTH_FIRST`]).
+    MonthFirstNumeric,
 }
 
 /// One written form a date can take other than the declared one.
@@ -51,7 +54,7 @@ pub(crate) struct Form {
     pub(crate) layout: DateLayout,
 }
 
-use DateLayout::{DayFirstNumeric, TextualMonth, YearFirst};
+use DateLayout::{DayFirstNumeric, MonthFirstNumeric, TextualMonth, YearFirst};
 
 const fn form(pattern: &'static str, name: &'static str, layout: DateLayout) -> Form {
     Form {
@@ -92,6 +95,53 @@ const DATE_ONLY: &[Form] = &[
     form("%Y-%m-%d", "yyyy-mm-dd", YearFirst),
     form("%Y/%m/%d", "yyyy/mm/dd", YearFirst),
 ];
+
+// The month-first twins of the numeric day-first forms, in the same order and
+// for the same reason. Kept out of `read_loose` on purpose (#1342): one value is
+// never read month-first, because each value is judged on its own and the
+// common reading of `03/05/2009` is day-first. Only a column whose every value
+// reads one of these ways, and none of which could be day-first, is read
+// month-first, and only by a risky fix ([`DateColumn::month_first_rewrites`]).
+const MONTH_FIRST: &[Form] = &[
+    form("%m/%d/%y %H:%M:%S", "mm/dd/yy hh:mm:ss", MonthFirstNumeric),
+    form("%m/%d/%y %H:%M", "mm/dd/yy hh:mm", MonthFirstNumeric),
+    form(
+        "%m/%d/%Y %H:%M:%S",
+        "mm/dd/yyyy hh:mm:ss",
+        MonthFirstNumeric,
+    ),
+    form("%m/%d/%Y %H:%M", "mm/dd/yyyy hh:mm", MonthFirstNumeric),
+    form(
+        "%m-%d-%Y %H:%M:%S",
+        "mm-dd-yyyy hh:mm:ss",
+        MonthFirstNumeric,
+    ),
+    form("%m-%d-%Y %H:%M", "mm-dd-yyyy hh:mm", MonthFirstNumeric),
+    form("%m/%d/%y", "mm/dd/yy", MonthFirstNumeric),
+    form("%m/%d/%Y", "mm/dd/yyyy", MonthFirstNumeric),
+    form("%m-%d-%y", "mm-dd-yy", MonthFirstNumeric),
+    form("%m-%d-%Y", "mm-dd-yyyy", MonthFirstNumeric),
+    form("%m.%d.%y", "mm.dd.yy", MonthFirstNumeric),
+    form("%m.%d.%Y", "mm.dd.yyyy", MonthFirstNumeric),
+];
+
+/// `s` read through one form, with or without a time as the form has one.
+fn read_as(s: &str, f: &Form) -> Option<NaiveDateTime> {
+    if f.pattern.contains("%H") {
+        NaiveDateTime::parse_from_str(s, f.pattern).ok()
+    } else {
+        NaiveDate::parse_from_str(s, f.pattern)
+            .ok()?
+            .and_hms_opt(0, 0, 0)
+    }
+}
+
+/// `s` read month-first, and the [`MONTH_FIRST`] form that matched.
+fn read_month_first(s: &str) -> Option<(NaiveDateTime, &'static Form)> {
+    MONTH_FIRST
+        .iter()
+        .find_map(|f| read_as(s, f).map(|dt| (dt, f)))
+}
 
 /// Read a date that failed Rule 8 by trying the common layouts, reporting
 /// which [`Form`] matched. A slash, dash or dotted numeric date is read
@@ -213,6 +263,12 @@ pub(crate) enum Shape {
     /// Every non-blank value shares one other form. `certain` when none of
     /// them needs day and month guessed.
     Uniform { form: &'static Form, certain: bool },
+    /// Every non-blank value reads in one month-first form, and at least one
+    /// reads no other way: its second number is above 12, so it cannot be a
+    /// month (#1342). `unsure` counts the values whose second number is 12 or
+    /// less, any of which could be day-first; the column is read month-first
+    /// only when there are none.
+    MonthFirst { form: &'static Form, unsure: usize },
     /// Anything else: some values follow the UNIT, or the odd ones differ
     /// among themselves, or one is no date at all.
     Mixed,
@@ -246,6 +302,21 @@ impl DateColumn<'_> {
                 }
             )
         })
+    }
+
+    /// The values written as the declared UNIT, in row order, reading each
+    /// month-first: only for a month-first column with no value that could be
+    /// day-first, and only when every value can be written without loss. No
+    /// UNIT is ever offered for these values instead ([`Self::unit_of_values`]):
+    /// a typed read does not take a month-first UNIT.
+    pub(crate) fn month_first_rewrites(&self) -> Option<Vec<String>> {
+        let Shape::MonthFirst { form, unsure: 0 } = self.shape else {
+            return None;
+        };
+        self.odd
+            .iter()
+            .map(|o| read_as(o.value.trim(), form).and_then(|dt| rewritten(self.unit, dt)))
+            .collect()
     }
 
     /// The UNIT that would declare the values as they stand: only for a
@@ -333,6 +404,7 @@ pub(crate) fn date_columns(parsed: &ParsedFile) -> Vec<DateColumn<'_>> {
                         }),
                     }
                 }
+                _ if odd.len() == total => month_first(&odd).unwrap_or(Shape::Mixed),
                 _ => Shape::Mixed,
             };
             out.push(DateColumn {
@@ -350,6 +422,22 @@ pub(crate) fn date_columns(parsed: &ParsedFile) -> Vec<DateColumn<'_>> {
     out
 }
 
+/// [`Shape::MonthFirst`] for a column whose every value is odd, when each
+/// reads in one month-first form and at least one could be nothing else.
+fn month_first(odd: &[OddDate<'_>]) -> Option<Shape> {
+    let mut form = None;
+    let mut unsure = 0usize;
+    for o in odd {
+        let (dt, f) = read_month_first(o.value.trim())?;
+        if *form.get_or_insert(f) != f {
+            return None;
+        }
+        unsure += usize::from(dt.day() <= 12);
+    }
+    let form = form?;
+    (unsure < odd.len()).then_some(Shape::MonthFirst { form, unsure })
+}
+
 fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
@@ -357,9 +445,9 @@ fn plural(n: usize) -> &'static str {
 /// FYI: one note per `DT` column that departs from its declared UNIT, saying
 /// what the column looks like and what a fix would do about it (O-62).
 ///
-/// Three variants, by [`Shape`]: every value shares another form and reads
+/// Four variants, by [`Shape`]: every value shares another form and reads
 /// with certainty; every value shares another form but day and month cannot
-/// be told apart; some values are off. Rule 8's own errors, one per value, are
+/// be told apart; the column looks month-first; some values are off. Rule 8's own errors, one per value, are
 /// untouched: this adds the reading of the column they do not give. Laterite
 /// only, and an FYI, so it moves no verdict and no error count.
 // `ci` is a column index within one group, bounded far below u32::MAX.
@@ -371,6 +459,11 @@ pub(crate) fn note(parsed: &ParsedFile, include_fyi: bool, found: &mut impl Sink
     for col in date_columns(parsed) {
         let (code, heading, unit) = (col.code, col.heading, col.unit);
         let n = col.total;
+        let all = if n == 1 {
+            "its 1 value is".to_string()
+        } else {
+            format!("all {n} values are")
+        };
         let desc = match col.shape {
             Shape::Uniform { form, certain } => {
                 let name = form.name;
@@ -382,11 +475,6 @@ pub(crate) fn note(parsed: &ParsedFile, include_fyi: bool, found: &mut impl Sink
                          UNIT to {to}"
                     )
                 });
-                let all = if n == 1 {
-                    "its 1 value is".to_string()
-                } else {
-                    format!("all {n} values are")
-                };
                 if certain {
                     let routes = match (col.rewritable(), flip) {
                         (true, Some(f)) => {
@@ -437,6 +525,32 @@ pub(crate) fn note(parsed: &ParsedFile, include_fyi: bool, found: &mut impl Sink
                          fix leaves them. {routes}"
                     )
                 }
+            }
+            Shape::MonthFirst { form, unsure } => {
+                // The one case read from the column rather than from each
+                // value, so the note says what the column looks like and that
+                // only a risky fix acts on it (#1342).
+                let route = if unsure > 0 {
+                    format!(
+                        "The column looks month-first, but {unsure} of them could be read \
+                         day-first, so no fix reads it month-first. Left for review."
+                    )
+                } else if col.month_first_rewrites().is_some() {
+                    format!(
+                        "The column looks month-first: no value can be read day-first. A plain \
+                         fix leaves them; a risky fix rewrites the values as {unit}, reading \
+                         each month-first."
+                    )
+                } else {
+                    format!(
+                        "The column looks month-first: no value can be read day-first. The \
+                         values cannot be written as {unit} without loss. Left for review."
+                    )
+                };
+                format!(
+                    "{code}.{heading}: {all} written as {} but the UNIT declares {unit}. {route}",
+                    form.name
+                )
             }
             Shape::Mixed => {
                 // Counted per form in first-seen order; a column has a handful
@@ -675,6 +789,122 @@ mod tests {
         }
         // A column Rule 8 passes whole is not returned.
         assert_eq!(shape_of(&column("yyyy-mm-dd", &["2009-02-18", ""])), None);
+    }
+
+    #[test]
+    fn a_column_looks_month_first_only_when_every_value_reads_so_and_one_must() {
+        let month_first = |unsure| {
+            Some(Shape::MonthFirst {
+                form: &MONTH_FIRST[7],
+                unsure,
+            })
+        };
+        // Every second number above 12.
+        assert_eq!(
+            shape_of(&column("yyyy-mm-dd", &["02/18/2009", "", "03/25/2009"])),
+            month_first(0)
+        );
+        // One value could be day-first.
+        assert_eq!(
+            shape_of(&column("yyyy-mm-dd", &["02/18/2009", "03/05/2009"])),
+            month_first(1)
+        );
+        // No value needs month-first: that is the day-first column, unchanged.
+        assert_eq!(
+            shape_of(&column("yyyy-mm-dd", &["03/05/2009", "01/02/2010"])),
+            Some(Shape::Uniform {
+                form: &DATE_ONLY[1],
+                certain: false
+            })
+        );
+        // A value follows the UNIT, a value is day-first only, or two forms.
+        for values in [
+            &["2009-03-01", "02/18/2009"][..],
+            &["18/02/2009", "02/18/2009"],
+            &["02/18/2009", "03-25-2009"],
+        ] {
+            assert_eq!(
+                shape_of(&column("yyyy-mm-dd", values)),
+                Some(Shape::Mixed),
+                "{values:?}"
+            );
+        }
+        // One value on its own is never read month-first.
+        assert_eq!(read_loose("02/18/2009"), None);
+    }
+
+    #[test]
+    fn the_month_first_note_says_what_the_column_looks_like() {
+        assert_eq!(
+            notes(&column("yyyy-mm-dd", &["02/18/2009", "03/25/2009"])),
+            [
+                "TEST.TEST_DATE: all 2 values are written as mm/dd/yyyy but the UNIT declares \
+                 yyyy-mm-dd. The column looks month-first: no value can be read day-first. A \
+                 plain fix leaves them; a risky fix rewrites the values as yyyy-mm-dd, reading \
+                 each month-first."
+            ]
+        );
+        assert_eq!(
+            notes(&column(
+                "yyyy-mm-dd",
+                &["02/18/2009", "03/25/2009", "03/05/2009"]
+            )),
+            [
+                "TEST.TEST_DATE: all 3 values are written as mm/dd/yyyy but the UNIT declares \
+                 yyyy-mm-dd. The column looks month-first, but 1 of them could be read \
+                 day-first, so no fix reads it month-first. Left for review."
+            ]
+        );
+        assert_eq!(
+            notes(&column("yyyy-mm-dd", &["02/18/2009 13:45"])),
+            [
+                "TEST.TEST_DATE: its 1 value is written as mm/dd/yyyy hh:mm but the UNIT \
+                 declares yyyy-mm-dd. The column looks month-first: no value can be read \
+                 day-first. The values cannot be written as yyyy-mm-dd without loss. Left for \
+                 review."
+            ]
+        );
+        // Mixed with values that follow the UNIT: the mixed note, unchanged.
+        assert_eq!(
+            notes(&column("yyyy-mm-dd", &["2009-03-01", "02/18/2009"])),
+            [
+                "TEST.TEST_DATE: 1 of 2 values does not follow the declared UNIT yyyy-mm-dd \
+                 (1 not readable as a date). Left for review."
+            ]
+        );
+    }
+
+    #[test]
+    fn a_month_first_column_moves_no_rule_8_error() {
+        for values in [
+            &["02/18/2009", "", "03/25/2009"][..],
+            &["02/18/2009", "03/05/2009"],
+        ] {
+            let src = column("yyyy-mm-dd", values);
+            let parsed = parse_str(&src).expect("fixture parses");
+            let dict = Dictionary::bundled(FALLBACK);
+            let run = |fyi: bool| {
+                let opts = CheckOptions {
+                    include_fyi: fyi,
+                    ..Default::default()
+                };
+                let mut found = crate::findings::Collector::new(None);
+                crate::rules::run_all(&parsed, &dict, &opts, &mut found);
+                found.finish().findings
+            };
+            let (with, without) = (run(true), run(false));
+            assert_eq!(with.get(RULE_8_FYI).map(Vec::len), Some(1), "{values:?}");
+            assert_eq!(
+                with.get("AGS Format Rule 8").map(Vec::len),
+                Some(2),
+                "{values:?}"
+            );
+            assert_eq!(
+                without.get("AGS Format Rule 8").map(Vec::len),
+                Some(2),
+                "{values:?}"
+            );
+        }
     }
 
     #[test]

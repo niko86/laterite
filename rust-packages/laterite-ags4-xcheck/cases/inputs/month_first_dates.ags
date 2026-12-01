@@ -1,0 +1,18 @@
+"GROUP","PROJ"
+"HEADING","PROJ_ID","PROJ_NAME"
+"UNIT","",""
+"TYPE","ID","X"
+"DATA","P1","Demo"
+
+"GROUP","LOCA"
+"HEADING","LOCA_ID","LOCA_STAR"
+"UNIT","","yyyy-mm-dd"
+"TYPE","ID","DT"
+"DATA","BH01","02/18/2009"
+"DATA","BH02","03/25/2009"
+
+"GROUP","UNIT"
+"HEADING","UNIT_UNIT","UNIT_DESC"
+"UNIT","",""
+"TYPE","X","X"
+"DATA","yyyy-mm-dd","Year month day"
