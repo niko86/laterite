@@ -35,12 +35,6 @@ const REFUSAL =
   "containing a comma that lost its quotes. Re-read with " +
   "{ truncateExcessFields: true } to discard them deliberately.";
 
-// The same sentence from `ags4_to_xlsx`, whose option is its third argument.
-const XLSX_REFUSAL = REFUSAL.replace(
-  "{ truncateExcessFields: true }",
-  "truncate_excess_fields",
-);
-
 /** What `run` throws. */
 const refusal = (run: () => unknown): unknown => {
   try {
@@ -135,12 +129,14 @@ describe.each(BUILDS)(
       });
 
       it.skipIf(!full)(
-        "ags4_to_xlsx() refuses it, naming its own option",
+        "ags4_to_xlsx() refuses it in read's words, naming the same option",
         () => {
           const error = refusal(() => glue.ags4_to_xlsx(BYTES));
           expect(error).toBeInstanceOf(Error);
-          expect((error as Error).message).toBe(XLSX_REFUSAL);
-          const truncated = glue.ags4_to_xlsx(BYTES, false, true);
+          expect((error as Error).message).toBe(REFUSAL);
+          const truncated = glue.ags4_to_xlsx(BYTES, {
+            truncateExcessFields: true,
+          });
           expect(truncated.sheets).toBe(2);
           truncated.free();
         },

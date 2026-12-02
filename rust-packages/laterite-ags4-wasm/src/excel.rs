@@ -43,27 +43,86 @@ impl ExcelResult {
     }
 }
 
+/// `ags4_to_xlsx`'s named options. The two read recoveries were positional
+/// until `encoding` (#1385) would have made a fourth argument: an export takes
+/// its inputs, then one options object.
+#[cfg(feature = "excel")]
+#[cfg_attr(test, derive(serde::Serialize))]
+#[derive(serde::Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct Ags4ToXlsxOptions {
+    recover_duplicate_headings: bool,
+    truncate_excess_fields: bool,
+    /// `read`'s option, as `lat excel --encoding` is.
+    encoding: Option<String>,
+}
+
+#[cfg(feature = "excel")]
+impl crate::boundary::WasmOptions for Ags4ToXlsxOptions {
+    const KEYS: &'static [&'static str] = &[
+        "recoverDuplicateHeadings",
+        "truncateExcessFields",
+        "encoding",
+    ];
+    const WHAT: &'static str = "ags4_to_xlsx options";
+}
+
+#[cfg(feature = "excel")]
+#[wasm_bindgen(typescript_custom_section)]
+const TS_AGS4_TO_XLSX_OPTIONS: &'static str = r#"
+/** Named options for `ags4_to_xlsx`. */
+export interface Ags4ToXlsxOptions {
+  /** Write a group whose HEADING row names one heading twice, the repeat
+   *  suffixed `__2`, as `read`'s option of the same name reads it. Default
+   *  **false**: such a group is refused. */
+  recoverDuplicateHeadings?: boolean;
+  /** Write a DATA row with more fields than its group has headings without
+   *  the extra values. Default **false**: such a row is refused. */
+  truncateExcessFields?: boolean;
+  /** `"utf-8"` (default) or `"windows-1252"`, as for `read`. A byte the
+   *  encoding does not decode is refused, never replaced. */
+  encoding?: "utf-8" | "windows-1252";
+}
+"#;
+
+#[cfg(feature = "excel")]
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(typescript_type = "Ags4ToXlsxOptions")]
+    pub type Ags4ToXlsxOptionsJs;
+}
+
 /// AGS4 bytes → an `.xlsx` workbook (one sheet per group, python-ags4's
 /// layout). `JsError` if the input carries no valid AGS4 groups.
 ///
+/// * `opts` — an `Ags4ToXlsxOptions` object; every field optional, so
+///   `ags4_to_xlsx(data)` is a complete call. An unrecognised key is refused
+///   by name.
+///
 /// A group whose HEADING row names one heading twice is refused in the words
 /// `rows_json` refuses it in, naming the group and the heading. The risky fix
-/// from `compute_fixes` renames the repeat; `recover_duplicate_headings`
-/// writes the workbook as it stands, the repeat suffixed `__2`. A DATA row
-/// with more fields than its group has headings is refused in the words
-/// `rows_json` refuses it in; `truncate_excess_fields` drops the extra values.
+/// from `compute_fixes` renames the repeat; `recoverDuplicateHeadings` writes
+/// the workbook as it stands, the repeat suffixed `__2`. A DATA row with more
+/// fields than its group has headings is refused in the words `rows_json`
+/// refuses it in; `truncateExcessFields` drops the extra values.
+///
+/// `encoding` is `read`'s (#1385), as `lat excel --encoding` is. A file `read`
+/// refuses is refused in its words: no GROUP row, AGS3's syntax, or a byte the
+/// encoding does not decode, which is never replaced, `"utf-8"` named or not.
 #[cfg(feature = "excel")]
 #[wasm_bindgen]
 pub fn ags4_to_xlsx(
     data: &[u8],
-    recover_duplicate_headings: Option<bool>,
-    truncate_excess_fields: Option<bool>,
+    opts: Option<Ags4ToXlsxOptionsJs>,
 ) -> Result<ExcelResult, JsError> {
     console_error_panic_hook::set_once();
+    let o: Ags4ToXlsxOptions =
+        crate::boundary::decode_opts(opts.map(JsValue::from)).map_err(|m| JsError::new(&m))?;
     ags4_to_xlsx_core(
         data,
-        recover_duplicate_headings.unwrap_or(false),
-        truncate_excess_fields.unwrap_or(false),
+        o.recover_duplicate_headings,
+        o.truncate_excess_fields,
+        o.encoding.as_deref(),
     )
     .map_err(|m| JsError::new(&m))
 }
@@ -74,9 +133,27 @@ fn ags4_to_xlsx_core(
     data: &[u8],
     recover_duplicate_headings: bool,
     truncate_excess_fields: bool,
+    encoding_label: Option<&str>,
 ) -> Result<ExcelResult, String> {
     use laterite_ags4_core::ags4_codec::ReadOptions;
     use laterite_ags4_core::error::CliError;
+    // The converter takes UTF-8, so a named encoding decodes first, as `lat
+    // excel --encoding` does; without one the bytes go as they came. A byte
+    // the encoding does not decode is refused, never handed on as U+FFFD.
+    let decoded;
+    let data = match encoding_label {
+        None => data,
+        Some(label) => {
+            let (text, _, had_errors) = crate::resolve::resolve_encoding(Some(label))?.decode(data);
+            if had_errors {
+                return Err(crate::read::refusal(
+                    laterite_ags4_parse::ParseError::NotUtf8,
+                ));
+            }
+            decoded = text;
+            decoded.as_bytes()
+        }
+    };
     // Both leniencies are off by default here as on every read surface; the
     // browser caller opts into the suffixed recovery read, or into discarding
     // fields that bind to no heading.
@@ -90,7 +167,7 @@ fn ags4_to_xlsx_core(
                 crate::read::repeated_heading_refusal(&group, &heading)
             }
             // The codec's sentence names its Rust option; a caller here is
-            // owed this function's own.
+            // owed this function's own, which is spelled as `read`'s is.
             CliError::ExcessFields {
                 group,
                 line,
@@ -101,9 +178,15 @@ fn ags4_to_xlsx_core(
                 line,
                 found,
                 declared,
-                "truncate_excess_fields",
+                "{ truncateExcessFields: true }",
             ),
-            e => e.to_string(),
+            // The codec numbers a file that is not AGS4 to read at all
+            // (empty, AGS3, not UTF-8) among its own failures, in words of its
+            // own. Asked why once it has failed, the read refuses it in the
+            // words `read` gives, as `lat excel` refuses it (#1374).
+            e => crate::read::parse_as_read(data, encoding_rs::UTF_8)
+                .err()
+                .unwrap_or_else(|| e.to_string()),
         })?;
     Ok(ExcelResult {
         bytes,
@@ -150,7 +233,7 @@ mod tests {
     #[cfg(feature = "excel")]
     #[test]
     fn an_ags_file_becomes_a_workbook_with_a_sheet_per_group() {
-        let res = ags4_to_xlsx_core(CLEAN, false, false).expect("converts");
+        let res = ags4_to_xlsx_core(CLEAN, false, false, None).expect("converts");
         assert!(res.sheets() > 0, "no sheets were written");
         assert!(res.rows() > 0, "no rows were written");
         // The xlsx magic — a zip container. Anything else is not a workbook,
@@ -172,12 +255,12 @@ mod tests {
 \"DATA\",\"BH01\",\"BH01\"\r\n";
         // In the words the row doors refuse the group in, not the codec's.
         assert_eq!(
-            crate::testdata::err(ags4_to_xlsx_core(dup, false, false)),
+            crate::testdata::err(ags4_to_xlsx_core(dup, false, false, None)),
             crate::read::repeated_heading_refusal("LOCA", "LOCA_ID"),
             "duplicate headings must be fatal by default"
         );
         assert!(
-            ags4_to_xlsx_core(dup, true, false).is_ok(),
+            ags4_to_xlsx_core(dup, true, false, None).is_ok(),
             "recovery must be reachable from the browser"
         );
     }
@@ -187,12 +270,65 @@ mod tests {
     fn excess_fields_are_refused_in_this_surfaces_words_unless_truncated() {
         let excess: &[u8] =
             include_bytes!("../../laterite-ags4-xcheck/cases/inputs/excess_fields.ags");
-        let refusal = crate::testdata::err(ags4_to_xlsx_core(excess, false, false));
+        let refusal = crate::testdata::err(ags4_to_xlsx_core(excess, false, false, None));
         assert_eq!(
             refusal,
-            laterite_ags4_parse::excess_fields_refusal("LOCA", 11, 3, 2, "truncate_excess_fields")
+            laterite_ags4_parse::excess_fields_refusal(
+                "LOCA",
+                11,
+                3,
+                2,
+                "{ truncateExcessFields: true }"
+            )
         );
-        assert!(ags4_to_xlsx_core(excess, false, true).is_ok());
+        assert!(ags4_to_xlsx_core(excess, false, true, None).is_ok());
+    }
+
+    /// `CLEAN` with `°` written in windows-1252 (one byte, 0xB0, not UTF-8)
+    /// in PROJ_NAME.
+    #[cfg(feature = "excel")]
+    fn cp1252() -> Vec<u8> {
+        let text = std::str::from_utf8(CLEAN).expect("ascii");
+        let (head, tail) = text.split_once("\"Clean minimal").expect("PROJ_NAME");
+        [head.as_bytes(), b"\"\xB0 Clean minimal", tail.as_bytes()].concat()
+    }
+
+    #[cfg(feature = "excel")]
+    #[test]
+    fn a_named_encoding_reads_the_byte_utf8_refuses() {
+        // #1385: `lat excel --encoding` read a windows-1252 file the browser
+        // had no way to name.
+        let book = ags4_to_xlsx_core(&cp1252(), false, false, Some("windows-1252"))
+            .expect("windows-1252 decodes 0xB0");
+        let back = xlsx_to_ags4_core(&book.bytes(), false).expect("from xlsx");
+        let text = String::from_utf8(back.bytes()).expect("utf-8");
+        assert!(text.contains("\u{B0} Clean minimal"), "{text}");
+        assert!(!text.contains('\u{FFFD}'), "{text}");
+        let unknown =
+            crate::testdata::err(ags4_to_xlsx_core(CLEAN, false, false, Some("klingon-1")));
+        assert!(unknown.contains("unknown encoding"), "{unknown}");
+    }
+
+    #[cfg(feature = "excel")]
+    #[test]
+    fn a_file_read_refuses_is_refused_in_reads_words() {
+        // A byte UTF-8 does not decode is refused whether or not utf-8 is
+        // named: naming it is no licence to replace the byte.
+        for label in [None, Some("utf-8")] {
+            let msg = crate::testdata::err(ags4_to_xlsx_core(&cp1252(), false, false, label));
+            assert!(msg.contains("not valid UTF-8"), "{label:?}: {msg}");
+        }
+        for (what, data, says) in [
+            ("empty", &b""[..], "not a parseable AGS4 file"),
+            (
+                "AGS3",
+                &b"\"**PROJ\"\r\n\"*PROJ_ID\"\r\n\"P1\"\r\n"[..],
+                "not supported",
+            ),
+        ] {
+            let msg = crate::testdata::err(ags4_to_xlsx_core(data, false, false, None));
+            assert!(msg.contains(says), "{what}: {msg}");
+        }
     }
 
     #[cfg(feature = "excel")]
@@ -206,7 +342,7 @@ mod tests {
     fn a_workbook_round_trips_back_to_the_same_groups() {
         // The pair is only useful if it is a pair: converting out and back must
         // preserve the groups, not merely produce *some* AGS4.
-        let book = ags4_to_xlsx_core(CLEAN, false, false).expect("to xlsx");
+        let book = ags4_to_xlsx_core(CLEAN, false, false, None).expect("to xlsx");
         let back = xlsx_to_ags4_core(&book.bytes(), false).expect("from xlsx");
         let text = String::from_utf8(back.bytes()).expect("utf-8");
         for group in ["PROJ", "TRAN", "UNIT", "TYPE"] {

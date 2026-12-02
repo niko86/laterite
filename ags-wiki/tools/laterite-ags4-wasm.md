@@ -111,7 +111,11 @@ none. [[tech-stack-wasm]] carries the split and the measurements:
   bytes. Since #1382 it throws for a file `read` refuses (no GROUP row,
   AGS3, a byte the encoding does not decode) instead of returning `[]`, as
   `lat fix` refuses it; `apply_fixes`, `diff` and `merge` refuse such a byte
-  too. Each `Fix` carries a `risk` (`safe` | `risky`): *safe* fixes are
+  too. Since #1385 it also throws for an unknown `dictVersion` or `encoding`
+  and for a `TRAN_AGS` naming an edition `validate` refuses (AGS3's), where
+  it returned `[]`: an empty list reads as "nothing to fix". The landing
+  demo, which asks for fixes beside `validate`, treats that throw as no
+  fixes, since the report beside it carries the refusal. Each `Fix` carries a `risk` (`safe` | `risky`): *safe* fixes are
   bulk-applicable (fix-all-safe), *risky* ones guess intent and are opt-in.
   The risk field is what lets the engine *offer* fixes it previously
   withheld — e.g. `NormalizeTypography` substitutes smart-quotes / em-dashes
@@ -133,6 +137,12 @@ none. [[tech-stack-wasm]] carries the split and the measurements:
   Both refuse a group whose HEADING row names one heading twice, in one
   sentence naming the group and the heading (#1286), as the Python and Node
   tables do; `ags4_to_xlsx` words its own refusal of such a file the same way.
+  `ags4_to_xlsx(data, opts)` takes one options object since #1385
+  (`recoverDuplicateHeadings`, `truncateExcessFields` and `read`'s
+  `encoding`), where the two recoveries were positional booleans: a fourth
+  positional argument for the encoding would have broken the crate's
+  inputs-then-one-options-object rule. It refuses a file `read` refuses in
+  `read`'s words.
   The check is local to this crate (`read.rs`), the file still opens, and the
   app's Explore tab leaves that one group out with a notice rather than
   failing the tab. `read`'s options object (its third argument,

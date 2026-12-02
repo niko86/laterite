@@ -122,6 +122,15 @@ describe("the fix round-trip", () => {
     );
   });
 
+  it("computeFixesText offers no fixes for a text the engine refuses to fix (#1385)", async () => {
+    // compute_fixes throws for a file `lat fix` refuses; the report beside it
+    // says why, so the fix list must not take that report down with it.
+    compute_fixes.mockImplementationOnce(() => {
+      throw new Error('AGS edition "3.1" is not supported');
+    });
+    expect(await computeFixesText("text")).toEqual([]);
+  });
+
   it("applyFixesText decodes the engine's bytes back to text", async () => {
     apply_fixes.mockReturnValueOnce(new TextEncoder().encode("fixed"));
     expect(await applyFixesText("text", [])).toBe("fixed");

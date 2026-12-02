@@ -172,8 +172,12 @@ read` uses. `read()` still opens the file, `meta()` still describes the group,
 and the other groups read as usual. To read the row without its extra values,
 as `lat read --truncate-excess-fields` does, pass the option
 `truncateExcessFields`: `read(data, null, { truncateExcessFields: true })`.
-`ags4_to_xlsx()` refuses such a row too, and takes the option as its third
-argument, `truncate_excess_fields`.
+`ags4_to_xlsx()` (full engine only) refuses such a row and such a group too,
+and takes the same two options in its options object:
+`ags4_to_xlsx(data, { truncateExcessFields: true })`. The object also takes
+`read`'s `encoding`, `"utf-8"` (the default) or `"windows-1252"`, as `lat excel
+--encoding` does. It refuses a file `read` refuses, in `read`'s words, and a
+byte the encoding does not decode is refused rather than replaced.
 
 ### Write a read file back
 
@@ -238,6 +242,15 @@ row (an empty file), one in AGS3's syntax, or a byte the encoding does not
 decode. Name the file's encoding, such as `windows-1252`, to fix it. `apply_fixes`,
 `diff`, `merge` and `merge_all` throw for such a byte as well. `censor` throws
 for all three, and takes the same `encoding` option as `read`.
+
+So does a `dictVersion` or `encoding` it does not know, and a file whose
+`TRAN_AGS` names an edition `validate` refuses, such as an AGS3 one, as `lat
+fix` refuses them. `validate` reports that last refusal in `report.error`
+rather than throwing.
+
+A custom `dictionary` is read in the call's `encoding`, on this door and every
+other that takes one. A byte that encoding does not decode makes the
+dictionary one that will not load.
 
 `onCodeCase: "standard"` and `recode` ask for an ABBR code rewrite, with the same meaning as on `merge`. It comes back
 as one safe `recode_abbreviation` fix. A set whose rewrite would give two rows

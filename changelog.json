@@ -263,6 +263,18 @@
       {
         "text": "**Breaking: the browser's `compute_fixes`, `apply_fixes` and `censor` refuse what `read` refuses.** `compute_fixes` returned no fixes for an empty file or an AGS3 file, where `lat fix` and the Python and Node `fix` refuse them; it now throws with `read`'s message, and so it does for a byte the encoding does not decode. `apply_fixes` throws for such a byte rather than writing U+FFFD into the file, as do the browser's `diff`, `merge` and `merge_all`. `censor` decoded the file lossily, writing U+FFFD into the anonymised file, and passed an AGS3 file's rows through unscrubbed; it now throws for an empty file, an AGS3 file and a byte the encoding does not decode. `censor` gains `read`'s `encoding` option, default UTF-8, so a windows-1252 file is anonymised once `encoding: \"windows-1252\"` is named; naming `utf-8` still refuses the byte (#1382).",
         "breaking": true
+      },
+      {
+        "text": "**Breaking: the browser's `compute_fixes` refuses what `lat fix` refuses.** It returned no fixes for a `dictVersion` or `encoding` it does not know, and for a file whose `TRAN_AGS` names an edition `validate` refuses, such as AGS 3.1, where `lat fix --dict-version 9.9` exits 5 and `lat fix` on that file exits 4. An empty list read as \"nothing to fix\" in a file that was never judged. It now throws, the last in `validate`'s words. The landing page's demo shows no fixes for such a file beside the report that says why (#1385).",
+        "breaking": true
+      },
+      {
+        "text": "**Breaking: a custom dictionary holding a byte its encoding does not decode is refused.** A `.ags` dictionary given to `--dict`, or as the `dictionary` option on any surface, was read lossily, so a byte that is not UTF-8 became U+FFFD in a heading's definition and the file was judged against it. It is now a bad dictionary, exit 5: `BadDictError` in Python and Node, `ErrorKind::BadDictionary` in the Rust crate, and a thrown `Error` (or `report.error` from `validate`) in the browser. The dictionary is read in the call's own `encoding`, so naming `windows-1252` reads it; naming `utf-8` still refuses the byte. A JSON dictionary was refused already. A delivery and its dictionary in two different encodings cannot be read in one call (#1385).",
+        "breaking": true
+      },
+      {
+        "text": "**Breaking: the browser's `ags4_to_xlsx` takes an options object, with `read`'s `encoding`.** `lat excel --encoding` reads a windows-1252 file; the browser had no way to name one. `ags4_to_xlsx(data, { recoverDuplicateHeadings, truncateExcessFields, encoding })` replaces the two positional booleans, so `ags4_to_xlsx(data, false, true)` is now `ags4_to_xlsx(data, { truncateExcessFields: true })`. `encoding` is `\"utf-8\"` (default) or `\"windows-1252\"`; a byte it does not decode is refused, never replaced, `utf-8` named or not. A file `read` refuses (empty, AGS3, not UTF-8) is refused in `read`'s words, and a row wider than its headings in `read`'s sentence. `ags4_to_xlsx` is in the full engine only, not the npm package (#1385).",
+        "breaking": true
       }
     ],
     "deprecated": [],
