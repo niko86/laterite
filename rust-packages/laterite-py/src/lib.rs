@@ -1898,6 +1898,11 @@ impl PySidecar {
             laterite_ags4_trust::MintError::Validate(v) if v.kind() == "bad_dict" => {
                 BadDictionary::new_err(e.to_string())
             }
+            // An AGS3 `TRAN_AGS` is refused as `read` and `validate` refuse it
+            // (`UnsupportedEditionError`, exit 4), not as a file the mint declines (#1394).
+            laterite_ags4_trust::MintError::Validate(v) if v.kind() == "unsupported_edition" => {
+                UnsupportedEdition::new_err(e.to_string())
+            }
             _ => pyo3::exceptions::PyValueError::new_err(e.to_string()),
         })?;
         Ok(Self { inner })
@@ -2349,9 +2354,20 @@ pyo3::create_exception!(
     "A custom dictionary or edition the mint cannot use (a `ValueError`, so nothing that caught one stops)."
 );
 
+pyo3::create_exception!(
+    _laterite_native,
+    UnsupportedEdition,
+    pyo3::exceptions::PyValueError,
+    "A file whose edition the mint cannot judge, AGS3 (a `ValueError`, so nothing that caught one stops)."
+);
+
 #[pymodule]
 fn _laterite_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("BadDictionary", m.py().get_type::<BadDictionary>())?;
+    m.add(
+        "UnsupportedEdition",
+        m.py().get_type::<UnsupportedEdition>(),
+    )?;
     // The bench tools refuse to time a debug build, and only the compiler knows
     // which this is: the module's size, the old tell, moves with every
     // dependency bump. Underscored, so it stays out of the stub and the API.

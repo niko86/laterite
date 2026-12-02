@@ -1526,6 +1526,13 @@ impl Sidecar {
                     laterite_ags4_trust::MintError::Validate(v) if v.kind() == "bad_dict" => {
                         Error::from_reason(format!("bad_dict{SEP}5{SEP}{e}"))
                     }
+                    // An AGS3 `TRAN_AGS` likewise, so it is `UnsupportedEditionError` (exit 4),
+                    // as `read` and `validate` raise it (#1394).
+                    laterite_ags4_trust::MintError::Validate(v)
+                        if v.kind() == "unsupported_edition" =>
+                    {
+                        Error::from_reason(format!("unsupported_edition{SEP}4{SEP}{e}"))
+                    }
                     _ => Error::from_reason(e.to_string()),
                 }
             })?;

@@ -339,6 +339,39 @@ mod tests {
 
     #[cfg(feature = "excel")]
     #[test]
+    fn import_writes_headings_in_the_order_rule_7_checks() {
+        // #1394: the browser's import wrote a sheet's columns in the sheet's
+        // order. Export keeps a file's order, so this workbook's LOCA sheet
+        // holds LOCA_GL ahead of LOCA_ID, and the import puts them back.
+        let text = std::str::from_utf8(CLEAN).expect("ascii");
+        let loca = "\"GROUP\",\"LOCA\"\r\n\
+\"HEADING\",\"LOCA_GL\",\"LOCA_ID\"\r\n\
+\"UNIT\",\"m\",\"\"\r\n\
+\"TYPE\",\"2DP\",\"ID\"\r\n\
+\"DATA\",\"12.50\",\"BH1\"\r\n\
+\"DATA\",\"7.25\",\"BH2\"\r\n";
+        let ags = format!("{text}\r\n{loca}");
+        let book = ags4_to_xlsx_core(ags.as_bytes(), false, false, None).expect("to xlsx");
+        let back = xlsx_to_ags4_core(&book.bytes(), false).expect("from xlsx");
+        let text = String::from_utf8(back.bytes()).expect("utf-8");
+        let written = text
+            .split("\r\n\r\n")
+            .find(|b| b.starts_with("\"GROUP\",\"LOCA\""))
+            .expect("LOCA");
+        assert_eq!(
+            written.lines().skip(1).collect::<Vec<_>>(),
+            [
+                "\"HEADING\",\"LOCA_ID\",\"LOCA_GL\"",
+                "\"UNIT\",\"\",\"m\"",
+                "\"TYPE\",\"ID\",\"2DP\"",
+                "\"DATA\",\"BH1\",\"12.50\"",
+                "\"DATA\",\"BH2\",\"7.25\"",
+            ]
+        );
+    }
+
+    #[cfg(feature = "excel")]
+    #[test]
     fn a_workbook_round_trips_back_to_the_same_groups() {
         // The pair is only useful if it is a pair: converting out and back must
         // preserve the groups, not merely produce *some* AGS4.

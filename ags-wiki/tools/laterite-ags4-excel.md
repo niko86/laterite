@@ -74,6 +74,16 @@ spans ([[dec-read-projection-representation]]) — the sheet walk iterates
 own positional rows straight into the emitter instead of constructing an
 `AgsGroup` (construction is private there now).
 
+Import does not keep a sheet's column order. It writes through
+[[laterite-ags4-emit]]'s `write_ags4_in_dictionary_order`, so each group's
+headings, and every UNIT, TYPE and DATA cell with them, go in the order Rule 7
+checks, as a build or merge writes them: standard headings in dictionary
+order, then those the workbook's DICT sheet declares, in its order, then any
+other in the order it came (#1394). Export still writes a file's own order.
+`excel_to_ags4_in_sheet_order` is the exception, and `laterite.compat` is its
+one caller: by owner ruling on #1394 the python-ags4 drop-in keeps
+python-ags4's sheet order, even where that fails Rule 7.
+
 ## Status: flagged for rewrite
 
 > [!warning] This is a **rough extraction**, not a designed library. The logic

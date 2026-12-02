@@ -346,6 +346,39 @@ def test_certify_bad_dictionary_is_bad_dict_error_in_the_library(tmp_path: Any) 
     assert e.value.exit_code == 5
 
 
+# An AGS4-shaped file whose TRAN_AGS names AGS 3.1: it reads, and an edition
+# nothing can judge it against is refused.
+_TRAN_AGS3 = (
+    _FIX.parents[2]
+    / "laterite-ags4-xcheck"
+    / "cases"
+    / "inputs"
+    / "refuse_tran_ags3.ags"
+)
+
+
+def test_certify_ags3_is_unsupported_edition_as_validate_says(
+    capsys: Any, tmp_path: Any
+) -> None:
+    """#1394: the library raised a kindless `Ags4Error` and this `lat` exited 1;
+    `validate` and the binary's `certify` say unsupported edition, exit 4."""
+    import laterite
+
+    for mint in (
+        lambda f: f.certify_bytes(),
+        lambda f: f.certify(tmp_path / "lib.ags.idx"),
+    ):
+        with pytest.raises(laterite.UnsupportedEditionError) as e:
+            mint(laterite.read(_TRAN_AGS3))
+        assert e.value.exit_code == 4
+    assert _run(capsys, "validate", str(_TRAN_AGS3))[0] == 4
+    cert = tmp_path / "o.ags.idx"
+    code, _, err = _run(capsys, "certify", str(_TRAN_AGS3), "--out", str(cert))
+    assert code == 4
+    assert "cannot certify" not in err
+    assert not cert.exists()
+
+
 # --- fix ------------------------------------------------------------------
 
 

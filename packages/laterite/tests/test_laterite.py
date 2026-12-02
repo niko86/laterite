@@ -1456,6 +1456,92 @@ def test_from_excel_to_file_returns_stats(tmp_path):
     assert out.stat().st_size > 0
 
 
+# A workbook whose sheets hold their columns out of the order Rule 7 checks:
+# LOCA_GL ahead of LOCA_ID, and two user-defined headings the DICT lists the
+# other way round from the sheet. Written to a workbook by `to_excel`, which
+# keeps a file's column order, so the sheet order is the file's.
+_OUT_OF_ORDER = "\r\n".join(
+    [
+        '"GROUP","PROJ"',
+        '"HEADING","PROJ_ID"',
+        '"UNIT",""',
+        '"TYPE","ID"',
+        '"DATA","P1"',
+        "",
+        '"GROUP","TRAN"',
+        '"HEADING","TRAN_ISNO","TRAN_DATE","TRAN_PROD","TRAN_STAT","TRAN_AGS",'
+        '"TRAN_RECV","TRAN_DLIM","TRAN_RCON"',
+        '"UNIT","","yyyy-mm-dd","","","","","",""',
+        '"TYPE","X","DT","X","X","X","X","X","X"',
+        '"DATA","1","2026-12-02","Producer","Draft","4.1.1","Receiver","|","+"',
+        "",
+        '"GROUP","LOCA"',
+        '"HEADING","LOCA_XTRB","LOCA_GL","LOCA_XTRA","LOCA_ID"',
+        '"UNIT","","m","",""',
+        '"TYPE","X","2DP","X","ID"',
+        '"DATA","b1","12.50","a1","BH1"',
+        '"DATA","b2","7.25","a2","BH2"',
+        "",
+        '"GROUP","DICT"',
+        '"HEADING","DICT_TYPE","DICT_GRP","DICT_HDNG","DICT_STAT","DICT_DTYP",'
+        '"DICT_DESC","DICT_UNIT"',
+        '"UNIT","","","","","","",""',
+        '"TYPE","PA","X","X","X","X","X","X"',
+        '"DATA","HEADING","LOCA","LOCA_XTRA","OTHER","X","First extra",""',
+        '"DATA","HEADING","LOCA","LOCA_XTRB","OTHER","X","Second extra",""',
+        "",
+    ]
+)
+
+
+def test_from_excel_writes_headings_in_the_order_rule_7_checks(tmp_path):
+    """#1394: standard headings in dictionary order, then the DICT's in DICT
+    order, every UNIT, TYPE and DATA cell moved with its heading, and what is
+    written passes Rule 7. Import wrote the sheet's order, which failed it."""
+    blob = laterite.to_excel(text=_OUT_OF_ORDER)
+    back = laterite.from_excel(blob)
+    assert back.headings("LOCA") == ["LOCA_ID", "LOCA_GL", "LOCA_XTRA", "LOCA_XTRB"]
+    text = back.bytes.decode()
+    loca = next(b for b in text.split("\r\n\r\n") if b.startswith('"GROUP","LOCA"'))
+    assert loca.split("\r\n")[2:] == [
+        '"UNIT","","m","",""',
+        '"TYPE","ID","2DP","X","X"',
+        '"DATA","BH1","12.50","a1","b1"',
+        '"DATA","BH2","7.25","a2","b2"',
+    ]
+    # The path door writes the same bytes as the in-memory one.
+    xlsx = tmp_path / "order.xlsx"
+    xlsx.write_bytes(blob)
+    out = tmp_path / "order.ags"
+    laterite.from_excel(str(xlsx), str(out))
+    assert out.read_bytes() == back.bytes
+    assert "AGS Format Rule 7" not in laterite.validate(str(out)).by_rule()
+
+
+def test_compat_excel_to_ags4_keeps_the_sheet_order(tmp_path):
+    """#1394, owner ruling: the python-ags4 drop-in writes each sheet's columns in
+    the sheet's order, as python-ags4 does, even where that fails Rule 7. The
+    LOCA_GL-first sheet round-trips through compat exactly as it went in."""
+    from laterite import compat as AGS4
+
+    xlsx = tmp_path / "order.xlsx"
+    xlsx.write_bytes(laterite.to_excel(text=_OUT_OF_ORDER))
+    out = tmp_path / "compat.ags"
+    AGS4.excel_to_AGS4(str(xlsx), str(out))
+    back = laterite.read(str(out))
+    assert back.headings("LOCA") == ["LOCA_XTRB", "LOCA_GL", "LOCA_XTRA", "LOCA_ID"]
+    loca = next(
+        b
+        for b in out.read_bytes().decode().split("\r\n\r\n")
+        if b.startswith('"GROUP","LOCA"')
+    )
+    assert loca.split("\r\n")[2:4] == [
+        '"UNIT","","m","",""',
+        '"TYPE","X","2DP","X","ID"',
+    ]
+    assert "AGS Format Rule 7" in laterite.validate(str(out)).by_rule()
+
+
 def test_from_excel_handle_is_self_contained(tmp_path):
     """from_excel(xlsx) returns a handle that validates without a backing file — its
     source is the bytes, not the (deleted) temp path."""

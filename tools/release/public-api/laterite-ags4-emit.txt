@@ -277,4 +277,5 @@ pub fn laterite_ags4_emit::emit_ags4_unchecked(alloc::vec::Vec<laterite_ags4_emi
 pub fn laterite_ags4_emit::is_numeric_key_type(&str) -> bool
 pub fn laterite_ags4_emit::numeric_key_value(&str) -> core::option::Option<alloc::string::String>
 pub fn laterite_ags4_emit::write_ags4<W: core::io::write::Write>(&mut W, &[laterite_ags4_emit::EmitGroup<'_>]) -> core::result::Result<(), laterite_ags4_emit::EmitError>
+pub fn laterite_ags4_emit::write_ags4_in_dictionary_order<W: core::io::write::Write>(&mut W, &[laterite_ags4_emit::EmitGroup<'_>]) -> core::result::Result<(), laterite_ags4_emit::EmitError>
 pub fn laterite_ags4_emit::write_ags4_matrix<W: core::io::write::Write>(&mut W, &[(alloc::string::String, alloc::vec::Vec<alloc::vec::Vec<alloc::string::String>>)], bool) -> core::result::Result<(), laterite_ags4_emit::EmitError>

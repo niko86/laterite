@@ -11,6 +11,7 @@ import {
   fromExcel,
   read,
   toExcel,
+  validate,
 } from "../ts/index";
 
 const AGS =
@@ -199,5 +200,66 @@ describe("an Excel door given a path that cannot be opened", () => {
       }
     }
     expect(readdirSync(dir)).toEqual(["junk.xlsx"]);
+  });
+});
+
+// #1394 — import wrote a sheet's columns in the sheet's order, so LOCA_GL ahead
+// of LOCA_ID failed Rule 7. `toExcel` keeps a file's column order, so the
+// workbook holds this file's.
+describe("Excel import writes headings in the order Rule 7 checks (#1394)", () => {
+  const OUT_OF_ORDER =
+    [
+      '"GROUP","PROJ"',
+      '"HEADING","PROJ_ID"',
+      '"UNIT",""',
+      '"TYPE","ID"',
+      '"DATA","P1"',
+      "",
+      '"GROUP","TRAN"',
+      '"HEADING","TRAN_ISNO","TRAN_DATE","TRAN_PROD","TRAN_STAT","TRAN_AGS","TRAN_RECV","TRAN_DLIM","TRAN_RCON"',
+      '"UNIT","","yyyy-mm-dd","","","","","",""',
+      '"TYPE","X","DT","X","X","X","X","X","X"',
+      '"DATA","1","2026-12-02","Producer","Draft","4.1.1","Receiver","|","+"',
+      "",
+      '"GROUP","LOCA"',
+      '"HEADING","LOCA_XTRB","LOCA_GL","LOCA_XTRA","LOCA_ID"',
+      '"UNIT","","m","",""',
+      '"TYPE","X","2DP","X","ID"',
+      '"DATA","b1","12.50","a1","BH1"',
+      '"DATA","b2","7.25","a2","BH2"',
+      "",
+      '"GROUP","DICT"',
+      '"HEADING","DICT_TYPE","DICT_GRP","DICT_HDNG","DICT_STAT","DICT_DTYP","DICT_DESC","DICT_UNIT"',
+      '"UNIT","","","","","","",""',
+      '"TYPE","PA","X","X","X","X","X","X"',
+      '"DATA","HEADING","LOCA","LOCA_XTRA","OTHER","X","First extra",""',
+      '"DATA","HEADING","LOCA","LOCA_XTRB","OTHER","X","Second extra",""',
+    ].join("\r\n") + "\r\n";
+
+  it("standard headings in dictionary order, then the DICT's, cells moved with them", () => {
+    const xlsx = toExcel(Buffer.from(OUT_OF_ORDER, "utf8"));
+    const back = fromExcel(xlsx);
+    expect(read(back).headings("LOCA")).toEqual([
+      "LOCA_ID",
+      "LOCA_GL",
+      "LOCA_XTRA",
+      "LOCA_XTRB",
+    ]);
+    const loca = back
+      .toString("utf8")
+      .split("\r\n\r\n")
+      .find((b) => b.startsWith('"GROUP","LOCA"'))!;
+    expect(loca.split("\r\n").slice(2)).toEqual([
+      '"UNIT","","m","",""',
+      '"TYPE","ID","2DP","X","X"',
+      '"DATA","BH1","12.50","a1","b1"',
+      '"DATA","BH2","7.25","a2","b2"',
+    ]);
+    // The path door writes the same bytes, and they pass Rule 7.
+    const dir = mkdtempSync(join(tmpdir(), "lat-excel-"));
+    const out = join(dir, "order.ags");
+    fromExcel(xlsx, out);
+    expect(readFileSync(out)).toEqual(back);
+    expect(validate(out).byRule()).not.toHaveProperty(["AGS Format Rule 7"]);
   });
 });

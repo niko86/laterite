@@ -72,6 +72,12 @@ group only the DICT defines is left as given when the DICT omits any of its
 headings: those are usually the inherited keys that lead the row, and no
 dictionary places them.
 
+`write_ags4_in_dictionary_order` is the byte writer with that order applied
+first, by the same function, and nothing else: it reads the DICT from the
+groups it is given, takes the edition from their own `TRAN_AGS` as validation
+would, and fills no UNIT or TYPE. [[laterite-ags4-excel]]'s import writes
+through it (#1394), so a sheet's column order cannot fail Rule 7 either.
+
 The pipeline **streams and judges its own writing**
 ([[dec-emit-streamed-verdict]]): each group's section is formatted, written
 and dropped before the next formats — on both doors — so no whole-file

@@ -645,6 +645,24 @@
         "exit_code": 5
       },
       "spec_ref": "A dictionary path naming an AGS4 data file with no DICT group: valid AGS4, not a dictionary. Refused as `bad_dict` (#1389)."
+    },
+    {
+      "id": "refuse.certify.tran_ags3",
+      "op": "refuse_certify",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_tran_ags3.ags"
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "kind_unknown": {
+        "wasm-engine": "#1298: the browser engine's certify throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
+      },
+      "expect": {
+        "refused": true,
+        "kind": "unsupported_edition",
+        "exit_code": 4
+      },
+      "spec_ref": "An AGS4-shaped file whose TRAN_AGS names AGS 3.1: it reads, but an unsupported edition (O-30) cannot be judged, so `certify` refuses it as `validate` does. The Python and Node libraries threw a kindless error, and the wheel's `lat` exited 1 (#1394)."
     }
   ]
 }

@@ -1610,6 +1610,7 @@ class Ags4File:
 
         Raises:
             Ags4Error: If the file has error-severity findings (it cannot be certified).
+            UnsupportedEditionError: The file's ``TRAN_AGS`` names AGS3 (exit code 4).
         """
         return self._mint(dict_version, dictionary, dict_replace).to_json()
 
@@ -1663,6 +1664,10 @@ class Ags4File:
             # A dictionary the mint cannot use is the caller's argument: BadDictError,
             # exit 5, as it is on `validate`, not the mint's "cannot certify".
             raise BadDictError(str(e)) from None
+        except _native.UnsupportedEdition as e:
+            # An AGS3 `TRAN_AGS`: the edition `read` and `validate` refuse (exit 4), not
+            # the mint's "cannot certify".
+            raise UnsupportedEditionError(str(e)) from None
         except ValueError as e:
             # The native mint refuses an error-carrying file. Surface it as the library's
             # own error type, not a bare ValueError.

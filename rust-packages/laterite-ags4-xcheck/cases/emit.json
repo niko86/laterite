@@ -8,6 +8,22 @@
       "legs": ["rust-leaf", "python", "node"],
       "invariants": ["emit_reparses"],
       "spec_ref": "AGS4 Rule 3 — a blank line SEPARATES groups; the file carries no trailing sentinel. The re-emit of a 4-group file must be byte-identical across surfaces (drift #1a: python .text once appended a trailing blank line node emit() did not; unified in laterite-dev#518)."
+    },
+    {
+      "id": "emit.reemit.excel_order_written",
+      "op": "reemit_canonical",
+      "input": { "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/excel_order_written.ags" },
+      "legs": ["rust-leaf", "python", "node"],
+      "invariants": ["emit_reparses"],
+      "spec_ref": "The reference for `emit.excel_roundtrip.excel_order`: LOCA's standard headings in dictionary order, then the two its DICT declares, in the DICT's order (Rules 7, 9 and 18a)."
+    },
+    {
+      "id": "emit.excel_roundtrip.excel_order",
+      "op": "excel_roundtrip",
+      "input": { "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/excel_order_sheet.ags" },
+      "legs": ["python"],
+      "equivalent_to": "emit.reemit.excel_order_written",
+      "spec_ref": "`to_excel` keeps a file's column order, so this workbook's LOCA sheet holds LOCA_XTRB, LOCA_GL, LOCA_XTRA, LOCA_ID. `from_excel` must write the columns in the order Rule 7 checks, every cell moved with its heading: exactly the reference file's bytes. It wrote the sheet's order, which fails Rule 7 (#1394)."
     }
   ]
 }
