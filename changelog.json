@@ -381,6 +381,9 @@
       },
       {
         "text": "The browser `validate` reports an unknown `dictVersion` as `error.kind: \"bad_dict\"`, the kind the Rust crate, Python, Node and `lat` give it (exit 5). It said `bad_args` (#1375)."
+      },
+      {
+        "text": "**The web app's Merge tool fits a phone screen.** Its row of merge-transmission stamp fields did not wrap, so at phone width the page was wider than the screen before any merge ran. The fields now wrap onto further lines."
       }
     ],
     "security": []
