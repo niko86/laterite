@@ -7,10 +7,7 @@
 //! "the same row".
 use crate::boundary::{WasmOptions, decode_opts, to_js};
 use crate::resolve::{build_custom_dict, resolve_dict_override, resolve_encoding};
-use laterite_ags4_parse::parse_bytes;
-use laterite_ags4_validator::{
-    ValidatorError, dict::Dictionary, resolve_dict_version, tran_ags_of,
-};
+use laterite_ags4_validator::{dict::Dictionary, resolve_dict_version, tran_ags_of};
 use wasm_bindgen::prelude::*;
 
 // The `diff` result. The shapes are `laterite-ags4-diff`'s, not this crate's —
@@ -185,8 +182,10 @@ fn diff_core(
     o: &DiffOptions,
 ) -> Result<laterite_ags4_diff::RevisionDelta, String> {
     let encoding = resolve_encoding(o.encoding.as_deref())?;
-    let pa = parse_bytes(a, encoding).map_err(|e| ValidatorError::from(e).to_string())?;
-    let pb = parse_bytes(b, encoding).map_err(|e| ValidatorError::from(e).to_string())?;
+    // Lossless, as `read` is: a byte the encoding does not decode is refused as
+    // not AGS4 rather than compared as U+FFFD (#1382).
+    let pa = crate::read::parse_as_read(a, encoding)?;
+    let pb = crate::read::parse_as_read(b, encoding)?;
 
     // KEY headings come from the dictionary: a custom one when given (#1305),
     // else the edition `dictVersion` forces (#1311), else the revision's

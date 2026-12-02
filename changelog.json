@@ -259,6 +259,10 @@
       {
         "text": "**Breaking: `fix`, `diff` and `merge` refuse bytes they cannot decode, as `read` does.** A byte that is not UTF-8 was read as the replacement character U+FFFD, and `fix` and `merge` wrote it into the repaired or merged file, so `lat merge cp1252.ags clean.ags` produced a file holding a character neither input held. Each now refuses it as not AGS4, exit 4: the Rust crate with `ErrorKind::NotAgs4`, Python and Node with `NotAgs4Error`, and all three `lat` launchers, stdin included. Naming the encoding that decodes the byte reads it (`encoding=\"windows-1252\"`, `--encoding cp1252`); naming `utf-8` refuses it, as on `read`. An empty file and an AGS3 one were refused already. `validate` keeps its lossy decode (O-32) (#1382).",
         "breaking": true
+      },
+      {
+        "text": "**Breaking: the browser's `compute_fixes`, `apply_fixes` and `censor` refuse what `read` refuses.** `compute_fixes` returned no fixes for an empty file or an AGS3 file, where `lat fix` and the Python and Node `fix` refuse them; it now throws with `read`'s message, and so it does for a byte the encoding does not decode. `apply_fixes` throws for such a byte rather than writing U+FFFD into the file, as do the browser's `diff`, `merge` and `merge_all`. `censor` decoded the file lossily, writing U+FFFD into the anonymised file, and passed an AGS3 file's rows through unscrubbed; it now throws for a byte that is not UTF-8, an empty file and an AGS3 file. `censor` takes no encoding option, so a file that is not UTF-8 cannot be anonymised in the browser (#1382).",
+        "breaking": true
       }
     ],
     "deprecated": [],

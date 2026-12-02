@@ -233,6 +233,12 @@ takes its settings as one options object. `dictionary` and `dictReplace` are
 `validate`'s: pass the custom dictionary the report was validated with, and
 the fixes are computed against it too. One that will not load throws.
 
+A file `read` refuses throws here too, with `read`'s message: one with no GROUP
+row (an empty file), one in AGS3's syntax, or a byte the encoding does not
+decode. Name the file's encoding, such as `windows-1252`, to fix it. `apply_fixes`,
+`diff`, `merge` and `merge_all` throw for such a byte as well. `censor` throws
+for all three, and has no encoding option, so it takes UTF-8 only.
+
 `onCodeCase: "standard"` and `recode` ask for an ABBR code rewrite, with the same meaning as on `merge`. It comes back
 as one safe `recode_abbreviation` fix. A set whose rewrite would give two rows
 the same KEY is left as written.

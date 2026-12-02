@@ -458,9 +458,10 @@ export function createEngineDispatch(engine: EngineApi, reply: Reply) {
 
     if (req.kind === "censor") {
       // The shared scrub engine (laterite-dev#581). Hashes the bytes for PROJ_ID's filehash,
-      // decodes lossily, applies the (optionally column-restricted) policy, and
-      // returns the anonymised text + per-action tally. Never throws for normal
-      // input; a bad sensitiveJson → JsError → outer catch → ok:false.
+      // applies the (optionally column-restricted) policy, and returns the
+      // anonymised text + per-action tally. A file `read` refuses (not UTF-8,
+      // no GROUP row, AGS3) or a bad sensitiveJson → JsError → outer catch →
+      // ok:false.
       const res = censor(new Uint8Array(req.bytes), req.sensitiveJson, {
         selectedCodes: req.selectedCodes,
         token: req.token,

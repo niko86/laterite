@@ -8,10 +8,7 @@
 //! differently.
 use crate::boundary::{TranInput, WasmOptions, decode_opts};
 use crate::resolve::{build_custom_dict, resolve_dict_override, resolve_encoding};
-use laterite_ags4_parse::parse_bytes;
-use laterite_ags4_validator::{
-    ValidatorError, dict::Dictionary, resolve_dict_version, tran_ags_of,
-};
+use laterite_ags4_validator::{dict::Dictionary, resolve_dict_version, tran_ags_of};
 use wasm_bindgen::prelude::*;
 
 /// The result of a merge: the reconciled `bytes` (a JS `Uint8Array` — the merged
@@ -277,9 +274,11 @@ fn merge_files_core(files: &[&[u8]], o: MergeOptions) -> Result<MergeResult, Str
     }
     let tran = o.tran.map(TranInput::fold).transpose()?.flatten();
     let encoding = resolve_encoding(o.encoding.as_deref())?;
+    // Lossless, as `read` is: a byte the encoding does not decode is refused as
+    // not AGS4, never merged into the output as U+FFFD (#1382).
     let parsed = files
         .iter()
-        .map(|f| parse_bytes(f, encoding).map_err(|e| ValidatorError::from(e).to_string()))
+        .map(|f| crate::read::parse_as_read(f, encoding))
         .collect::<Result<Vec<_>, _>>()?;
 
     // Edition from the newest (last) file's TRAN_AGS, falling back to the

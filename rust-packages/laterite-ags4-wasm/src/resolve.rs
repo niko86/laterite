@@ -24,6 +24,14 @@ pub(crate) fn classify(e: &ValidatorError) -> (&'static str, String) {
     (kind, e.to_string())
 }
 
+/// [`classify`] for a parse the engine refused: `validate`'s report and the
+/// refusals of the doors that read as `read` does (#1382) share this one copy,
+/// so the slim build carries the conversion once.
+#[inline(never)]
+pub(crate) fn parse_refusal(e: laterite_ags4_parse::ParseError) -> (&'static str, String) {
+    classify(&ValidatorError::from(e))
+}
+
 /// Resolve a UI encoding label to an `encoding_rs` encoding, via the shared label
 /// table in the parse leaf so a label means the same thing on every surface.
 ///

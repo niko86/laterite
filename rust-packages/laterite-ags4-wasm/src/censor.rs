@@ -120,6 +120,9 @@ extern "C" {
 /// full width so a collision is cryptographically nil); the leaf takes that id
 /// precomputed, so this wrapper hashes the bytes.
 ///
+/// Throws for a file `read` refuses, in `read`'s words: no GROUP row, AGS3's
+/// syntax, or bytes that are not UTF-8 (#1382).
+///
 /// Behind the `censor` feature (#330) — with it goes the only sha2/hex use in
 /// the crate.
 #[cfg(feature = "censor")]
@@ -150,9 +153,12 @@ fn censor_core(data: &[u8], sensitive_json: &str, o: CensorOptions) -> Result<Ce
     let drop_custom = o.drop_custom.unwrap_or(false);
     let token = o.token.unwrap_or_else(|| "[REDACTED]".to_string());
 
-    // Lossy decode (matches the Anonymiser's `TextDecoder({fatal:false})`): a
-    // browser anonymises what it can rather than skipping non-UTF-8 outright.
-    let text = String::from_utf8_lossy(data);
+    // Refused as `read` refuses it, in its words (#1382): no GROUP row, AGS3's
+    // syntax, or bytes that are not UTF-8. A lossy decode wrote U+FFFD into
+    // the anonymised file for each byte it could not read, and an AGS3 file's
+    // rows are no rows the scrub knows, so its data came back untouched.
+    crate::read::parse_as_read(data, encoding_rs::UTF_8)?;
+    let text = std::str::from_utf8(data).map_err(|e| e.to_string())?;
     let file_id = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(data));
 
     let mut policy =
@@ -171,7 +177,7 @@ fn censor_core(data: &[u8], sensitive_json: &str, o: CensorOptions) -> Result<Ce
         keywords: Vec::new(),
         drop_custom,
     };
-    let (out_text, tally) = laterite_ags4_censor::censor(&text, &file_id, &policy, &opts);
+    let (out_text, tally) = laterite_ags4_censor::censor(text, &file_id, &policy, &opts);
     Ok(CensorDto {
         text: out_text,
         tally,
@@ -298,6 +304,27 @@ mod tests {
             CensorOptions::default(),
         ));
         assert!(!msg.is_empty(), "a bad policy document must be reported");
+    }
+
+    #[cfg(feature = "censor")]
+    #[test]
+    fn a_file_read_refuses_is_refused_in_reads_words() {
+        // #1382: a byte that is not UTF-8 came back as U+FFFD in the anonymised
+        // file, and an AGS3 file's rows passed through unscrubbed.
+        let mut not_utf8 = SENSITIVE_FILE.to_vec();
+        not_utf8.extend_from_slice(b"\"DATA\",\"BH02\",\"1\xB0\"\r\n");
+        for (what, data, says) in [
+            ("not UTF-8", not_utf8.as_slice(), "not valid UTF-8"),
+            ("empty", &b""[..], "not a parseable AGS4 file"),
+            (
+                "AGS3",
+                &b"\"**PROJ\"\r\n\"*PROJ_ID\"\r\n\"SECRET\"\r\n"[..],
+                "not supported",
+            ),
+        ] {
+            let msg = err(censor_core(data, SENSITIVE, CensorOptions::default()));
+            assert!(msg.contains(says), "{what}: {msg}");
+        }
     }
 
     #[cfg(feature = "censor")]
