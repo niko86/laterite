@@ -97,6 +97,15 @@ updates:
         update-types: ["minor", "patch"]
       python-major:
         update-types: ["major"]
+    ignore:
+      # The releases from these on add a hard `properdocs` dependency, so the
+      # root pyproject.toml caps both below them (#1279) and every monthly batch
+      # had to drop the bump by hand. Lift with the caps: only once a release
+      # drops properdocs, which this ignore will not announce.
+      - dependency-name: mkdocs-gen-files
+        versions: [">=0.6.1"]
+      - dependency-name: mkdocs-literate-nav
+        versions: [">=0.6.3"]
 
   # npm packages — the Node addon + the SolidJS web frontend.
   - package-ecosystem: npm
