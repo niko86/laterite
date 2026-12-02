@@ -262,6 +262,173 @@
       "spec_ref": "The SYNTHESIS path of the build door, which every earlier build case leaves off. Synthesis mints whole GROUPS the caller never wrote (UNIT/TYPE from the data, ABBR for PA codes) and stamps the caller's TRAN, so a surface that diverges here produces a file with different groups, not merely different bytes - and nothing else compares that across surfaces. It also pins the five TRAN values landing in their own headings on all four legs at once: they are same-typed and adjacent in every surface's internal call, so a transposition is invisible to every compiler involved."
     },
     {
+      "id": "emit.build.user_headings_in_dict_order",
+      "op": "build_typed",
+      "input": {
+        "build": [
+          {
+            "code": "PROJ",
+            "headings": [
+              "PROJ_ID"
+            ],
+            "rows": [
+              [
+                "P1"
+              ]
+            ]
+          },
+          {
+            "code": "LOCA",
+            "headings": [
+              "LOCA_ID"
+            ],
+            "rows": [
+              [
+                "BH1"
+              ]
+            ]
+          },
+          {
+            "code": "SAMP",
+            "headings": [
+              "LOCA_ID",
+              "SAMP_TOP",
+              "SAMP_REF",
+              "SAMP_TYPE",
+              "SAMP_ID"
+            ],
+            "rows": [
+              [
+                "BH1",
+                "1.00",
+                "1",
+                "U",
+                "S1"
+              ]
+            ]
+          },
+          {
+            "code": "TREG",
+            "headings": [
+              "LOCA_ID",
+              "SAMP_TOP",
+              "SAMP_REF",
+              "SAMP_TYPE",
+              "SAMP_ID",
+              "SPEC_REF",
+              "SPEC_DPTH"
+            ],
+            "rows": [
+              [
+                "BH1",
+                "1.00",
+                "1",
+                "U",
+                "S1",
+                "1",
+                "1.10"
+              ]
+            ]
+          },
+          {
+            "code": "TRET",
+            "headings": [
+              "LOCA_ID",
+              "SAMP_TOP",
+              "SAMP_REF",
+              "SAMP_TYPE",
+              "SAMP_ID",
+              "SPEC_REF",
+              "SPEC_DPTH",
+              "TRET_VSTC",
+              "TRET_CMC",
+              "TRET_FMC",
+              "TRET_IMC",
+              "TRET_SLEN",
+              "TRET_SDIA",
+              "TRET_TESN"
+            ],
+            "rows": [
+              [
+                "BH1",
+                "1.00",
+                "1",
+                "U",
+                "S1",
+                "1",
+                "1.10",
+                "4",
+                "20",
+                "19",
+                "21",
+                "76.00",
+                "38.00",
+                "1"
+              ]
+            ]
+          },
+          {
+            "code": "DICT",
+            "headings": [
+              "DICT_TYPE",
+              "DICT_GRP",
+              "DICT_HDNG",
+              "DICT_STAT",
+              "DICT_DTYP",
+              "DICT_DESC",
+              "DICT_UNIT"
+            ],
+            "rows": [
+              [
+                "HEADING",
+                "TRET",
+                "TRET_SLEN",
+                "OTHER",
+                "2DP",
+                "Specimen length after trimming",
+                "mm"
+              ],
+              [
+                "HEADING",
+                "TRET",
+                "TRET_CMC",
+                "OTHER",
+                "X",
+                "Water content after consolidation",
+                "%"
+              ],
+              [
+                "HEADING",
+                "TRET",
+                "TRET_VSTC",
+                "OTHER",
+                "X",
+                "Test cell reference",
+                ""
+              ]
+            ]
+          }
+        ],
+        "build_opts": {
+          "synthesise_metadata": true,
+          "tran": {
+            "issue": "1",
+            "date": "2026-07-30",
+            "producer": "Test Producer",
+            "recipient": "Test Recipient",
+            "status": "FINAL"
+          }
+        }
+      },
+      "legs": [
+        "rust-leaf",
+        "python",
+        "node",
+        "wasm-engine"
+      ],
+      "spec_ref": "Rules 9 and 18a place a group's user-defined headings after its standard ones, in the order the file's DICT group lists them, and Rule 7 checks that order against the standard dictionary with the DICT layered over it (#1391). The TRET frame arrives with its own headings reversed and the DICT arrives LAST, after the group it orders, so a door that streams groups without reading the DICT ahead writes VSTC, CMC, SLEN and fails Rule 7 on its own output. Every leg must write TESN, SDIA, IMC, FMC, SLEN, CMC, VSTC, byte-identical to the leaf."
+    },
+    {
       "id": "emit.unchecked.proj",
       "op": "build_unchecked_typed",
       "input": {

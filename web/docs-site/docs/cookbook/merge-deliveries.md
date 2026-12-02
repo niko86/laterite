@@ -114,7 +114,8 @@ Merge changes a value only where you asked it to, and reports each one:
 
 The file around the values is written afresh, which is not a change to any of
 them: `PROJ` and `TRAN` first, then the other groups by code, columns in
-dictionary order, every field in double quotes, every line ending CRLF. A
+dictionary order with any user-defined ones after them in the order the `DICT`
+group lists them, every field in double quotes, every line ending CRLF. A
 column only one delivery has is an empty cell in the other delivery's rows.
 
 A `UNIT` or `TYPE` cell every delivery left blank is written blank, not filled

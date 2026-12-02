@@ -234,9 +234,10 @@ fn look_ahead_arrow(stream: &mut EmitStream, groups: &[ArrowGroup], dict: &Dicti
 /// door's loop drops them; [`emit_ags4_from_arrow`] IS this session driven
 /// over a `Vec`, and a test pins the two byte-identical — with one exception
 /// by construction: the one-call door reads the DICT ahead, while a session
-/// fills a DICT-defined heading's UNIT/TYPE, and under
-/// [`crate::RowOrder::Key`] keys a DICT-defined group, only from a DICT
-/// pushed before it.
+/// orders a group's user-defined headings, fills a DICT-defined heading's
+/// UNIT/TYPE, and under [`crate::RowOrder::Key`] keys a DICT-defined group,
+/// only from a DICT pushed before it — unless the caller hands it the DICT
+/// first through [`Self::look_ahead_dict`].
 ///
 /// The caller owns `opts` and the bundled dictionary for `opts.edition`
 /// (the same pairing the one-call door constructs internally) and lends
@@ -253,6 +254,21 @@ impl<'a> ArrowEmitSession<'a> {
         ArrowEmitSession {
             stream: EmitStream::new(opts, dict),
             dict,
+        }
+    }
+
+    /// Read a DICT group before anything is pushed, so a group it defines or
+    /// extends is written as the one-call door writes it wherever the DICT
+    /// sits: its user-defined headings in DICT order (#1391), their UNIT/TYPE
+    /// from the DICT (#1205), and under [`crate::RowOrder::Key`] its rows
+    /// keyed by the DICT. Pass every DICT group the session will push, or
+    /// none; the DICT is still pushed in its place to be written. Any other
+    /// group is ignored.
+    pub fn look_ahead_dict(&mut self, g: ArrowGroup) {
+        if g.code == "DICT" {
+            // DICT is a standard group: its own fill never reads a DICT.
+            self.stream
+                .look_ahead(&owned_group_from_arrow(g, self.dict, None));
         }
     }
 
@@ -1085,5 +1101,100 @@ mod tests {
             session.push(g).unwrap();
         }
         assert_eq!(meta(&session.finish().unwrap().bytes), want);
+    }
+
+    /// #1391 on the Arrow door: a frame's user-defined headings are written
+    /// in the order its DICT lists them, after the standard ones, with the
+    /// DICT arriving last — on the one-call door, and on a session handed the
+    /// DICT ahead through `look_ahead_dict`.
+    #[test]
+    fn user_defined_headings_follow_the_dict_on_the_arrow_door() {
+        use arrow::array::StringArray;
+
+        fn utf8(code: &str, cols: &[(&str, &str)]) -> ArrowGroup {
+            let schema = Schema::new(
+                cols.iter()
+                    .map(|(h, _)| Field::new(*h, DataType::Utf8, true))
+                    .collect::<Vec<_>>(),
+            );
+            let arrays: Vec<ArrayRef> = cols
+                .iter()
+                .map(|(_, v)| Arc::new(StringArray::from(vec![*v])) as ArrayRef)
+                .collect();
+            let batch =
+                RecordBatch::try_new(Arc::new(schema.clone()), arrays).expect("valid batch");
+            arrow_group(code, schema, vec![batch])
+        }
+        // Reversed from the order Rules 9 and 18a want.
+        let loca = || {
+            utf8(
+                "LOCA",
+                &[
+                    ("LOCA_XTRC", "c"),
+                    ("LOCA_XTRB", "b"),
+                    ("LOCA_ID", "BH1"),
+                    ("LOCA_XTRA", "a"),
+                ],
+            )
+        };
+        let dict = || {
+            let rows = ["LOCA_XTRA", "LOCA_XTRB", "LOCA_XTRC"];
+            let schema = Schema::new(
+                ["DICT_TYPE", "DICT_GRP", "DICT_HDNG", "DICT_STAT"]
+                    .iter()
+                    .map(|h| Field::new(*h, DataType::Utf8, true))
+                    .collect::<Vec<_>>(),
+            );
+            let col = |v: &str| Arc::new(StringArray::from(vec![v; rows.len()])) as ArrayRef;
+            let batch = RecordBatch::try_new(
+                Arc::new(schema.clone()),
+                vec![
+                    col("HEADING"),
+                    col("LOCA"),
+                    Arc::new(StringArray::from(rows.to_vec())),
+                    col("OTHER"),
+                ],
+            )
+            .expect("valid batch");
+            arrow_group("DICT", schema, vec![batch])
+        };
+        let groups = || vec![utf8("PROJ", &[("PROJ_ID", "P1")]), loca(), dict()];
+        let opts = EmitOpts {
+            mode: crate::EmitMode::Report,
+            ..EmitOpts::default()
+        };
+        let headings = |bytes: &[u8]| {
+            let p = laterite_ags4_validator::parse::parse_bytes(bytes, encoding_rs::UTF_8).unwrap();
+            p.groups["LOCA"].headings.clone()
+        };
+        let want = ["LOCA_ID", "LOCA_XTRA", "LOCA_XTRB", "LOCA_XTRC"];
+
+        let one_call = emit_ags4_from_arrow(groups(), &opts).unwrap();
+        assert_eq!(headings(&one_call.bytes), want);
+        assert!(
+            !one_call.findings.contains_key("AGS Format Rule 7"),
+            "{:?}",
+            one_call.findings
+        );
+        let unchecked = emit_ags4_from_arrow_unchecked(groups(), opts.edition).unwrap();
+        assert_eq!(unchecked, one_call.bytes);
+
+        let d = Dictionary::bundled(opts.edition);
+        let mut session = ArrowEmitSession::new(&opts, &d);
+        session.look_ahead_dict(dict());
+        for g in groups() {
+            session.push(g).unwrap();
+        }
+        assert_eq!(session.finish().unwrap().bytes, one_call.bytes);
+
+        // Without the look-ahead a session cannot know a DICT still to come.
+        let mut blind = ArrowEmitSession::new(&opts, &d);
+        for g in groups() {
+            blind.push(g).unwrap();
+        }
+        assert_eq!(
+            headings(&blind.finish().unwrap().bytes),
+            ["LOCA_ID", "LOCA_XTRC", "LOCA_XTRB", "LOCA_XTRA"]
+        );
     }
 }

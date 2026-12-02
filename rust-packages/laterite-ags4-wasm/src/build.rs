@@ -666,19 +666,35 @@ pub fn build_ags4_ipc(
     let dict = Dictionary::bundled(eopts.edition);
     let mut session = laterite_ags4_emit::ArrowEmitSession::new(&eopts, &dict);
     let arr = js_sys::Array::from(&groups);
-    for item in arr.iter() {
-        let code = js_sys::Reflect::get(&item, &JsValue::from_str("code"))
+    let decode = |item: &JsValue| -> Result<laterite_ags4_emit::ArrowGroup, JsError> {
+        let code = js_sys::Reflect::get(item, &JsValue::from_str("code"))
             .ok()
             .and_then(|v| v.as_string())
             .ok_or_else(|| JsError::new("each group needs a string `code`"))?;
-        let ipc_val = js_sys::Reflect::get(&item, &JsValue::from_str("ipc"))
+        let ipc_val = js_sys::Reflect::get(item, &JsValue::from_str("ipc"))
             .map_err(|_| JsError::new("each group needs an `ipc` Uint8Array"))?;
         let ipc = ipc_val
             .dyn_into::<js_sys::Uint8Array>()
             .map_err(|_| JsError::new("group `ipc` must be a Uint8Array"))?
             .to_vec();
+        group_from_ipc(code, &ipc).map_err(|e| JsError::new(&e))
+    };
+    // The DICT is read ahead, as the JSON door reads it, so a group it
+    // extends is written the same wherever the DICT sits in `groups`: its
+    // user-defined headings in DICT order (#1391), their UNIT/TYPE from it.
+    // Only the DICT is decoded twice, and it is a few rows.
+    for item in arr.iter() {
+        let is_dict = js_sys::Reflect::get(&item, &JsValue::from_str("code"))
+            .ok()
+            .and_then(|v| v.as_string())
+            .is_some_and(|c| c == "DICT");
+        if is_dict {
+            session.look_ahead_dict(decode(&item)?);
+        }
+    }
+    for item in arr.iter() {
         session
-            .push(group_from_ipc(code, &ipc).map_err(|e| JsError::new(&e))?)
+            .push(decode(&item)?)
             .map_err(|e| JsError::new(&e.to_string()))?;
     }
     let res = session.finish().map_err(|e| JsError::new(&e.to_string()))?;
