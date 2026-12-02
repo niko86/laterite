@@ -1340,6 +1340,10 @@ def _run_read(args: argparse.Namespace) -> int:
         # is not text). This said 4, the code for a group the file lacks.
         print(f"error: {e}", file=sys.stderr)
         return 6
+    if raw.get("ok") is False:
+        # Not AGS4 to read at all: refused as the binary refuses it, exit 4.
+        print(f"error: {raw['error']}", file=sys.stderr)
+        return raw["exit_code"]
 
     order = raw["order"]
     if args.group in raw["refused"] and args.recover_duplicate_headings:
@@ -1366,9 +1370,6 @@ def _run_read(args: argparse.Namespace) -> int:
         )
         return 6
     if args.group is None:
-        if not order:
-            print("note: no groups in the file", file=sys.stderr)
-            return 0
         body = (
             _json.dumps(order, indent=2, ensure_ascii=False) + "\n"
             if args.json

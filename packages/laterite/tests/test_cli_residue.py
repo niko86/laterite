@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import laterite
+import pytest
 from laterite import _cli
 
 _FIX = (
@@ -181,12 +182,19 @@ def test_certify_out_to_directory_errors(tmp_path: Path, capsys: Any) -> None:
 # --- read --------------------------------------------------------------------
 
 
-def test_read_empty_file_notes_no_groups(tmp_path: Path, capsys: Any) -> None:
+@pytest.mark.parametrize("body", ["", "   \r\n"])
+def test_read_refuses_a_file_with_no_group_row(
+    tmp_path: Path, capsys: Any, body: str
+) -> None:
+    # Not AGS4, exit 4, as `lat validate` and the binary's `lat read` refuse it.
+    # It used to print a note and exit 0 (#1376).
     empty = tmp_path / "empty.ags"
-    empty.write_text("   \r\n")
-    code, _, err = _run(capsys, "read", str(empty))
-    assert code == 0
-    assert "no groups" in err
+    empty.write_text(body)
+    for args in (["read", str(empty)], ["read", str(empty), "PROJ"]):
+        code, out, err = _run(capsys, *args)
+        assert code == 4, args
+        assert out == ""
+        assert err == "error: not a parseable AGS4 file: no GROUP rows found\n"
 
 
 def test_read_group_list_to_out_file(tmp_path: Path, capsys: Any) -> None:

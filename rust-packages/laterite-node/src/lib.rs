@@ -69,6 +69,13 @@ fn thrown(e: &ValidatorError) -> Error {
     Error::from_reason(format!("{kind}{SEP}{code}{SEP}{e}"))
 }
 
+/// The read codec's [`ReadRefusal`](laterite_ags4_core::ags4_codec::ReadRefusal)
+/// in the same `kind␟code␟message` shape, so `fromNativeError` raises the
+/// class `read` raises for the same bytes.
+fn refusal_thrown(r: &laterite_ags4_core::ags4_codec::ReadRefusal) -> Error {
+    Error::from_reason(format!("{}{SEP}{}{SEP}{r}", r.kind(), r.exit_code()))
+}
+
 /// The version of THIS package — the npm `laterite` you installed.
 ///
 /// Not the engine's. Since the tiers split (#202) those are two numbers, and this
@@ -1371,6 +1378,14 @@ pub fn read_groups_raw(
         read_opts_from(recover_duplicate_headings, truncate_excess_fields),
     )
     .map_err(|e| Error::from_reason(e.to_string()))?;
+    // The codec reads a file with no GROUP row as one with no groups; the
+    // binary's `lat read` refuses it as not AGS4, exit 4, and so does the
+    // caller, from this classified throw (#1376).
+    if read.order().is_empty()
+        && let Some(refusal) = laterite_ags4_core::ags4_codec::read_refusal(&bytes)
+    {
+        return Err(refusal_thrown(&refusal));
+    }
     let parsed = read.sound();
     let refused: Map<String, Value> = read
         .refused()

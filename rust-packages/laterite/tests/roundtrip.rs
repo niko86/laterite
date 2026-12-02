@@ -617,3 +617,32 @@ fn an_ags3_file_is_refused_as_an_unsupported_edition() {
     let validated = ags4::validate_str(AGS3).run().unwrap_err();
     assert_eq!(validated.kind(), laterite::ErrorKind::UnsupportedEdition);
 }
+
+/// #1376. A file with no GROUP row read as a document with no groups, where
+/// `validate` and every other surface's `read` refuse it as not AGS4.
+#[test]
+fn a_file_with_no_group_row_is_refused_as_not_ags4() {
+    for (input, why) in [
+        ("", "empty"),
+        ("   \r\n\r\n", "blank lines"),
+        ("hello\r\n", "text"),
+    ] {
+        for (door, result) in [
+            ("read_str", ags4::read_str(input).run()),
+            ("read_bytes", ags4::read_bytes(input).run()),
+            (
+                "read_reader",
+                ags4::read_reader(input.as_bytes()).unwrap().run(),
+            ),
+            ("only", ags4::read_str(input).only(["PROJ"]).run()),
+        ] {
+            let err = result.expect_err(why);
+            assert_eq!(err.kind(), laterite::ErrorKind::NotAgs4, "{door}: {why}");
+            assert_eq!(err.exit_code(), 4, "{door}: {why}");
+        }
+    }
+    // A file whose only group is set aside by `only` still reads, as nothing.
+    let only_a_repeat = "\"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\"LOCA_ID\"\r\n";
+    let doc = ags4::read_str(only_a_repeat).only(["PROJ"]).run().unwrap();
+    assert!(doc.codes().is_empty());
+}

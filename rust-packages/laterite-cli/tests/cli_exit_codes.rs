@@ -381,6 +381,30 @@ fn other_a_row_wider_than_its_headings() {
     }
 }
 
+/// An empty file holds no GROUP row. `validate` refused it on every surface
+/// while `lat read` and the facade's read handed back no groups (#1376).
+#[test]
+fn not_ags4_an_empty_file_read() {
+    let dir = scratch();
+    let f = write(&dir, "empty.ags", "");
+    for args in [
+        vec!["read"],
+        vec!["read", "--json"],
+        vec!["read", "--encoding", "windows-1252"],
+    ] {
+        let mut argv: Vec<&std::ffi::OsStr> = args.iter().map(std::ffi::OsStr::new).collect();
+        argv.push(f.as_os_str());
+        for (door, facade) in read_doors(&f, "PROJ") {
+            agree(
+                &format!("an empty file, `lat {args:?}` and {door}"),
+                ErrorKind::NotAgs4,
+                facade,
+                lat(&argv),
+            );
+        }
+    }
+}
+
 /// The XLSX export reads through the same codec, so it refuses both files as
 /// `read` does, and `lat excel` exits as `lat read` does.
 #[cfg(feature = "excel")]

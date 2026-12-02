@@ -4,7 +4,9 @@
 
 use std::process::exit;
 
-use laterite_ags4_core::ags4_codec::{AgsGroup, ReadOptions, read_ags4_bytes_partial};
+use laterite_ags4_core::ags4_codec::{
+    AgsGroup, ReadOptions, read_ags4_bytes_partial, read_refusal,
+};
 use laterite_ags4_core::error::CliError;
 use laterite_ags4_core::read_render;
 use laterite_cliutil::{colour_enabled, styled_table, write_atomic};
@@ -29,18 +31,31 @@ pub fn run(args: &ReadArgs, json: bool) -> ! {
     // The words `read_ags4_partial` refuses a file it cannot open with, which
     // this read used to go through: the bytes are read here so they can be
     // decoded first.
-    let raw = read_input(&args.file)
-        .map_err(|e| CliError::Schema(format!("open AGS4 file: {e}")))
-        .map(|raw| decoded(raw, encoding));
+    let bytes = match read_input(&args.file) {
+        Ok(raw) => decoded(raw, encoding),
+        Err(e) => {
+            let e = CliError::Schema(format!("open AGS4 file: {e}"));
+            eprintln!("error: {e}");
+            exit(e.exit_code());
+        }
+    };
     // Group by group: a group that repeats a heading is refused when it is the
     // one asked for, and is no reason to refuse the listing or another group.
-    let read = match raw.and_then(|bytes| read_ags4_bytes_partial(&bytes, read_opts)) {
+    let read = match read_ags4_bytes_partial(&bytes, read_opts) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("error: {e}");
             exit(e.exit_code());
         }
     };
+    // The codec reads a file with no GROUP row as one with no groups; `lat
+    // validate` refuses it as not AGS4, exit 4, and so does this (#1376).
+    if read.order().is_empty()
+        && let Some(refusal) = read_refusal(&bytes)
+    {
+        eprintln!("error: {refusal}");
+        exit(refusal.exit_code());
+    }
 
     let body = match args.group.as_deref() {
         None => list_groups(read.order(), json),
@@ -115,12 +130,8 @@ fn suffix_taken_refusal(group: &str, heading: &str) -> String {
 }
 
 /// No group named → the file's group codes in source order (one per line, or a
-/// JSON array with `--json`). A file with no groups prints nothing + a note.
+/// JSON array with `--json`).
 fn list_groups(order: &[String], json: bool) -> String {
-    if order.is_empty() {
-        eprintln!("note: no groups in the file");
-        return String::new();
-    }
     if json {
         serde_json::to_string_pretty(order).unwrap_or_default() + "\n"
     } else {

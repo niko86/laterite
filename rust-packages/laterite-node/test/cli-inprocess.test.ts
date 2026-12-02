@@ -354,12 +354,17 @@ describe("cli (in-process): read", () => {
     expect(stderr).toBe(`note: written to ${out}\n`);
   });
 
-  it("read of a file with no groups says so and exits 0", () => {
+  it("read of a file with no GROUP row → exit 4, not AGS4 (#1376)", () => {
+    // It printed a note and exited 0, where `lat validate` and the binary's
+    // `lat read` refuse it as not AGS4.
     const empty = join(tmp(), "empty.ags");
     writeFileSync(empty, "");
-    const { code, stderr } = runCli(["read", empty]);
-    expect(code).toBe(0);
-    expect(stderr).toContain("no groups in the file");
+    const { code, stdout, stderr } = runCli(["read", empty]);
+    expect(code).toBe(4);
+    expect(stdout).toBe("");
+    expect(stderr).toBe(
+      "error: not a parseable AGS4 file: no GROUP rows found\n",
+    );
   });
 
   it("read with no file → exit 5", () => {
@@ -382,12 +387,12 @@ describe("cli (in-process): read", () => {
     expect(runCli(["read", g]).code).toBe(6);
   });
 
-  it("read <group> on a file with no groups → exit 4, present: none", () => {
+  it("read <group> on a file with no GROUP row → exit 4, not AGS4", () => {
     const empty = join(tmp(), "empty.ags");
     writeFileSync(empty, "");
     const { code, stderr } = runCli(["read", empty, "PROJ"]);
     expect(code).toBe(4);
-    expect(stderr).toContain("none");
+    expect(stderr).toContain("no GROUP rows found");
   });
 });
 

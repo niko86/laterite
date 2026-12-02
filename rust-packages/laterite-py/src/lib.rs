@@ -2181,6 +2181,10 @@ fn dict_group_unit_type<'py>(
 ///
 /// `data`, when given, is read in place of the file at `path`: the bytes
 /// `lat read -` took from stdin (#1310), decoded as a file's would be.
+///
+/// Bytes that are not AGS4 to read at all come back as the `{ok: False,
+/// error_kind, error, exit_code}` failure dict, exit 4, as the binary refuses
+/// them.
 #[pyfunction]
 #[pyo3(signature = (path = None, recover_duplicate_headings = false, truncate_excess_fields = false, encoding = None, data = None))]
 // PyO3 boundary: owns the deserialized input
@@ -2206,6 +2210,19 @@ fn read_groups_raw(
     let bytes = decoded(raw, encoding.as_deref())?;
     let read = read_ags4_bytes_partial(&bytes, read_opts)
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    // The codec reads a file with no GROUP row as one with no groups; the
+    // binary's `lat read` refuses it as not AGS4, exit 4, and so does the
+    // caller, from this failure dict (#1376).
+    if read.order().is_empty()
+        && let Some(refusal) = laterite_ags4_core::ags4_codec::read_refusal(&bytes)
+    {
+        return err_dict(
+            py,
+            refusal.exit_code(),
+            refusal.kind(),
+            &refusal.to_string(),
+        );
+    }
     let parsed = read.sound();
     let d = PyDict::new(py);
     d.set_item("order", PyList::new(py, read.order())?)?;

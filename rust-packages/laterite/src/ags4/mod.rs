@@ -468,22 +468,29 @@ impl Read {
                 }
             })
         };
-        parsed
-            // `raw`, not `bytes`: a certificate minted from this handle must hash
-            // what the file actually holds, not what we decoded it into. See
-            // `Document::source_bytes`.
-            .map(|parsed| Document::new(parsed, raw_for_cert, self.encoding.clone()))
-            .map(|mut doc| {
-                // `only` without a usable index is still a filter — the caller
-                // asked for these groups and gets these groups, just not cheaply.
-                if !self.only.is_empty() {
-                    doc.retain_only(&self.only);
-                }
-                doc
-            })
-            .map_err(|e| {
-                Error::with_source(read_failure_kind(&bytes, &e), "cannot read as AGS4", e)
-            })
+        let parsed = parsed.map_err(|e| {
+            Error::with_source(read_failure_kind(&bytes, &e), "cannot read as AGS4", e)
+        })?;
+        // The codec reads a file with no GROUP row as one with no groups. That
+        // is no document to hand back: `validate` refuses it as not AGS4, and so
+        // does every other surface's `read` (#1376). Asked of the bytes only
+        // when nothing came back, so a file whose every group was set aside
+        // above still reads.
+        if parsed.order().is_empty()
+            && let Some((kind, refusal)) = unreadable_kind(&bytes)
+        {
+            return Err(Error::with_source(kind, "cannot read as AGS4", refusal));
+        }
+        // `raw`, not `bytes`: a certificate minted from this handle must hash
+        // what the file actually holds, not what we decoded it into. See
+        // `Document::source_bytes`.
+        let mut doc = Document::new(parsed, raw_for_cert, self.encoding.clone());
+        // `only` without a usable index is still a filter — the caller asked
+        // for these groups and gets these groups, just not cheaply.
+        if !self.only.is_empty() {
+            doc.retain_only(&self.only);
+        }
+        Ok(doc)
     }
 }
 

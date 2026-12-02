@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "_doc": "The value allowlist for the cross-surface OUTPUT-VALUE gate (plan output/output-value-gate-plan.md \u00a75). An entry RE-POINTS a check at a second pinned value; it never mutes one. There is NO ignore/skip verdict. Digest- and staleness-checked: an entry that stops reproducing is a HARD failure (STALE ALLOWLIST ENTRY), forcing a fix PR to delete its own entry. `known_bug_budget` is a RATCHET \u2014 it may only decrease without an explicit reviewed +1. Spec invariants (emit_reparses, fix_idempotent) are NOT allowlistable except via a budgeted known-bug entry naming an issue.",
-  "known_bug_budget": 14,
+  "known_bug_budget": 10,
   "entries": [
     {
       "case": "numeric.excel_roundtrip.grat_3sf_zero",
@@ -109,62 +109,6 @@
       },
       "issue": 1375,
       "reason": "refuse.validate.unknown_edition: the browser's validate reports an unknown edition as bad_args (invalid_argument), where every other surface says bad_dict."
-    },
-    {
-      "case": "refuse.read.empty",
-      "leg": "rust-facade",
-      "verdict": "known-bug",
-      "value": {
-        "ok": {
-          "refused": false,
-          "kind": null,
-          "exit_code": null
-        }
-      },
-      "issue": 1376,
-      "reason": "refuse.read.empty: the facade's read accepts an empty file as a document with no groups instead of refusing it as not_ags4."
-    },
-    {
-      "case": "refuse.read.empty",
-      "leg": "cli-native",
-      "verdict": "known-bug",
-      "value": {
-        "ok": {
-          "refused": false,
-          "kind": null,
-          "exit_code": null
-        }
-      },
-      "issue": 1376,
-      "reason": "refuse.read.empty: `lat read` exits 0 with a note for an empty file instead of refusing it with 4."
-    },
-    {
-      "case": "refuse.read.empty",
-      "leg": "cli-uvx",
-      "verdict": "known-bug",
-      "value": {
-        "ok": {
-          "refused": false,
-          "kind": null,
-          "exit_code": null
-        }
-      },
-      "issue": 1376,
-      "reason": "refuse.read.empty: `lat read` exits 0 with a note for an empty file instead of refusing it with 4."
-    },
-    {
-      "case": "refuse.read.empty",
-      "leg": "cli-npx",
-      "verdict": "known-bug",
-      "value": {
-        "ok": {
-          "refused": false,
-          "kind": null,
-          "exit_code": null
-        }
-      },
-      "issue": 1376,
-      "reason": "refuse.read.empty: `lat read` exits 0 with a note for an empty file instead of refusing it with 4."
     },
     {
       "case": "refuse.read.not_utf8",

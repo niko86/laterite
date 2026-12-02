@@ -20,7 +20,7 @@ import {
   validate,
 } from "./index";
 import { loadCert } from "./cert";
-import { StaleCertError } from "./errors";
+import { StaleCertError, fromNativeError } from "./errors";
 import { FixResult } from "./fix-result";
 import {
   ags4BytesToXlsx,
@@ -872,15 +872,14 @@ function runRead(p: Parsed, json: boolean): number {
       ),
     ) as typeof raw;
   } catch (e) {
-    fail((e as Error).message, exitCodeFor(e));
+    // Bytes that are not AGS4 to read at all come back classified, as the
+    // library's `read` raises them; anything else is the codec's own words.
+    const err = fromNativeError(e);
+    fail(err.message, exitCodeFor(err));
   }
   const group = p.positionals[1];
   const out = str(p.flags["out"]);
   if (!group) {
-    if (raw.order.length === 0) {
-      note("no groups in the file");
-      return 0;
-    }
     emit(
       json
         ? `${JSON.stringify(raw.order, null, 2)}\n`
