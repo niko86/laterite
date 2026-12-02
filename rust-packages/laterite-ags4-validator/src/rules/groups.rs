@@ -1011,7 +1011,7 @@ fn rule_18_redeclaration(
 
 /// `DICT_STAT` membership, case-insensitive, so `KEY+REQUIRED` and `key`
 /// both hold KEY — the reading the effective dictionary gives a file status.
-fn status_has(status: &str, want: &str) -> bool {
+pub(crate) fn status_has(status: &str, want: &str) -> bool {
     status.to_ascii_uppercase().contains(want)
 }
 

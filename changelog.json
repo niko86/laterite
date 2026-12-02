@@ -414,6 +414,12 @@
       },
       {
         "text": "**`build_ags4` writes user-defined headings in the order the `DICT` group lists them.** A group's user-defined headings were written after its standard ones, as Rule 9 asks, but in the order your frame gave them. Rules 9 and 18a put them in the order the `DICT` group lists them, so a frame with those columns in another order produced a file laterite's own validator failed under Rule 7. They now follow the `DICT`, wherever it sits among the groups you pass. A heading the `DICT` does not list follows them in frame order, and Rule 9 still reports it. This holds in every `mode`, for `build_ags4_unchecked` and for `merge`, on every surface: Python, Node's `buildAgs4` and `buildAgs4Unchecked`, the browser's `build_ags4`, `build_ags4_unchecked` and `build_ags4_ipc`, and the Rust crate. `build_ags4_ipc` now also reads a `DICT` that comes after the group it defines, as `build_ags4` does, for that group's UNIT and TYPE and its KEY sort; `ArrowEmitSession::look_ahead_dict` is what it uses. A group only your `DICT` defines is still written as given when the `DICT` leaves any of its headings out. Only output that failed Rule 7, or already broke Rule 9, changes order. (#1391)"
+      },
+      {
+        "text": "**A custom dictionary writing `Key` or `key` no longer draws a KEY-demotion warning.** The check for a custom `DICT_STAT` that demotes a standard KEY heading compared the status with case, unlike every other reader of it, so a dictionary that spells the status `Key` was warned about every KEY heading it restated. A status that differs from the standard only in letter case is no longer reported as an overridden heading either; a real demotion still warns, naming the status as written.",
+        "prs": [
+          1386
+        ]
       }
     ],
     "security": []

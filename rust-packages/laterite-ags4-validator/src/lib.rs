@@ -542,7 +542,9 @@ fn emit_override_findings(
             continue; // a brand-new heading is an addition, not an override
         };
         let over = &delta.headings[key];
-        let key_demotion = bh.status.contains("KEY") && !over.status.contains("KEY");
+        // Case-insensitive like every other DICT_STAT reader: `Key` is KEY.
+        let key_demotion = rules::groups::status_has(bh.status, "KEY")
+            && !rules::groups::status_has(&over.status, "KEY");
         if key_demotion {
             // A SURPRISE: KEY is what makes a row identifiable, so Rules 10a/10c
             // start answering differently about rows nobody edited.
@@ -561,7 +563,7 @@ fn emit_override_findings(
                     findings::Severity::Warning,
                 );
             }
-        } else if bh.ags_type != over.ags_type || bh.status != over.status {
+        } else if bh.ags_type != over.ags_type || !bh.status.eq_ignore_ascii_case(&over.status) {
             // NOT a surprise, so FYI since #321: the caller declared this
             // override in the dictionary they passed, it is honoured exactly as
             // declared, and no downstream consumer receives anything other than
@@ -735,6 +737,63 @@ mod tests {
             "nothing here is a plain retype, so the FYI bucket must be absent: {:?}",
             found.get("FYI (Related to DICT)")
         );
+    }
+
+    /// #1386: `DICT_STAT` is read without case everywhere else, so `Key`/`key`
+    /// restating a standard KEY is no demotion (and, differing only in case, no
+    /// FYI override either), while a genuine demotion still names the status as written.
+    fn stat_case_findings(stat: &str) -> (Vec<String>, Vec<String>) {
+        let dict_json = format!(
+            r#"{{"groups":{{"SAMP":{{"parent":"LOCA","headings":[
+                {{"name":"SAMP_ID","type":"ID","status":"{stat}"}}
+            ]}}}}}}"#
+        );
+        let custom = overlay::parse_dict(
+            dict_json.as_bytes(),
+            overlay::DictFormat::Json,
+            encoding_rs::UTF_8,
+            overlay::BaseSpec::Auto,
+            "test.json",
+        )
+        .expect("custom dict parses");
+        let pf = parse::parse_str(
+            "\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\"\r\n\"UNIT\",\"\"\r\n\"TYPE\",\"ID\"\r\n\"DATA\",\"P1\"\r\n",
+        )
+        .expect("parses");
+        let (found, _dv, _res) =
+            check_parsed_with_dict(&pf, &overlay_opts(custom), &WorldScope::None).expect("runs");
+        let descs = |k: &str| {
+            found
+                .findings
+                .get(k)
+                .map(|v| v.iter().map(|f| f.desc.clone()).collect())
+                .unwrap_or_default()
+        };
+        (descs("DICT"), descs("FYI (Related to DICT)"))
+    }
+
+    #[test]
+    fn key_status_in_any_case_is_not_a_demotion() {
+        for stat in ["Key", "key", "KEY"] {
+            let (dict, fyi) = stat_case_findings(stat);
+            assert!(
+                !dict.iter().any(|d| d.contains("demotes")),
+                "{stat}: spurious demotion: {dict:?}"
+            );
+            assert!(fyi.is_empty(), "{stat}: case-only FYI override: {fyi:?}");
+        }
+    }
+
+    #[test]
+    fn a_real_demotion_still_warns_naming_the_status_as_written() {
+        for stat in ["Other", "REQUIRED"] {
+            let (dict, _) = stat_case_findings(stat);
+            assert!(
+                dict.iter()
+                    .any(|d| d.contains("demotes") && d.contains(&format!("{stat:?}"))),
+                "{stat}: demotion missing: {dict:?}"
+            );
+        }
     }
 
     /// The tier flags reach these findings at all — which they did not until
