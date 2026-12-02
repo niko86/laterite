@@ -149,6 +149,7 @@ function nodeOpts(opts, repoRoot) {
   if (opts.on_type_clash != null) o.onTypeClash = opts.on_type_clash;
   if (opts.on_missing_tran != null) o.onMissingTran = opts.on_missing_tran;
   if (opts.on_code_case != null) o.onCodeCase = opts.on_code_case;
+  if (opts.encoding != null) o.encoding = opts.encoding;
   return o;
 }
 
@@ -159,7 +160,10 @@ function nodeRefusal(mod, aCase, repoRoot) {
   const opts = nodeOpts(inp.opts ?? {}, repoRoot);
   try {
     if (aCase.op === "refuse_read") {
-      const f = mod.read(join(repoRoot, inp.fixture));
+      const f = mod.read(
+        join(repoRoot, inp.fixture),
+        opts.encoding != null ? { encoding: opts.encoding } : undefined,
+      );
       if (inp.group != null) f.table(inp.group);
     } else if (aCase.op === "refuse_validate") {
       mod.validate(join(repoRoot, inp.fixture), opts);
@@ -168,6 +172,11 @@ function nodeRefusal(mod, aCase, repoRoot) {
         inp.files.map((p) => join(repoRoot, p)),
         opts,
       );
+    } else if (aCase.op === "refuse_fix") {
+      mod.fix(join(repoRoot, inp.fixture), opts);
+    } else if (aCase.op === "refuse_diff") {
+      const [a, b] = inp.files.map((p) => join(repoRoot, p));
+      mod.diff(a, b, opts);
     } else {
       throw new Error(`emit_js: no node door for op ${aCase.op}`);
     }
@@ -189,10 +198,24 @@ function wasmRefusal(glue, aCase, repoRoot) {
   const bytes = (p) => readFileSync(join(repoRoot, p));
   try {
     if (aCase.op === "refuse_read") {
-      const ds = glue.read(bytes(inp.fixture));
+      const ds = glue.read(bytes(inp.fixture), opts.encoding ?? undefined);
       if (inp.group != null) ds.rows_json(inp.group);
+    } else if (aCase.op === "refuse_fix") {
+      // The browser's fix door: `compute_fixes` refuses what `fix` refuses
+      // elsewhere (#1382).
+      const o = {};
+      if (opts.dict_version != null) o.dictVersion = opts.dict_version;
+      if (opts.encoding != null) o.encoding = opts.encoding;
+      glue.compute_fixes(bytes(inp.fixture), o);
+    } else if (aCase.op === "refuse_diff") {
+      const o = {};
+      if (opts.dict_version != null) o.dictVersion = opts.dict_version;
+      if (opts.encoding != null) o.encoding = opts.encoding;
+      const [a, b] = inp.files.map(bytes);
+      glue.diff(a, b, o);
     } else if (aCase.op === "refuse_validate") {
       const o = {};
+      if (opts.encoding != null) o.encoding = opts.encoding;
       if (opts.dict_version != null) o.dictVersion = opts.dict_version;
       if (opts.dictionary != null) o.dictionary = bytes(opts.dictionary);
       if (opts.dict_replace) o.dictReplace = true;
@@ -206,6 +229,7 @@ function wasmRefusal(glue, aCase, repoRoot) {
       if (opts.on_missing_tran != null) o.onMissingTran = opts.on_missing_tran;
       if (opts.on_code_case != null) o.onCodeCase = opts.on_code_case;
       if (opts.dict_version != null) o.dictVersion = opts.dict_version;
+      if (opts.encoding != null) o.encoding = opts.encoding;
       const [a, b, ...rest] = inp.files.map(bytes);
       if (rest.length) throw new Error("emit_js: the browser merge takes two inputs");
       glue.merge(a, b, o);

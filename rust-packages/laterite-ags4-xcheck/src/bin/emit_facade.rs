@@ -44,12 +44,19 @@ fn outcome<T>(r: Result<T, laterite::Error>) -> Refusal {
 /// `ags4::read(path).run()`. The facade parses the whole file before it hands
 /// back a document, so a group-level refusal is a whole-file one here (as
 /// `surface-differences.md` records); a case's `group` changes nothing.
-fn read(fixture: &Path) -> Refusal {
-    outcome(ags4::read(fixture).run())
+fn read(fixture: &Path, opts: &RefusalOpts) -> Refusal {
+    let mut r = ags4::read(fixture);
+    if let Some(label) = &opts.encoding {
+        r = r.encoding(label);
+    }
+    outcome(r.run())
 }
 
 fn validate(repo_root: &Path, fixture: &Path, opts: &RefusalOpts) -> Refusal {
     let mut v = ags4::validate(fixture);
+    if let Some(label) = &opts.encoding {
+        v = v.encoding(label);
+    }
     if let Some(edition) = &opts.dict_version {
         v = v.edition(edition);
     }
@@ -94,7 +101,37 @@ fn merge(repo_root: &Path, files: &[String], opts: &RefusalOpts) -> Refusal {
     if let Some(edition) = &opts.dict_version {
         m = m.edition(edition);
     }
+    if let Some(label) = &opts.encoding {
+        m = m.encoding(label);
+    }
     outcome(m.run())
+}
+
+/// `ags4::fix(path).run()`: the repair in memory, nothing written.
+fn fix(fixture: &Path, opts: &RefusalOpts) -> Refusal {
+    let mut f = ags4::fix(fixture);
+    if let Some(edition) = &opts.dict_version {
+        f = f.edition(edition);
+    }
+    if let Some(label) = &opts.encoding {
+        f = f.encoding(label);
+    }
+    outcome(f.run())
+}
+
+/// `ags4::diff(baseline, revision).run()`, the case's two files in order.
+fn diff(repo_root: &Path, files: &[String], opts: &RefusalOpts) -> Refusal {
+    let [baseline, revision] = files else {
+        panic!("a refuse_diff case names two files, not {}", files.len());
+    };
+    let mut d = ags4::diff(repo_root.join(baseline), repo_root.join(revision));
+    if let Some(edition) = &opts.dict_version {
+        d = d.edition(edition);
+    }
+    if let Some(label) = &opts.encoding {
+        d = d.encoding(label);
+    }
+    outcome(d.run())
 }
 
 fn observe(case: &Case, repo_root: &Path) -> Option<Observation> {
@@ -104,9 +141,11 @@ fn observe(case: &Case, repo_root: &Path) -> Option<Observation> {
     let opts = case.input.opts.clone().unwrap_or_default();
     let fixture = case.input.fixture.as_ref().map(|f| repo_root.join(f));
     let refusal = match case.op.as_str() {
-        "refuse_read" => read(&fixture?),
+        "refuse_read" => read(&fixture?, &opts),
         "refuse_validate" => validate(repo_root, &fixture?, &opts),
         "refuse_merge" => merge(repo_root, case.input.files.as_ref()?, &opts),
+        "refuse_fix" => fix(&fixture?, &opts),
+        "refuse_diff" => diff(repo_root, case.input.files.as_ref()?, &opts),
         // An op this leg does not know records nothing, and `--require-legs
         // all` turns that into a failure naming the case.
         _ => return None,

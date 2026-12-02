@@ -60,7 +60,11 @@ legs cannot all say the same amount, so the comparator holds each to the case's
 exit code; the three `lat` launchers on exit code alone; the browser engine on
 having refused, and on its kind only where `validate` gives one. The browser's
 other verbs throw a plain `Error`, so a case cites #1298 in `kind_unknown`
-until that lands.
+until that lands. The ops are `refuse_read`, `refuse_validate`, `refuse_fix`,
+`refuse_diff` and `refuse_merge` (`refuse_fix` and `refuse_diff` since
+#1382); the browser's
+`refuse_fix` door is `compute_fixes`. An `encoding` option is handed to every
+door in each surface's own spelling.
 
 A refusal case must account for all seven legs. A leg that cannot run it (the
 browser has no filesystem, so no missing path) is named in `cannot_run` with the

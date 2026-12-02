@@ -169,15 +169,24 @@ def refusal(case: dict, repo_root: Path) -> dict:
     read, so that is where a row-level refusal shows."""
     inp = case["input"]
     opts = inp.get("opts", {})
-    if case["op"] not in ("refuse_read", "refuse_validate", "refuse_merge"):
+    ops = (
+        "refuse_read",
+        "refuse_validate",
+        "refuse_merge",
+        "refuse_fix",
+        "refuse_diff",
+    )
+    if case["op"] not in ops:
         raise SystemExit(f"emit_py: no python door for op {case['op']!r}")
+    # Every door takes the decoding by the same keyword (#1382).
+    enc = {"encoding": opts["encoding"]} if "encoding" in opts else {}
     try:
         if case["op"] == "refuse_read":
-            f = laterite.read(repo_root / inp["fixture"])
+            f = laterite.read(repo_root / inp["fixture"], **enc)
             if "group" in inp:
                 f.table(inp["group"])
         elif case["op"] == "refuse_validate":
-            kwargs: dict = {}
+            kwargs: dict = dict(enc)
             if "dict_version" in opts:
                 kwargs["dict_version"] = opts["dict_version"]
             if "dictionary" in opts:
@@ -185,12 +194,24 @@ def refusal(case: dict, repo_root: Path) -> dict:
             if opts.get("dict_replace"):
                 kwargs["dict_replace"] = True
             laterite.validate(repo_root / inp["fixture"], **kwargs)
+        elif case["op"] == "refuse_fix":
+            kwargs = dict(enc)
+            if "dict_version" in opts:
+                kwargs["dict_version"] = opts["dict_version"]
+            laterite.fix(repo_root / inp["fixture"], **kwargs)
+        elif case["op"] == "refuse_diff":
+            kwargs = dict(enc)
+            if "dict_version" in opts:
+                kwargs["dict_version"] = opts["dict_version"]
+            baseline, revision = (repo_root / p for p in inp["files"])
+            laterite.diff(baseline, revision, **kwargs)
         else:
             kwargs = {
                 k: opts[k]
                 for k in ("on_type_clash", "on_missing_tran", "on_code_case")
                 if k in opts
             }
+            kwargs.update(enc)
             if "dict_version" in opts:
                 kwargs["dict_version"] = opts["dict_version"]
             laterite.merge(*(repo_root / p for p in inp["files"]), **kwargs)
