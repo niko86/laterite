@@ -30,12 +30,17 @@
 //! very drift it exists to catch). Exits non-zero on any unexplained split.
 //!
 //!   xcheck --check <out-dir> --allow <file> [--cases <dir>] [--repo-root <dir>]
-//!          [--require-legs all|present] [--require-engines all]
+//!          [--require-legs all|present] [--require-engines all] [--pr-subset]
 //!
 //! The two `--require-*` switches are the anti-rot pair, and both are CI-only:
 //! locally a missing leg or an unreported engine is a fact about your working
 //! tree, but on a runner each means a surface silently dropped out of the
 //! comparison while the run still printed OK.
+//!
+//! `--pr-subset` compares only the cases tagged `pr: true` (#1379), each held
+//! to every rule a full run holds it to. It prints how many cases it skipped,
+//! pass or fail, and it does not call an allowlist entry for a skipped case
+//! stale, since the run never looked at that case.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -45,8 +50,8 @@ use serde::Deserialize;
 #[path = "../xcheck_shared.rs"]
 mod shared;
 use shared::{
-    AUTHORITY, Case, FACADE, LegObservations, Observation, Refusal, canonical, is_refusal_op,
-    load_manifests,
+    AUTHORITY, Case, FACADE, LegObservations, Observation, PR_SUBSET_FLAG, Refusal, canonical,
+    is_refusal_op, load_manifests, select_cases,
 };
 
 // --- refusal cases (#1372) -------------------------------------------
@@ -338,6 +343,7 @@ fn main() {
     let mut repo_root = PathBuf::from(".");
     let mut require_all = false;
     let mut require_engines = false;
+    let mut pr_subset = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -351,6 +357,7 @@ fn main() {
             "--require-engines" => {
                 require_engines = args.next().as_deref() == Some("all");
             }
+            PR_SUBSET_FLAG => pr_subset = true,
             other => {
                 eprintln!("unknown arg: {other}");
                 std::process::exit(2);
@@ -362,12 +369,26 @@ fn main() {
         eprintln!("xcheck: {msg}");
         std::process::exit(2);
     };
-    let cases = load_manifests(&cases_dir).unwrap_or_else(|e| fail(e));
+    let every_case = load_manifests(&cases_dir).unwrap_or_else(|e| fail(e));
     let allow = Allowlist::load(&allow_path).unwrap_or_else(|e| fail(e));
+    let (cases, skipped_cases) = select_cases(every_case.clone(), pr_subset);
+    let selected: BTreeSet<&str> = cases.iter().map(|c| c.id.as_str()).collect();
+    // The cases this run did not look at. Only a case that exists and was left
+    // out is here: an allowlist entry naming a case nobody has stays
+    // staleness-checked in either mode, since no run could ever use it.
+    let skipped_ids: BTreeSet<&str> = every_case
+        .iter()
+        .map(|c| c.id.as_str())
+        .filter(|id| !selected.contains(id))
+        .collect();
 
     // Load every leg's observation file that exists. A leg's file is looked up
-    // once, by the set of leg names any case declares.
-    let all_legs: BTreeSet<String> = cases.iter().flat_map(|c| c.legs.iter().cloned()).collect();
+    // once, by the set of leg names any case declares — plus the authority,
+    // always: every leg's engine is held to its fingerprint, and no tagged
+    // case lists it, so a PR run would otherwise lose that check without a word.
+    let mut all_legs: BTreeSet<String> =
+        cases.iter().flat_map(|c| c.legs.iter().cloned()).collect();
+    all_legs.insert(AUTHORITY.to_string());
     let mut legs: BTreeMap<String, LegObservations> = BTreeMap::new();
     for leg in &all_legs {
         let p = out_dir.join(format!("{leg}.json"));
@@ -410,6 +431,18 @@ fn main() {
                     detail: format!(
                         "the {AUTHORITY} leg reported no engine fingerprint — every other \
                          leg is compared against it, so there is nothing to compare to"
+                    ),
+                });
+            } else if require_engines {
+                // A full run would also report the authority's cases missing,
+                // but a PR subset lists none of them, so this is the only line
+                // that says no leg's engine was checked.
+                failures.push(Failure {
+                    case: "(engine)".into(),
+                    kind: "engine-unknown",
+                    detail: format!(
+                        "no {AUTHORITY} observations, so no leg's engine could be checked \
+                         against it — run emit-cases into this directory"
                     ),
                 });
             }
@@ -638,6 +671,19 @@ fn main() {
         let Some(target) = &case.equivalent_to else {
             continue;
         };
+        if skipped_ids.contains(target.as_str()) {
+            // The subset left the sibling out, so the equivalence would pass
+            // by never being compared.
+            failures.push(Failure {
+                case: case.id.clone(),
+                kind: "equivalence",
+                detail: format!(
+                    "declared equivalent to `{target}`, which is not tagged `pr: true`; \
+                     tag both or neither"
+                ),
+            });
+            continue;
+        }
         let (Some(b), Some(a)) = (case_ref.get(&case.id), case_ref.get(target)) else {
             // A side is absent; the missing-leg check already accounts for it.
             continue;
@@ -662,7 +708,14 @@ fn main() {
 
     // Staleness: an allowlist entry that never pinned a real divergence is dead
     // weight — a fix PR is FORCED to delete its own entry (a visible burn-down).
+    // An entry for a case this run skipped had no chance to pin anything, so it
+    // is left to the full run rather than called stale here.
+    let mut unjudged_entries = 0usize;
     for (i, e) in allow.entries.iter().enumerate() {
+        if skipped_ids.contains(e.case.as_str()) {
+            unjudged_entries += 1;
+            continue;
+        }
         if !used_entries.contains(&i) {
             failures.push(Failure {
                 case: e.case.clone(),
@@ -673,6 +726,17 @@ fn main() {
                 ),
             });
         }
+    }
+
+    if pr_subset {
+        // Printed pass or fail: a subset run that hid how much it left out
+        // would read exactly like a full one.
+        eprintln!(
+            "xcheck: {PR_SUBSET_FLAG}: {} tagged case(s) checked, {skipped_cases} untagged \
+             case(s) skipped, {unjudged_entries} allowlist entry(ies) for skipped cases not \
+             staleness-checked",
+            cases.len()
+        );
     }
 
     if failures.is_empty() {

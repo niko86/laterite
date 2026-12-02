@@ -16,6 +16,10 @@ comparator does zero normalisation, so any host-idiom transform (mapping a
 native exception to the canonical error sentinel) belongs HERE, visible.
 
     python tools/xcheck/emit_py.py --out <dir> [--cases <dir>] [--repo-root <dir>]
+                                   [--pr-subset]
+
+``--pr-subset`` keeps only the cases tagged ``pr: true`` (#1379), the same
+filter every other emitter and the comparator apply.
 """
 
 from __future__ import annotations
@@ -28,11 +32,18 @@ from pathlib import Path
 import laterite
 
 
-def load_cases(cases_dir: Path) -> list[dict]:
+def load_cases(cases_dir: Path, pr_subset: bool = False) -> list[dict]:
     cases: list[dict] = []
     for path in sorted(cases_dir.glob("*.json")):
         cases.extend(json.loads(path.read_text())["cases"])
-    return cases
+    if not pr_subset:
+        return cases
+    tagged = [c for c in cases if c.get("pr", False)]
+    print(
+        f"emit_py: --pr-subset: {len(cases) - len(tagged)} untagged case(s) skipped",
+        flush=True,
+    )
+    return tagged
 
 
 # --- the `python` leg (the library) ----------------------------------
@@ -289,10 +300,11 @@ def main() -> None:
     ap.add_argument("--out", default="output/xcheck")
     ap.add_argument("--cases", default="rust-packages/laterite-ags4-xcheck/cases")
     ap.add_argument("--repo-root", default=".")
+    ap.add_argument("--pr-subset", action="store_true")
     args = ap.parse_args()
 
     repo_root = Path(args.repo_root)
-    cases = load_cases(Path(args.cases))
+    cases = load_cases(Path(args.cases), args.pr_subset)
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
 

@@ -73,6 +73,29 @@ pub struct Case {
     /// errors a kind; an entry beside a kind the leg did report is stale.
     #[serde(default)]
     pub kind_unknown: BTreeMap<String, String>,
+    /// Whether the case runs on pull requests as well as nightly (#1379). The
+    /// PR run builds every surface inside CI's `compliance` job, so it takes
+    /// only the cases tagged here; the nightly run takes all of them.
+    #[serde(default)]
+    pub pr: bool,
+}
+
+/// The flag every emitter and the comparator take to run only the cases
+/// tagged `pr: true` (#1379). One spelling across the Rust, Python and JS
+/// legs, so a CI step cannot filter one leg and not another.
+pub const PR_SUBSET_FLAG: &str = "--pr-subset";
+
+/// The cases a run takes, and how many it left out. Without `pr_subset` that
+/// is every case and zero; with it, the tagged ones and the untagged count,
+/// which the caller prints so the run says what it did not look at.
+pub fn select_cases(cases: Vec<Case>, pr_subset: bool) -> (Vec<Case>, usize) {
+    if !pr_subset {
+        return (cases, 0);
+    }
+    let total = cases.len();
+    let kept: Vec<Case> = cases.into_iter().filter(|c| c.pr).collect();
+    let skipped = total - kept.len();
+    (kept, skipped)
 }
 
 /// One refusal, normalised to the facade's vocabulary (#1372): whether the
@@ -364,6 +387,35 @@ mod tests {
         .expect("parses");
         assert_eq!(blank.engine.as_deref(), Some(""));
         assert_ne!(blank.engine, None);
+    }
+
+    fn case(id: &str, pr: Option<bool>) -> Case {
+        let mut v = serde_json::json!({
+            "id": id, "op": "refuse_read", "input": {}, "legs": []
+        });
+        if let Some(pr) = pr {
+            v["pr"] = serde_json::json!(pr);
+        }
+        serde_json::from_value(v).expect("a case")
+    }
+
+    #[test]
+    fn an_untagged_case_is_not_in_the_pr_subset() {
+        assert!(!case("a", None).pr, "`pr` defaults to false");
+        let cases = vec![
+            case("a", None),
+            case("b", Some(true)),
+            case("c", Some(false)),
+        ];
+        let (all, none_skipped) = select_cases(cases.clone(), false);
+        assert_eq!(all.len(), 3);
+        assert_eq!(none_skipped, 0);
+        let (tagged, skipped) = select_cases(cases, true);
+        assert_eq!(
+            tagged.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+            ["b"]
+        );
+        assert_eq!(skipped, 2, "the untagged count is what the run reports");
     }
 
     #[test]

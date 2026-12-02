@@ -4,6 +4,7 @@
     {
       "id": "refuse.read.empty",
       "op": "refuse_read",
+      "pr": true,
       "input": {
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_empty.ags"
       },
@@ -21,6 +22,7 @@
     {
       "id": "refuse.read.ags3",
       "op": "refuse_read",
+      "pr": true,
       "input": {
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_ags3.ags"
       },
@@ -38,6 +40,7 @@
     {
       "id": "refuse.read.not_utf8",
       "op": "refuse_read",
+      "pr": true,
       "input": {
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_not_utf8.ags"
       },
@@ -55,6 +58,7 @@
     {
       "id": "refuse.read.text_before_group",
       "op": "refuse_read",
+      "pr": true,
       "input": {
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_text_before_group.ags"
       },
@@ -69,6 +73,7 @@
     {
       "id": "refuse.read.missing_path",
       "op": "refuse_read",
+      "pr": true,
       "input": {
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_missing_path.ags"
       },
@@ -86,6 +91,7 @@
     {
       "id": "refuse.validate.empty",
       "op": "refuse_validate",
+      "pr": true,
       "input": {
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_empty.ags"
       },
@@ -100,6 +106,7 @@
     {
       "id": "refuse.validate.ags3",
       "op": "refuse_validate",
+      "pr": true,
       "input": {
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_ags3.ags"
       },
@@ -114,6 +121,7 @@
     {
       "id": "refuse.validate.not_utf8",
       "op": "refuse_validate",
+      "pr": true,
       "input": {
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_not_utf8.ags"
       },
@@ -128,6 +136,7 @@
     {
       "id": "refuse.validate.text_before_group",
       "op": "refuse_validate",
+      "pr": true,
       "input": {
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_text_before_group.ags"
       },
@@ -142,6 +151,7 @@
     {
       "id": "refuse.validate.missing_path",
       "op": "refuse_validate",
+      "pr": true,
       "input": {
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_missing_path.ags"
       },
@@ -159,6 +169,7 @@
     {
       "id": "refuse.read.excess_fields",
       "op": "refuse_read",
+      "pr": true,
       "input": {
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/excess_fields.ags",
         "group": "LOCA"
@@ -177,6 +188,7 @@
     {
       "id": "refuse.read.repeated_heading",
       "op": "refuse_read",
+      "pr": true,
       "input": {
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/repeated_heading.ags",
         "group": "LOCA"
@@ -195,6 +207,7 @@
     {
       "id": "refuse.validate.dictionary_missing",
       "op": "refuse_validate",
+      "pr": true,
       "input": {
         "fixture": "rust-packages/laterite-ags4-validator/tests/fixtures/clean_minimal.ags",
         "opts": {
@@ -215,6 +228,7 @@
     {
       "id": "refuse.validate.dictionary_unparseable",
       "op": "refuse_validate",
+      "pr": true,
       "input": {
         "fixture": "rust-packages/laterite-ags4-validator/tests/fixtures/clean_minimal.ags",
         "opts": {
@@ -232,6 +246,7 @@
     {
       "id": "refuse.validate.unknown_edition",
       "op": "refuse_validate",
+      "pr": true,
       "input": {
         "fixture": "rust-packages/laterite-ags4-validator/tests/fixtures/clean_minimal.ags",
         "opts": {
@@ -249,6 +264,7 @@
     {
       "id": "refuse.validate.dict_replace_with_edition",
       "op": "refuse_validate",
+      "pr": true,
       "input": {
         "fixture": "rust-packages/laterite-ags4-validator/tests/fixtures/clean_minimal.ags",
         "opts": {
@@ -268,6 +284,7 @@
     {
       "id": "refuse.merge.type_conflict",
       "op": "refuse_merge",
+      "pr": true,
       "input": {
         "files": ["rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_merge_x.ags", "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_merge_m2.ags"]
       },
@@ -285,6 +302,7 @@
     {
       "id": "refuse.merge.unit_conflict",
       "op": "refuse_merge",
+      "pr": true,
       "input": {
         "files": ["rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_merge_ft.ags", "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_merge_m2.ags"]
       },
@@ -302,6 +320,7 @@
     {
       "id": "refuse.merge.missing_tran",
       "op": "refuse_merge",
+      "pr": true,
       "input": {
         "files": ["rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_merge_m1.ags", "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_merge_m2.ags"],
         "opts": {
@@ -322,6 +341,7 @@
     {
       "id": "refuse.merge.key_collision",
       "op": "refuse_merge",
+      "pr": true,
       "input": {
         "files": ["rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_merge_code_lower.ags", "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_merge_code_upper.ags"],
         "opts": {

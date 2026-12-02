@@ -20,7 +20,10 @@
 //! surface carries alone (a private emitter, drift #1b) still fails, because it
 //! disagrees with this column even when no other surface reproduces it.
 //!
-//!   emit-cases --out <dir> [--cases <dir>] [--repo-root <dir>]
+//!   emit-cases --out <dir> [--cases <dir>] [--repo-root <dir>] [--pr-subset]
+//!
+//! Under `--pr-subset` it still writes its file when no tagged case lists this
+//! leg: the comparator holds every other leg's engine to the one recorded here.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -29,7 +32,7 @@ use std::path::PathBuf;
 mod shared;
 use shared::{
     AUTHORITY, BuildGroup, BuildOpts, Case, InlineGroup, LegObservations, Observation,
-    load_manifests,
+    PR_SUBSET_FLAG, load_manifests, select_cases,
 };
 
 /// Canonical re-emit: parse a fixture and write it back through the shared
@@ -224,12 +227,14 @@ fn main() {
     let mut out_dir = PathBuf::from("output/xcheck");
     let mut cases_dir = PathBuf::from("rust-packages/laterite-ags4-xcheck/cases");
     let mut repo_root = PathBuf::from(".");
+    let mut pr_subset = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--out" => out_dir = args.next().map(PathBuf::from).expect("--out <dir>"),
             "--cases" => cases_dir = args.next().map(PathBuf::from).expect("--cases <dir>"),
             "--repo-root" => repo_root = args.next().map(PathBuf::from).expect("--repo-root <dir>"),
+            PR_SUBSET_FLAG => pr_subset = true,
             other => {
                 eprintln!("unknown arg: {other}");
                 std::process::exit(2);
@@ -241,6 +246,10 @@ fn main() {
         eprintln!("{e}");
         std::process::exit(2);
     });
+    let (cases, skipped) = select_cases(cases, pr_subset);
+    if pr_subset {
+        eprintln!("{AUTHORITY}: {PR_SUBSET_FLAG}: {skipped} untagged case(s) skipped");
+    }
 
     let mut observations: BTreeMap<String, Observation> = BTreeMap::new();
     for case in &cases {

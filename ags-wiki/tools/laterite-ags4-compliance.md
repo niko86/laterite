@@ -94,6 +94,11 @@ parse`. This harness is about *findings agreement*, not output values, and its
 kept bins never touch the case manifest — so the two stay decoupled and the
 gate stays slim.
 
+They share a CI job, though, not a crate: the xcheck cases tagged `pr: true`
+run in the same `compliance` job, on legs emitted by the same three producers
+(#1379). The two verdicts are separate steps, and one failing does not skip the
+other. See [[laterite-ags4-xcheck]] for the subset.
+
 ## Where it lives
 `repo:rust-packages/laterite-ags4-compliance`. Deps only [[laterite-ags4-parity]]
 + `laterite-ags4-validator` + `laterite-ags4-core` + serde — no heavy dep, no

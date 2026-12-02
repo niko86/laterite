@@ -9,7 +9,7 @@
 //! Its `ErrorKind` tokens are the vocabulary every other leg's refusal is
 //! mapped onto (#1360's ruling), so this leg reports them as the crate does.
 //!
-//! `emit-facade --out <dir> [--cases <dir>] [--repo-root <dir>]`
+//! `emit-facade --out <dir> [--cases <dir>] [--repo-root <dir>] [--pr-subset]`
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -19,7 +19,8 @@ use laterite::ags4::{self, CodeCase, MissingTran, TypeClash};
 #[path = "../xcheck_shared.rs"]
 mod shared;
 use shared::{
-    Case, FACADE, LegObservations, Observation, Refusal, RefusalOpts, is_refusal_op, load_manifests,
+    Case, FACADE, LegObservations, Observation, PR_SUBSET_FLAG, Refusal, RefusalOpts,
+    is_refusal_op, load_manifests, select_cases,
 };
 
 /// The facade's outcome in the shared refusal shape. A success carries no kind
@@ -119,12 +120,14 @@ fn main() {
     let mut out_dir = PathBuf::from("output/xcheck");
     let mut cases_dir = PathBuf::from("rust-packages/laterite-ags4-xcheck/cases");
     let mut repo_root = PathBuf::from(".");
+    let mut pr_subset = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--out" => out_dir = args.next().map(PathBuf::from).expect("--out <dir>"),
             "--cases" => cases_dir = args.next().map(PathBuf::from).expect("--cases <dir>"),
             "--repo-root" => repo_root = args.next().map(PathBuf::from).expect("--repo-root <dir>"),
+            PR_SUBSET_FLAG => pr_subset = true,
             other => {
                 eprintln!("unknown arg: {other}");
                 std::process::exit(2);
@@ -136,6 +139,10 @@ fn main() {
         eprintln!("{e}");
         std::process::exit(2);
     });
+    let (cases, skipped) = select_cases(cases, pr_subset);
+    if pr_subset {
+        eprintln!("{FACADE}: {PR_SUBSET_FLAG}: {skipped} untagged case(s) skipped");
+    }
 
     let mut observations: BTreeMap<String, Observation> = BTreeMap::new();
     for case in &cases {
