@@ -27,6 +27,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { census, main } from "../ts/cli";
 import { fromExcel, read, validate } from "../ts/index";
+import { BadDictError } from "../ts/errors";
 import { BuildResult } from "../ts/build-result";
 import { parseValue } from "../ts/ags-types";
 import { ancestorChain, inheritedKeyNames } from "../ts/registry";
@@ -421,6 +422,42 @@ describe("cli (in-process): read", () => {
     ]);
     expect(named.code).toBe(0);
     expect(readFileSync(out, "utf8")).toContain("café");
+  });
+
+  it("certify with a dictionary it cannot use → exit 5, as validate (#1389)", () => {
+    const dir = tmp();
+    const clean = join(dir, "clean.ags");
+    copyFileSync(CLEAN, clean);
+    const unparseable = join(dir, "bad.json");
+    writeFileSync(unparseable, "this is not a dictionary\n");
+    const notUtf8 = join(dir, "not_utf8.ags");
+    writeFileSync(
+      notUtf8,
+      Buffer.from(
+        '"GROUP","DICT"\r\n"HEADING","DICT_DESC"\r\n"DATA","\xb0"\r\n',
+        "latin1",
+      ),
+    );
+    // A data file with no DICT group: valid AGS4, not a dictionary.
+    for (const dict of [unparseable, notUtf8, clean]) {
+      expect(runCli(["validate", clean, "--dict", dict]).code).toBe(5);
+      const out = join(dir, "o.idx");
+      const { code, stderr } = runCli([
+        "certify",
+        clean,
+        "--dict",
+        dict,
+        "--out",
+        out,
+      ]);
+      expect(code).toBe(5);
+      expect(stderr).not.toMatch(/cannot certify/);
+      expect(existsSync(out)).toBe(false);
+    }
+    // The library raises the class `validate` does.
+    expect(() => read(clean).certifyBytes({ dictionary: unparseable })).toThrow(
+      BadDictError,
+    );
   });
 
   it("certify of bytes read cannot decode → exit 1, as the binary", () => {

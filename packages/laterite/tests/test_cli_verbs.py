@@ -307,6 +307,45 @@ def test_certify_missing_file_exits_3(capsys: Any, tmp_path: Any) -> None:
     assert _run(capsys, "certify", str(tmp_path / "no.ags"))[0] == 3
 
 
+def _bad_dictionaries(tmp_path: Any) -> dict[str, Path]:
+    """One of each kind of dictionary a caller can hand over that is no dictionary."""
+    not_utf8 = tmp_path / "not_utf8.ags"
+    not_utf8.write_bytes(
+        b'"GROUP","DICT"\r\n"HEADING","DICT_DESC"\r\n"DATA","\xb0"\r\n'
+    )
+    unparseable = tmp_path / "bad.json"
+    unparseable.write_text("this is not a dictionary\n")
+    return {
+        "unparseable": unparseable,
+        "not_utf8": not_utf8,
+        "not_a_dictionary": _CLEAN,
+    }
+
+
+@pytest.mark.parametrize("kind", ["unparseable", "not_utf8", "not_a_dictionary"])
+def test_certify_bad_dictionary_exits_5_as_validate_does(
+    capsys: Any, tmp_path: Any, kind: str
+) -> None:
+    """#1389: a dictionary the call cannot use is the caller's argument (5, as
+    `lat validate` answers it), not a file the mint declines to certify (1)."""
+    d = str(_bad_dictionaries(tmp_path)[kind])
+    assert _run(capsys, "validate", str(_CLEAN), "--dict", d)[0] == 5
+    cert = tmp_path / "o.idx"
+    code, _, err = _run(capsys, "certify", str(_CLEAN), "--dict", d, "--out", str(cert))
+    assert code == 5
+    assert "cannot certify" not in err
+    assert not cert.exists()
+
+
+def test_certify_bad_dictionary_is_bad_dict_error_in_the_library(tmp_path: Any) -> None:
+    import laterite
+
+    d = _bad_dictionaries(tmp_path)["unparseable"]
+    with pytest.raises(laterite.BadDictError) as e:
+        laterite.read(_CLEAN).certify_bytes(dictionary=d)
+    assert e.value.exit_code == 5
+
+
 # --- fix ------------------------------------------------------------------
 
 

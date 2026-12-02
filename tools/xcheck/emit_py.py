@@ -175,6 +175,7 @@ def refusal(case: dict, repo_root: Path) -> dict:
         "refuse_merge",
         "refuse_fix",
         "refuse_diff",
+        "refuse_certify",
     )
     if case["op"] not in ops:
         raise SystemExit(f"emit_py: no python door for op {case['op']!r}")
@@ -199,6 +200,16 @@ def refusal(case: dict, repo_root: Path) -> dict:
             if "dict_version" in opts:
                 kwargs["dict_version"] = opts["dict_version"]
             laterite.fix(repo_root / inp["fixture"], **kwargs)
+        elif case["op"] == "refuse_certify":
+            kwargs = dict(enc)
+            kwargs.pop("encoding", None)  # `certify` takes it from the read
+            if "dict_version" in opts:
+                kwargs["dict_version"] = opts["dict_version"]
+            if "dictionary" in opts:
+                kwargs["dictionary"] = repo_root / opts["dictionary"]
+            if opts.get("dict_replace"):
+                kwargs["dict_replace"] = True
+            laterite.read(repo_root / inp["fixture"], **enc).certify_bytes(**kwargs)
         elif case["op"] == "refuse_diff":
             kwargs = dict(enc)
             if "dict_version" in opts:

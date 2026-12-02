@@ -1659,6 +1659,10 @@ class Ags4File:
                 retained=self._p.get("_handle"),
                 measured=None if self._report is None else self._report._r["_found"],
             )
+        except _native.BadDictionary as e:
+            # A dictionary the mint cannot use is the caller's argument: BadDictError,
+            # exit 5, as it is on `validate`, not the mint's "cannot certify".
+            raise BadDictError(str(e)) from None
         except ValueError as e:
             # The native mint refuses an error-carrying file. Surface it as the library's
             # own error type, not a bare ValueError.

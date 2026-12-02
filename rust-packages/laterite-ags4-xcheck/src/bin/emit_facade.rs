@@ -134,6 +134,29 @@ fn diff(repo_root: &Path, files: &[String], opts: &RefusalOpts) -> Refusal {
     outcome(d.run())
 }
 
+/// `ags4::read(path).run()?.certify()…to_bytes()`: the certificate in memory,
+/// nothing written. Reading is part of the door, so a file `read` refuses is
+/// refused here as it is on `lat certify`.
+fn certify(repo_root: &Path, fixture: &Path, opts: &RefusalOpts) -> Refusal {
+    let mut r = ags4::read(fixture);
+    if let Some(label) = &opts.encoding {
+        r = r.encoding(label);
+    }
+    outcome(r.run().and_then(|doc| {
+        let mut c = doc.certify();
+        if let Some(edition) = &opts.dict_version {
+            c = c.edition(edition);
+        }
+        if let Some(dict) = &opts.dictionary {
+            c = c.dictionary(repo_root.join(dict));
+        }
+        if opts.dict_replace {
+            c = c.dictionary_replace(true);
+        }
+        c.to_bytes()
+    }))
+}
+
 fn observe(case: &Case, repo_root: &Path) -> Option<Observation> {
     if !is_refusal_op(&case.op) {
         return None;
@@ -146,6 +169,7 @@ fn observe(case: &Case, repo_root: &Path) -> Option<Observation> {
         "refuse_merge" => merge(repo_root, case.input.files.as_ref()?, &opts),
         "refuse_fix" => fix(&fixture?, &opts),
         "refuse_diff" => diff(repo_root, case.input.files.as_ref()?, &opts),
+        "refuse_certify" => certify(repo_root, &fixture?, &opts),
         // An op this leg does not know records nothing, and `--require-legs
         // all` turns that into a failure naming the case.
         _ => return None,

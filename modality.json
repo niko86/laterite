@@ -294,7 +294,10 @@
       },
       {
         "capability": "certify",
-        "status": "wanted"
+        "status": "covered",
+        "ops": [
+          "refuse_certify"
+        ]
       },
       {
         "capability": "cert-input",

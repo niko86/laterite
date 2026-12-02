@@ -582,6 +582,69 @@
         "exit_code": 4
       },
       "spec_ref": "An AGS4-shaped file whose TRAN_AGS names AGS 3.1: it reads, but an unsupported edition (O-30) cannot be judged, so `fix` refuses it. The browser's `compute_fixes` answered it with no fixes (#1385)."
+    },
+    {
+      "id": "refuse.certify.dictionary_unparseable",
+      "op": "refuse_certify",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-validator/tests/fixtures/clean_minimal.ags",
+        "opts": {
+          "dictionary": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_bad_dict.json"
+        }
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "kind_unknown": {
+        "wasm-engine": "#1298: the browser engine's certify throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
+      },
+      "expect": {
+        "refused": true,
+        "kind": "bad_dict",
+        "exit_code": 5
+      },
+      "spec_ref": "A custom dictionary that is neither an AGS4 DICT file nor dictionary JSON. `certify` refuses it as `validate` does: a bad dictionary is the caller's argument, not a file the mint declines to certify (#1389)."
+    },
+    {
+      "id": "refuse.certify.dictionary_not_utf8",
+      "op": "refuse_certify",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-validator/tests/fixtures/clean_minimal.ags",
+        "opts": {
+          "dictionary": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_dict_cp1252.ags"
+        }
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "kind_unknown": {
+        "wasm-engine": "#1298: the browser engine's certify throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
+      },
+      "expect": {
+        "refused": true,
+        "kind": "bad_dict",
+        "exit_code": 5
+      },
+      "spec_ref": "A custom AGS4 dictionary with one byte in a description that is not UTF-8. Refused as `bad_dict` by `certify` as by `validate` (#1385, #1389)."
+    },
+    {
+      "id": "refuse.certify.dictionary_not_a_dictionary",
+      "op": "refuse_certify",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-validator/tests/fixtures/clean_minimal.ags",
+        "opts": {
+          "dictionary": "rust-packages/laterite-ags4-validator/tests/fixtures/clean_minimal.ags"
+        }
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "kind_unknown": {
+        "wasm-engine": "#1298: the browser engine's certify throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
+      },
+      "expect": {
+        "refused": true,
+        "kind": "bad_dict",
+        "exit_code": 5
+      },
+      "spec_ref": "A dictionary path naming an AGS4 data file with no DICT group: valid AGS4, not a dictionary. Refused as `bad_dict` (#1389)."
     }
   ]
 }

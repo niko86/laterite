@@ -89,6 +89,7 @@ OP_VERBS: dict[str, str] = {
     "refuse_merge": "merge",
     "refuse_fix": "fix",
     "refuse_diff": "diff",
+    "refuse_certify": "certify",
 }
 
 #: `lat`'s exit codes that are results, not refusals: 0 clean, 1 findings.
@@ -133,6 +134,10 @@ def refusal(argv0: list[str], case: dict, repo_root: Path) -> dict:
             args = [*inp["files"], "--out", str(Path(tmp) / "merged.ags")]
         elif verb == "diff":
             args = list(inp["files"])
+        elif verb == "certify":
+            # `--out` off the fixtures tree: a certificate the case does not
+            # refuse must not land beside the input.
+            args = [inp["fixture"], "--out", str(Path(tmp) / "o.ags.idx")]
         elif verb == "fix":
             # Written off the fixtures tree: a repair the case does not refuse
             # must not land beside the input.

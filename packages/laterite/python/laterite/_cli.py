@@ -1312,7 +1312,7 @@ def _mint_refusal(
     from datetime import UTC, datetime
     from pathlib import Path
 
-    from . import Ags4Error, _split_dict
+    from . import Ags4Error, BadDictError, _split_dict
 
     raw = src if isinstance(src, bytes) else Path(src).read_bytes()
     dict_path, dict_bytes = _split_dict(dictionary)
@@ -1328,6 +1328,8 @@ def _mint_refusal(
             retained=None,
             measured=None,
         )
+    except _native.BadDictionary as e:
+        raise BadDictError(str(e)) from None
     except ValueError as e:
         if "cannot certify" in str(e):
             raise Ags4Error(str(e)) from None
