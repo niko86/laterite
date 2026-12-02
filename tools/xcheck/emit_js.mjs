@@ -195,9 +195,9 @@ function nodeRefusal(mod, aCase, repoRoot) {
 
 /** The browser engine takes bytes, never a path, so every input is read here
  *  and handed over; a case that names a path it cannot read is one the case
- *  file excuses in `cannot_run`. Only `validate` reports a kind (in
- *  `report.error`); every other verb throws a plain `Error`, so its kind is
- *  `null` and the case cites #1298 for it. No exit code exists here. */
+ *  file excuses in `cannot_run`. `validate` reports its refusal in
+ *  `report.error` and every other verb throws a plain `Error`; both carry the
+ *  facade's kind and exit code (#1298), read here as given, never mapped. */
 function wasmRefusal(glue, aCase, repoRoot) {
   const inp = aCase.input;
   const opts = inp.opts ?? {};
@@ -235,7 +235,11 @@ function wasmRefusal(glue, aCase, repoRoot) {
       if (opts.dict_replace) o.dictReplace = true;
       const report = glue.validate(bytes(inp.fixture), o);
       if (report.error != null) {
-        return { refused: true, kind: facadeToken(report.error.kind), exit_code: null };
+        return {
+          refused: true,
+          kind: report.error.kind ?? null,
+          exit_code: Number.isInteger(report.error.exit_code) ? report.error.exit_code : null,
+        };
       }
     } else if (aCase.op === "refuse_merge") {
       const o = {};
@@ -252,7 +256,11 @@ function wasmRefusal(glue, aCase, repoRoot) {
     }
   } catch (e) {
     if (String(e?.message).startsWith("emit_js:")) throw e;
-    return { refused: true, kind: null, exit_code: null };
+    return {
+      refused: true,
+      kind: typeof e?.kind === "string" ? e.kind : null,
+      exit_code: Number.isInteger(e?.exitCode) ? e.exitCode : null,
+    };
   }
   return NOT_REFUSED;
 }

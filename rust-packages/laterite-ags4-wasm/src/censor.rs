@@ -5,7 +5,7 @@
 //! hand-written TS reimplementation. It's a batch action (Download click), off
 //! the render path, so it rides the engine wasm asynchronously in the validator
 //! worker rather than a boot-critical main-thread instance.
-use crate::boundary::{WasmOptions, decode_opts, to_js};
+use crate::boundary::{Kind, Refusal, WasmOptions, decode_opts, to_js};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
@@ -144,10 +144,10 @@ pub fn censor(
     data: &[u8],
     sensitive_json: &str,
     opts: Option<CensorOptionsJs>,
-) -> Result<CensorResultJs, JsError> {
+) -> Result<CensorResultJs, Refusal> {
     console_error_panic_hook::set_once();
-    let o: CensorOptions = decode_opts(opts.map(JsValue::from)).map_err(|m| JsError::new(&m))?;
-    let dto = censor_core(data, sensitive_json, o).map_err(|m| JsError::new(&m))?;
+    let o: CensorOptions = decode_opts(opts.map(JsValue::from))?;
+    let dto = censor_core(data, sensitive_json, o)?;
     to_js(&dto)
 }
 
@@ -161,7 +161,7 @@ pub fn censor(
 /// bytes (a KEY field, so full width), computed here because the leaf takes it
 /// precomputed.
 #[cfg(feature = "censor")]
-fn censor_core(data: &[u8], sensitive_json: &str, o: CensorOptions) -> Result<CensorDto, String> {
+fn censor_core(data: &[u8], sensitive_json: &str, o: CensorOptions) -> Result<CensorDto, Refusal> {
     let include_freetext = o.include_freetext.unwrap_or(false);
     let drop_custom = o.drop_custom.unwrap_or(false);
     let token = o.token.unwrap_or_else(|| "[REDACTED]".to_string());
@@ -178,12 +178,12 @@ fn censor_core(data: &[u8], sensitive_json: &str, o: CensorOptions) -> Result<Ce
     // refused anything this cannot decode.
     let text = encoding
         .decode_without_bom_handling_and_without_replacement(data)
-        .ok_or_else(|| crate::read::refusal(laterite_ags4_parse::ParseError::NotUtf8))?;
+        .ok_or_else(|| crate::resolve::parse_refusal(laterite_ags4_parse::ParseError::NotUtf8))?;
     let file_id = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(data));
 
     let mut policy =
         laterite_ags4_censor::Policy::from_sensitive_json(sensitive_json, include_freetext)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| Kind::InvalidArgument.with(e.to_string()))?;
     // Omitted/null → keep the full policy (every classified heading); a list
     // restricts it to the browser's column selection. Note the asymmetry is
     // deliberate: the default is the WIDER scrub, so forgetting the option

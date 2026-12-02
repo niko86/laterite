@@ -239,15 +239,16 @@ def test_wasm_io_collapse_is_an_allowlisted_live_divergence():
     """wasm deliberately collapses NotFound/Io → "io" (no filesystem). Keep the
     allowlist LIVE: the collapse must still be in wasm source AND the producer
     must still say "not_found" for NotFound — else the divergence is gone and this
-    allowlist should shrink."""
+    allowlist should shrink. The collapse is the facade's too, so the browser
+    and the Rust crate agree on `io`."""
     wasm = _crate_src("laterite-ags4-wasm")
     err = _src("rust-packages", "laterite-ags4-validator", "src", "error.rs")
-    assert 'ValidatorError::NotFound(_) | ValidatorError::Io { .. } => "io"' in wasm
+    assert "ValidatorError::NotFound(_) | ValidatorError::Io { .. } => Kind::Io" in wasm
     assert 'ValidatorError::NotFound(_) => "not_found"' in err
+    # Since #1298 the browser's report error carries the exit code beside the
+    # kind, as its thrown errors do.
     val_err = wasm.split("struct ValErr")[1].split("}")[0]
-    assert "exit_code" not in val_err, (
-        "wasm ValErr carries no exit code (browser has none)"
-    )
+    assert "exit_code" in val_err, "wasm ValErr carries the exit code (#1298)"
 
 
 def test_severity_is_single_sourced_not_debug_derived():

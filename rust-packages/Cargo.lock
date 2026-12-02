@@ -2398,6 +2398,7 @@ dependencies = [
  "encoding_rs",
  "hex",
  "js-sys",
+ "laterite",
  "laterite-ags4-censor",
  "laterite-ags4-core",
  "laterite-ags4-diff",

@@ -8,6 +8,7 @@
 //! Behind the `excel` feature (#330), and the heaviest gate after `arrow` — a
 //! page that never opens a workbook was paying for all of it. The weights are
 //! in the crate's own `[features]` comments.
+use crate::boundary::{Kind, Refusal};
 use wasm_bindgen::prelude::*;
 
 /// The result of an Excel conversion: the output `bytes` (a JS `Uint8Array` —
@@ -114,17 +115,15 @@ extern "C" {
 pub fn ags4_to_xlsx(
     data: &[u8],
     opts: Option<Ags4ToXlsxOptionsJs>,
-) -> Result<ExcelResult, JsError> {
+) -> Result<ExcelResult, Refusal> {
     console_error_panic_hook::set_once();
-    let o: Ags4ToXlsxOptions =
-        crate::boundary::decode_opts(opts.map(JsValue::from)).map_err(|m| JsError::new(&m))?;
+    let o: Ags4ToXlsxOptions = crate::boundary::decode_opts(opts.map(JsValue::from))?;
     ags4_to_xlsx_core(
         data,
         o.recover_duplicate_headings,
         o.truncate_excess_fields,
         o.encoding.as_deref(),
     )
-    .map_err(|m| JsError::new(&m))
 }
 
 /// The host-testable core of [`ags4_to_xlsx`].
@@ -134,7 +133,7 @@ fn ags4_to_xlsx_core(
     recover_duplicate_headings: bool,
     truncate_excess_fields: bool,
     encoding_label: Option<&str>,
-) -> Result<ExcelResult, String> {
+) -> Result<ExcelResult, Refusal> {
     use laterite_ags4_core::ags4_codec::ReadOptions;
     use laterite_ags4_core::error::CliError;
     // The converter takes UTF-8, so a named encoding decodes first, as `lat
@@ -146,7 +145,7 @@ fn ags4_to_xlsx_core(
         Some(label) => {
             let (text, _, had_errors) = crate::resolve::resolve_encoding(Some(label))?.decode(data);
             if had_errors {
-                return Err(crate::read::refusal(
+                return Err(crate::resolve::parse_refusal(
                     laterite_ags4_parse::ParseError::NotUtf8,
                 ));
             }
@@ -163,8 +162,10 @@ fn ags4_to_xlsx_core(
             // The codec's own words for this differ from the ones the row
             // doors refuse the same group in, so a caller would meet two
             // accounts of one fault.
+            //
+            // Both are the facade's `Other`, as `lat excel` exits 6 for them.
             CliError::DuplicateHeading { group, heading } => {
-                crate::read::repeated_heading_refusal(&group, &heading)
+                Kind::Other.with(crate::read::repeated_heading_refusal(&group, &heading))
             }
             // The codec's sentence names its Rust option; a caller here is
             // owed this function's own, which is spelled as `read`'s is.
@@ -173,20 +174,20 @@ fn ags4_to_xlsx_core(
                 line,
                 found,
                 declared,
-            } => laterite_ags4_parse::excess_fields_refusal(
+            } => Kind::Other.with(laterite_ags4_parse::excess_fields_refusal(
                 &group,
                 line,
                 found,
                 declared,
                 "{ truncateExcessFields: true }",
-            ),
+            )),
             // The codec numbers a file that is not AGS4 to read at all
             // (empty, AGS3, not UTF-8) among its own failures, in words of its
             // own. Asked why once it has failed, the read refuses it in the
             // words `read` gives, as `lat excel` refuses it (#1374).
             e => crate::read::parse_as_read(data, encoding_rs::UTF_8)
                 .err()
-                .unwrap_or_else(|| e.to_string()),
+                .unwrap_or_else(|| Kind::Other.with(e.to_string())),
         })?;
     Ok(ExcelResult {
         bytes,
@@ -203,16 +204,18 @@ fn ags4_to_xlsx_core(
 /// no sheet yields a valid group.
 #[cfg(feature = "excel")]
 #[wasm_bindgen]
-pub fn xlsx_to_ags4(data: &[u8], format_numeric: bool) -> Result<ExcelResult, JsError> {
+pub fn xlsx_to_ags4(data: &[u8], format_numeric: bool) -> Result<ExcelResult, Refusal> {
     console_error_panic_hook::set_once();
-    xlsx_to_ags4_core(data, format_numeric).map_err(|m| JsError::new(&m))
+    xlsx_to_ags4_core(data, format_numeric)
 }
 
 /// The host-testable core of [`xlsx_to_ags4`].
 #[cfg(feature = "excel")]
-fn xlsx_to_ags4_core(data: &[u8], format_numeric: bool) -> Result<ExcelResult, String> {
-    let (bytes, stats) =
-        laterite_ags4_excel::xlsx_bytes_to_ags4(data, format_numeric).map_err(|e| e.to_string())?;
+fn xlsx_to_ags4_core(data: &[u8], format_numeric: bool) -> Result<ExcelResult, Refusal> {
+    // The facade's `Other`: a workbook's faults are a domain the shared tokens
+    // do not name.
+    let (bytes, stats) = laterite_ags4_excel::xlsx_bytes_to_ags4(data, format_numeric)
+        .map_err(|e| Kind::Other.with(e.to_string()))?;
     Ok(ExcelResult {
         bytes,
         warnings: stats.warnings,

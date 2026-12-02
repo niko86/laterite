@@ -177,6 +177,7 @@ flowchart TD
   laterite_ags4_merge -.dev.-> laterite_ags4_validator
   laterite_ags4_types -.dev.-> laterite_ags4_parse
   laterite_ags4_validator -.dev.-> laterite_ags4_core
+  laterite_ags4_wasm -.dev.-> laterite
   laterite_cli -.dev.-> laterite
 ```
 

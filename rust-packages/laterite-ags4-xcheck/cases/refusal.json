@@ -9,9 +9,6 @@
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_empty.ags"
       },
       "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
-      "kind_unknown": {
-        "wasm-engine": "#1298: the browser engine's read throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
-      },
       "expect": {
         "refused": true,
         "kind": "not_ags4",
@@ -27,9 +24,6 @@
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_ags3.ags"
       },
       "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
-      "kind_unknown": {
-        "wasm-engine": "#1298: the browser engine's read throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
-      },
       "expect": {
         "refused": true,
         "kind": "unsupported_edition",
@@ -45,9 +39,6 @@
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_not_utf8.ags"
       },
       "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
-      "kind_unknown": {
-        "wasm-engine": "#1298: the browser engine's read throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
-      },
       "expect": {
         "refused": true,
         "kind": "not_ags4",
@@ -175,9 +166,6 @@
         "group": "LOCA"
       },
       "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
-      "kind_unknown": {
-        "wasm-engine": "#1298: the browser engine's row doors throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
-      },
       "expect": {
         "refused": true,
         "kind": "error",
@@ -194,9 +182,6 @@
         "group": "LOCA"
       },
       "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
-      "kind_unknown": {
-        "wasm-engine": "#1298: the browser engine's row doors throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
-      },
       "expect": {
         "refused": true,
         "kind": "error",
@@ -289,9 +274,6 @@
         "files": ["rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_merge_x.ags", "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_merge_m2.ags"]
       },
       "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
-      "kind_unknown": {
-        "wasm-engine": "#1298: the browser engine's merge throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
-      },
       "expect": {
         "refused": true,
         "kind": "type_conflict",
@@ -307,9 +289,6 @@
         "files": ["rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_merge_ft.ags", "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_merge_m2.ags"]
       },
       "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
-      "kind_unknown": {
-        "wasm-engine": "#1298: the browser engine's merge throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
-      },
       "expect": {
         "refused": true,
         "kind": "unit_conflict",
@@ -328,9 +307,6 @@
         }
       },
       "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
-      "kind_unknown": {
-        "wasm-engine": "#1298: the browser engine's merge throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
-      },
       "expect": {
         "refused": true,
         "kind": "missing_tran",
@@ -349,9 +325,6 @@
         }
       },
       "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
-      "kind_unknown": {
-        "wasm-engine": "#1298: the browser engine's merge throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
-      },
       "expect": {
         "refused": true,
         "kind": "key_collision",
@@ -367,9 +340,6 @@
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_not_utf8.ags"
       },
       "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
-      "kind_unknown": {
-        "wasm-engine": "#1298: the browser engine's fix (`compute_fixes`) throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
-      },
       "expect": {
         "refused": true,
         "kind": "not_ags4",
@@ -388,9 +358,6 @@
         }
       },
       "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
-      "kind_unknown": {
-        "wasm-engine": "#1298: the browser engine's fix (`compute_fixes`) throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
-      },
       "expect": {
         "refused": true,
         "kind": "not_ags4",
@@ -424,9 +391,6 @@
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_empty.ags"
       },
       "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
-      "kind_unknown": {
-        "wasm-engine": "#1298: the browser engine's fix (`compute_fixes`) throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
-      },
       "expect": {
         "refused": true,
         "kind": "not_ags4",
@@ -442,9 +406,6 @@
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_ags3.ags"
       },
       "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
-      "kind_unknown": {
-        "wasm-engine": "#1298: the browser engine's fix (`compute_fixes`) throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
-      },
       "expect": {
         "refused": true,
         "kind": "unsupported_edition",
@@ -460,9 +421,6 @@
         "files": ["rust-packages/laterite-ags4-validator/tests/fixtures/clean_minimal.ags", "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_not_utf8.ags"]
       },
       "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
-      "kind_unknown": {
-        "wasm-engine": "#1298: the browser engine's diff throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
-      },
       "expect": {
         "refused": true,
         "kind": "not_ags4",
@@ -478,9 +436,6 @@
         "files": ["rust-packages/laterite-ags4-validator/tests/fixtures/clean_minimal.ags", "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_not_utf8.ags"]
       },
       "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
-      "kind_unknown": {
-        "wasm-engine": "#1298: the browser engine's merge throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
-      },
       "expect": {
         "refused": true,
         "kind": "not_ags4",
@@ -555,9 +510,6 @@
         }
       },
       "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
-      "kind_unknown": {
-        "wasm-engine": "#1298: the browser engine's fix (`compute_fixes`) throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
-      },
       "expect": {
         "refused": true,
         "kind": "bad_dict",
@@ -573,9 +525,6 @@
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_tran_ags3.ags"
       },
       "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
-      "kind_unknown": {
-        "wasm-engine": "#1298: the browser engine's fix (`compute_fixes`) throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
-      },
       "expect": {
         "refused": true,
         "kind": "unsupported_edition",
@@ -594,9 +543,6 @@
         }
       },
       "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
-      "kind_unknown": {
-        "wasm-engine": "#1298: the browser engine's certify throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
-      },
       "expect": {
         "refused": true,
         "kind": "bad_dict",
@@ -615,9 +561,6 @@
         }
       },
       "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
-      "kind_unknown": {
-        "wasm-engine": "#1298: the browser engine's certify throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
-      },
       "expect": {
         "refused": true,
         "kind": "bad_dict",
@@ -636,9 +579,6 @@
         }
       },
       "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
-      "kind_unknown": {
-        "wasm-engine": "#1298: the browser engine's certify throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
-      },
       "expect": {
         "refused": true,
         "kind": "bad_dict",
@@ -654,9 +594,6 @@
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_tran_ags3.ags"
       },
       "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
-      "kind_unknown": {
-        "wasm-engine": "#1298: the browser engine's certify throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
-      },
       "expect": {
         "refused": true,
         "kind": "unsupported_edition",

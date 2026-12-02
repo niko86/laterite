@@ -6,7 +6,7 @@
 //! the type-clash vocabulary is parsed by the merge crate's own `FromStr` so the
 //! browser cannot accept a token the CLI rejects or word the rejection
 //! differently.
-use crate::boundary::{TranInput, WasmOptions, decode_opts};
+use crate::boundary::{Kind, Refusal, TranInput, WasmOptions, decode_opts};
 use crate::resolve::{build_custom_dict, resolve_dict_override, resolve_encoding};
 use laterite_ags4_validator::{dict::Dictionary, resolve_dict_version, tran_ags_of};
 use wasm_bindgen::prelude::*;
@@ -212,10 +212,10 @@ extern "C" {
 /// Behind the `merge` feature (#330).
 #[cfg(feature = "merge")]
 #[wasm_bindgen]
-pub fn merge(a: &[u8], b: &[u8], opts: Option<MergeOptionsJs>) -> Result<MergeResult, JsError> {
+pub fn merge(a: &[u8], b: &[u8], opts: Option<MergeOptionsJs>) -> Result<MergeResult, Refusal> {
     console_error_panic_hook::set_once();
-    let o: MergeOptions = decode_opts(opts.map(JsValue::from)).map_err(|m| JsError::new(&m))?;
-    merge_core(a, b, o).map_err(|m| JsError::new(&m))
+    let o: MergeOptions = decode_opts(opts.map(JsValue::from))?;
+    merge_core(a, b, o)
 }
 
 /// The host-testable core of [`merge`].
@@ -228,7 +228,7 @@ pub fn merge(a: &[u8], b: &[u8], opts: Option<MergeOptionsJs>) -> Result<MergeRe
 /// browser cannot accept a token the CLI rejects, or word the rejection
 /// differently.
 #[cfg(feature = "merge")]
-fn merge_core(a: &[u8], b: &[u8], o: MergeOptions) -> Result<MergeResult, String> {
+fn merge_core(a: &[u8], b: &[u8], o: MergeOptions) -> Result<MergeResult, Refusal> {
     merge_files_core(&[a, b], o)
 }
 
@@ -251,26 +251,26 @@ fn merge_core(a: &[u8], b: &[u8], o: MergeOptions) -> Result<MergeResult, String
 pub fn merge_all(
     files: Vec<js_sys::Uint8Array>,
     opts: Option<MergeOptionsJs>,
-) -> Result<MergeResult, JsError> {
+) -> Result<MergeResult, Refusal> {
     console_error_panic_hook::set_once();
-    let o: MergeOptions = decode_opts(opts.map(JsValue::from)).map_err(|m| JsError::new(&m))?;
+    let o: MergeOptions = decode_opts(opts.map(JsValue::from))?;
     let bytes: Vec<Vec<u8>> = files.iter().map(js_sys::Uint8Array::to_vec).collect();
     let slices: Vec<&[u8]> = bytes.iter().map(Vec::as_slice).collect();
-    merge_files_core(&slices, o).map_err(|m| JsError::new(&m))
+    merge_files_core(&slices, o)
 }
 
 /// The host-testable core of [`merge`] and [`merge_all`]: `files` in argument
 /// order, the last one newest.
 #[cfg(feature = "merge")]
-fn merge_files_core(files: &[&[u8]], o: MergeOptions) -> Result<MergeResult, String> {
+fn merge_files_core(files: &[&[u8]], o: MergeOptions) -> Result<MergeResult, Refusal> {
     use laterite_ags4_merge::{
-        CodeCaseMode, DictRows, MergeOpts, MissingTranMode, RowOrder, TypeClashMode,
+        CodeCaseMode, DictRows, MergeError, MergeOpts, MissingTranMode, RowOrder, TypeClashMode,
         merge_parsed_in,
     };
 
     // Python's and Node's words for the same mistake.
     if files.len() < 2 {
-        return Err("merge needs at least two files".to_string());
+        return Err(Kind::InvalidArgument.with("merge needs at least two files".to_string()));
     }
     let tran = o.tran.map(TranInput::fold).transpose()?.flatten();
     let encoding = resolve_encoding(o.encoding.as_deref())?;
@@ -291,7 +291,10 @@ fn merge_files_core(files: &[&[u8]], o: MergeOptions) -> Result<MergeResult, Str
         over,
         encoding,
     )?
-    .map(|c| c.build_delta().map_err(|e| e.to_string()))
+    .map(|c| {
+        c.build_delta()
+            .map_err(|e| Kind::BadDict.with(e.to_string()))
+    })
     .transpose()?;
     let dict = match &custom {
         Some(overlay) => Dictionary::layered(overlay),
@@ -304,15 +307,37 @@ fn merge_files_core(files: &[&[u8]], o: MergeOptions) -> Result<MergeResult, Str
 
     // One vocabulary for every surface: accepted tokens + rejection message come
     // from the merge crate's FromStr, so the browser cannot drift from the CLI.
-    let clash: TypeClashMode = o.on_type_clash.as_deref().unwrap_or("error").parse()?;
+    let bad = |m: String| Kind::InvalidArgument.with(m);
+    let clash: TypeClashMode = o
+        .on_type_clash
+        .as_deref()
+        .unwrap_or("error")
+        .parse()
+        .map_err(bad)?;
     let missing_tran: MissingTranMode = o
         .on_missing_tran
         .as_deref()
         .unwrap_or("reconcile")
-        .parse()?;
-    let dict_rows: DictRows = o.dict_rows.as_deref().unwrap_or("keep").parse()?;
-    let row_order: RowOrder = o.row_order.as_deref().unwrap_or("input").parse()?;
-    let on_code_case: CodeCaseMode = o.on_code_case.as_deref().unwrap_or("keep").parse()?;
+        .parse()
+        .map_err(bad)?;
+    let dict_rows: DictRows = o
+        .dict_rows
+        .as_deref()
+        .unwrap_or("keep")
+        .parse()
+        .map_err(bad)?;
+    let row_order: RowOrder = o
+        .row_order
+        .as_deref()
+        .unwrap_or("input")
+        .parse()
+        .map_err(bad)?;
+    let on_code_case: CodeCaseMode = o
+        .on_code_case
+        .as_deref()
+        .unwrap_or("keep")
+        .parse()
+        .map_err(bad)?;
 
     let opts = MergeOpts {
         on_type_clash: clash,
@@ -326,7 +351,21 @@ fn merge_files_core(files: &[&[u8]], o: MergeOptions) -> Result<MergeResult, Str
         ..Default::default()
     };
 
-    let res = merge_parsed_in(&parsed, &opts, &dict).map_err(|e| e.to_string())?;
+    // The facade's kind for each refusal, by variant: merge publishes no
+    // `kind()` of its own.
+    let res = merge_parsed_in(&parsed, &opts, &dict).map_err(|e| {
+        let kind = match &e {
+            MergeError::TypeConflict { .. } | MergeError::TypeUnsettled { .. } => {
+                Kind::TypeConflict
+            }
+            MergeError::UnitConflict { .. } => Kind::UnitConflict,
+            MergeError::MissingTran => Kind::MissingTran,
+            MergeError::Recode(_) => Kind::InvalidArgument,
+            MergeError::KeyCollision { .. } => Kind::KeyCollision,
+            MergeError::Emit(_) => Kind::Emit,
+        };
+        kind.with(e.to_string())
+    })?;
     let revisions: Vec<_> = res
         .revisions
         .iter()
@@ -642,7 +681,7 @@ mod tests {
 
     /// The clashing column of a merge of `LOCA_A` with `other`, under `mode`.
     #[cfg(feature = "merge")]
-    fn settle(other: &[u8], mode: &str) -> Result<MergeResult, String> {
+    fn settle(other: &[u8], mode: &str) -> Result<MergeResult, Refusal> {
         merge_core(
             LOCA_A,
             other,
@@ -651,6 +690,83 @@ mod tests {
                 ..Default::default()
             },
         )
+    }
+
+    /// Merge's four refusals each in the facade's kind (#1298), so a caller can
+    /// tell which fix it needs without reading the message, plus a delivery
+    /// `read` refuses and too few files. The fixtures are the ones xcheck
+    /// holds every surface to.
+    #[cfg(feature = "merge")]
+    #[test]
+    fn each_merge_refusal_carries_the_facades_kind() {
+        use crate::testdata::refused;
+        macro_rules! input {
+            ($f:literal) => {
+                &include_bytes!(concat!("../../laterite-ags4-xcheck/cases/inputs/", $f))[..]
+            };
+        }
+        let with = |a: &[u8], b: &[u8], o: MergeOptions| refused(merge_core(a, b, o));
+        assert_eq!(
+            with(
+                input!("refuse_merge_x.ags"),
+                input!("refuse_merge_m2.ags"),
+                MergeOptions::default()
+            ),
+            ("type_conflict", 6)
+        );
+        assert_eq!(
+            with(
+                input!("refuse_merge_ft.ags"),
+                input!("refuse_merge_m2.ags"),
+                MergeOptions::default()
+            ),
+            ("unit_conflict", 6)
+        );
+        assert_eq!(
+            with(
+                input!("refuse_merge_m1.ags"),
+                input!("refuse_merge_m2.ags"),
+                MergeOptions {
+                    on_missing_tran: Some("error".into()),
+                    ..Default::default()
+                }
+            ),
+            ("missing_tran", 6)
+        );
+        assert_eq!(
+            with(
+                input!("refuse_merge_code_lower.ags"),
+                input!("refuse_merge_code_upper.ags"),
+                MergeOptions {
+                    on_code_case: Some("standard".into()),
+                    ..Default::default()
+                }
+            ),
+            ("key_collision", 6)
+        );
+        assert_eq!(
+            with(
+                LOCA_A,
+                input!("refuse_not_utf8.ags"),
+                MergeOptions::default()
+            ),
+            ("not_ags4", 4)
+        );
+        assert_eq!(
+            with(
+                LOCA_A,
+                LOCA_B,
+                MergeOptions {
+                    on_type_clash: Some("sideways".into()),
+                    ..Default::default()
+                }
+            ),
+            ("invalid_argument", 5)
+        );
+        assert_eq!(
+            refused(merge_files_core(&[LOCA_A], MergeOptions::default())),
+            ("invalid_argument", 5)
+        );
     }
 
     #[cfg(feature = "merge")]

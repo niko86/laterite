@@ -68,11 +68,6 @@ pub struct Case {
     /// the list.
     #[serde(default)]
     pub cannot_run: BTreeMap<String, String>,
-    /// Leg → why it runs the case but cannot name the refusal's kind. Only the
-    /// browser engine may be excused, and only until #1298 gives its thrown
-    /// errors a kind; an entry beside a kind the leg did report is stale.
-    #[serde(default)]
-    pub kind_unknown: BTreeMap<String, String>,
     /// Whether the case runs on pull requests as well as nightly (#1379). The
     /// PR run builds every surface inside CI's `compliance` job, so it takes
     /// only the cases tagged here; the nightly run takes all of them.

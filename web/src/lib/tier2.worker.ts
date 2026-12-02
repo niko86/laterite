@@ -28,6 +28,7 @@ import * as engine from "../wasm-full/ags4_wasm_full.js";
 import { TIER2_WASM_URL } from "./tier2Asset";
 import { createEngineDispatch } from "./engineDispatch";
 import type { WorkerReq, WorkerRes } from "./engineDispatch";
+import { errorKind } from "./workerChannel";
 
 // Same shape as `validator.worker.ts`, and for the same reasons — see its
 // header for the transfer-list overload and the queue-behind-init contract.
@@ -71,6 +72,6 @@ self.onmessage = async (e: MessageEvent<WorkerReq>) => {
     await ready;
     await dispatch(req);
   } catch (err) {
-    reply({ id: req.id, ok: false, error: String(err) });
+    reply({ id: req.id, ok: false, error: String(err), kind: errorKind(err) });
   }
 };

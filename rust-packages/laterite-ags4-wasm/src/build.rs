@@ -4,7 +4,7 @@
 //! no server round-trip. Both doors fold their options down to the same parts
 //! and run the shared `laterite-ags4-emit` orchestrator, so the browser cannot
 //! write a file the native surfaces would have written differently.
-use crate::boundary::{TranInput, WasmOptions, decode_opts, to_js};
+use crate::boundary::{Kind, Refusal, TranInput, WasmOptions, decode_opts, to_js};
 use laterite_ags4_emit::{DictRows, RowOrder};
 #[cfg(feature = "arrow")]
 use laterite_ags4_validator::Dictionary;
@@ -136,12 +136,15 @@ extern "C" {
 // Both parsers are `laterite_ags4_hostopts` (#923) — the one copy of the
 // option normalisation every surface shares — narrowed to this boundary's
 // message-only error shape.
-fn emit_edition(s: Option<&str>) -> Result<DictVersion, String> {
-    laterite_ags4_hostopts::edition_or_fallback(s).map_err(|e| e.message)
+//
+// An unknown edition is `bad_dict` and an unknown mode `invalid_argument`, the
+// facade's kinds for the same two arguments to its writer.
+fn emit_edition(s: Option<&str>) -> Result<DictVersion, Refusal> {
+    laterite_ags4_hostopts::edition_or_fallback(s).map_err(|e| Kind::BadDict.with(e.message))
 }
 
-fn emit_mode(s: Option<&str>) -> Result<laterite_ags4_emit::EmitMode, String> {
-    laterite_ags4_hostopts::write_mode(s).map_err(|e| e.message)
+fn emit_mode(s: Option<&str>) -> Result<laterite_ags4_emit::EmitMode, Refusal> {
+    laterite_ags4_hostopts::write_mode(s).map_err(|e| Kind::InvalidArgument.with(e.message))
 }
 
 /// `build_ags4` / `build_ags4_ipc`'s named options.
@@ -273,9 +276,9 @@ extern "C" {
 /// one mapping from the browser's `{code, headings, units?, types?, rows}`
 /// array to the engine's `GroupInput`s, so the doors cannot drift at the
 /// input.
-fn groups_from_json(groups_json: &str) -> Result<Vec<laterite_ags4_emit::GroupInput>, String> {
-    let parsed: Vec<GroupInputJson> =
-        serde_json::from_str(groups_json).map_err(|e| format!("invalid groups JSON: {e}"))?;
+fn groups_from_json(groups_json: &str) -> Result<Vec<laterite_ags4_emit::GroupInput>, Refusal> {
+    let parsed: Vec<GroupInputJson> = serde_json::from_str(groups_json)
+        .map_err(|e| Kind::InvalidArgument.with(format!("invalid groups JSON: {e}")))?;
     Ok(parsed
         .into_iter()
         .map(|g| laterite_ags4_emit::GroupInput {
@@ -298,7 +301,7 @@ fn build_ags4_from_json(
     tran: Option<laterite_ags4_emit::TranStamp>,
     dict_rows: DictRows,
     row_order: RowOrder,
-) -> Result<BuildAgs4Report, String> {
+) -> Result<BuildAgs4Report, Refusal> {
     emit_report(
         groups_from_json(groups_json)?,
         edition,
@@ -318,10 +321,16 @@ fn build_ags4_from_json(
 pub(crate) fn build_ags4_unchecked_core(
     groups_json: &str,
     edition: Option<&str>,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, Refusal> {
     let groups = groups_from_json(groups_json)?;
-    laterite_ags4_emit::emit_ags4_unchecked(groups, emit_edition(edition)?)
-        .map_err(|e| e.to_string())
+    laterite_ags4_emit::emit_ags4_unchecked(groups, emit_edition(edition)?).map_err(emit_refusal)
+}
+
+/// The emitter's refusal, as the facade's writer gives it. One copy for the
+/// four doors that write.
+#[inline(never)]
+fn emit_refusal(e: laterite_ags4_emit::EmitError) -> Refusal {
+    Kind::Emit.with(e.to_string())
 }
 
 /// Run the shared orchestrator over already-built `GroupInput`s and shape the
@@ -336,7 +345,7 @@ fn emit_report(
     tran: Option<laterite_ags4_emit::TranStamp>,
     dict_rows: DictRows,
     row_order: RowOrder,
-) -> Result<BuildAgs4Report, String> {
+) -> Result<BuildAgs4Report, Refusal> {
     let opts = emit_opts(
         edition,
         mode,
@@ -345,7 +354,7 @@ fn emit_report(
         dict_rows,
         row_order,
     )?;
-    let res = laterite_ags4_emit::emit_ags4(&groups, &opts).map_err(|e| e.to_string())?;
+    let res = laterite_ags4_emit::emit_ags4(&groups, &opts).map_err(emit_refusal)?;
     Ok(shape_report(&res))
 }
 
@@ -357,7 +366,7 @@ fn emit_opts(
     tran: Option<laterite_ags4_emit::TranStamp>,
     dict_rows: DictRows,
     row_order: RowOrder,
-) -> Result<laterite_ags4_emit::EmitOpts, String> {
+) -> Result<laterite_ags4_emit::EmitOpts, Refusal> {
     Ok(laterite_ags4_emit::EmitOpts {
         mode: emit_mode(mode)?,
         edition: emit_edition(edition)?,
@@ -427,13 +436,15 @@ fn shape_report(res: &laterite_ags4_emit::EmitResult) -> BuildAgs4Report {
 /// Decode one group's Arrow IPC stream → a [`laterite_ags4_emit::ArrowGroup`]
 /// (the column names are the AGS headings) for the shared streaming door.
 #[cfg(feature = "arrow")]
-fn group_from_ipc(code: String, bytes: &[u8]) -> Result<laterite_ags4_emit::ArrowGroup, String> {
+fn group_from_ipc(code: String, bytes: &[u8]) -> Result<laterite_ags4_emit::ArrowGroup, Refusal> {
+    // Bytes that are not an Arrow stream are the caller's argument.
+    let bad = |m: String| Kind::InvalidArgument.with(m);
     let reader = arrow::ipc::reader::StreamReader::try_new(std::io::Cursor::new(bytes), None)
-        .map_err(|e| format!("arrow ipc: {e}"))?;
+        .map_err(|e| bad(format!("arrow ipc: {e}")))?;
     let schema = reader.schema();
     let mut batches = Vec::new();
     for b in reader {
-        batches.push(b.map_err(|e| format!("arrow ipc batch: {e}"))?);
+        batches.push(b.map_err(|e| bad(format!("arrow ipc batch: {e}")))?);
     }
     // Never emit a synthetic content-addressed key column: drop any `_`-prefixed
     // column a `read(keys=true)` frame might carry back into build. AGS headings
@@ -445,13 +456,13 @@ fn group_from_ipc(code: String, bytes: &[u8]) -> Result<laterite_ags4_emit::Arro
         let pschema = std::sync::Arc::new(
             schema
                 .project(&keep)
-                .map_err(|e| format!("arrow project schema: {e}"))?,
+                .map_err(|e| bad(format!("arrow project schema: {e}")))?,
         );
         let pbatches: Vec<arrow::record_batch::RecordBatch> = batches
             .iter()
             .map(|b| b.project(&keep))
             .collect::<Result<_, _>>()
-            .map_err(|e| format!("arrow project batch: {e}"))?;
+            .map_err(|e| bad(format!("arrow project batch: {e}")))?;
         return Ok(laterite_ags4_emit::ArrowGroup {
             code,
             schema: pschema,
@@ -490,17 +501,20 @@ type BuildParts = (
 /// both held an identical five-line fold sitting behind a `JsValue` parameter,
 /// so the "all five or none" rule and the synthesis default were enforced twice
 /// and testable in neither place.
-fn build_parts(o: BuildOptions) -> Result<BuildParts, String> {
+fn build_parts(o: BuildOptions) -> Result<BuildParts, Refusal> {
     let tran = o.tran.map(TranInput::fold).transpose()?.flatten();
     // The engine's FromStr owns the tokens and the refusal, as on every surface.
+    let bad = |m: String| Kind::InvalidArgument.with(m);
     let dict_rows = o
         .dict_rows
         .as_deref()
-        .map_or(Ok(DictRows::Keep), str::parse::<DictRows>)?;
+        .map_or(Ok(DictRows::Keep), str::parse::<DictRows>)
+        .map_err(bad)?;
     let row_order = o
         .row_order
         .as_deref()
-        .map_or(Ok(RowOrder::Input), str::parse::<RowOrder>)?;
+        .map_or(Ok(RowOrder::Input), str::parse::<RowOrder>)
+        .map_err(bad)?;
     Ok((
         o.dict_version,
         o.mode,
@@ -516,7 +530,7 @@ fn build_parts(o: BuildOptions) -> Result<BuildParts, String> {
 pub(crate) fn build_ags4_core(
     groups_json: &str,
     o: BuildOptions,
-) -> Result<BuildAgs4Report, String> {
+) -> Result<BuildAgs4Report, Refusal> {
     let (edition, mode, synth, tran, dict_rows, row_order) = build_parts(o)?;
     build_ags4_from_json(
         groups_json,
@@ -537,7 +551,7 @@ pub(crate) fn build_ags4_core(
 fn build_ipc_core(
     inputs: Vec<laterite_ags4_emit::ArrowGroup>,
     o: BuildOptions,
-) -> Result<BuildAgs4Report, String> {
+) -> Result<BuildAgs4Report, Refusal> {
     let (edition, mode, synth, tran, dict_rows, row_order) = build_parts(o)?;
     let opts = emit_opts(
         edition.as_deref(),
@@ -547,7 +561,7 @@ fn build_ipc_core(
         dict_rows,
         row_order,
     )?;
-    let res = laterite_ags4_emit::emit_ags4_from_arrow(inputs, &opts).map_err(|e| e.to_string())?;
+    let res = laterite_ags4_emit::emit_ags4_from_arrow(inputs, &opts).map_err(emit_refusal)?;
     Ok(shape_report(&res))
 }
 
@@ -589,10 +603,10 @@ fn build_ipc_core(
 pub fn build_ags4(
     groups_json: &str,
     opts: Option<BuildOptionsJs>,
-) -> Result<BuildReportJs, JsError> {
+) -> Result<BuildReportJs, Refusal> {
     console_error_panic_hook::set_once();
-    let o: BuildOptions = decode_opts(opts.map(JsValue::from)).map_err(|m| JsError::new(&m))?;
-    let report = build_ags4_core(groups_json, o).map_err(|e| JsError::new(&e))?;
+    let o: BuildOptions = decode_opts(opts.map(JsValue::from))?;
+    let report = build_ags4_core(groups_json, o)?;
     to_js(&report)
 }
 
@@ -613,11 +627,10 @@ pub fn build_ags4(
 pub fn build_ags4_unchecked(
     groups_json: &str,
     opts: Option<UncheckedBuildOptionsJs>,
-) -> Result<Vec<u8>, JsError> {
+) -> Result<Vec<u8>, Refusal> {
     console_error_panic_hook::set_once();
-    let o: UncheckedBuildOptions =
-        decode_opts(opts.map(JsValue::from)).map_err(|m| JsError::new(&m))?;
-    build_ags4_unchecked_core(groups_json, o.dict_version.as_deref()).map_err(|e| JsError::new(&e))
+    let o: UncheckedBuildOptions = decode_opts(opts.map(JsValue::from))?;
+    build_ags4_unchecked_core(groups_json, o.dict_version.as_deref())
 }
 
 /// Build valid AGS4 from **columnar Arrow IPC** input — the same as
@@ -643,17 +656,16 @@ pub fn build_ags4_ipc(
     // columnar door exists to avoid. Only the OPTION tail moved.
     groups: JsValue,
     opts: Option<BuildOptionsJs>,
-) -> Result<BuildReportJs, JsError> {
+) -> Result<BuildReportJs, Refusal> {
     use wasm_bindgen::JsCast;
     console_error_panic_hook::set_once();
-    let o: BuildOptions = decode_opts(opts.map(JsValue::from)).map_err(|m| JsError::new(&m))?;
+    let o: BuildOptions = decode_opts(opts.map(JsValue::from))?;
     // Decode each group as the streamed emit consumes it (#905, queue M9):
     // a whole-file `Vec<ArrowGroup>` here was the door's entire prize at its
     // gate rung — one group's IPC copy, batches and formatted cells are live
     // at a time, and they drop inside `push`. The one-call `build_ipc_core`
     // stays as the differential tests' reference for this loop.
-    let (edition, mode, synth, tran, dict_rows, row_order) =
-        build_parts(o).map_err(|e| JsError::new(&e))?;
+    let (edition, mode, synth, tran, dict_rows, row_order) = build_parts(o)?;
     let eopts = emit_opts(
         edition.as_deref(),
         mode.as_deref(),
@@ -661,23 +673,23 @@ pub fn build_ags4_ipc(
         tran,
         dict_rows,
         row_order,
-    )
-    .map_err(|e| JsError::new(&e))?;
+    )?;
     let dict = Dictionary::bundled(eopts.edition);
     let mut session = laterite_ags4_emit::ArrowEmitSession::new(&eopts, &dict);
     let arr = js_sys::Array::from(&groups);
-    let decode = |item: &JsValue| -> Result<laterite_ags4_emit::ArrowGroup, JsError> {
+    let bad = |m: &str| Kind::InvalidArgument.with(m.to_string());
+    let decode = |item: &JsValue| -> Result<laterite_ags4_emit::ArrowGroup, Refusal> {
         let code = js_sys::Reflect::get(item, &JsValue::from_str("code"))
             .ok()
             .and_then(|v| v.as_string())
-            .ok_or_else(|| JsError::new("each group needs a string `code`"))?;
+            .ok_or_else(|| bad("each group needs a string `code`"))?;
         let ipc_val = js_sys::Reflect::get(item, &JsValue::from_str("ipc"))
-            .map_err(|_| JsError::new("each group needs an `ipc` Uint8Array"))?;
+            .map_err(|_| bad("each group needs an `ipc` Uint8Array"))?;
         let ipc = ipc_val
             .dyn_into::<js_sys::Uint8Array>()
-            .map_err(|_| JsError::new("group `ipc` must be a Uint8Array"))?
+            .map_err(|_| bad("group `ipc` must be a Uint8Array"))?
             .to_vec();
-        group_from_ipc(code, &ipc).map_err(|e| JsError::new(&e))
+        group_from_ipc(code, &ipc)
     };
     // The DICT is read ahead, as the JSON door reads it, so a group it
     // extends is written the same wherever the DICT sits in `groups`: its
@@ -693,11 +705,9 @@ pub fn build_ags4_ipc(
         }
     }
     for item in arr.iter() {
-        session
-            .push(decode(&item)?)
-            .map_err(|e| JsError::new(&e.to_string()))?;
+        session.push(decode(&item)?).map_err(emit_refusal)?;
     }
-    let res = session.finish().map_err(|e| JsError::new(&e.to_string()))?;
+    let res = session.finish().map_err(emit_refusal)?;
     let report = shape_report(&res);
     to_js(&report)
 }
@@ -708,6 +718,40 @@ mod tests {
     use crate::testdata::err;
     use laterite_ags4_parse::parse_bytes;
     use laterite_ags4_validator::dict::FALLBACK;
+
+    /// Each way the write doors refuse, in the facade writer's kind (#1298):
+    /// an edition names a dictionary, a mode or a malformed input is the
+    /// caller's argument, and bytes the emitter will not write are `emit`.
+    #[test]
+    fn each_build_refusal_carries_the_facades_kind() {
+        use crate::testdata::refused;
+        let json = r#"[{"code":"PROJ","headings":["PROJ_ID"],"rows":[["P1"]]}]"#;
+        let build = |json: &str, edition, mode| {
+            build_ags4_from_json(
+                json,
+                edition,
+                mode,
+                false,
+                None,
+                DictRows::Keep,
+                RowOrder::Input,
+            )
+        };
+        assert_eq!(refused(build(json, Some("9.9"), None)), ("bad_dict", 5));
+        assert_eq!(
+            refused(build(json, None, Some("sideways"))),
+            ("invalid_argument", 5)
+        );
+        assert_eq!(refused(build("{", None, None)), ("invalid_argument", 5));
+        assert_eq!(
+            refused(build_ags4_unchecked_core(json, Some("9.9"))),
+            ("bad_dict", 5)
+        );
+        // AGS4 has no in-field escape for a line break, so the writer refuses
+        // a cell holding one.
+        let newline = r#"[{"code":"PROJ","headings":["PROJ_ID"],"rows":[["P\n1"]]}]"#;
+        assert_eq!(refused(build(newline, None, None)), ("emit", 6));
+    }
 
     #[test]
     fn emits_valid_and_canonicalises_typed() {

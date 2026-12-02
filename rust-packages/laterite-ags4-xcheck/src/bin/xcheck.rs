@@ -57,20 +57,18 @@ use shared::{
 // --- refusal cases (#1372) -------------------------------------------
 //
 // A refusal is not an output value, and the legs cannot all say the same
-// amount about one: `lat` has only its exit code, and the browser engine's
-// thrown errors carry no kind until #1298. So these cases are not held to the
-// authority column. Each leg is held to the case's own `expect`, through the
+// amount about one: `lat` has only its exit code. So these cases are not held
+// to the authority column. Each leg is held to the case's own `expect`, through the
 // part of it that leg can report — the rules #1360's owner rulings set.
 
 /// What a leg can report about a refusal, and so what it is compared on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LegClass {
-    /// Kind and exit code: the facade crate, Python and Node.
+    /// Kind and exit code: the facade crate, Python, Node, and the browser
+    /// engine, whose thrown errors carry both since #1298.
     Library,
     /// The exit code only: the three `lat` launchers.
     Cli,
-    /// That it refused, and its kind where it gives one: the browser engine.
-    Browser,
 }
 
 /// Every leg a refusal case must account for, in `legs` or `cannot_run`.
@@ -86,9 +84,8 @@ const REFUSAL_LEGS: [&str; 7] = [
 
 fn leg_class(leg: &str) -> Option<LegClass> {
     match leg {
-        FACADE | "python" | "node" => Some(LegClass::Library),
+        FACADE | "python" | "node" | "wasm-engine" => Some(LegClass::Library),
         "cli-native" | "cli-uvx" | "cli-npx" => Some(LegClass::Cli),
-        "wasm-engine" => Some(LegClass::Browser),
         _ => None,
     }
 }
@@ -138,16 +135,6 @@ fn refusal_case_problems(case: &Case) -> Vec<String> {
             problems.push(format!(
                 "`cannot_run` names {leg:?}, which is not a refusal leg"
             ));
-        }
-    }
-    for (leg, reason) in &case.kind_unknown {
-        if leg_class(leg) != Some(LegClass::Browser) {
-            problems.push(format!(
-                "`kind_unknown` excuses {leg:?}; only the browser engine may report a \
-                 refusal without a kind (#1298)"
-            ));
-        } else if reason.trim().is_empty() {
-            problems.push(format!("`kind_unknown` gives {leg:?} an empty reason"));
         }
     }
     problems
@@ -209,29 +196,6 @@ fn judge_refusal(case: &Case, leg: &str, obs: &Observation) -> Result<(), String
                 ));
             }
         }
-        LegClass::Browser => match (&got.kind, case.kind_unknown.get(leg)) {
-            (Some(_), Some(_)) => {
-                return Err(
-                    "reported a kind while the case's `kind_unknown` still excuses it; \
-                     drop the stale reason"
-                        .into(),
-                );
-            }
-            (Some(kind), None) if Some(kind) != expect.kind.as_ref() => {
-                return Err(format!(
-                    "kind {kind:?} but the case expects {:?}",
-                    expect.kind
-                ));
-            }
-            (None, None) if got.refused => {
-                return Err(
-                    "refused without a kind, and the case's `kind_unknown` gives no \
-                     reason (cite #1298)"
-                        .into(),
-                );
-            }
-            _ => {}
-        },
     }
     Ok(())
 }
@@ -783,14 +747,13 @@ mod tests {
         assert_eq!(window(s, 0), s);
     }
 
-    /// A refusal case that runs every refusal leg, the browser excused its kind.
+    /// A refusal case that runs every refusal leg.
     fn refusal_case(extra: &serde_json::Value) -> Case {
         let mut v = serde_json::json!({
             "id": "refuse.read.x",
             "op": "refuse_read",
             "input": {"fixture": "x.ags"},
             "legs": REFUSAL_LEGS,
-            "kind_unknown": {"wasm-engine": "#1298"},
             "expect": {"refused": true, "kind": "not_ags4", "exit_code": 4}
         });
         if let (Some(base), Some(add)) = (v.as_object_mut(), extra.as_object()) {
@@ -828,25 +791,24 @@ mod tests {
         assert!(invented.unwrap_err().contains("only an exit code"));
     }
 
+    /// The browser engine's errors carry a kind and an exit code (#1298), so it
+    /// is held to both, as the library legs are: a refusal without either fails.
     #[test]
-    fn the_browser_must_refuse_and_needs_a_reason_for_a_missing_kind() {
-        let excused = refusal_case(&serde_json::json!({}));
-        assert!(judge_refusal(&excused, "wasm-engine", &said(true, None, None)).is_ok());
-        assert!(judge_refusal(&excused, "wasm-engine", &said(false, None, None)).is_err());
-        // A kind beside a reason that excuses its absence: the reason is stale.
-        let stale = judge_refusal(&excused, "wasm-engine", &said(true, Some("not_ags4"), None));
-        assert!(stale.unwrap_err().contains("stale"));
-
-        let strict = refusal_case(&serde_json::json!({"kind_unknown": {}}));
-        assert!(judge_refusal(&strict, "wasm-engine", &said(true, Some("not_ags4"), None)).is_ok());
+    fn the_browser_is_held_to_kind_and_exit_code() {
+        let case = refusal_case(&serde_json::json!({}));
+        let ok = said(true, Some("not_ags4"), Some(4));
+        assert!(judge_refusal(&case, "wasm-engine", &ok).is_ok());
+        assert!(judge_refusal(&case, "wasm-engine", &said(false, None, None)).is_err());
+        let silent = judge_refusal(&case, "wasm-engine", &said(true, None, Some(4)));
+        assert!(silent.unwrap_err().contains("kind"));
+        let no_code = judge_refusal(&case, "wasm-engine", &said(true, Some("not_ags4"), None));
+        assert!(no_code.unwrap_err().contains("exit code"));
         let wrong = judge_refusal(
-            &strict,
+            &case,
             "wasm-engine",
-            &said(true, Some("invalid_argument"), None),
+            &said(true, Some("invalid_argument"), Some(5)),
         );
         assert!(wrong.unwrap_err().contains("kind"));
-        let silent = judge_refusal(&strict, "wasm-engine", &said(true, None, None));
-        assert!(silent.unwrap_err().contains("#1298"));
     }
 
     #[test]
@@ -867,7 +829,7 @@ mod tests {
             .copied()
             .filter(|l| *l != "wasm-engine")
             .collect();
-        let silent = refusal_case(&serde_json::json!({"legs": legs, "kind_unknown": {}}));
+        let silent = refusal_case(&serde_json::json!({"legs": legs}));
         let problems = refusal_case_problems(&silent);
         assert!(
             problems
@@ -876,11 +838,11 @@ mod tests {
             "{problems:?}"
         );
         let excused = refusal_case(&serde_json::json!({
-            "legs": legs, "kind_unknown": {}, "cannot_run": {"wasm-engine": "no paths"}
+            "legs": legs, "cannot_run": {"wasm-engine": "no paths"}
         }));
         assert!(refusal_case_problems(&excused).is_empty());
         let blank = refusal_case(&serde_json::json!({
-            "legs": legs, "kind_unknown": {}, "cannot_run": {"wasm-engine": " "}
+            "legs": legs, "cannot_run": {"wasm-engine": " "}
         }));
         assert!(refusal_case_problems(&blank)[0].contains("empty reason"));
     }
@@ -890,10 +852,6 @@ mod tests {
         let mut no_expect = refusal_case(&serde_json::json!({}));
         no_expect.expect = None;
         assert!(refusal_case_problems(&no_expect)[0].contains("needs an `expect`"));
-        let excused_library = refusal_case(&serde_json::json!({
-            "kind_unknown": {"wasm-engine": "#1298", "node": "#1298"}
-        }));
-        assert!(refusal_case_problems(&excused_library)[0].contains("only the browser"));
         let both = refusal_case(&serde_json::json!({"cannot_run": {"python": "why"}}));
         assert!(refusal_case_problems(&both)[0].contains("both run and excused"));
     }

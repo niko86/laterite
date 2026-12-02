@@ -5,7 +5,7 @@
 //! headings identify a row, and hands the result back. That decision is the
 //! only real one here, and getting it wrong silently changes what counts as
 //! "the same row".
-use crate::boundary::{WasmOptions, decode_opts, to_js};
+use crate::boundary::{Kind, Refusal, WasmOptions, decode_opts, to_js};
 use crate::resolve::{build_custom_dict, resolve_dict_override, resolve_encoding};
 use laterite_ags4_validator::{dict::Dictionary, resolve_dict_version, tran_ags_of};
 use wasm_bindgen::prelude::*;
@@ -160,10 +160,10 @@ extern "C" {
 /// Behind the `diff` feature (#330).
 #[cfg(feature = "diff")]
 #[wasm_bindgen]
-pub fn diff(a: &[u8], b: &[u8], opts: Option<DiffOptionsJs>) -> Result<RevisionDeltaJs, JsError> {
+pub fn diff(a: &[u8], b: &[u8], opts: Option<DiffOptionsJs>) -> Result<RevisionDeltaJs, Refusal> {
     console_error_panic_hook::set_once();
-    let o: DiffOptions = decode_opts(opts.map(JsValue::from)).map_err(|m| JsError::new(&m))?;
-    let delta = diff_core(a, b, &o).map_err(|m| JsError::new(&m))?;
+    let o: DiffOptions = decode_opts(opts.map(JsValue::from))?;
+    let delta = diff_core(a, b, &o)?;
     to_js(&delta)
 }
 
@@ -180,7 +180,7 @@ fn diff_core(
     a: &[u8],
     b: &[u8],
     o: &DiffOptions,
-) -> Result<laterite_ags4_diff::RevisionDelta, String> {
+) -> Result<laterite_ags4_diff::RevisionDelta, Refusal> {
     let encoding = resolve_encoding(o.encoding.as_deref())?;
     // Lossless, as `read` is: a byte the encoding does not decode is refused as
     // not AGS4 rather than compared as U+FFFD (#1382).
@@ -199,7 +199,10 @@ fn diff_core(
         over,
         encoding,
     )?
-    .map(|c| c.build_delta().map_err(|e| e.to_string()))
+    .map(|c| {
+        c.build_delta()
+            .map_err(|e| Kind::BadDict.with(e.to_string()))
+    })
     .transpose()?;
     let dict = match &custom {
         Some(overlay) => Dictionary::layered(overlay),
@@ -233,15 +236,33 @@ mod tests {
             encoding: Some("klingon-1".into()),
             ..Default::default()
         };
-        assert!(diff_core(LOCA_A, LOCA_B, &o).is_err());
+        assert_eq!(
+            crate::testdata::refused(diff_core(LOCA_A, LOCA_B, &o)),
+            ("invalid_argument", 5)
+        );
     }
 
     #[cfg(feature = "diff")]
     #[test]
     fn an_unparseable_side_is_reported() {
+        // Either side, in `read`'s kind for the same bytes (#1298).
         let o = DiffOptions::default();
-        assert!(diff_core(b"junk", LOCA_B, &o).is_err());
-        assert!(diff_core(LOCA_A, b"junk", &o).is_err());
+        assert_eq!(
+            crate::testdata::refused(diff_core(b"junk", LOCA_B, &o)),
+            ("not_ags4", 4)
+        );
+        assert_eq!(
+            crate::testdata::refused(diff_core(LOCA_A, b"junk", &o)),
+            ("not_ags4", 4)
+        );
+        let o = DiffOptions {
+            dict_version: Some("9.9".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            crate::testdata::refused(diff_core(LOCA_A, LOCA_B, &o)),
+            ("bad_dict", 5)
+        );
     }
 
     #[cfg(feature = "diff")]
@@ -297,7 +318,7 @@ mod tests {
 
     /// `DISC`'s changed-row count between `disc("45")` and `disc("045")`.
     #[cfg(feature = "diff")]
-    fn disc_changed(o: &DiffOptions) -> Result<usize, String> {
+    fn disc_changed(o: &DiffOptions) -> Result<usize, crate::boundary::Refusal> {
         let d = diff_core(&disc("45"), &disc("045"), o)?;
         Ok(d.groups
             .iter()

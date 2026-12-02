@@ -5,30 +5,33 @@
 //! reach the same verdict about what they mean — including what to say when
 //! they mean nothing. Shared here rather than per-verb so a label cannot be
 //! tolerated at one door and refused at the next.
+use crate::boundary::{Kind, Refusal};
 use laterite_ags4_validator::{DictVersion, ValidatorError, overlay};
 
-/// Map a `ValidatorError` to a `(kind, message)`. In the wasm path only
-/// `NotAgs4` / `UnsupportedEdition` are actually reachable — there is no
-/// filesystem (so no `NotFound`/`Io`), decode is lossy (non-UTF-8 surfaces
-/// as a Rule 1 finding), and we never set `custom_dict` (so no `BadDict`) —
-/// but we map every arm so the `match` is total and future-proof.
-pub(crate) fn classify(e: &ValidatorError) -> (&'static str, String) {
-    // Delegate to the single producer `ValidatorError::kind()`, except the
-    // deliberate, allowlisted divergence: with no filesystem, `NotFound`/`Io` are
-    // unreachable, so they collapse to `"io"` here (vs the producer's
-    // `"not_found"`) purely to keep the match total. Gated in the tests below.
+/// Map a `ValidatorError` to a [`Refusal`]. In the wasm path only `NotAgs4` /
+/// `UnsupportedEdition` / `BadDict` are actually reachable — there is no
+/// filesystem (so no `NotFound`/`Io`) and no on-disk scope (so no
+/// `WorldCheckRequiresSource`) — but every arm is mapped so the `match` is
+/// total and a new variant is a decision here rather than a silent fallback.
+pub(crate) fn classify(e: &ValidatorError) -> Refusal {
+    // By variant, to the facade's kinds: the producer's `kind()` token for each
+    // but `NotFound`, which the facade folds into `io` as this does. Held to
+    // the producer by `classify_agrees_with_the_producer_but_for_not_found`.
     let kind = match e {
-        ValidatorError::NotFound(_) | ValidatorError::Io { .. } => "io",
-        other => other.kind(),
+        ValidatorError::NotFound(_) | ValidatorError::Io { .. } => Kind::Io,
+        ValidatorError::NotAgs4(_) => Kind::NotAgs4,
+        ValidatorError::BadDict { .. } => Kind::BadDict,
+        ValidatorError::UnsupportedEdition { .. } => Kind::UnsupportedEdition,
+        ValidatorError::WorldCheckRequiresSource => Kind::WorldCheckRequiresSource,
     };
-    (kind, e.to_string())
+    kind.with(e.to_string())
 }
 
 /// [`classify`] for a parse the engine refused: `validate`'s report and the
 /// refusals of the doors that read as `read` does (#1382) share this one copy,
 /// so the slim build carries the conversion once.
 #[inline(never)]
-pub(crate) fn parse_refusal(e: laterite_ags4_parse::ParseError) -> (&'static str, String) {
+pub(crate) fn parse_refusal(e: laterite_ags4_parse::ParseError) -> Refusal {
     classify(&ValidatorError::from(e))
 }
 
@@ -44,19 +47,19 @@ pub(crate) fn parse_refusal(e: laterite_ags4_parse::ParseError) -> (&'static str
 /// deserves to be told so.
 pub(crate) fn resolve_encoding(
     label: Option<&str>,
-) -> std::result::Result<&'static encoding_rs::Encoding, String> {
-    laterite_ags4_parse::resolve_encoding(label)
-        .ok_or_else(|| format!("unknown encoding {:?}", label.unwrap_or("")))
+) -> std::result::Result<&'static encoding_rs::Encoding, Refusal> {
+    laterite_ags4_parse::resolve_encoding(label).ok_or_else(|| {
+        Kind::InvalidArgument.with(format!("unknown encoding {:?}", label.unwrap_or("")))
+    })
 }
 
 /// Map a UI dict-version string to a forced edition. `None` / `"auto"`
-/// ⇒ `Ok(None)` (auto-detect from `TRAN_AGS`). An unrecognised string
-/// returns `Err(message)` (the caller turns it into a `bad_dict`
-/// report); we return the short message rather than the whole report so
-/// the `Err` variant stays small (clippy `result_large_err`).
+/// ⇒ `Ok(None)` (auto-detect from `TRAN_AGS`). An unrecognised string is
+/// `bad_dict`: an edition names a dictionary, and the facade refuses an
+/// unknown one as `BadDictionary` (#1375).
 /// The parse is `hostopts` (#923) — one copy per workspace, not per surface.
-pub(crate) fn resolve_dict_override(s: Option<&str>) -> Result<Option<DictVersion>, String> {
-    laterite_ags4_hostopts::edition(s).map_err(|e| e.message)
+pub(crate) fn resolve_dict_override(s: Option<&str>) -> Result<Option<DictVersion>, Refusal> {
+    laterite_ags4_hostopts::edition(s).map_err(|e| Kind::BadDict.with(e.message))
 }
 
 /// Build the runtime custom-dictionary overlay (laterite-dev#568) from browser-supplied bytes.
@@ -68,14 +71,14 @@ pub(crate) fn resolve_dict_override(s: Option<&str>) -> Result<Option<DictVersio
 /// base contradicts a full replacement). `enc` is the caller's already-resolved
 /// source encoding — the same one it hands `CheckOptions`.
 ///
-/// Returns `Ok(None)` when no dict was supplied. The error is a short message the
-/// caller surfaces on the same channel a bad `dict_version` uses.
+/// Returns `Ok(None)` when no dict was supplied. Every refusal is `bad_dict`,
+/// the kind a bad `dict_version` takes.
 pub(crate) fn build_custom_dict(
     dict_bytes: Option<&[u8]>,
     dict_replace: bool,
     over: Option<DictVersion>,
     enc: &'static encoding_rs::Encoding,
-) -> std::result::Result<Option<overlay::CustomDict>, String> {
+) -> std::result::Result<Option<overlay::CustomDict>, Refusal> {
     // The ladder is `hostopts` (#923); this surface has no path arm (the wasm
     // sandbox has no filesystem), so `dict_path` is structurally `None` and a
     // custom dict always arrives as bytes under the neutral advisory label.
@@ -91,7 +94,7 @@ pub(crate) fn build_custom_dict(
             version: "dict_version",
         },
     )
-    .map_err(|e| e.message)
+    .map_err(|e| Kind::BadDict.with(e.message))
 }
 
 #[cfg(test)]
@@ -132,26 +135,36 @@ mod tests {
         assert!(
             resolve_encoding(Some("cp1252x"))
                 .unwrap_err()
+                .message
                 .contains("cp1252x")
         );
     }
 
     #[test]
-    fn classify_collapses_notfound_and_io_to_io() {
-        // The deliberate, allowlisted divergence from the producer: with no
-        // filesystem `NotFound`/`Io` are unreachable, so both collapse to "io"
-        // (the producer's `kind()` returns "not_found" for `NotFound`). Everything
-        // else delegates verbatim. Pins the divergence in-crate.
-        assert_eq!(classify(&ValidatorError::NotFound("x".into())).0, "io");
-        assert_eq!(
-            classify(&ValidatorError::Io {
+    fn classify_agrees_with_the_producer_but_for_not_found() {
+        // The one divergence from the producer, and the facade's own: `NotFound`
+        // is `io` (the producer's `kind()` says "not_found", which no surface
+        // throws). Every other variant takes the producer's token and exit code.
+        let cases = [
+            ValidatorError::NotFound("x".into()),
+            ValidatorError::Io {
                 path: "x".into(),
                 source: std::io::Error::other("x"),
-            })
-            .0,
-            "io"
-        );
-        assert_eq!(classify(&ValidatorError::NotAgs4("x".into())).0, "not_ags4");
+            },
+            ValidatorError::NotAgs4("x".into()),
+            ValidatorError::WorldCheckRequiresSource,
+        ];
+        for e in &cases {
+            let r = classify(e);
+            let want = if e.kind() == "not_found" {
+                "io"
+            } else {
+                e.kind()
+            };
+            assert_eq!(r.kind.token(), want, "{e:?}");
+            assert_eq!(i32::from(r.kind.exit_code()), e.exit_code(), "{e:?}");
+            assert_eq!(r.message, e.to_string());
+        }
     }
 
     #[test]
@@ -169,9 +182,10 @@ mod tests {
         // A bogus label errors, and the message lists EVERY bundled edition —
         // proving it derives from `DictVersion::ALL`, not a stale hand-list.
         let err = resolve_dict_override(Some("9.9")).unwrap_err();
+        assert_eq!(err.kind, Kind::BadDict);
         for ed in DictVersion::ALL {
             assert!(
-                err.contains(ed.as_str()),
+                err.message.contains(ed.as_str()),
                 "message must list {}",
                 ed.as_str()
             );
@@ -210,9 +224,10 @@ mod tests {
     fn a_dictionary_that_is_not_utf8_is_refused_unless_its_encoding_is_named() {
         let dict: &[u8] =
             include_bytes!("../../laterite-ags4-xcheck/cases/inputs/refuse_dict_cp1252.ags");
-        let msg =
+        let r =
             build_custom_dict(Some(dict), false, None, encoding_rs::UTF_8).expect_err("refused");
-        assert!(msg.contains("not valid UTF-8"), "{msg}");
+        assert_eq!(r.kind, Kind::BadDict);
+        assert!(r.message.contains("not valid UTF-8"), "{}", r.message);
         let named = build_custom_dict(Some(dict), false, None, encoding_rs::WINDOWS_1252)
             .expect("windows-1252 decodes 0xB0");
         assert!(named.is_some());

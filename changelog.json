@@ -101,6 +101,9 @@
       },
       {
         "text": "**The refusal cases also run on pull requests.** A case tagged `pr: true` runs in CI's `compliance` job on every change to an engine or a binding, on all seven surfaces, each built from the change itself. The twenty refusal cases are tagged. The full set still runs nightly. `--pr-subset` selects the tagged cases on every emitter and on `xcheck`, and `xcheck` prints how many untagged cases it skipped (#1379)."
+      },
+      {
+        "text": "**The browser build's errors carry a `kind` and an `exitCode`.** Every export that throws now throws an `Error` with two fields on it: `kind`, the token Python's and Node's errors and the Rust crate's `ErrorKind` use for the same failure (`not_ags4`, `bad_dict`, `type_conflict` and the rest), and `exitCode`, the code `lat` exits with for it. A caller can tell a file that is not AGS4 from a bad option or a merge clash without reading the message. `validate`, which reports rather than throws, gains `exit_code` beside `kind` in `report.error`. The `.d.ts` declares the tokens as `ErrorKind` and the thrown shape as `EngineError`. The cross-surface refusal check now holds the browser to both fields, as it holds Python and Node (#1298)."
       }
     ],
     "changed": [
@@ -282,6 +285,10 @@
       },
       {
         "text": "**Breaking: `certify` of a file whose `TRAN_AGS` names AGS3 raises `UnsupportedEditionError`.** `certify()` and `certify_bytes()` raised the base `Ags4Error` in Python, with exit code 1, and a bare `Ags4Error` in Node, for a file whose `TRAN_AGS` names AGS 3.x. They now raise `UnsupportedEditionError` (exit code 4) in both, as `validate` does for the same file, and the wheel's `lat certify` exits 4 where it exited 1, as the Rust and Node `lat` do. If you branch on the class or exit code of a failed certify, such a file now takes the unsupported-edition branch. (#1394)",
+        "breaking": true
+      },
+      {
+        "text": "**Breaking: the browser's `validate` reports a bad option as `invalid_argument`.** `report.error.kind` was `bad_args` for an unknown option key or encoding label; it is now `invalid_argument`, the token every other surface uses for the same mistake. If you compare `report.error.kind` with `\"bad_args\"`, compare it with `\"invalid_argument\"` (#1298).",
         "breaking": true
       }
     ],

@@ -95,7 +95,9 @@ none. [[tech-stack-wasm]] carries the split and the measurements:
   resolving door a path read uses, minus the on-disk half of Rule 20 (the
   browser has no filesystem to check it against). Rule violations come back
   as report data and only un-validatable inputs populate `report.error`
-  (nothing throws across the boundary). **Until 2026-07-14 this was not
+  (nothing throws across the boundary), as `{kind, exit_code, message}` in
+  the facade's tokens (#1298; an unknown option or encoding said `bad_args`
+  before, and says `invalid_argument` now). **Until 2026-07-14 this was not
   true**: `run` hand-assembled `resolve_dict_version` + the rule engine
   itself and skipped the O-42 `guard_4_0_4` content guard in between, so a
   file mislabelled `TRAN_AGS=4.0.3` while using a 4.0.4-only heading was
@@ -212,10 +214,24 @@ replaced Phase 1.5's `maxPerRule`, which clipped only what was *serialized*, aft
 the engine had kept every finding. See [[tech-stack-wasm]]
 and [[validator-site]] Phase 1.5.
 
+## Errors (#1298)
+
+Every throw is a plain `Error` carrying `kind` and `exitCode`: the facade's
+`ErrorKind` token and the code `lat` exits with for the same failure, so a
+caller routes on what Python's and Node's error classes say without reading the
+message. There is no class hierarchy. Each fallible core returns a `Refusal`
+(kind + message) and every export throws it through the one `From<Refusal> for
+JsValue` in `boundary.rs`, so no door spells a kind its own way and the slim
+build carries the conversion once. The table is a copy of the facade's (the
+facade itself does not build for wasm32), held to it token for token and code
+for code by `kinds_match_the_facade`; `stale_cert` is the one facade kind left
+out, since no browser door consumes a certificate. The browser leg of
+[[laterite-ags4-xcheck]] is compared on both fields, like the library legs.
+
 ## Inputs / outputs
 
 In: AGS4 file bytes + an optional encoding label — an unrecognised label throws
-(`bad_args`-equivalent `JsError`, fixed 2026-07-14; it used to fall back to UTF-8
+(`kind: "invalid_argument"`, fixed 2026-07-14; it used to fall back to UTF-8
 silently, see [[tech-stack-wasm]]). Out (validate): a
 JSON-compatible report mirroring the CLI's `--json` shape. Out (parse):
 one typed Apache Arrow IPC stream per group, handed to DuckDB-wasm with
