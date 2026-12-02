@@ -129,7 +129,9 @@ ID/X → Utf8). Engine crates reused unchanged:
   decodes the IPC straight to an arrow-js Table — **Arrow-direct, no
   engine**; metadata; `toAgs4Text`/`write`; optional `sql`/`at`/`connection`;
   the **fluent chained verbs** `Ags4File.validate()` [→ this, `.report`] /
-  `.fix()` [→ new repaired handle, `.fixReport`] / `.diff(other)` [→
+  `.fix()` [→ new repaired handle, `.fixReport`] / `.withGroup(code, data)`
+  [→ new handle, one group replaced, the rest copied byte for byte, #1244] /
+  `.diff(other)` [→
   `RevisionDelta`] — the handle retains its read source so they re-run against the
   true bytes/encoding; #294 Batch E, owner-chosen 2026-07-02 to build the fluent
   layer; plus the **certificate lifecycle** `Ags4File.certify()` [mint `.ags.idx`]

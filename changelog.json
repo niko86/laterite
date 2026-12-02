@@ -107,6 +107,9 @@
         },
         {
         "text": "**A Rule 16 miss caused by an undeclared concatenator says so, and the risky fixes repair it.** A `PA` value such as `CP+RC` is checked whole when `TRAN_RCON` is absent or empty, so it fails Rule 16 even when `ABBR` defines `CP` and `RC`. With FYIs on, each such value now also gets an `FYI (Related to Rule 16)` naming the codes it would split into on the default `+`; the Rule 16 error is unchanged. `fix` with the risky tier adds the missing `TRAN_DLIM` and `TRAN_RCON` columns, and fills an empty one, with the defaults `|` and `+`, reported as `insert_tran_rcon` under Rule 16. Plain `fix` adds no column, and a file with no `TRAN` group gets nothing. Recorded as O-64 (#1243)."
+      },
+      {
+        "text": "**`ags.with_group(code, frame)` replaces one group of a file you read and gives the whole file back.** Every other group is copied from the source byte for byte. The group you pass is written as `build_ags4` writes a group: standard headings in dictionary order, then those the file's DICT declares, each value formatted to its TYPE. Its UNIT and TYPE rows are the file's own, so a blank unit stays blank; `units=\"dictionary\"` (or `types=`) fills the blanks from the dictionary, and a mapping of heading to value sets them by hand. Nothing is validated, so call `.validate()` on the result. A group the file does not have is refused. Python `Ags4File.with_group` and Node `Ags4File.withGroup`; the engine door is `laterite_ags4_emit::with_group`. The cookbook page \"Edit one group and write the file back\" now uses it."
       }
     ],
     "changed": [

@@ -6,10 +6,12 @@ import {
   type Table,
   type Timestamp,
   tableFromIPC,
+  tableToIPC,
 } from "apache-arrow";
 import {
   columnSqlType,
   DuckEngine,
+  dropInternalColumns,
   type DuckdbStats,
   type QueryOptions,
   quoteId,
@@ -35,8 +37,9 @@ import {
   toExcel as toExcelFree,
 } from "./index";
 import type { FixResult } from "./fix-result";
+import { rowsToTable } from "./group-table";
 import type { ExcelStats, GroupMeta } from "./native";
-import { Reading, Sidecar, parseArrow, runCheck } from "./native";
+import { Reading, Sidecar, parseArrow, runCheck, withGroupIpc } from "./native";
 import { Report, findingsCap } from "./report";
 import {
   AgsSubset,
@@ -72,6 +75,16 @@ export interface CertifyOptions {
   dictionary?: string | Uint8Array;
   /** Treat `dictionary` as a full replacement (no base edition). */
   dictReplace?: boolean;
+}
+
+/** Where {@link Ags4File.withGroup} takes the edited group's UNIT and TYPE
+ *  rows from. Left out, each is the file's own row, a blank kept blank. */
+export interface WithGroupOptions {
+  /** `"dictionary"` fills each blank UNIT as `buildAgs4` does; an object of
+   *  heading to unit sets those headings by hand. */
+  units?: "dictionary" | Record<string, string>;
+  /** As `units`, for the TYPE row. */
+  types?: "dictionary" | Record<string, string>;
 }
 
 /**
@@ -574,6 +587,102 @@ export class Ags4File {
     );
     repaired.#fixReport = result;
     return repaired;
+  }
+
+  /** Replace group `code` with `data` and return a NEW `Ags4File`: the whole
+   * file, with every other group as it was. For the edit {@link fix} will not
+   * guess at. Mirrors `laterite.Ags4File.with_group()`.
+   *
+   * The other groups are copied from this handle's source byte for byte:
+   * their headings, UNIT and TYPE rows and values exactly as the file has
+   * them. The edited group is written as {@link buildAgs4} writes a group: its
+   * standard headings in dictionary order, then the headings the file's
+   * `DICT` declares for it in `DICT` order, each value formatted to its TYPE.
+   * `data` (an arrow-js `Table` or row objects, keys the headings) may drop
+   * columns or add them. A value the read could not hold (a non-numeric cell
+   * in a numeric column reads as null) is written blank.
+   *
+   * Its UNIT and TYPE rows are the file's own by default, a blank kept blank.
+   * `units` / `types` change that: `"dictionary"` fills each blank as
+   * `buildAgs4` fills it (the edition the file's `TRAN_AGS` names, then the
+   * file's `DICT`); an object of heading to value sets those headings by hand
+   * (a blank value stays blank), the rest staying the file's own. A column the
+   * source group did not have is filled as `"dictionary"` fills a blank.
+   *
+   * Nothing is validated: call {@link validate} on the result as on any
+   * handle. The new handle reads in this one's encoding and read options.
+   *
+   * @throws {Ags4Error} `code` is not one of {@link groups} (`withGroup`
+   *   replaces a group, it does not add one); a `units`/`types` object names a
+   *   heading `data` lacks, or is neither `"dictionary"` nor an object; a value
+   *   cannot be written in the file's encoding, or holds a line break. */
+  withGroup(
+    code: string,
+    data: Table | Array<Record<string, unknown>>,
+    opts: WithGroupOptions = {},
+  ): Ags4File {
+    if (!this.groups.includes(code)) {
+      throw new Ags4Error(
+        `withGroup: the file has no group ${JSON.stringify(code)}; withGroup ` +
+          "replaces a group the file has and does not add one",
+      );
+    }
+    // `unknown`, not the option type: a JS caller can pass anything, and a
+    // typo is refused rather than ignored.
+    const split = (
+      arg: unknown,
+      name: string,
+    ): [string | undefined, Record<string, string> | undefined] => {
+      if (arg === undefined) return [undefined, undefined];
+      if (arg === "dictionary") return [arg, undefined];
+      if (typeof arg === "object" && arg !== null && !Array.isArray(arg))
+        return [undefined, arg as Record<string, string>];
+      throw new Ags4Error(
+        `withGroup ${name}: expected "dictionary" or an object of heading to ` +
+          `value, got ${JSON.stringify(arg)}`,
+      );
+    };
+    const [unitsMode, unitsMap] = split(opts.units, "units");
+    const [typesMode, typesMap] = split(opts.types, "types");
+    // A handle's frames may carry the synthetic columns; AGS headings never
+    // start with `_`, so none is ever written.
+    const table = dropInternalColumns(
+      Array.isArray(data) ? rowsToTable(data) : data,
+    );
+    const ipc = Buffer.from(tableToIPC(table, "stream"));
+    const s = this.#src;
+    // A `text` source is UTF-8 by construction; a path or bytes source is in
+    // the encoding it was read with.
+    const encoding = s?.text !== undefined ? undefined : s?.encoding;
+    let bytes: Buffer;
+    try {
+      bytes = withGroupIpc(
+        this.#sourceBytes(),
+        code,
+        ipc,
+        encoding,
+        unitsMode,
+        unitsMap,
+        typesMode,
+        typesMap,
+      );
+    } catch (e) {
+      throw fromNativeError(e);
+    }
+    return new Ags4File(
+      parseArrow(
+        undefined,
+        undefined,
+        bytes,
+        encoding,
+        this.#recover,
+        this.groups,
+      ),
+      { data: bytes, encoding },
+      this.#contentHash,
+      this.#recover,
+      this.#truncate,
+    );
   }
 
   /** Compare this file (the baseline) against `other` (the revision) — the

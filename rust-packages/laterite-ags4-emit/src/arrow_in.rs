@@ -317,7 +317,7 @@ pub fn emit_ags4_from_arrow_unchecked(
 /// against the heading's resolved TYPE. The transient [`Cell`] for a typed
 /// scalar lives on the stack; the only heap allocation per cell is the final
 /// string itself.
-fn owned_group_from_arrow(
+pub(crate) fn owned_group_from_arrow(
     g: ArrowGroup,
     dict: &Dictionary,
     declared: Option<&EffectiveDict>,
@@ -345,14 +345,27 @@ fn owned_group_from_arrow(
         declared,
         false,
     );
+    resolved_group_from_arrow(g.code, headings, units, types, &g.schema, &g.batches)
+}
 
+/// The cell half of [`owned_group_from_arrow`], over UNIT and TYPE rows the
+/// caller has already resolved — so a door that decides those rows its own
+/// way (`with_group` keeps a file's own) formats cells exactly as a build
+/// does.
+pub(crate) fn resolved_group_from_arrow(
+    code: String,
+    headings: Vec<String>,
+    units: Vec<String>,
+    types: Vec<String>,
+    schema: &SchemaRef,
+    batches: &[RecordBatch],
+) -> OwnedGroup {
     // Per column: the declared UNIT to render a temporal cell against, or
     // None to leave Arrow's rendering. Resolved once, not per row. The
     // RESOLVED unit — the one this group's UNIT row will say — so a caller's
     // `units=` override is honoured; reading the dictionary's here wrote a
     // `yyyy-mm` UNIT row over a full-date value (#999).
-    let dt_units: Vec<Option<String>> = g
-        .schema
+    let dt_units: Vec<Option<String>> = schema
         .fields()
         .iter()
         .zip(&units)
@@ -361,9 +374,9 @@ fn owned_group_from_arrow(
         })
         .collect();
 
-    let nrows: usize = g.batches.iter().map(RecordBatch::num_rows).sum();
+    let nrows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     let mut rows: Vec<Vec<String>> = Vec::with_capacity(nrows);
-    for batch in &g.batches {
+    for batch in batches {
         let ncols = batch.num_columns();
         for r in 0..batch.num_rows() {
             let mut row = Vec::with_capacity(ncols);
@@ -386,7 +399,7 @@ fn owned_group_from_arrow(
         }
     }
     OwnedGroup {
-        code: g.code,
+        code,
         headings,
         units,
         types,

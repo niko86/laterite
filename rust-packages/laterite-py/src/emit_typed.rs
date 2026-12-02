@@ -19,9 +19,10 @@ use arrow::array::{
 use arrow::datatypes::DataType;
 use arrow::util::display::{ArrayFormatter, FormatOptions};
 use laterite_ags4_emit::{
-    ArrowGroup, DictRows, DictVersion, EmitMode, EmitOpts, RowOrder,
-    emit_ags4_from_arrow as engine_emit_from_arrow,
+    ArrowGroup, Declarations, DictRows, DictVersion, EmitMode, EmitOpts, GroupEdit, RowOrder,
+    WithGroupError, emit_ags4_from_arrow as engine_emit_from_arrow,
     emit_ags4_from_arrow_unchecked as engine_emit_from_arrow_unchecked,
+    with_group as engine_with_group,
 };
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -170,6 +171,65 @@ pub fn emit_ags4_from_arrow_unchecked(
     }
     let bytes = engine_emit_from_arrow_unchecked(groups, edition)
         .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+    Ok(PyBytes::new(py, &bytes).unbind())
+}
+
+/// `units=` / `types=` as `Ags4File.with_group` passes them: `"dictionary"`
+/// or a `{heading: value}` mapping (`None`, the source's own row, never
+/// reaches here as a value).
+#[derive(FromPyObject)]
+pub enum DeclarationsArg {
+    Mode(String),
+    Set(std::collections::HashMap<String, String>),
+}
+
+fn declarations(arg: Option<DeclarationsArg>, name: &str) -> PyResult<Declarations> {
+    match arg {
+        None => Ok(Declarations::Source),
+        Some(DeclarationsArg::Set(map)) => Ok(Declarations::Set(map)),
+        Some(DeclarationsArg::Mode(m)) if m == "dictionary" => Ok(Declarations::Dictionary),
+        Some(DeclarationsArg::Mode(m)) => Err(PyValueError::new_err(format!(
+            "with_group {name}=: expected \"dictionary\" or a mapping of heading to value, got {m:?}"
+        ))),
+    }
+}
+
+/// `source` (in `encoding`) with group `code` replaced by `table`'s rows —
+/// the engine's `with_group` (#1244). The caller's mistakes (a group the file
+/// lacks, a setting for a heading the frame lacks, a value the encoding
+/// cannot hold, a line break in a value) are `ValueError`; a source that will
+/// not read is `RuntimeError`.
+#[pyfunction]
+#[pyo3(signature = (source, code, table, encoding=None, units=None, types=None))]
+// PyO3 boundary: owns the deserialized input
+#[allow(clippy::needless_pass_by_value)]
+pub fn with_group(
+    py: Python<'_>,
+    source: Vec<u8>,
+    code: String,
+    table: PyTable,
+    encoding: Option<String>,
+    units: Option<DeclarationsArg>,
+    types: Option<DeclarationsArg>,
+) -> PyResult<Py<PyBytes>> {
+    let Some(enc) = laterite_ags4_parse::resolve_encoding(encoding.as_deref()) else {
+        return Err(PyValueError::new_err(format!(
+            "unknown encoding {:?}",
+            encoding.unwrap_or_default()
+        )));
+    };
+    let (batches, schema) = table.into_inner();
+    let edit = GroupEdit {
+        code,
+        schema,
+        batches,
+        units: declarations(units, "units")?,
+        types: declarations(types, "types")?,
+    };
+    let bytes = engine_with_group(&source, enc, edit).map_err(|e| match e {
+        WithGroupError::Source(_) => PyRuntimeError::new_err(e.to_string()),
+        _ => PyValueError::new_err(e.to_string()),
+    })?;
     Ok(PyBytes::new(py, &bytes).unbind())
 }
 

@@ -9,6 +9,27 @@ pub fn laterite_ags4_emit::catalog::GroupView::types(&self) -> &[alloc::string::
 pub fn laterite_ags4_emit::catalog::GroupView::units(&self) -> &[alloc::string::String]
 pub fn laterite_ags4_emit::catalog::types_used<'a, G, I>(I) -> alloc::collections::btree::set::BTreeSet<alloc::string::String> where G: laterite_ags4_emit::catalog::GroupView + 'a, I: core::iter::traits::collect::IntoIterator<Item = &'a G>
 pub fn laterite_ags4_emit::catalog::units_used<'a, G, I>(I) -> alloc::collections::btree::set::BTreeSet<alloc::string::String> where G: laterite_ags4_emit::catalog::GroupView + 'a, I: core::iter::traits::collect::IntoIterator<Item = &'a G>
+pub enum laterite_ags4_emit::Declarations
+pub laterite_ags4_emit::Declarations::Dictionary
+pub laterite_ags4_emit::Declarations::Set(std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String>)
+pub laterite_ags4_emit::Declarations::Source
+impl core::clone::Clone for laterite_ags4_emit::Declarations
+pub fn laterite_ags4_emit::Declarations::clone(&self) -> Self
+impl core::cmp::Eq for laterite_ags4_emit::Declarations
+impl core::cmp::PartialEq for laterite_ags4_emit::Declarations
+pub fn laterite_ags4_emit::Declarations::eq(&self, &Self) -> bool
+impl core::default::Default for laterite_ags4_emit::Declarations
+pub fn laterite_ags4_emit::Declarations::default() -> Self
+impl core::fmt::Debug for laterite_ags4_emit::Declarations
+pub fn laterite_ags4_emit::Declarations::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite_ags4_emit::Declarations
+impl core::marker::Freeze for laterite_ags4_emit::Declarations
+impl core::marker::Send for laterite_ags4_emit::Declarations
+impl core::marker::Sync for laterite_ags4_emit::Declarations
+impl core::marker::Unpin for laterite_ags4_emit::Declarations
+impl core::marker::UnsafeUnpin for laterite_ags4_emit::Declarations
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_emit::Declarations
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_emit::Declarations
 pub enum laterite_ags4_emit::DictRows
 pub laterite_ags4_emit::DictRows::Keep
 pub laterite_ags4_emit::DictRows::Prune
@@ -43,6 +64,8 @@ pub laterite_ags4_emit::EmitError::EmbeddedNewline::tag: alloc::string::String
 pub laterite_ags4_emit::EmitError::Invalid(laterite_ags4_validator::findings::Findings)
 pub laterite_ags4_emit::EmitError::Reparse(alloc::string::String)
 pub laterite_ags4_emit::EmitError::Write(alloc::string::String)
+impl core::convert::From<laterite_ags4_emit::EmitError> for laterite_ags4_emit::WithGroupError
+pub fn laterite_ags4_emit::WithGroupError::from(laterite_ags4_emit::EmitError) -> Self
 impl core::error::Error for laterite_ags4_emit::EmitError
 impl core::fmt::Debug for laterite_ags4_emit::EmitError
 pub fn laterite_ags4_emit::EmitError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -104,6 +127,29 @@ impl core::marker::Unpin for laterite_ags4_emit::RowOrder
 impl core::marker::UnsafeUnpin for laterite_ags4_emit::RowOrder
 impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_emit::RowOrder
 impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_emit::RowOrder
+#[non_exhaustive] pub enum laterite_ags4_emit::WithGroupError
+pub laterite_ags4_emit::WithGroupError::Emit(laterite_ags4_emit::EmitError)
+pub laterite_ags4_emit::WithGroupError::NoSuchGroup(alloc::string::String)
+pub laterite_ags4_emit::WithGroupError::Source(alloc::string::String)
+pub laterite_ags4_emit::WithGroupError::Unencodable
+pub laterite_ags4_emit::WithGroupError::Unencodable::encoding: &'static str
+pub laterite_ags4_emit::WithGroupError::UnknownHeading
+pub laterite_ags4_emit::WithGroupError::UnknownHeading::heading: alloc::string::String
+pub laterite_ags4_emit::WithGroupError::UnknownHeading::row: &'static str
+impl core::convert::From<laterite_ags4_emit::EmitError> for laterite_ags4_emit::WithGroupError
+pub fn laterite_ags4_emit::WithGroupError::from(laterite_ags4_emit::EmitError) -> Self
+impl core::error::Error for laterite_ags4_emit::WithGroupError
+impl core::fmt::Debug for laterite_ags4_emit::WithGroupError
+pub fn laterite_ags4_emit::WithGroupError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for laterite_ags4_emit::WithGroupError
+pub fn laterite_ags4_emit::WithGroupError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for laterite_ags4_emit::WithGroupError
+impl core::marker::Send for laterite_ags4_emit::WithGroupError
+impl core::marker::Sync for laterite_ags4_emit::WithGroupError
+impl core::marker::Unpin for laterite_ags4_emit::WithGroupError
+impl core::marker::UnsafeUnpin for laterite_ags4_emit::WithGroupError
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_emit::WithGroupError
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_emit::WithGroupError
 pub struct laterite_ags4_emit::ArrowEmitSession<'a>
 impl<'a> laterite_ags4_emit::ArrowEmitSession<'a>
 pub fn laterite_ags4_emit::ArrowEmitSession<'a>::finish(self) -> core::result::Result<laterite_ags4_emit::EmitResult, laterite_ags4_emit::EmitError>
@@ -175,6 +221,19 @@ impl core::marker::Unpin for laterite_ags4_emit::EmitResult
 impl core::marker::UnsafeUnpin for laterite_ags4_emit::EmitResult
 impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_emit::EmitResult
 impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_emit::EmitResult
+pub struct laterite_ags4_emit::GroupEdit
+pub laterite_ags4_emit::GroupEdit::batches: alloc::vec::Vec<arrow_array::record_batch::RecordBatch>
+pub laterite_ags4_emit::GroupEdit::code: alloc::string::String
+pub laterite_ags4_emit::GroupEdit::schema: arrow_schema::schema::SchemaRef
+pub laterite_ags4_emit::GroupEdit::types: laterite_ags4_emit::Declarations
+pub laterite_ags4_emit::GroupEdit::units: laterite_ags4_emit::Declarations
+impl core::marker::Freeze for laterite_ags4_emit::GroupEdit
+impl core::marker::Send for laterite_ags4_emit::GroupEdit
+impl core::marker::Sync for laterite_ags4_emit::GroupEdit
+impl core::marker::Unpin for laterite_ags4_emit::GroupEdit
+impl core::marker::UnsafeUnpin for laterite_ags4_emit::GroupEdit
+impl !core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_emit::GroupEdit
+impl !core::panic::unwind_safe::UnwindSafe for laterite_ags4_emit::GroupEdit
 pub struct laterite_ags4_emit::GroupInput
 pub laterite_ags4_emit::GroupInput::code: alloc::string::String
 pub laterite_ags4_emit::GroupInput::headings: alloc::vec::Vec<alloc::string::String>
@@ -276,6 +335,7 @@ pub fn laterite_ags4_emit::emit_ags4_owned(alloc::vec::Vec<laterite_ags4_emit::G
 pub fn laterite_ags4_emit::emit_ags4_unchecked(alloc::vec::Vec<laterite_ags4_emit::GroupInput>, laterite_ags4_reference::dict::dict_data::DictVersion) -> core::result::Result<alloc::vec::Vec<u8>, laterite_ags4_emit::EmitError>
 pub fn laterite_ags4_emit::is_numeric_key_type(&str) -> bool
 pub fn laterite_ags4_emit::numeric_key_value(&str) -> core::option::Option<alloc::string::String>
+pub fn laterite_ags4_emit::with_group(&[u8], &'static encoding_rs::Encoding, laterite_ags4_emit::GroupEdit) -> core::result::Result<alloc::vec::Vec<u8>, laterite_ags4_emit::WithGroupError>
 pub fn laterite_ags4_emit::write_ags4<W: core::io::write::Write>(&mut W, &[laterite_ags4_emit::EmitGroup<'_>]) -> core::result::Result<(), laterite_ags4_emit::EmitError>
 pub fn laterite_ags4_emit::write_ags4_in_dictionary_order<W: core::io::write::Write>(&mut W, &[laterite_ags4_emit::EmitGroup<'_>]) -> core::result::Result<(), laterite_ags4_emit::EmitError>
 pub fn laterite_ags4_emit::write_ags4_matrix<W: core::io::write::Write>(&mut W, &[(alloc::string::String, alloc::vec::Vec<alloc::vec::Vec<alloc::string::String>>)], bool) -> core::result::Result<(), laterite_ags4_emit::EmitError>

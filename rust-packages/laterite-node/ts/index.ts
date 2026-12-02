@@ -3,7 +3,7 @@
 // DuckDB `sql()`/`at()` layer + typed-graph + transport land in P3.
 import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type Table, tableFromArrays, tableToIPC } from "apache-arrow";
+import { type Table, tableToIPC } from "apache-arrow";
 import { Ags4File } from "./ags4-file";
 import { BuildResult, BuildSaved } from "./build-result";
 import { loadCert } from "./cert";
@@ -19,6 +19,7 @@ import {
   raiseFor,
 } from "./errors";
 import { FixResult } from "./fix-result";
+import { rowsToTable } from "./group-table";
 import {
   type ExcelBytesResult,
   type ExcelStats,
@@ -391,24 +392,6 @@ export interface EmitOptions {
    *  nothing written, and any autofix rewrite happens before the path
    *  exists. */
   out?: string;
-}
-
-/** Transpose row objects → an arrow-js Table (column types inferred from the
- * JS values — number→Float64, string→Utf8, …; the native producer then
- * canonicalises each cell to its AGS4 type). */
-function rowsToTable(rows: GroupRows): Table {
-  const columns = new Map<string, unknown[]>();
-  for (const row of rows) {
-    for (const key of Object.keys(row)) {
-      if (!columns.has(key)) columns.set(key, []);
-    }
-  }
-  for (const row of rows) {
-    for (const [key, values] of columns) values.push(row[key] ?? null);
-  }
-  const obj: Record<string, unknown[]> = {};
-  for (const [key, values] of columns) obj[key] = values;
-  return tableFromArrays(obj);
 }
 
 /** Walk a typed-graph tree (`new PROJ({…, locas:[new LOCA({…})]})`) depth-first
@@ -1646,6 +1629,7 @@ export function fromExcel(
 }
 
 export { Ags4File } from "./ags4-file";
+export type { WithGroupOptions } from "./ags4-file";
 export { AgsSubset, type AtBy, type AtOptions, type Filter } from "./subset";
 export type { DuckdbStats, QueryOptions, Row } from "./duckdb";
 export { BuildResult, BuildSaved, type BuildFinding } from "./build-result";

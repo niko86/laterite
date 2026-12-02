@@ -12,6 +12,7 @@ repo_refs:
   lib: "repo:rust-packages/laterite-ags4-emit/src/lib.rs"
   writer: "repo:rust-packages/laterite-ags4-emit/src/writer.rs"
   orchestrator: "repo:rust-packages/laterite-ags4-emit/src/emit.rs"
+  with_group: "repo:rust-packages/laterite-ags4-emit/src/with_group.rs"
 related: [crate-map, laterite-ags4-types, laterite-ags4-validator, laterite-ags4-parse, laterite-ags4-xcheck, dec-laterite-ags4-types-leaf, dec-emit-cell-representation, dec-emit-streamed-verdict]
 sources: []
 ---
@@ -121,6 +122,21 @@ it is read in every mode, because the fill runs in every mode. Merge sets it,
 so a column every input left untyped is not judged against a TYPE no input
 declared. Every other caller of `emit_ags4` (`build` on every surface, the
 Arrow door) still fills.
+
+**Replacing one group of a file** (`with_group`, #1244, behind `arrow`).
+Python's `Ags4File.with_group` and Node's `withGroup` both call it. It takes
+the source bytes and their encoding, parses them, and splices: every other
+group, whatever precedes the first group, and the line breaks after each group
+are copied from the source bytes; only the named group is written, through the
+Arrow door's cell formatting and the heading order above, with the file's DICT
+read ahead. Its UNIT and TYPE rows come from `Declarations`: the source's own
+row by default (a blank kept blank, which is why the stream writes a blank
+TYPE blank here), `Dictionary` to fill the blanks as a build fills them, or
+`Set` to name headings by hand. A heading the source group lacks fills as
+`Dictionary` would. The written group is encoded back into the source's
+encoding, and a value it cannot hold is refused. Nothing is judged: the
+result is the stream's unchecked finish. Refusals are a `WithGroupError`, its
+own type so that `EmitError` gained no variant.
 
 ## Inputs / outputs
 

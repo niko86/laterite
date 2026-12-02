@@ -33,7 +33,7 @@ _"how do I…?"_.
 ## Repairing & comparing
 
 - [**Fix a dirty file**](fix-a-dirty-file.md): `.fix()` → a new, repaired handle.
-- [**Edit one group and write the file back**](edit-one-group.md): one polars edit, then `build_ags4(..., units=, types=)`.
+- [**Edit one group and write the file back**](edit-one-group.md): one polars edit, then `.with_group(code, frame)`.
 - [**Diff two revisions**](diff-revisions.md): KEY-aware, type-aware.
 - [**Merge two deliveries**](merge-deliveries.md): reconcile a phased or revised project into one file.
 - [**Certify a clean file**](certify.md): mint an `.ags.idx` and skip re-validation.

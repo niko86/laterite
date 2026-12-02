@@ -35,18 +35,19 @@ browser package runs the engine in the page. This grid is the honest map:
 
 <!-- BEGIN GENERATED: surfaces-grid — from modality.json `docs_tables.surfaces_grid`; regenerate with `uv run --no-project python tools/gen_modality.py` (DO NOT EDIT THE TABLE BY HAND) -->
 
-| Capability                  | Python | Node | DuckDB | CLI | Browser |
-| --------------------------- | :----: | :--: | :----: | :-: | :-----: |
-| **validate**                |   ✅   |  ✅  |   –    | ✅  |   ✅    |
-| **read** a group's rows     |   ✅   |  ✅  |   ✅   | ✅  |   ✅    |
-| **query** across groups     |   ✅   |  ✅  |   ✅   |  –  |    –    |
-| **build / emit** AGS4       |   ✅   |  ✅  |   –    |  –  |   ✅    |
-| **fix**                     |   ✅   |  ✅  |   –    | ✅  |   ✅    |
-| **diff** revisions          |   ✅   |  ✅  |   –    | ✅  |   ✅¹   |
-| **certify** (`.ags.idx`)    |   ✅   |  ✅  |   –    | ✅  |   ✅¹   |
-| **Excel** ↔ AGS4            |   ✅   |  ✅  |   –    | ✅  |   ✅¹   |
-| **transport** (pack / lock) |   ✅   |  ✅  |   –    | ✅  |    –    |
-| **python-ags4 compat**      |   ✅   |  –   |   –    |  –  |    –    |
+| Capability                   | Python | Node | DuckDB | CLI | Browser |
+| ---------------------------- | :----: | :--: | :----: | :-: | :-----: |
+| **validate**                 |   ✅   |  ✅  |   –    | ✅  |   ✅    |
+| **read** a group's rows      |   ✅   |  ✅  |   ✅   | ✅  |   ✅    |
+| **query** across groups      |   ✅   |  ✅  |   ✅   |  –  |    –    |
+| **build / emit** AGS4        |   ✅   |  ✅  |   –    |  –  |   ✅    |
+| **fix**                      |   ✅   |  ✅  |   –    | ✅  |   ✅    |
+| **edit one group** of a file |   ✅   |  ✅  |   –    |  –  |    ○    |
+| **diff** revisions           |   ✅   |  ✅  |   –    | ✅  |   ✅¹   |
+| **certify** (`.ags.idx`)     |   ✅   |  ✅  |   –    | ✅  |   ✅¹   |
+| **Excel** ↔ AGS4             |   ✅   |  ✅  |   –    | ✅  |   ✅¹   |
+| **transport** (pack / lock)  |   ✅   |  ✅  |   –    | ✅  |    –    |
+| **python-ags4 compat**       |   ✅   |  –   |   –    |  –  |    –    |
 
 **✅ supported&nbsp;&nbsp;·&nbsp;&nbsp;✅¹ not in the npm package, only in a build from source&nbsp;&nbsp;·&nbsp;&nbsp;○ planned&nbsp;&nbsp;·&nbsp;&nbsp;– by design**
 

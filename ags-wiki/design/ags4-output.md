@@ -298,6 +298,33 @@ also brings that door's DICT UNIT/TYPE fill and KEY sort level with the JSON
 door's. Not done, by owner ruling on #1388: placing user-defined headings
 among the standard ones, which no supported edition allows.
 
+## Update (2026-12-02): replacing one group of a file read (#1244)
+
+The by-hand cleaning path used to be a whole-file rebuild through
+`build_ags4`, with two traps: leaving out `units=`/`types=` replaced the
+file's own declarations, and a blank unit passed explicitly was still filled.
+The owner's rulings on #1244 shaped a handle method instead,
+`ags.with_group(code, frame)` (`withGroup` in Node), returning a new handle:
+
+- **Untouched groups pass through byte for byte**, copied from the source
+  bytes rather than re-emitted. Only the edited group is written, in the
+  heading order every build writes (#1391).
+- **The file's own UNIT and TYPE are kept** by default, a blank staying
+  blank; `units=`/`types=` take `"dictionary"` (fill the blanks as a build
+  does) or a mapping of heading to value. A column the source group lacked
+  fills from the dictionary, since the file declares nothing for it.
+- **No validation inside**; the caller validates the new handle.
+- **A group the file does not have is refused**, not added: where a new group
+  goes and under which parent are decisions a replace should not make.
+
+The core is `laterite_ags4_emit::with_group` ([[laterite-ags4-emit]]), so the
+two bindings share it. The Rust facade does not expose it, by the owner's
+verdict on #1244: the engine door takes Arrow types the facade's
+no-third-party-type rule cannot name, as on read-output-arrow, so a Rust caller
+uses the published engine crate. The browser package does not expose it yet:
+its export needs decisions of its own (a gap on the modality register's
+`edit-group` browser cell).
+
 ## Update (2026-10-11): synthesis follows the opt-in in every mode (#1069)
 
 **Reverses the "`report`/`strict` are unchanged" line of the 2026-06-25
