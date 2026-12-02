@@ -235,13 +235,15 @@
         "status": "covered",
         "ops": [
           "read_csv",
-          "read_json"
+          "read_json",
+          "refuse_read"
         ]
       },
       {
         "capability": "validate",
         "status": "covered",
         "ops": [
+          "refuse_validate",
           "validate_json",
           "validate_ndjson"
         ]
@@ -280,7 +282,8 @@
         "status": "covered",
         "ops": [
           "merge_json",
-          "merge_out"
+          "merge_out",
+          "refuse_merge"
         ]
       },
       {

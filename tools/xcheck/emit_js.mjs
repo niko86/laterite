@@ -69,6 +69,7 @@ async function runNode(cases, repoRoot) {
         return { err: (e?.name ?? "Error").replace(/Error$/, "") };
       }
     }
+    if (op.startsWith("refuse_")) return { ok: nodeRefusal(mod, aCase, repoRoot) };
     if (op === "registry_abbreviations") {
       // Only the knobs the case sets are passed, so an absent one exercises
       // this surface's own default rather than one restated here.
@@ -87,6 +88,125 @@ async function runNode(cases, repoRoot) {
     return null;
   };
   return collect("node", mod.engineFingerprint(), cases, observe);
+}
+
+// --- refusal cases (#1372) --------------------------------------------
+//
+// Each leg reports `{refused, kind, exit_code}` in the facade's vocabulary
+// (#1360). The mapping is by error CLASS, the thing a caller can catch, so a
+// class that stands for two facade kinds reports the one it is named for and
+// the comparator shows the split. `MergeConflictError` carries its own `kind`.
+
+/** Node's error classes → the facade's `ErrorKind` tokens. */
+const NODE_KIND = {
+  FileNotFoundError: "io",
+  NotAgs4Error: "not_ags4",
+  UnsupportedEditionError: "unsupported_edition",
+  BadDictError: "bad_dict",
+  StaleCertError: "stale_cert",
+  WorldCheckRequiresSourceError: "world_check_requires_source",
+  // The base class, raised for a refusal with no class of its own — the
+  // facade's `Other`, whose token is `error`.
+  Ags4Error: "error",
+};
+
+/** Native tokens with a facade name of their own, by the owner's ruling (#1360). */
+const NATIVE_TO_FACADE = { not_utf8: "not_ags4", bad_args: "invalid_argument" };
+const facadeToken = (kind) => NATIVE_TO_FACADE[kind] ?? kind;
+
+const NOT_REFUSED = { refused: false, kind: null, exit_code: null };
+
+/** A thrown Node error as a refusal. A class outside laterite's is reported as
+ *  itself, never as a guessed token, so the comparator shows what was thrown. */
+function nodeRefusalOf(e, mod) {
+  let kind;
+  if (e instanceof mod.MergeConflictError && e.kind != null) kind = facadeToken(e.kind);
+  else if (e instanceof mod.Ags4Error) kind = NODE_KIND[e.name] ?? `unmapped:${e.name}`;
+  else kind = `unmapped:${e?.name ?? typeof e}`;
+  return {
+    refused: true,
+    kind,
+    exit_code: Number.isInteger(e?.exitCode) ? e.exitCode : null,
+  };
+}
+
+/** The case's options in Node's camelCase spelling. */
+function nodeOpts(opts, repoRoot) {
+  const o = {};
+  if (opts.dict_version != null) o.dictVersion = opts.dict_version;
+  if (opts.dictionary != null) o.dictionary = join(repoRoot, opts.dictionary);
+  if (opts.dict_replace) o.dictReplace = true;
+  if (opts.on_type_clash != null) o.onTypeClash = opts.on_type_clash;
+  if (opts.on_missing_tran != null) o.onMissingTran = opts.on_missing_tran;
+  if (opts.on_code_case != null) o.onCodeCase = opts.on_code_case;
+  return o;
+}
+
+/** `refuse_read` asks for the named group's rows too: Node opens a file and
+ *  refuses a broken group when its rows are read. */
+function nodeRefusal(mod, aCase, repoRoot) {
+  const inp = aCase.input;
+  const opts = nodeOpts(inp.opts ?? {}, repoRoot);
+  try {
+    if (aCase.op === "refuse_read") {
+      const f = mod.read(join(repoRoot, inp.fixture));
+      if (inp.group != null) f.table(inp.group);
+    } else if (aCase.op === "refuse_validate") {
+      mod.validate(join(repoRoot, inp.fixture), opts);
+    } else if (aCase.op === "refuse_merge") {
+      mod.merge(
+        inp.files.map((p) => join(repoRoot, p)),
+        opts,
+      );
+    } else {
+      throw new Error(`emit_js: no node door for op ${aCase.op}`);
+    }
+  } catch (e) {
+    if (String(e?.message).startsWith("emit_js:")) throw e;
+    return nodeRefusalOf(e, mod);
+  }
+  return NOT_REFUSED;
+}
+
+/** The browser engine takes bytes, never a path, so every input is read here
+ *  and handed over; a case that names a path it cannot read is one the case
+ *  file excuses in `cannot_run`. Only `validate` reports a kind (in
+ *  `report.error`); every other verb throws a plain `Error`, so its kind is
+ *  `null` and the case cites #1298 for it. No exit code exists here. */
+function wasmRefusal(glue, aCase, repoRoot) {
+  const inp = aCase.input;
+  const opts = inp.opts ?? {};
+  const bytes = (p) => readFileSync(join(repoRoot, p));
+  try {
+    if (aCase.op === "refuse_read") {
+      const ds = glue.read(bytes(inp.fixture));
+      if (inp.group != null) ds.rows_json(inp.group);
+    } else if (aCase.op === "refuse_validate") {
+      const o = {};
+      if (opts.dict_version != null) o.dictVersion = opts.dict_version;
+      if (opts.dictionary != null) o.dictionary = bytes(opts.dictionary);
+      if (opts.dict_replace) o.dictReplace = true;
+      const report = glue.validate(bytes(inp.fixture), o);
+      if (report.error != null) {
+        return { refused: true, kind: facadeToken(report.error.kind), exit_code: null };
+      }
+    } else if (aCase.op === "refuse_merge") {
+      const o = {};
+      if (opts.on_type_clash != null) o.onTypeClash = opts.on_type_clash;
+      if (opts.on_missing_tran != null) o.onMissingTran = opts.on_missing_tran;
+      if (opts.on_code_case != null) o.onCodeCase = opts.on_code_case;
+      if (opts.dict_version != null) o.dictVersion = opts.dict_version;
+      const [a, b, ...rest] = inp.files.map(bytes);
+      if (rest.length) throw new Error("emit_js: the browser merge takes two inputs");
+      glue.merge(a, b, o);
+    } else {
+      throw new Error(`emit_js: no browser door for op ${aCase.op}`);
+    }
+  } catch (e) {
+    if (String(e?.message).startsWith("emit_js:")) throw e;
+    return { refused: true, kind: null, exit_code: null };
+  }
+  return NOT_REFUSED;
 }
 
 /** The two knobs the build legs share, in each surface's own spelling.
@@ -109,6 +229,7 @@ async function runWasm(cases, repoRoot) {
   const wasmBytes = readFileSync(new URL("../../web/src/wasm/ags4_wasm_bg.wasm", import.meta.url));
   await glue.default({ module_or_path: wasmBytes });
   const observe = (aCase) => {
+    if (aCase.op.startsWith("refuse_")) return { ok: wasmRefusal(glue, aCase, repoRoot) };
     if (aCase.op === "build_typed") {
       const build = aCase.input?.build;
       if (build == null) return null;

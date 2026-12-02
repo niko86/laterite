@@ -26,11 +26,13 @@ sources: []
 > parses/emits a cell differently is caught — the layer below findings
 > agreement.
 
-It's a deliberately **lean** crate — deps only `validator + emit + parse +
+It was a deliberately **lean** crate — deps only `validator + emit + parse +
 core` — so
-the gate builds fast and carries none of the findings-agreement harness's deps.
+the gate built fast and carried none of the findings-agreement harness's deps.
 It was extracted out of the (larger) findings harness for exactly that reason;
-see [[laterite-ags4-compliance]] for the split.
+see [[laterite-ags4-compliance]] for the split. The refusal cases (#1372) added
+the published `laterite` facade, for one leg: its error mapping is what that leg
+checks, and a leg driving the engines directly would check the engines again.
 
 ## Inputs / outputs
 > [!quote] In: the shared **case manifest** (`cases/*.json` + `cases/inputs/`)
@@ -38,13 +40,31 @@ see [[laterite-ags4-compliance]] for the split.
 > verdict; non-zero exit on any unexplained split. **Zero normalisation** —
 > JSON equality.
 
-Two bins share one `#[path]`-included module (`xcheck_shared.rs`):
+Three bins share one `#[path]`-included module (`xcheck_shared.rs`):
 - `emit-cases` — the **authority** leg: drives the shared emit/format leaves
   directly (not through a binding), so its column is the reference every
   surface leg is held to.
+- `emit-facade` — the **facade** leg (`rust-facade`): drives the published
+  `laterite` crate for the refusal cases.
 - `xcheck` — the **comparator**: loads the case manifest + every leg's
   observation file, runs N-way equality + leaf authority + the spec invariants
   (`emit_reparses`), and exits non-zero on any unexplained split.
+
+### Refusal cases
+
+A `refuse_*` case (`cases/refusal.json`) compares a refusal, not an output
+value. Every leg reports `{refused, kind, exit_code}` in the facade's
+`ErrorKind` vocabulary, each emitter mapping its own error classes onto it. The
+legs cannot all say the same amount, so the comparator holds each to the case's
+`expect` through what it can report: the facade, Python and Node on kind and
+exit code; the three `lat` launchers on exit code alone; the browser engine on
+having refused, and on its kind only where `validate` gives one. The browser's
+other verbs throw a plain `Error`, so a case cites #1298 in `kind_unknown`
+until that lands.
+
+A refusal case must account for all seven legs. A leg that cannot run it (the
+browser has no filesystem, so no missing path) is named in `cannot_run` with the
+reason; a leg left off with no reason fails the comparator.
 
 ### The two anti-rot switches
 
@@ -77,7 +97,7 @@ two are decoupled.
 ## Where it lives
 `repo:rust-packages/laterite-ags4-xcheck`. Deps [[laterite-ags4-emit]] +
 `laterite-ags4-validator` + `laterite-ags4-parse` + [[laterite-ags4-core]] —
-all lean leaves.
+all lean leaves — and the `laterite` facade for the facade leg.
 
 ## Relationship to other components
 ```mermaid
@@ -86,6 +106,7 @@ flowchart LR
   val[laterite-ags4-validator lib] --> xcheck
   parse[laterite-ags4-parse] --> xcheck
   core[laterite-ags4-core] --> xcheck
+  facade[laterite facade] --> xcheck
   xcheck -->|value-agreement verdict| ci[output-value CI gate]
 ```
 

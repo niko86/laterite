@@ -136,6 +136,7 @@ flowchart TD
   laterite_ags4_wasm --> laterite_ags4_trust
   laterite_ags4_wasm --> laterite_ags4_types
   laterite_ags4_wasm --> laterite_ags4_validator
+  laterite_ags4_xcheck --> laterite
   laterite_ags4_xcheck --> laterite_ags4_core
   laterite_ags4_xcheck --> laterite_ags4_emit
   laterite_ags4_xcheck --> laterite_ags4_parse
@@ -200,13 +201,13 @@ flowchart TD
 | `laterite-ags4-compliance` | L3 | 3 | 0 | 8 |
 | `laterite-ags4-corpus-qa` | L3 | 5 | 0 | 9 |
 | `laterite-ags4-perf` | L3 | 4 | 0 | 5 |
-| `laterite-ags4-xcheck` | L3 | 4 | 0 | 7 |
+| `laterite-ags4-xcheck` | L3 | 5 | 0 | 13 |
 | `laterite-ags4-tokenizer-wasm` | L4 | 2 | 0 | 2 |
 | `laterite-ags4-wasm` | L4 | 12 | 0 | 13 |
 | `laterite-cli` | L4 | 9 | 0 | 13 |
 | `laterite-node` | L4 | 11 | 0 | 12 |
 | `laterite-py` | L4 | 11 | 0 | 12 |
-| `laterite` | L? | 10 | 0 | 12 |
+| `laterite` | L? | 10 | 1 | 12 |
 
 ## Structural findings (computed from the manifests)
 

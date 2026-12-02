@@ -1,0 +1,170 @@
+//! `emit-facade` — the Rust FACADE leg of the cross-surface output-value gate.
+//!
+//! Writes `rust-facade.json` for the `refuse_*` cases (#1372) by driving the
+//! published `laterite` crate, the one a stranger depends on, and never an
+//! engine crate. The point is the facade's own error mapping: `emit-cases`
+//! reaches the engines directly, so it would agree with them even where the
+//! facade wraps one of their errors in the wrong kind.
+//!
+//! Its `ErrorKind` tokens are the vocabulary every other leg's refusal is
+//! mapped onto (#1360's ruling), so this leg reports them as the crate does.
+//!
+//! `emit-facade --out <dir> [--cases <dir>] [--repo-root <dir>]`
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use laterite::ags4::{self, CodeCase, MissingTran, TypeClash};
+
+#[path = "../xcheck_shared.rs"]
+mod shared;
+use shared::{
+    Case, FACADE, LegObservations, Observation, Refusal, RefusalOpts, is_refusal_op, load_manifests,
+};
+
+/// The facade's outcome in the shared refusal shape. A success carries no kind
+/// and no code; a failure carries the crate's own token and exit code, read off
+/// the error rather than restated.
+fn outcome<T>(r: Result<T, laterite::Error>) -> Refusal {
+    match r {
+        Ok(_) => Refusal {
+            refused: false,
+            kind: None,
+            exit_code: None,
+        },
+        Err(e) => Refusal {
+            refused: true,
+            kind: Some(e.kind_str().to_string()),
+            exit_code: Some(e.exit_code()),
+        },
+    }
+}
+
+/// `ags4::read(path).run()`. The facade parses the whole file before it hands
+/// back a document, so a group-level refusal is a whole-file one here (as
+/// `surface-differences.md` records); a case's `group` changes nothing.
+fn read(fixture: &Path) -> Refusal {
+    outcome(ags4::read(fixture).run())
+}
+
+fn validate(repo_root: &Path, fixture: &Path, opts: &RefusalOpts) -> Refusal {
+    let mut v = ags4::validate(fixture);
+    if let Some(edition) = &opts.dict_version {
+        v = v.edition(edition);
+    }
+    if let Some(dict) = &opts.dictionary {
+        v = v.dictionary(repo_root.join(dict));
+    }
+    if opts.dict_replace {
+        v = v.dictionary_replace(true);
+    }
+    outcome(v.run())
+}
+
+/// The case's option spellings are `lat`'s, so each maps to one variant. An
+/// unknown spelling is a case-authoring mistake and stops the leg rather than
+/// running the default and reporting about a different call.
+fn merge(repo_root: &Path, files: &[String], opts: &RefusalOpts) -> Refusal {
+    let mut m = ags4::merge(files.iter().map(|f| repo_root.join(f)));
+    if let Some(mode) = &opts.on_type_clash {
+        m = m.on_type_clash(match mode.as_str() {
+            "error" => TypeClash::Refuse,
+            "widen" => TypeClash::Widen,
+            "promote" => TypeClash::Promote,
+            "coerce" => TypeClash::Coerce,
+            "round" => TypeClash::Round,
+            other => panic!("on_type_clash {other:?} has no facade variant"),
+        });
+    }
+    if let Some(mode) = &opts.on_missing_tran {
+        m = m.on_missing_tran(match mode.as_str() {
+            "reconcile" => MissingTran::Reconcile,
+            "error" => MissingTran::Refuse,
+            other => panic!("on_missing_tran {other:?} has no facade variant"),
+        });
+    }
+    if let Some(mode) = &opts.on_code_case {
+        m = m.on_code_case(match mode.as_str() {
+            "keep" => CodeCase::Keep,
+            "standard" => CodeCase::Standard,
+            other => panic!("on_code_case {other:?} has no facade variant"),
+        });
+    }
+    if let Some(edition) = &opts.dict_version {
+        m = m.edition(edition);
+    }
+    outcome(m.run())
+}
+
+fn observe(case: &Case, repo_root: &Path) -> Option<Observation> {
+    if !is_refusal_op(&case.op) {
+        return None;
+    }
+    let opts = case.input.opts.clone().unwrap_or_default();
+    let fixture = case.input.fixture.as_ref().map(|f| repo_root.join(f));
+    let refusal = match case.op.as_str() {
+        "refuse_read" => read(&fixture?),
+        "refuse_validate" => validate(repo_root, &fixture?, &opts),
+        "refuse_merge" => merge(repo_root, case.input.files.as_ref()?, &opts),
+        // An op this leg does not know records nothing, and `--require-legs
+        // all` turns that into a failure naming the case.
+        _ => return None,
+    };
+    Some(Observation::Ok(
+        serde_json::to_value(refusal).expect("a refusal serialises"),
+    ))
+}
+
+fn main() {
+    let mut out_dir = PathBuf::from("output/xcheck");
+    let mut cases_dir = PathBuf::from("rust-packages/laterite-ags4-xcheck/cases");
+    let mut repo_root = PathBuf::from(".");
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--out" => out_dir = args.next().map(PathBuf::from).expect("--out <dir>"),
+            "--cases" => cases_dir = args.next().map(PathBuf::from).expect("--cases <dir>"),
+            "--repo-root" => repo_root = args.next().map(PathBuf::from).expect("--repo-root <dir>"),
+            other => {
+                eprintln!("unknown arg: {other}");
+                std::process::exit(2);
+            }
+        }
+    }
+
+    let cases = load_manifests(&cases_dir).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(2);
+    });
+
+    let mut observations: BTreeMap<String, Observation> = BTreeMap::new();
+    for case in &cases {
+        if !case.legs.iter().any(|l| l == FACADE) {
+            continue;
+        }
+        if let Some(obs) = observe(case, &repo_root) {
+            observations.insert(case.id.clone(), obs);
+        }
+    }
+
+    std::fs::create_dir_all(&out_dir).expect("create out dir");
+    let payload = LegObservations {
+        schema: 1,
+        leg: FACADE.into(),
+        // Asked of the facade, not of the validator crate it wraps: the claim is
+        // about the engine a facade consumer is running.
+        engine: Some(ags4::engine_fingerprint().to_string()),
+        cases: observations,
+    };
+    let path = out_dir.join(format!("{FACADE}.json"));
+    std::fs::write(
+        &path,
+        serde_json::to_string_pretty(&payload).expect("serialize"),
+    )
+    .expect("write facade observations");
+    eprintln!(
+        "{FACADE}: {} cases -> {}",
+        payload.cases.len(),
+        path.display()
+    );
+}

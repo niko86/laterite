@@ -95,6 +95,9 @@
       },
       {
         "text": "**Python raises `laterite.FileNotFoundError` for a missing input path.** It is both the builtin `FileNotFoundError` and an `Ags4Error`, with `exit_code` 3, as Node's `FileNotFoundError` is. `except FileNotFoundError` still catches it, and `except Ags4Error` now does too. It comes from every door that reads a path: `read`, `validate`, `fix`, `diff`, `merge`, `dict_for`, `to_excel`, `to_duckdb`, `from_excel`, certifying a handle whose source has gone, and a missing `index=` certificate. `laterite.compat` still raises the builtin alone, as python-ags4 does (#1361)."
+      },
+      {
+        "text": "**The nightly cross-surface check compares refusals.** Twenty cases cover a file no surface should read (empty, AGS3, bytes that are not UTF-8, a missing path), a broken row, a bad dictionary, an unknown edition, contradictory options and the four merge refusals. Every surface is held to the same outcome: the Rust crate, Python and Node by error kind and exit code, the three `lat` launchers by exit code, and the browser engine by having refused. The Rust crate joins the check as a surface of its own (#1372)."
       }
     ],
     "changed": [

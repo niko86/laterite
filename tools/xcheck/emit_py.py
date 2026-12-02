@@ -94,6 +94,8 @@ def observe_python(case: dict, repo_root: Path) -> dict | None:
             return build_unchecked_typed(build)
         except Exception as e:
             return {"err": type(e).__name__}
+    if op.startswith("refuse_"):
+        return {"ok": refusal(case, repo_root)}
     if op == "registry_abbreviations":
         # Only the knobs the case sets are passed, so an absent one exercises
         # this surface's own default rather than one restated here.
@@ -104,6 +106,86 @@ def observe_python(case: dict, repo_root: Path) -> dict | None:
         except Exception as e:
             return {"err": type(e).__name__}
     return None
+
+
+#: This surface's error classes → the facade's `ErrorKind` tokens, the
+#: vocabulary every refusal leg is compared in (#1360). Mapped by CLASS, the
+#: thing a caller can catch, so a class that stands for two facade kinds
+#: reports the one it is named for and the comparator shows the split.
+#: `MergeConflictError` is the exception: it carries its own `.kind`.
+_REFUSAL_KIND: dict[type, str] = {
+    # The missing path (#1361). The facade has no token of its own for one.
+    laterite.FileNotFoundError: "io",
+    laterite.NotAgs4Error: "not_ags4",
+    laterite.UnsupportedEditionError: "unsupported_edition",
+    laterite.BadDictError: "bad_dict",
+    laterite.StaleCertError: "stale_cert",
+    laterite.WorldCheckRequiresSourceError: "world_check_requires_source",
+    # The base class is what this surface raises for a refusal it gives no
+    # class of its own — the facade's `Other`, whose token is `error`.
+    laterite.Ags4Error: "error",
+}
+
+#: Native tokens with a facade name of their own, by the owner's ruling (#1360).
+_NATIVE_TO_FACADE = {"not_utf8": "not_ags4", "bad_args": "invalid_argument"}
+
+
+def refusal_of(exc: BaseException) -> dict:
+    """An exception as the shared `{refused, kind, exit_code}`. A class outside
+    laterite's is a refusal no facade kind names; it is reported as itself,
+    never as a guessed token, so the comparator shows what was raised."""
+    if isinstance(exc, laterite.MergeConflictError) and exc.kind is not None:
+        kind = _NATIVE_TO_FACADE.get(exc.kind, exc.kind)
+    else:
+        # Most-derived first: the MRO walk finds the class's own entry before
+        # the base `Ags4Error` one.
+        mapped = next(
+            (_REFUSAL_KIND[c] for c in type(exc).__mro__ if c in _REFUSAL_KIND), None
+        )
+        kind = mapped or f"unmapped:{type(exc).__name__}"
+    code = getattr(exc, "exit_code", None)
+    return {
+        "refused": True,
+        "kind": kind,
+        "exit_code": code if isinstance(code, int) else None,
+    }
+
+
+def refusal(case: dict, repo_root: Path) -> dict:
+    """Drive the case's verb through the library's public door and report
+    whether it refused. `refuse_read` asks for the named group's rows too:
+    this surface opens a file and refuses a broken group when its rows are
+    read, so that is where a row-level refusal shows."""
+    inp = case["input"]
+    opts = inp.get("opts", {})
+    if case["op"] not in ("refuse_read", "refuse_validate", "refuse_merge"):
+        raise SystemExit(f"emit_py: no python door for op {case['op']!r}")
+    try:
+        if case["op"] == "refuse_read":
+            f = laterite.read(repo_root / inp["fixture"])
+            if "group" in inp:
+                f.table(inp["group"])
+        elif case["op"] == "refuse_validate":
+            kwargs: dict = {}
+            if "dict_version" in opts:
+                kwargs["dict_version"] = opts["dict_version"]
+            if "dictionary" in opts:
+                kwargs["dictionary"] = repo_root / opts["dictionary"]
+            if opts.get("dict_replace"):
+                kwargs["dict_replace"] = True
+            laterite.validate(repo_root / inp["fixture"], **kwargs)
+        else:
+            kwargs = {
+                k: opts[k]
+                for k in ("on_type_clash", "on_missing_tran", "on_code_case")
+                if k in opts
+            }
+            if "dict_version" in opts:
+                kwargs["dict_version"] = opts["dict_version"]
+            laterite.merge(*(repo_root / p for p in inp["files"]), **kwargs)
+    except Exception as e:
+        return refusal_of(e)
+    return {"refused": False, "kind": None, "exit_code": None}
 
 
 def build_typed(groups: list[dict], opts: dict | None = None) -> dict:

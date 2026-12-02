@@ -20,6 +20,15 @@ use serde::{Deserialize, Serialize};
 /// REFERENCE every surface leg is held to — not a peer (plan §1, §2).
 pub const AUTHORITY: &str = "rust-leaf";
 
+/// The leg that drives the published facade crate (`laterite::…`). Its kinds
+/// are the vocabulary every other leg's refusal is mapped onto (#1360).
+pub const FACADE: &str = "rust-facade";
+
+/// The ops that compare a refusal rather than an output value (#1372).
+pub fn is_refusal_op(op: &str) -> bool {
+    op.starts_with("refuse_")
+}
+
 // --- the case manifest (cases/*.json) --------------------------------
 
 #[derive(Deserialize, Debug, Clone)]
@@ -48,6 +57,58 @@ pub struct Case {
     pub equivalent_to: Option<String>,
     #[serde(default)]
     pub spec_ref: Option<String>,
+    /// What a `refuse_*` case expects every leg to report (#1372). Required on
+    /// those ops and read by no other: the comparator refuses a refusal case
+    /// without one rather than guessing a reference from whichever leg ran.
+    #[serde(default)]
+    pub expect: Option<Refusal>,
+    /// Leg → why it cannot run this case at all: the verb or the input form does
+    /// not exist on that surface. A refusal case must account for every refusal
+    /// leg, in `legs` or here, so a leg cannot drop out of one by being left off
+    /// the list.
+    #[serde(default)]
+    pub cannot_run: BTreeMap<String, String>,
+    /// Leg → why it runs the case but cannot name the refusal's kind. Only the
+    /// browser engine may be excused, and only until #1298 gives its thrown
+    /// errors a kind; an entry beside a kind the leg did report is stale.
+    #[serde(default)]
+    pub kind_unknown: BTreeMap<String, String>,
+}
+
+/// One refusal, normalised to the facade's vocabulary (#1372): whether the
+/// call refused, the facade `ErrorKind` token, and the exit code that kind
+/// carries. A call that did not refuse has neither, on every leg.
+///
+/// The same struct is the case's expectation and each leg's observation, so
+/// the two cannot drift apart in shape. `deny_unknown_fields` because a leg
+/// that adds a field would otherwise have it ignored here and compare equal.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Refusal {
+    pub refused: bool,
+    pub kind: Option<String>,
+    pub exit_code: Option<i32>,
+}
+
+/// The options a `refuse_*` case can set, in one shared `snake_case` spelling
+/// that each leg translates into its own. `deny_unknown_fields` so a misspelt
+/// option fails the Rust legs loudly instead of quietly running the default.
+#[derive(Deserialize, Debug, Clone, Default)]
+#[serde(deny_unknown_fields)]
+pub struct RefusalOpts {
+    #[serde(default)]
+    pub dict_version: Option<String>,
+    /// A repo-root-relative path to a custom dictionary.
+    #[serde(default)]
+    pub dictionary: Option<String>,
+    #[serde(default)]
+    pub dict_replace: bool,
+    #[serde(default)]
+    pub on_type_clash: Option<String>,
+    #[serde(default)]
+    pub on_missing_tran: Option<String>,
+    #[serde(default)]
+    pub on_code_case: Option<String>,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -89,6 +150,17 @@ pub struct Input {
     /// `"nested"`). Absent means each surface's default.
     #[serde(default)]
     pub shape: Option<String>,
+    /// The group a `refuse_read` case reads the rows of. The libraries refuse
+    /// a broken group when its rows are asked for, not when the file opens, so
+    /// a case about one names it.
+    #[serde(default)]
+    pub group: Option<String>,
+    /// The inputs of a merge, repo-root-relative, in order.
+    #[serde(default)]
+    pub files: Option<Vec<String>>,
+    /// The options of a `refuse_*` case.
+    #[serde(default)]
+    pub opts: Option<RefusalOpts>,
 }
 
 /// The `build_typed` knobs, in the shared vocabulary every surface uses.
