@@ -20,7 +20,13 @@ import {
   validate,
 } from "./index";
 import { loadCert } from "./cert";
-import { StaleCertError, fromNativeError } from "./errors";
+import {
+  Ags4Error,
+  NotAgs4Error,
+  StaleCertError,
+  UnsupportedEditionError,
+  fromNativeError,
+} from "./errors";
 import { FixResult } from "./fix-result";
 import {
   ags4BytesToXlsx,
@@ -1606,6 +1612,23 @@ function runTransport(verb: string, p: Parsed): number {
  *  it is the first group the recovery flag cannot read either, with the
  *  suffixed name that is taken. Asked only once an export has failed, so a
  *  file that exports is read once. */
+/** The error `lat read` refuses `file` with when it is not AGS4 to read at
+ *  all, or undefined. Asked only once an export has failed, so a file that
+ *  exports is read once. */
+function unreadable(
+  file: string,
+  encoding: string | undefined,
+): Ags4Error | undefined {
+  try {
+    readGroupsRaw(file, false, undefined, encoding);
+  } catch (e) {
+    const err = fromNativeError(e);
+    if (err instanceof NotAgs4Error || err instanceof UnsupportedEditionError)
+      return err;
+  }
+  return undefined;
+}
+
 function firstRepeatedHeading(
   file: string,
   recover: boolean,
@@ -1674,6 +1697,10 @@ function runExcel(p: Parsed): number {
         formatNumericColumns: !p.flags["no-format-numeric"],
       });
   } catch (e) {
+    // Not AGS4 to read at all: refused as `lat read` refuses it, exit 4, where
+    // the converter's own failure is a schema error (#1374).
+    const notAgs4 = exp ? unreadable(input, encoding) : undefined;
+    if (notAgs4 !== undefined) fail(notAgs4.message, notAgs4.exitCode);
     const refused = exp
       ? firstRepeatedHeading(input, recover, groups, encoding)
       : undefined;

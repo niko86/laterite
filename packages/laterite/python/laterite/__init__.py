@@ -2913,7 +2913,11 @@ def to_excel(
     [`Ags4File.table`][laterite.Ags4File.table] raises for that group. Left out
     of ``groups``, it does not stop the groups asked for. A path
     that cannot be opened raises the ``FileNotFoundError``
-    [`read`][laterite.read] raises for it, and nothing is written.
+    [`read`][laterite.read] raises for it, and a file that is not AGS4 to read
+    at all (empty, or in AGS3's syntax) the
+    [`NotAgs4Error`][laterite.NotAgs4Error] or
+    [`UnsupportedEditionError`][laterite.UnsupportedEditionError] it raises;
+    nothing is written.
 
     ``recover_duplicate_headings=True`` writes such a group with the repeat
     suffixed ``__2``, as [`read`][laterite.read] names it. A DATA row with more
@@ -2953,9 +2957,10 @@ def to_excel(
                     refusal = handle._excess_refusal(code, truncate_excess_fields)
                     if refusal is not None:
                         break
-            except OSError as unreadable:
-                # A path that cannot be opened is what `read` says it is, not
-                # the converter's "schema error … No such file".
+            except (OSError, NotAgs4Error, UnsupportedEditionError) as unreadable:
+                # A path that cannot be opened, or bytes that are not AGS4 to
+                # read at all, are what `read` says they are, not the
+                # converter's "schema error …" (#1374).
                 raise unreadable from None
             except Ags4Error:
                 # Not a file this surface reads at all: the first error stands.

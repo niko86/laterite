@@ -246,6 +246,30 @@ def test_to_excel_bytes_mode_on_non_ags_raises(tmp_path: Path) -> None:
         L.to_excel(str(garbage))
 
 
+@pytest.mark.parametrize(
+    ("body", "exc"),
+    [
+        ("", L.NotAgs4Error),
+        ('"**PROJ"\r\n"*PROJ_ID"\r\n"P1"\r\n', L.UnsupportedEditionError),
+    ],
+)
+def test_to_excel_refuses_what_read_refuses(
+    tmp_path: Path, body: str, exc: type[L.Ags4Error]
+) -> None:
+    # The file-writing converter raised a RuntimeError for an AGS3 file; it now
+    # raises what `read` raises for the same bytes, exit 4, as `lat excel`
+    # exits (#1374). Both forms, and nothing is written.
+    src = tmp_path / "unreadable.ags"
+    src.write_text(body)
+    out = tmp_path / "out.xlsx"
+    for call in (lambda: L.to_excel(str(src), str(out)), lambda: L.to_excel(str(src))):
+        with pytest.raises(exc) as raised:
+            call()
+        assert raised.value.exit_code == 4
+        assert not isinstance(raised.value, RuntimeError)
+    assert not out.exists()
+
+
 def test_from_excel_non_xlsx_path_reraises(tmp_path: Path) -> None:
     # A file that isn't a workbook fails to open with a RuntimeError that is not
     # "No valid AGS4 data", so _excel_convert re-raises it unchanged.

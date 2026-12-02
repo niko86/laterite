@@ -197,6 +197,44 @@ def test_read_refuses_a_file_with_no_group_row(
         assert err == "error: not a parseable AGS4 file: no GROUP rows found\n"
 
 
+_AGS3 = '"**PROJ"\r\n"*PROJ_ID"\r\n"P1"\r\n'
+_NOT_UTF8 = b'"GROUP","PROJ"\r\n"HEADING","PROJ_ID"\r\n"DATA","caf\xe9"\r\n'
+
+
+@pytest.mark.parametrize(
+    ("body", "said"),
+    [
+        (_AGS3.encode(), 'unsupported AGS edition "3.x (AGS3 format)"'),
+        (_NOT_UTF8, "input is not valid UTF-8"),
+    ],
+)
+def test_read_refuses_what_is_not_ags4_with_exit_4(
+    tmp_path: Path, capsys: Any, body: bytes, said: str
+) -> None:
+    # `lat validate` and the binary exit 4 for both; this exited 6 (#1374).
+    src = tmp_path / "unreadable.ags"
+    src.write_bytes(body)
+    for args in (["read", str(src)], ["read", str(src), "PROJ"]):
+        code, out, err = _run(capsys, *args)
+        assert code == 4, args
+        assert out == ""
+        assert err == f"error: {said}\n"
+
+
+@pytest.mark.parametrize("body", [b"", _AGS3.encode(), _NOT_UTF8])
+def test_excel_refuses_what_read_refuses_with_exit_4(
+    tmp_path: Path, capsys: Any, body: bytes
+) -> None:
+    # The export reads through the same codec; it exited 6 (#1374).
+    src = tmp_path / "unreadable.ags"
+    src.write_bytes(body)
+    out = tmp_path / "out.xlsx"
+    code, _, err = _run(capsys, "excel", str(src), str(out))
+    read_code, _, read_err = _run(capsys, "read", str(src))
+    assert (code, err) == (read_code, read_err) == (4, read_err)
+    assert not out.exists()
+
+
 def test_read_group_list_to_out_file(tmp_path: Path, capsys: Any) -> None:
     # `read --out <path>` writes the body to disk and notes it on stderr (_emit).
     src = _clean_copy(tmp_path)
@@ -280,11 +318,13 @@ def test_unlock_missing_input_returns_3(tmp_path: Path, capsys: Any) -> None:
 # --- excel -------------------------------------------------------------------
 
 
-def test_excel_export_failure_returns_6(tmp_path: Path, capsys: Any) -> None:
-    # --export forces the export direction; an unparseable input fails in the
-    # native writer → exit 6.
+def test_excel_export_of_a_file_that_is_not_ags4_returns_4(
+    tmp_path: Path, capsys: Any
+) -> None:
+    # --export forces the export direction; input with no GROUP row is refused
+    # as `lat read` refuses it, exit 4. It was the native writer's 6 (#1374).
     code, _, err = _run(
         capsys, "excel", "--export", str(_garbage(tmp_path)), str(tmp_path / "o.xlsx")
     )
-    assert code == 6
-    assert "error" in err.lower()
+    assert code == 4
+    assert err == "error: not a parseable AGS4 file: no GROUP rows found\n"

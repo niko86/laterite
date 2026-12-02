@@ -2208,14 +2208,16 @@ fn read_groups_raw(
             .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,
     };
     let bytes = decoded(raw, encoding.as_deref())?;
-    let read = read_ags4_bytes_partial(&bytes, read_opts)
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
-    // The codec reads a file with no GROUP row as one with no groups; the
-    // binary's `lat read` refuses it as not AGS4, exit 4, and so does the
-    // caller, from this failure dict (#1376).
-    if read.order().is_empty()
-        && let Some(refusal) = laterite_ags4_core::ags4_codec::read_refusal(&bytes)
-    {
+    let read = read_ags4_bytes_partial(&bytes, read_opts);
+    // The codec numbers an AGS3 file and bytes that are not UTF-8 as schema
+    // errors, and reads a file with no GROUP row as no groups. The binary's
+    // `lat read` refuses all three as not AGS4, exit 4, and so does the caller,
+    // from this failure dict (#1374, #1376).
+    let nothing_read = match &read {
+        Ok(p) => p.order().is_empty(),
+        Err(_) => true,
+    };
+    if nothing_read && let Some(refusal) = laterite_ags4_core::ags4_codec::read_refusal(&bytes) {
         return err_dict(
             py,
             refusal.exit_code(),
@@ -2223,6 +2225,7 @@ fn read_groups_raw(
             &refusal.to_string(),
         );
     }
+    let read = read.map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
     let parsed = read.sound();
     let d = PyDict::new(py);
     d.set_item("order", PyList::new(py, read.order())?)?;

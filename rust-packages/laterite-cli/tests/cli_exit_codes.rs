@@ -405,6 +405,93 @@ fn not_ags4_an_empty_file_read() {
     }
 }
 
+/// A file in AGS3's own syntax: `lat validate` exits 4 for it, `lat read` exited
+/// 6 (#1374) and the facade's read called it `NotAgs4` (#1373).
+const AGS3_SYNTAX: &str = concat!(
+    "\"**PROJ\"\r\n",
+    "\"*PROJ_ID\",\"*PROJ_NAME\"\r\n",
+    "\"<UNITS>\",\"\"\r\n",
+    "\"P1\",\"An AGS3 file\"\r\n",
+);
+
+#[test]
+fn unsupported_edition_an_ags3_file_read() {
+    let dir = scratch();
+    let f = write(&dir, "ags3.ags", AGS3_SYNTAX);
+    let lat_code = lat(["read".as_ref(), f.as_os_str()]);
+    assert_eq!(lat_code, lat(["validate".as_ref(), f.as_os_str()]));
+    for (door, facade) in read_doors(&f, "PROJ") {
+        agree(
+            &format!("AGS3 syntax, through {door}"),
+            ErrorKind::UnsupportedEdition,
+            facade,
+            lat_code,
+        );
+    }
+}
+
+/// Bytes that are not UTF-8: the facade's read refused them as `NotAgs4`, exit
+/// 4, and `lat read` exited 6 (#1374).
+#[test]
+fn not_ags4_bytes_that_are_not_utf8_read() {
+    let dir = scratch();
+    let f = dir.join("latin1.ags");
+    let mut bytes = CLEAN.as_bytes().to_vec();
+    bytes.extend_from_slice(b"\"DATA\",\"P2\",\"caf\xe9\"\r\n");
+    std::fs::write(&f, &bytes).unwrap();
+    for args in [vec!["read"], vec!["read", "PROJ"]] {
+        let mut argv: Vec<&std::ffi::OsStr> = args.iter().map(std::ffi::OsStr::new).collect();
+        argv.insert(1, f.as_os_str());
+        agree(
+            &format!("a byte that is not UTF-8, `lat {args:?}`"),
+            ErrorKind::NotAgs4,
+            ags4::read(&f).run(),
+            lat(&argv),
+        );
+    }
+    agree(
+        "a byte that is not UTF-8, read_bytes",
+        ErrorKind::NotAgs4,
+        ags4::read_bytes(bytes).run(),
+        lat(["read".as_ref(), f.as_os_str()]),
+    );
+}
+
+/// An export reads through the same codec, so a file that is not AGS4 to read
+/// at all is refused as `read` refuses it: `lat excel` exited 6 (#1374).
+#[cfg(feature = "excel")]
+#[test]
+fn an_export_of_a_file_that_is_not_ags4() {
+    let dir = scratch();
+    for (what, body, want) in [
+        ("an empty file", "", ErrorKind::NotAgs4),
+        ("AGS3 syntax", AGS3_SYNTAX, ErrorKind::UnsupportedEdition),
+    ] {
+        let f = write(&dir, "unreadable.ags", body);
+        let out = dir.join("unreadable.xlsx");
+        agree(
+            &format!("{what}, exported"),
+            want,
+            ags4::to_excel(&f).run(),
+            lat(["excel".as_ref(), f.as_os_str(), out.as_os_str()]),
+        );
+        assert!(!out.exists(), "{what}: nothing is written");
+    }
+    let f = dir.join("latin1.ags");
+    std::fs::write(
+        &f,
+        b"\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\"\r\n\"DATA\",\"\xe9\"\r\n",
+    )
+    .unwrap();
+    let out = dir.join("latin1.xlsx");
+    agree(
+        "a byte that is not UTF-8, exported",
+        ErrorKind::NotAgs4,
+        ags4::to_excel(&f).run(),
+        lat(["excel".as_ref(), f.as_os_str(), out.as_os_str()]),
+    );
+}
+
 /// The XLSX export reads through the same codec, so it refuses both files as
 /// `read` does, and `lat excel` exits as `lat read` does.
 #[cfg(feature = "excel")]

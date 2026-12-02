@@ -2459,14 +2459,11 @@ fn case_input(name: &str) -> PathBuf {
 fn read_encoding_reads_a_file_the_default_refuses() {
     let file = case_input("cp1252_cell.ags");
     let file = file.to_str().unwrap();
-    // Not UTF-8, so the default read refuses it, as the codec refuses any file
-    // it cannot read.
+    // Not UTF-8, so the default read refuses it as not AGS4, exit 4, as `lat
+    // validate` refuses it (#1374).
     let o = lat(["read", file, "PROJ", "--csv"]);
-    assert_eq!(o.status.code(), Some(6), "stderr: {}", stderr(&o));
-    assert_eq!(
-        stderr(&o),
-        "error: schema error: input is not valid UTF-8\n"
-    );
+    assert_eq!(o.status.code(), Some(4), "stderr: {}", stderr(&o));
+    assert_eq!(stderr(&o), "error: input is not valid UTF-8\n");
 
     let o = lat(["read", file, "PROJ", "--csv", "--encoding", "cp1252"]);
     assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
@@ -2556,7 +2553,7 @@ fn excel_encoding_decodes_the_source_before_export() {
     let xlsx = dir.join("out.xlsx");
     let src = case_input("cp1252_cell.ags");
     let o = lat(["excel", src.to_str().unwrap(), xlsx.to_str().unwrap()]);
-    assert_eq!(o.status.code(), Some(6), "stderr: {}", stderr(&o));
+    assert_eq!(o.status.code(), Some(4), "stderr: {}", stderr(&o));
     let o = lat([
         "excel",
         src.to_str().unwrap(),
@@ -2774,7 +2771,7 @@ fn read_stdin_decodes_with_encoding_as_a_file() {
     let bytes = std::fs::read(case_input("cp1252_cell.ags")).unwrap();
     let dir = scratch();
     let o = lat_stdin(&["read", "-", "PROJ", "--csv"], &bytes, &dir);
-    assert_eq!(o.status.code(), Some(6), "stderr: {}", stderr(&o));
+    assert_eq!(o.status.code(), Some(4), "stderr: {}", stderr(&o));
     let o = lat_stdin(
         &["read", "-", "PROJ", "--csv", "--encoding", "cp1252"],
         &bytes,

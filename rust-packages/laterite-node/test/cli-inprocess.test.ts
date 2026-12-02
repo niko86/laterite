@@ -381,10 +381,48 @@ describe("cli (in-process): read", () => {
     expect(stderr).toContain("present:");
   });
 
-  it("read of non-UTF-8 bytes surfaces the engine error (exit 6)", () => {
+  it("read of non-UTF-8 bytes → exit 4, not AGS4 (#1374)", () => {
+    // It exited 6; `lat validate` and the binary's `lat read` exit 4.
     const g = join(tmp(), "garbage.bin");
     writeFileSync(g, Buffer.from([0x00, 0x01, 0xff, 0xfe, 0x02]));
-    expect(runCli(["read", g]).code).toBe(6);
+    const { code, stderr } = runCli(["read", g]);
+    expect(code).toBe(4);
+    expect(stderr).toBe("error: input is not valid UTF-8\n");
+  });
+
+  it("read of a file in AGS3's syntax → exit 4, as validate (#1374)", () => {
+    const f = join(tmp(), "ags3.ags");
+    writeFileSync(f, '"**PROJ"\r\n"*PROJ_ID"\r\n"P1"\r\n');
+    for (const args of [
+      ["read", f],
+      ["read", f, "PROJ"],
+    ]) {
+      const { code, stdout, stderr } = runCli(args);
+      expect(code).toBe(4);
+      expect(stdout).toBe("");
+      expect(stderr).toBe(
+        'error: unsupported AGS edition "3.x (AGS3 format)"\n',
+      );
+    }
+    expect(runCli(["validate", f]).code).toBe(4);
+  });
+
+  it("excel of a file that is not AGS4 refuses as read does, exit 4 (#1374)", () => {
+    for (const body of [
+      Buffer.alloc(0),
+      Buffer.from('"**PROJ"\r\n"*PROJ_ID"\r\n"P1"\r\n'),
+      Buffer.from([0x22, 0x47, 0x52, 0x4f, 0x55, 0x50, 0x22, 0x2c, 0xe9]),
+    ]) {
+      const dir = tmp();
+      const f = join(dir, "unreadable.ags");
+      const out = join(dir, "out.xlsx");
+      writeFileSync(f, body);
+      const exported = runCli(["excel", f, out]);
+      const read = runCli(["read", f]);
+      expect(exported.code).toBe(4);
+      expect(exported.stderr).toBe(read.stderr);
+      expect(existsSync(out)).toBe(false);
+    }
   });
 
   it("read <group> on a file with no GROUP row → exit 4, not AGS4", () => {
@@ -2127,10 +2165,11 @@ describe("the flags #1310 added", () => {
   const RULE8 = join(FIX, "rule8_dp_wrong_precision.ags");
 
   it("read --encoding reads a file the default refuses", () => {
+    // Not AGS4 to read, exit 4, as `lat validate` refuses it (#1374).
     const refused = runCli(["read", CP1252, "PROJ", "--csv"]);
     expect([refused.code, refused.stderr]).toEqual([
-      6,
-      "error: schema error: input is not valid UTF-8\n",
+      4,
+      "error: input is not valid UTF-8\n",
     ]);
     const r = runCli(["read", CP1252, "PROJ", "--csv", "--encoding", "cp1252"]);
     expect([r.code, r.stdout]).toEqual([
@@ -2175,7 +2214,7 @@ describe("the flags #1310 added", () => {
   it("excel --encoding decodes the source before export", () => {
     const dir = tmp();
     const xlsx = join(dir, "out.xlsx");
-    expect(runCli(["excel", CP1252, xlsx]).code).toBe(6);
+    expect(runCli(["excel", CP1252, xlsx]).code).toBe(4);
     expect(runCli(["excel", CP1252, xlsx, "--encoding", "cp1252"]).code).toBe(
       0,
     );

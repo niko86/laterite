@@ -41,21 +41,26 @@ pub fn run(args: &ReadArgs, json: bool) -> ! {
     };
     // Group by group: a group that repeats a heading is refused when it is the
     // one asked for, and is no reason to refuse the listing or another group.
-    let read = match read_ags4_bytes_partial(&bytes, read_opts) {
+    let read = read_ags4_bytes_partial(&bytes, read_opts);
+    // The codec numbers an AGS3 file and bytes that are not UTF-8 as schema
+    // errors (exit 6), and reads a file with no GROUP row as no groups. `lat
+    // validate` refuses all three as not AGS4, exit 4, and so does this (#1374,
+    // #1376). Asked only when the read failed or found nothing.
+    let nothing_read = match &read {
+        Ok(p) => p.order().is_empty(),
+        Err(_) => true,
+    };
+    if nothing_read && let Some(refusal) = read_refusal(&bytes) {
+        eprintln!("error: {refusal}");
+        exit(refusal.exit_code());
+    }
+    let read = match read {
         Ok(p) => p,
         Err(e) => {
             eprintln!("error: {e}");
             exit(e.exit_code());
         }
     };
-    // The codec reads a file with no GROUP row as one with no groups; `lat
-    // validate` refuses it as not AGS4, exit 4, and so does this (#1376).
-    if read.order().is_empty()
-        && let Some(refusal) = read_refusal(&bytes)
-    {
-        eprintln!("error: {refusal}");
-        exit(refusal.exit_code());
-    }
 
     let body = match args.group.as_deref() {
         None => list_groups(read.order(), json),

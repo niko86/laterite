@@ -243,6 +243,10 @@
       {
         "text": "**Breaking: `lat read` and the Rust crate refuse a file with no GROUP row, an empty file among them, as not AGS4.** `lat read` printed `no groups in the file` and exited 0 on all three launchers, and the Rust crate's `read`, `read_bytes`, `read_str`, `read_reader` and `Read::only` returned a document with no groups. They now refuse it as `validate` does, with exit 4 and `ErrorKind::NotAgs4`, as Python, Node and the browser already did on `read` (#1376).",
         "breaking": true
+      },
+      {
+        "text": "**Breaking: `lat read` and `lat excel` exit 4 for a file that is not AGS4 to read at all, as `lat validate` does.** An AGS3 file and bytes that are not UTF-8 made `lat read` exit 6 on all three launchers, and `lat excel` exited 6 for those and for a file with no GROUP row. Both now exit 4 and print why: `unsupported AGS edition` for AGS3, `input is not valid UTF-8`, or `no GROUP rows found`. The libraries' Excel export refuses the same files as their `read` does: Python `to_excel(path, output)` raises `UnsupportedEditionError` for an AGS3 file where it raised a `RuntimeError`, and Node `toExcel` throws `NotAgs4Error` or `UnsupportedEditionError`, exit code 4, where it threw a plain `Error` (#1374).",
+        "breaking": true
       }
     ],
     "deprecated": [],

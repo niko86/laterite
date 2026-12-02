@@ -1217,9 +1217,10 @@ _CP1252 = _INPUTS / "cp1252_cell.ags"
 
 
 def test_read_encoding_reads_a_file_the_default_refuses(capsys: Any) -> None:
+    # Not AGS4 to read, exit 4, as `lat validate` refuses it (#1374).
     code, out, err = _run(capsys, "read", str(_CP1252), "PROJ", "--csv")
-    assert (code, out) == (6, "")
-    assert err == "error: schema error: input is not valid UTF-8\n"
+    assert (code, out) == (4, "")
+    assert err == "error: input is not valid UTF-8\n"
     code, out, err = _run(
         capsys, "read", str(_CP1252), "PROJ", "--csv", "--encoding", "cp1252"
     )
@@ -1260,7 +1261,7 @@ def test_excel_encoding_decodes_the_source_before_export(
     capsys: Any, tmp_path: Any
 ) -> None:
     xlsx, back = tmp_path / "out.xlsx", tmp_path / "back.ags"
-    assert _run(capsys, "excel", str(_CP1252), str(xlsx))[0] == 6
+    assert _run(capsys, "excel", str(_CP1252), str(xlsx))[0] == 4
     code, _, err = _run(
         capsys, "excel", str(_CP1252), str(xlsx), "--encoding", "cp1252"
     )
@@ -1417,7 +1418,7 @@ def test_read_stdin_decodes_with_encoding_as_a_file(
 ) -> None:
     data = _CP1252.read_bytes()
     code, _, _ = _piped(capsys, monkeypatch, data, "read", "-", "PROJ", "--csv")
-    assert code == 6
+    assert code == 4
     code, out, err = _piped(
         capsys, monkeypatch, data, "read", "-", "PROJ", "--csv", "--encoding", "cp1252"
     )

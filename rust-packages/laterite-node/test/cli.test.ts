@@ -470,7 +470,7 @@ describe("lat node CLI — stdin", () => {
 
   it("read decodes stdin with --encoding as it decodes a file", () => {
     const data = readFileSync(CP1252);
-    expect(piped(["read", "-", "PROJ", "--csv"], data).code).toBe(6);
+    expect(piped(["read", "-", "PROJ", "--csv"], data).code).toBe(4);
     const { stdout, code } = piped(
       ["read", "-", "PROJ", "--csv", "--encoding", "cp1252"],
       data,

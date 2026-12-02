@@ -1550,6 +1550,12 @@ def _run_excel(args: argparse.Namespace) -> int:
                 format_numeric_columns=not args.no_format_numeric,
             )
     except Exception as e:
+        unreadable = _unreadable(args.input, args.encoding) if export else None
+        if unreadable is not None:
+            # Not AGS4 to read at all: refused as `lat read` refuses it, exit 4,
+            # where the converter's own failure is a schema error (#1374).
+            print(f"error: {unreadable['error']}", file=sys.stderr)
+            return unreadable["exit_code"]
         recover = args.recover_duplicate_headings
         refused = (
             _first_repeated_heading(args.input, recover, args.groups, args.encoding)
@@ -1594,6 +1600,17 @@ def _run_excel(args: argparse.Namespace) -> int:
     for warning in done["warnings"]:
         print(f"  warning: {warning}", file=sys.stderr)
     return 0
+
+
+def _unreadable(path: str, encoding: str | None) -> dict | None:
+    """The failure dict `lat read` refuses `path` with when it is not AGS4 to
+    read at all, or None. Asked only once an export has failed, so a file
+    that exports is read once."""
+    try:
+        raw = _native.read_groups_raw(path, encoding=encoding)
+    except Exception:
+        return None
+    return raw if raw.get("ok") is False else None
 
 
 def _first_repeated_heading(

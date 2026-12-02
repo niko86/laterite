@@ -1376,16 +1376,19 @@ pub fn read_groups_raw(
     let read = laterite_ags4_core::ags4_codec::read_ags4_bytes_partial(
         &bytes,
         read_opts_from(recover_duplicate_headings, truncate_excess_fields),
-    )
-    .map_err(|e| Error::from_reason(e.to_string()))?;
-    // The codec reads a file with no GROUP row as one with no groups; the
-    // binary's `lat read` refuses it as not AGS4, exit 4, and so does the
-    // caller, from this classified throw (#1376).
-    if read.order().is_empty()
-        && let Some(refusal) = laterite_ags4_core::ags4_codec::read_refusal(&bytes)
-    {
+    );
+    // The codec numbers an AGS3 file and bytes that are not UTF-8 as schema
+    // errors, and reads a file with no GROUP row as no groups. The binary's
+    // `lat read` refuses all three as not AGS4, exit 4, and so does the
+    // caller, from this classified throw (#1374, #1376).
+    let nothing_read = match &read {
+        Ok(p) => p.order().is_empty(),
+        Err(_) => true,
+    };
+    if nothing_read && let Some(refusal) = laterite_ags4_core::ags4_codec::read_refusal(&bytes) {
         return Err(refusal_thrown(&refusal));
     }
+    let read = read.map_err(|e| Error::from_reason(e.to_string()))?;
     let parsed = read.sound();
     let refused: Map<String, Value> = read
         .refused()
