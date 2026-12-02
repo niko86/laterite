@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -37,7 +38,10 @@ from pathlib import Path
 
 def launchers(repo_root: Path) -> dict[str, list[str] | None]:
     """`argv[0..]` per launcher, or None when its executable is absent."""
-    native = (repo_root / "rust-packages/target/release/lat").resolve()
+    # Cargo honours CARGO_TARGET_DIR, so the binary lives wherever that points: a
+    # git worktree sharing the main checkout's target has no target of its own.
+    target = os.environ.get("CARGO_TARGET_DIR") or repo_root / "rust-packages/target"
+    native = (Path(target) / "release/lat").resolve()
     npx_bin = (repo_root / "rust-packages/laterite-node/bin.mjs").resolve()
     return {
         # The compiled Rust binary — the reference the launchers converge on.
@@ -520,6 +524,7 @@ def main() -> None:
                 raise SystemExit(f"emit_cli: {leg} was asked for and is not built")
             print(f"{leg}: launcher unavailable — skipping", flush=True)
             continue
+        print(f"{leg}: {' '.join(argv0)}", flush=True)
         engine = engine_of(argv0, repo_root)
         observations: dict[str, dict] = {}
         for case in cases:

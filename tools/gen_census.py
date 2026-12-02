@@ -63,6 +63,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -73,7 +74,9 @@ RENDER = REPO / "ags-wiki" / "concepts" / "surface-census.md"
 
 AUTHORITY = "cli-native"
 
-_TARGET = REPO / "rust-packages" / "target"
+# Cargo honours CARGO_TARGET_DIR, so `lat` lives wherever that points: a git
+# worktree sharing the main checkout's target has no target of its own.
+_TARGET = Path(os.environ.get("CARGO_TARGET_DIR") or REPO / "rust-packages" / "target")
 _NPX = REPO / "rust-packages" / "laterite-node" / "bin.mjs"
 
 #: `lat` ships from release (and CI's python job builds release), but a dev box
@@ -217,6 +220,7 @@ def take_census() -> dict[str, dict]:
             continue
         c = probe([str(lat), "census"])
         if c is not None:
+            print(f"gen_census: {AUTHORITY} = {lat}", file=sys.stderr)
             live[AUTHORITY] = shape(c)
             break
 
