@@ -390,6 +390,23 @@ describe("cli (in-process): read", () => {
     expect(stderr).toBe("error: input is not valid UTF-8\n");
   });
 
+  it("certify of bytes read cannot decode → exit 1, as the binary", () => {
+    // `read` refuses the byte (#1377), but certify validates: the mint
+    // refuses over the Rule 1 errors, exit 1, not read's 4.
+    const f = join(tmp(), "latin1.ags");
+    writeFileSync(
+      f,
+      Buffer.from(
+        '"GROUP","PROJ"\r\n"HEADING","PROJ_ID"\r\n"DATA","caf\xe9"\r\n',
+        "latin1",
+      ),
+    );
+    const { code, stderr } = runCli(["certify", f]);
+    expect(code).toBe(1);
+    expect(stderr).toMatch(/cannot certify/);
+    expect(existsSync(`${f}.idx`)).toBe(false);
+  });
+
   it("read of a file in AGS3's syntax → exit 4, as validate (#1374)", () => {
     const f = join(tmp(), "ags3.ags");
     writeFileSync(f, '"**PROJ"\r\n"*PROJ_ID"\r\n"P1"\r\n');

@@ -455,6 +455,19 @@ fn not_ags4_bytes_that_are_not_utf8_read() {
         ags4::read_bytes(bytes).run(),
         lat(["read".as_ref(), f.as_os_str()]),
     );
+    // Naming utf-8 chooses the decoding it already had; it does not license
+    // replacing the byte (#1377). Before, both doors read on with U+FFFD.
+    agree(
+        "a byte that is not UTF-8, `lat read --encoding utf-8`",
+        ErrorKind::NotAgs4,
+        ags4::read(&f).encoding("utf-8").run(),
+        lat([
+            "read".as_ref(),
+            f.as_os_str(),
+            "--encoding".as_ref(),
+            "utf-8".as_ref(),
+        ]),
+    );
 }
 
 /// An export reads through the same codec, so a file that is not AGS4 to read
@@ -490,6 +503,20 @@ fn an_export_of_a_file_that_is_not_ags4() {
         ags4::to_excel(&f).run(),
         lat(["excel".as_ref(), f.as_os_str(), out.as_os_str()]),
     );
+    // Naming utf-8 does not license replacing the byte either (#1377).
+    agree(
+        "a byte that is not UTF-8, exported --encoding utf-8",
+        ErrorKind::NotAgs4,
+        ags4::to_excel(&f).encoding("utf-8").run(),
+        lat([
+            "excel".as_ref(),
+            f.as_os_str(),
+            out.as_os_str(),
+            "--encoding".as_ref(),
+            "utf-8".as_ref(),
+        ]),
+    );
+    assert!(!out.exists(), "nothing is written");
 }
 
 /// The XLSX export reads through the same codec, so it refuses both files as

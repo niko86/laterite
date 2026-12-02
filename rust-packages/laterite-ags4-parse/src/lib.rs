@@ -516,6 +516,29 @@ pub fn parse_bytes(
     )
 }
 
+/// [`parse_bytes`] for a READ: the same walk, but a byte `encoding` does not
+/// decode is [`ParseError::NotUtf8`] rather than `U+FFFD`.
+///
+/// Validation decodes lossily so its rules can report the byte (O-32); a read
+/// hands the text back, and a replaced byte would be a cell the file does not
+/// hold, so every library's `read` refuses instead (#1377). Naming an encoding
+/// changes which decoding applies, never whether it may substitute: the
+/// single-byte encodings decode every byte, and UTF-8 named outright still
+/// refuses a byte that is not UTF-8.
+pub fn parse_bytes_lossless(
+    bytes: &[u8],
+    encoding: &'static encoding_rs::Encoding,
+) -> Result<ParsedFile, ParseError> {
+    parse_bytes_opts(
+        bytes,
+        ParseOptions {
+            encoding,
+            on_invalid_utf8: InvalidUtf8::Reject,
+            ..ParseOptions::validating()
+        },
+    )
+}
+
 /// Parse from an in-memory string. Equivalent to `parse_bytes` over the
 /// string's UTF-8 bytes with the validating profile.
 pub fn parse_str(text: &str) -> Result<ParsedFile, ParseError> {
@@ -1507,6 +1530,21 @@ mod tests {
                 prop_assert_eq!(next, line + 1 + embedded_newlines(body), "{:?}", src);
             }
         }
+    }
+
+    #[test]
+    fn a_read_refuses_the_byte_validation_replaces() {
+        use super::{ParseError, parse_bytes, parse_bytes_lossless};
+        let src = b"\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\"\r\n\"DATA\",\"P\xB0\"\r\n";
+        let lossy = parse_bytes(src, encoding_rs::UTF_8).expect("validation reads on");
+        assert!(lossy.text.contains('\u{fffd}'));
+        assert!(matches!(
+            parse_bytes_lossless(src, encoding_rs::UTF_8),
+            Err(ParseError::NotUtf8)
+        ));
+        let named =
+            parse_bytes_lossless(src, encoding_rs::WINDOWS_1252).expect("cp1252 decodes it");
+        assert!(named.text.contains('\u{b0}'));
     }
 
     #[test]

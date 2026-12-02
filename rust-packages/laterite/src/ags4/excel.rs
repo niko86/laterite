@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 
 use laterite_ags4_excel::{ExcelStats, ags4_bytes_to_xlsx_with, xlsx_bytes_to_ags4};
 
-use super::bad_encoding;
 use crate::{Error, ErrorKind};
 
 /// Where a conversion's input comes from.
@@ -135,11 +134,7 @@ impl ToExcel {
         // first keeps every encoding type out of our API.
         let bytes = match &self.encoding {
             None => raw,
-            Some(label) => {
-                let enc = laterite_ags4_parse::resolve_encoding(Some(label))
-                    .ok_or_else(|| bad_encoding(label))?;
-                enc.decode(&raw).0.into_owned().into_bytes()
-            }
+            Some(label) => super::transcoded(label, &raw)?,
         };
         let opts =
             super::read_options(self.recover_duplicate_headings, self.truncate_excess_fields);

@@ -2764,7 +2764,10 @@ def read(
             Opt-in, no autodiscovery; a fresh cert is carried to let a later
             [`Ags4File.validate`][laterite.Ags4File.validate] skip the rule engine.
         encoding: WHATWG encoding label for bytes / path input (keyword-only);
-            defaults to UTF-8. Ignored for ``text=``.
+            defaults to UTF-8. Ignored for ``text=``. A byte it does not decode
+            raises [`NotAgs4Error`][laterite.NotAgs4Error] rather than being
+            replaced, so name the legacy encoding (``cp1252``, which decodes
+            every byte) for a file that is not UTF-8.
         backend: Default frame type for ``ags[code]`` — ``"polars"`` (default)
             or ``"pandas"`` (keyword-only); both pyarrow-free.
         xn: Read-side handling of ``XN`` columns — ``"string"`` (default,
@@ -2792,6 +2795,9 @@ def read(
         certificate when a matching ``index=`` was supplied.
 
     Raises:
+        NotAgs4Error: The input has no GROUP row (an empty file), or holds a
+            byte ``encoding`` does not decode (exit code 4).
+        UnsupportedEditionError: The input is in AGS3's syntax (exit code 4).
         StaleCertError: If ``index=`` points at a certificate whose size /
             SHA-256 do not match the bytes just read — the source changed under
             the cert; rebuild it with ``read(...).validate().certify()``.

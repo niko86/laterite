@@ -133,7 +133,8 @@ def read_typed(
 
     Raises:
         FileNotFoundError: if a resolved path does not exist.
-        NotAgs4Error: if the input is not valid AGS4.
+        NotAgs4Error: if the input is not valid AGS4, or holds a byte
+            ``encoding`` (UTF-8 by default) does not decode.
         RuntimeError: if the file parses but contains no PROJ row (every AGS4
             transfer must have exactly one).
         Ags4Error: if a DATA row has more fields than its group has headings
@@ -142,8 +143,12 @@ def read_typed(
             faithfully. [`read`][laterite.read] refuses the same row.
     """
     p, txt, raw = _resolve_source(source, path=path, text=text, data=data)
+    # Lossless, as `read` is: a byte the encoding does not decode is refused,
+    # not replaced (#1377).
     parsed = raise_for(
-        _native.parse_primitives(path=p, text=txt, data=raw, encoding=encoding)
+        _native.parse_primitives(
+            path=p, text=txt, data=raw, encoding=encoding, lossless=True
+        )
     )
 
     file_groups: dict[str, Any] = parsed["groups"]

@@ -83,11 +83,20 @@ pub fn encoding_flag(label: Option<&str>) -> Option<&'static encoding_rs::Encodi
 /// The source bytes as UTF-8, decoded from `enc` when `--encoding` named one.
 /// The read codec takes UTF-8, so a verb that reads through it decodes first,
 /// as the library's `Read::encoding` does; left alone without the flag.
+///
+/// A byte `enc` does not decode exits 4 as not AGS4 rather than becoming
+/// U+FFFD: naming an encoding chooses how the bytes read, it does not license
+/// replacing the ones that do not (#1377), so `--encoding utf-8` refuses what
+/// no flag refuses.
 pub fn decoded(raw: Vec<u8>, enc: Option<&'static encoding_rs::Encoding>) -> Vec<u8> {
-    match enc {
-        None => raw,
-        Some(enc) => enc.decode(&raw).0.into_owned().into_bytes(),
+    let Some(enc) = enc else { return raw };
+    let (text, _, had_errors) = enc.decode(&raw);
+    if had_errors {
+        let refusal = laterite_ags4_core::ags4_codec::ReadRefusal::NotUtf8;
+        eprintln!("error: {refusal}");
+        exit(refusal.exit_code());
     }
+    text.into_owned().into_bytes()
 }
 
 /// Fold the shared `--dict-version` / `--dict` / `--encoding` flags onto a base

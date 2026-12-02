@@ -41,6 +41,7 @@ import {
   renderReadJson,
   resolveEncodingLabel,
   registryDictionaryJson,
+  Sidecar,
   typeClashModes,
   missingTranModes,
   dictRowsModes,
@@ -1497,13 +1498,22 @@ function runCertify(p: Parsed): number {
     // records what they actually returned — this launcher used to validate first and
     // hand the verdict over, which made the certificate's contents an assertion by the
     // caller rather than a measurement by the engine.
-    const dest = read(stdin ? stdinBytes() : file, {
-      encoding: str(p.flags["encoding"]),
-    }).certify(str(p.flags["out"]), {
+    const src = stdin ? stdinBytes() : file;
+    const encoding = str(p.flags["encoding"]);
+    const opts = {
       dictVersion: str(p.flags["dict-version"]),
       dictionary: str(p.flags["dict"]),
       dictReplace: !!p.flags["dict-replace"],
-    });
+    };
+    const handle = (() => {
+      try {
+        return read(src, { encoding });
+      } catch (e) {
+        if (e instanceof NotAgs4Error) mintRefusal(src, encoding, opts);
+        throw e;
+      }
+    })();
+    const dest = handle.certify(str(p.flags["out"]), opts);
     // STDOUT, like the binary and uvx. This line is the verb's RESULT, not a progress
     // note — `CERT=$(lat certify f.ags)` is the obvious way to use it, and this
     // launcher alone wrote it to stderr, handing every such script an empty string.
@@ -1516,6 +1526,34 @@ function runCertify(p: Parsed): number {
       fail(msg, 1);
     }
     fail(msg, exitCodeFor(e));
+  }
+}
+
+/** Throw the mint's own refusal of `src` where it has one, else return.
+ *  `read` refuses a byte its encoding does not decode (#1377), but the mint
+ *  validates, decoding lossily as `validate` does, and refuses such a file over
+ *  its Rule 1 errors: `cannot certify`, exit 1, as the binary says. Asked only
+ *  once `read` has refused, so the launchers keep exiting alike; any other
+ *  refusal of the mint's leaves `read`'s standing. */
+function mintRefusal(
+  src: string | Uint8Array,
+  encoding: string | undefined,
+  opts: { dictVersion?: string; dictionary?: string; dictReplace: boolean },
+): void {
+  const raw = typeof src === "string" ? readFileSync(src) : src;
+  try {
+    Sidecar.mint(
+      raw,
+      new Date().toISOString(),
+      opts.dictVersion,
+      encoding,
+      undefined,
+      opts.dictionary,
+      undefined,
+      opts.dictReplace,
+    );
+  } catch (e) {
+    if (/cannot certify/i.test((e as Error).message)) throw e;
   }
 }
 

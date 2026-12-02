@@ -7,6 +7,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -180,6 +181,40 @@ describe("read/validate from raw bytes (the V8 string-cap door)", () => {
     );
     const proj = read(w1252, { encoding: "latin-1" }).table("PROJ");
     expect(proj.getChild("PROJ_ID")!.get(0)).toBe("Pré");
+  });
+
+  it("a byte the encoding does not decode is refused, not replaced", () => {
+    // 0xE9 alone is not UTF-8. read() hands the text back, so it refuses the
+    // byte as not AGS4 rather than read U+FFFD; naming utf-8 refuses it too,
+    // naming windows-1252 reads it (#1377).
+    const w1252 = Buffer.from(
+      '"GROUP","PROJ"\r\n"HEADING","PROJ_ID"\r\n"UNIT",""\r\n"TYPE","ID"\r\n"DATA","Pré"\r\n',
+      "latin1",
+    );
+    const dir = mkdtempSync(join(tmpdir(), "lat-1377-"));
+    const f = join(dir, "w1252.ags");
+    writeFileSync(f, w1252);
+    try {
+      for (const door of [
+        () => read(w1252),
+        () => read(w1252, { encoding: "utf-8" }),
+        () => read(f),
+        () => read(f, { encoding: "utf-8" }),
+      ]) {
+        let caught: unknown;
+        try {
+          door();
+        } catch (e) {
+          caught = e;
+        }
+        expect(caught).toBeInstanceOf(NotAgs4Error);
+        expect((caught as NotAgs4Error).exitCode).toBe(4);
+      }
+      const proj = read(f, { encoding: "windows-1252" }).table("PROJ");
+      expect(proj.getChild("PROJ_ID")!.get(0)).toBe("Pré");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

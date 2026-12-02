@@ -247,6 +247,10 @@
       {
         "text": "**Breaking: `lat read` and `lat excel` exit 4 for a file that is not AGS4 to read at all, as `lat validate` does.** An AGS3 file and bytes that are not UTF-8 made `lat read` exit 6 on all three launchers, and `lat excel` exited 6 for those and for a file with no GROUP row. Both now exit 4 and print why: `unsupported AGS edition` for AGS3, `input is not valid UTF-8`, or `no GROUP rows found`. The libraries' Excel export refuses the same files as their `read` does: Python `to_excel(path, output)` raises `UnsupportedEditionError` for an AGS3 file where it raised a `RuntimeError`, and Node `toExcel` throws `NotAgs4Error` or `UnsupportedEditionError`, exit code 4, where it threw a plain `Error` (#1374).",
         "breaking": true
+      },
+      {
+        "text": "**Breaking: `read` refuses bytes it cannot decode on every surface, rather than reading them as U+FFFD.** Python `laterite.read` and `read_typed`, Node `read` and the browser `read` read a byte that is not UTF-8 as the replacement character U+FFFD, a cell the file does not hold; each now refuses it as not AGS4 (Python `NotAgs4Error`, Node `NotAgs4Error`, exit code 4), as `lat read` and the Rust crate do. Naming the encoding that decodes the byte reads it (`encoding=\"windows-1252\"`, `--encoding cp1252`). Naming an encoding chooses the decoding and never permits replacement, so `encoding=\"utf-8\"` refuses such a byte too, on the Rust crate's `read` and `to_excel`, `lat read --encoding` and `lat excel --encoding`, which read on with U+FFFD before. `validate` is unchanged: it still decodes lossily and reports the byte under Rule 1 (O-32), and `laterite.compat` keeps python-ags4's replacement (#1377).",
+        "breaking": true
       }
     ],
     "deprecated": [],

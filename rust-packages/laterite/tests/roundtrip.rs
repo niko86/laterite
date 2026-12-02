@@ -646,3 +646,39 @@ fn a_file_with_no_group_row_is_refused_as_not_ags4() {
     let doc = ags4::read_str(only_a_repeat).only(["PROJ"]).run().unwrap();
     assert!(doc.codes().is_empty());
 }
+
+#[test]
+fn a_byte_the_named_encoding_does_not_decode_is_refused_not_replaced() {
+    // 0xB0 alone is not UTF-8; it is the degree sign in windows-1252 (#1377).
+    let src: &[u8] =
+        b"\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\"\r\n\"UNIT\",\"\"\r\n\"TYPE\",\"ID\"\r\n\"DATA\",\"P\xB0\"\r\n";
+    for (door, result) in [
+        ("read", ags4::read_bytes(src).run().map(|_| ())),
+        (
+            "read utf-8",
+            ags4::read_bytes(src).encoding("utf-8").run().map(|_| ()),
+        ),
+        (
+            "to_excel utf-8",
+            ags4::to_excel_bytes(src)
+                .encoding("utf-8")
+                .run()
+                .map(|_| ()),
+        ),
+    ] {
+        let err = result.expect_err(door);
+        assert_eq!(err.kind(), laterite::ErrorKind::NotAgs4, "{door}");
+        assert_eq!(err.exit_code(), 4, "{door}");
+    }
+    let doc = ags4::read_bytes(src)
+        .encoding("windows-1252")
+        .run()
+        .unwrap();
+    let ids: Vec<&str> = doc
+        .group("PROJ")
+        .unwrap()
+        .rows()
+        .filter_map(|r| r.cell("PROJ_ID"))
+        .collect();
+    assert_eq!(ids, ["P\u{b0}"]);
+}

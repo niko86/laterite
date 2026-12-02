@@ -221,6 +221,20 @@ def test_read_refuses_what_is_not_ags4_with_exit_4(
         assert err == f"error: {said}\n"
 
 
+def test_certify_refuses_bytes_read_cannot_decode_over_their_findings(
+    tmp_path: Path, capsys: Any
+) -> None:
+    # `read` refuses the byte (#1377), but certify validates as the binary
+    # does: the mint refuses over the Rule 1 errors, exit 1, not read's 4.
+    src = tmp_path / "latin1.ags"
+    src.write_bytes(_NOT_UTF8)
+    code, out, err = _run(capsys, "certify", str(src))
+    assert code == 1
+    assert out == ""
+    assert err.startswith("cannot certify:")
+    assert not (tmp_path / "latin1.ags.idx").exists()
+
+
 @pytest.mark.parametrize("body", [b"", _AGS3.encode(), _NOT_UTF8])
 def test_excel_refuses_what_read_refuses_with_exit_4(
     tmp_path: Path, capsys: Any, body: bytes

@@ -1258,7 +1258,7 @@ def _run_certify(args: argparse.Namespace) -> int:
 
     It no longer decides anything. `certify()` runs the validation itself and refuses a
     file with errors, which is the one rule there has ever been."""
-    from . import Ags4Error, read
+    from . import Ags4Error, NotAgs4Error, read
 
     stdin = args.file == _STDIN
     if stdin and args.out is None:
@@ -1267,7 +1267,12 @@ def _run_certify(args: argparse.Namespace) -> int:
     dv = None if args.dict_version == "auto" else args.dict_version
     ckw = {"dictionary": args.dict, "dict_replace": args.dict_replace}
     try:
-        handle = read(_stdin_bytes() if stdin else args.file, encoding=args.encoding)
+        src = _stdin_bytes() if stdin else args.file
+        try:
+            handle = read(src, encoding=args.encoding)
+        except NotAgs4Error:
+            _mint_refusal(src, args.encoding, dv, args.dict, args.dict_replace)
+            raise
         dest = (
             handle.certify(args.out, dict_version=dv, **ckw)
             if args.out
@@ -1288,6 +1293,44 @@ def _run_certify(args: argparse.Namespace) -> int:
         return 4
     print(f"certificate written to {dest}")
     return 0
+
+
+def _mint_refusal(
+    src: str | bytes,
+    encoding: str | None,
+    dict_version: str | None,
+    dictionary: str | None,
+    dict_replace: bool,
+) -> None:
+    """Raise the mint's own refusal of ``src`` where it has one, else return.
+
+    ``read`` refuses a byte its encoding does not decode (#1377), but the mint
+    validates, decoding lossily as ``validate`` does, and refuses such a file
+    over its Rule 1 errors: ``cannot certify``, exit 1, as the binary says.
+    Asked only once ``read`` has refused, so the launchers keep exiting alike;
+    any other refusal of the mint's leaves ``read``'s standing."""
+    from datetime import UTC, datetime
+    from pathlib import Path
+
+    from . import Ags4Error, _split_dict
+
+    raw = src if isinstance(src, bytes) else Path(src).read_bytes()
+    dict_path, dict_bytes = _split_dict(dictionary)
+    try:
+        _native.Sidecar.mint(
+            raw,
+            datetime.now(UTC).isoformat(),
+            dict_version=dict_version,
+            encoding=encoding,
+            dict_path=dict_path,
+            dict_bytes=dict_bytes,
+            dict_replace=dict_replace,
+            retained=None,
+            measured=None,
+        )
+    except ValueError as e:
+        if "cannot certify" in str(e):
+            raise Ags4Error(str(e)) from None
 
 
 def _emit(body: str, out: str | None) -> int:

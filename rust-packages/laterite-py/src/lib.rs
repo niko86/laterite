@@ -60,14 +60,25 @@ mod typed_graph;
 
 /// `raw` decoded from the `encoding` label into the UTF-8 the read codec
 /// takes; left alone without one, as the facade's `Read::encoding` leaves it.
-pub(crate) fn decoded(raw: Vec<u8>, encoding: Option<&str>) -> PyResult<Vec<u8>> {
+///
+/// The inner `Err` is a byte the label does not decode. A read refuses it as
+/// not UTF-8 rather than hand on `U+FFFD` for a byte the file holds (#1377):
+/// naming an encoding chooses the decoding, it never permits a lossy one.
+pub(crate) fn decoded(
+    raw: Vec<u8>,
+    encoding: Option<&str>,
+) -> PyResult<Result<Vec<u8>, laterite_ags4_core::ags4_codec::ReadRefusal>> {
     let Some(label) = encoding else {
-        return Ok(raw);
+        return Ok(Ok(raw));
     };
     let enc = laterite_ags4_parse::resolve_encoding(Some(label)).ok_or_else(|| {
         pyo3::exceptions::PyValueError::new_err(format!("unknown encoding {label:?}"))
     })?;
-    Ok(enc.decode(&raw).0.into_owned().into_bytes())
+    let (text, _, had_errors) = enc.decode(&raw);
+    if had_errors {
+        return Ok(Err(laterite_ags4_core::ags4_codec::ReadRefusal::NotUtf8));
+    }
+    Ok(Ok(text.into_owned().into_bytes()))
 }
 
 /// Map an `laterite-ags4-core` `CliError` to a `PyRuntimeError`, preserving the
@@ -1263,8 +1274,12 @@ fn excess_fields_refusal(group: &str, line: u32, found: usize, declared: usize) 
 /// exclude the leading row tag (matching `ParsedGroup`); the Python
 /// side prepends the literal `HEADING`/`UNIT`/`TYPE`/`DATA` when it
 /// needs the python-ags4-shaped frame.
+///
+/// `lossless` refuses a byte the encoding does not decode as not AGS4, where
+/// the default replaces it: `read_typed` is a read and refuses it as `read`
+/// does (#1377); the compat readers keep python-ags4's replacement.
 #[pyfunction]
-#[pyo3(signature = (path=None, text=None, data=None, encoding=None))]
+#[pyo3(signature = (path=None, text=None, data=None, encoding=None, lossless=false))]
 // PyO3 boundary: owns the deserialized input
 #[allow(clippy::needless_pass_by_value)]
 fn parse_primitives(
@@ -1273,16 +1288,23 @@ fn parse_primitives(
     text: Option<String>,
     data: Option<Vec<u8>>,
     encoding: Option<String>,
+    lossless: bool,
 ) -> PyResult<Bound<'_, PyDict>> {
     let Some(enc) = laterite_ags4_parse::resolve_encoding(encoding.as_deref()) else {
         let label = encoding.as_deref().unwrap_or("");
         return err_dict(py, 5, "bad_args", &format!("unknown encoding {label:?}"));
     };
     let parsed = match (path.as_deref(), text.as_deref(), data.as_deref()) {
+        (Some(p), _, _) if lossless => {
+            laterite_ags4_validator::parse::parse_file_lossless(Path::new(p), enc)
+        }
         (Some(p), _, _) => {
             laterite_ags4_validator::parse::parse_file_with_encoding(Path::new(p), enc)
         }
         (_, Some(t), _) => laterite_ags4_parse::parse_str(t).map_err(ValidatorError::from),
+        (_, _, Some(d)) if lossless => {
+            laterite_ags4_parse::parse_bytes_lossless(d, enc).map_err(ValidatorError::from)
+        }
         (_, _, Some(d)) => laterite_ags4_parse::parse_bytes(d, enc).map_err(ValidatorError::from),
         _ => {
             return err_dict(py, 5, "bad_args", "one of path, text, or data is required");
@@ -2057,14 +2079,18 @@ fn parse_arrow(
     // Release the GIL for the parse (pure Rust) so concurrent reads parallelise
     // across cores rather than serialising behind the interpreter lock (#8). The
     // input-presence check is above so the closure needs no GIL-bound early exit.
+    //
+    // Lossless: a byte the encoding does not decode is refused as not AGS4, not
+    // replaced, as `lat read` refuses it (#1377). `validate` keeps its lossy
+    // decode, which is how it reports the byte under Rule 1.
     let parsed = py.detach(
         || match (path.as_deref(), text.as_deref(), data.as_deref()) {
             (Some(p), _, _) => {
-                laterite_ags4_validator::parse::parse_file_with_encoding(Path::new(p), enc)
+                laterite_ags4_validator::parse::parse_file_lossless(Path::new(p), enc)
             }
             (_, Some(t), _) => laterite_ags4_parse::parse_str(t).map_err(ValidatorError::from),
             (_, _, Some(d)) => {
-                laterite_ags4_parse::parse_bytes(d, enc).map_err(ValidatorError::from)
+                laterite_ags4_parse::parse_bytes_lossless(d, enc).map_err(ValidatorError::from)
             }
             _ => unreachable!("input presence checked above"),
         },
@@ -2207,7 +2233,17 @@ fn read_groups_raw(
             .map_err(|e| CliError::Schema(format!("open AGS4 file: {e}")))
             .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,
     };
-    let bytes = decoded(raw, encoding.as_deref())?;
+    let bytes = match decoded(raw, encoding.as_deref())? {
+        Ok(bytes) => bytes,
+        Err(refusal) => {
+            return err_dict(
+                py,
+                refusal.exit_code(),
+                refusal.kind(),
+                &refusal.to_string(),
+            );
+        }
+    };
     let read = read_ags4_bytes_partial(&bytes, read_opts);
     // The codec numbers an AGS3 file and bytes that are not UTF-8 as schema
     // errors, and reads a file with no GROUP row as no groups. The binary's

@@ -86,6 +86,27 @@ fn bad_encoding(label: &str) -> Error {
     )
 }
 
+/// `raw` decoded from the encoding `label` names, as UTF-8 for the codec.
+///
+/// A byte the encoding does not decode is refused as not AGS4, never replaced:
+/// naming an encoding chooses how the bytes are read, it does not license
+/// substituting U+FFFD for the ones that do not read (#1377). Naming `utf-8`
+/// therefore refuses what no label refuses. The lookup is resolved inline, as
+/// [`bad_encoding`] explains.
+pub(crate) fn transcoded(label: &str, raw: &[u8]) -> Result<Vec<u8>, Error> {
+    let enc =
+        laterite_ags4_parse::resolve_encoding(Some(label)).ok_or_else(|| bad_encoding(label))?;
+    let (text, _, had_errors) = enc.decode(raw);
+    if had_errors {
+        return Err(Error::with_source(
+            ErrorKind::NotAgs4,
+            "cannot read as AGS4",
+            laterite_ags4_core::ags4_codec::ReadRefusal::NotUtf8,
+        ));
+    }
+    Ok(text.into_owned().into_bytes())
+}
+
 /// Map an engine error onto one of ours, from the engine's own kind token.
 ///
 /// The token, not the variants. `ValidatorError::kind()` is documented as the
@@ -383,11 +404,7 @@ impl Read {
         let raw_for_cert = raw.clone();
         let bytes = match (&self.source, &self.encoding) {
             (Source::Text(_), _) | (_, None) => raw,
-            (_, Some(label)) => {
-                let enc = laterite_ags4_parse::resolve_encoding(Some(label))
-                    .ok_or_else(|| bad_encoding(label))?;
-                enc.decode(&raw).0.into_owned().into_bytes()
-            }
+            (_, Some(label)) => transcoded(label, &raw)?,
         };
 
         let opts = read_options(self.recover_duplicate_headings, self.truncate_excess_fields);

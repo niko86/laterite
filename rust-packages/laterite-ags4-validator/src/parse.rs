@@ -49,6 +49,23 @@ pub fn parse_file_with_encoding(
     parse_bytes(&bytes, encoding)
 }
 
+/// [`parse_file_with_encoding`] for a READ: a byte the encoding does not decode
+/// is refused as not AGS4 rather than replaced. See the leaf's
+/// `parse_bytes_lossless` for why a read may not substitute (#1377).
+pub fn parse_file_lossless(
+    path: &Path,
+    encoding: &'static encoding_rs::Encoding,
+) -> Result<ParsedFile, ValidatorError> {
+    if !path.exists() {
+        return Err(ValidatorError::NotFound(path.to_path_buf()));
+    }
+    let bytes = fs::read(path).map_err(|e| ValidatorError::Io {
+        path: path.to_path_buf(),
+        source: e,
+    })?;
+    Ok(laterite_ags4_parse::parse_bytes_lossless(&bytes, encoding)?)
+}
+
 /// Parse in-memory bytes with the given encoding — the filesystem-free entry
 /// the wasm wrapper and bindings use. Wraps the leaf's `parse_bytes`
 /// (validating profile); `ParseError` → `ValidatorError` via `?`.
