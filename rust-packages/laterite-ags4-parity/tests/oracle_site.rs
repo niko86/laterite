@@ -13,6 +13,17 @@ use std::time::Duration;
 use laterite_ags4_parity::PyOracle;
 use laterite_ags4_parity::check::build_oracle;
 
+/// One test at a time: each of these writes a script and then execs it, and on
+/// Linux a fork from a sibling test thread landing while that write handle is
+/// open hands the child the handle, so the exec fails with ETXTBSY (#1349).
+/// A rename cannot help (the child holds the same inode); excluding the forks can.
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// A stand-in for `uv` that reports where it was run and what it was handed,
 /// so the test reads back the routing rather than python-ags4's answer. Its
 /// argv is `run python <wrapper> <flag> [target]`, exactly what the oracle
@@ -38,6 +49,7 @@ fn fake_uv(dir: &Path) -> PathBuf {
 #[cfg(unix)]
 #[test]
 fn the_oracle_runs_the_callers_wrapper_in_the_callers_project() {
+    let _serial = serial();
     let tmp = tempfile::tempdir().expect("tempdir");
     let project = tmp.path().join("elsewhere-project");
     std::fs::create_dir(&project).unwrap();
@@ -68,6 +80,7 @@ fn the_oracle_runs_the_callers_wrapper_in_the_callers_project() {
 
 #[test]
 fn a_wrapper_the_caller_does_not_have_is_no_oracle() {
+    let _serial = serial();
     // The caller's values are the only ones consulted: pointed at a project
     // with no wrapper in it, there is no oracle — never a silent fallback to
     // this repo's own script.
