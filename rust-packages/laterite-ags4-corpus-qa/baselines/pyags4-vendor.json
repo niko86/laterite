@@ -2,7 +2,7 @@
   "schema": 1,
   "dict_version": "auto",
   "file_count": 83,
-  "finding_count": 957,
+  "finding_count": 958,
   "summary": {
     "clean": 1,
     "findings": 79,
@@ -2758,6 +2758,11 @@
         {
           "rule": "AGS Format Rule 16",
           "group": "LOCA"
+        },
+        {
+          "rule": "FYI (Related to Rule 16)",
+          "group": "LOCA",
+          "severity": "fyi"
         },
         {
           "rule": "FYI (Related to Rule 16)",
