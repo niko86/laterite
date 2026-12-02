@@ -409,6 +409,62 @@ test("Tools → Anonymiser pseudonymises IDs (cross-refs intact) + hashes PROJ_I
   expect(out).toMatch(/"[0-9a-f]{64}"/);
 });
 
+// #1385: Tools → Excel and the Anonymiser read the file in the encoding setting
+// Validate and Fix use. cp1252.ags holds one raw Windows-1252 é byte, which is
+// not UTF-8: refused under the default, read once Windows-1252 is chosen.
+async function chooseWindows1252(page: Page) {
+  await tab(page, "Validate").click();
+  await page.getByLabel("Encoding").selectOption("windows-1252");
+  await tab(page, "Tools").click();
+}
+
+test("Tools → Excel exports a Windows-1252 file once that encoding is chosen", async ({
+  page,
+}) => {
+  await ready(page);
+  await page.locator('input[type="file"]').setInputFiles(fixture("cp1252.ags"));
+  await tab(page, "Tools").click();
+  await page.getByRole("button", { name: /^Excel$/ }).click();
+  await page.getByRole("button", { name: /Download as Excel/ }).click();
+  await expect(page.getByText(/not valid UTF-8/)).toBeVisible();
+
+  await chooseWindows1252(page);
+  const [xlsxDl] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: /Download as Excel/ }).click(),
+  ]);
+  // Back through the import door: the byte comes back as é, not U+FFFD.
+  const [agsDl] = await Promise.all([
+    page.waitForEvent("download"),
+    page.locator('input[accept*="xlsx"]').setInputFiles(await xlsxDl.path()),
+  ]);
+  const agsText = readFileSync(await agsDl.path(), "utf8");
+  expect(agsText).toContain("Café minimal");
+  expect(agsText).not.toContain("�");
+});
+
+test("Tools → Anonymiser redacts a Windows-1252 file once that encoding is chosen", async ({
+  page,
+}) => {
+  await ready(page);
+  await page.locator('input[type="file"]').setInputFiles(fixture("cp1252.ags"));
+  await tab(page, "Tools").click();
+  await page.getByRole("button", { name: /^Anonymiser$/ }).click();
+  await page.getByRole("button", { name: /Download redacted/ }).click();
+  await expect(page.getByText(/not valid UTF-8/)).toBeVisible();
+
+  await chooseWindows1252(page);
+  const [dl] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: /Download redacted/ }).click(),
+  ]);
+  const out = readFileSync(await dl.path(), "utf8");
+  expect(out).not.toContain("�");
+  // PROJ_ID hashed, as on a UTF-8 file: the engine read and scrubbed it.
+  expect(out).not.toMatch(/"DATA","P1"/);
+  expect(out).toMatch(/"[0-9a-f]{64}"/);
+});
+
 test("an empty pane's 'Go to Validate' button jumps to the Validate tab", async ({
   page,
 }) => {

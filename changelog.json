@@ -404,6 +404,9 @@
       },
       {
         "text": "**The web app's Merge tool fits a phone screen.** Its row of merge-transmission stamp fields did not wrap, so at phone width the page was wider than the screen before any merge ran. The fields now wrap onto further lines."
+      },
+      {
+        "text": "**The web app's Tools → Excel export and Anonymiser read the file in the encoding you chose.** Both used UTF-8 whatever the Encoding setting said, so a Windows-1252 file that Validate and Fix read correctly was refused as not UTF-8 there. They now use the same setting, so choosing Windows-1252 exports and redacts such a file, its characters intact (#1385)."
       }
     ],
     "security": []

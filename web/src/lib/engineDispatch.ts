@@ -204,6 +204,8 @@ export interface CensorReq {
   token: string;
   dropCustom: boolean;
   includeFreetext: boolean;
+  /** The app's encoding setting, as Validate and Fix pass it (#1385). */
+  encoding: EncodingOpt;
 }
 /** Build valid AGS4 from per-group data (Export tab). Carries no file bytes
  *  — `groupsJson` is the `[{code, headings, rows}, …]` shape `build_ags4` wants. */
@@ -220,6 +222,8 @@ export interface ExcelExportReq {
   id: number;
   kind: "excelExport";
   bytes: ArrayBuffer;
+  /** The app's encoding setting, as Validate and Fix pass it (#1385). */
+  encoding: EncodingOpt;
 }
 /** An `.xlsx` workbook's bytes → AGS4 (Tools → Excel, import direction).
  *  `formatNumeric` re-pads DATA cells to their column's TYPE. */
@@ -467,6 +471,7 @@ export function createEngineDispatch(engine: EngineApi, reply: Reply) {
         token: req.token,
         dropCustom: req.dropCustom,
         includeFreetext: req.includeFreetext,
+        encoding: req.encoding,
       });
       reply({
         id: req.id,
@@ -527,7 +532,9 @@ export function createEngineDispatch(engine: EngineApi, reply: Reply) {
       let res: ExcelResult;
       if (req.kind === "excelExport") {
         if (!ags4_to_xlsx) throw absent("ags4_to_xlsx");
-        res = ags4_to_xlsx(new Uint8Array(req.bytes));
+        res = ags4_to_xlsx(new Uint8Array(req.bytes), {
+          encoding: req.encoding,
+        });
       } else {
         if (!xlsx_to_ags4) throw absent("xlsx_to_ags4");
         res = xlsx_to_ags4(new Uint8Array(req.bytes), req.formatNumeric);

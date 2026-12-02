@@ -198,6 +198,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **Breaking: the Rust crate refuses an AGS3 file as an unsupported edition when it reads one, as `validate` does.** `read`, `read_bytes`, `read_str`, `read_reader` and `Read::only`, and `to_excel` and `to_excel_bytes`, called it `ErrorKind::NotAgs4`; they now say `ErrorKind::UnsupportedEdition`, as `validate`, Python and Node do. Both exit 4. `laterite-ags4-core` gains `ags4_codec::read_refusal` and `ReadRefusal`, which say why bytes are not AGS4 to read at all, for the doors that read through its codec (#1373).
 - The browser `validate` reports an unknown `dictVersion` as `error.kind: "bad_dict"`, the kind the Rust crate, Python, Node and `lat` give it (exit 5). It said `bad_args` (#1375).
 - **The web app's Merge tool fits a phone screen.** Its row of merge-transmission stamp fields did not wrap, so at phone width the page was wider than the screen before any merge ran. The fields now wrap onto further lines.
+- **The web app's Tools → Excel export and Anonymiser read the file in the encoding you chose.** Both used UTF-8 whatever the Encoding setting said, so a Windows-1252 file that Validate and Fix read correctly was refused as not UTF-8 there. They now use the same setting, so choosing Windows-1252 exports and redacts such a file, its characters intact (#1385).
 
 ## [0.17.1] — 2026-11-25
 

@@ -1,6 +1,7 @@
 import { Button, Checkbox } from "@shared/components";
 import { createSignal, For, onMount, Show, type Component } from "solid-js";
 import { fileStore } from "../../lib/fileStore";
+import { encoding } from "../../lib/settings";
 import {
   excelExport,
   excelImport,
@@ -93,7 +94,7 @@ export const ExcelConverter: Component = () => {
       return;
     }
     try {
-      const r = await excelExport(b);
+      const r = await excelExport(b, encoding());
       downloadBlob(r.bytes, `${baseName(fileStore.name())}.xlsx`, XLSX_MIME);
       setWarnings(r.warnings);
       setNote(
