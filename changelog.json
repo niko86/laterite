@@ -261,7 +261,7 @@
         "breaking": true
       },
       {
-        "text": "**Breaking: the browser's `compute_fixes`, `apply_fixes` and `censor` refuse what `read` refuses.** `compute_fixes` returned no fixes for an empty file or an AGS3 file, where `lat fix` and the Python and Node `fix` refuse them; it now throws with `read`'s message, and so it does for a byte the encoding does not decode. `apply_fixes` throws for such a byte rather than writing U+FFFD into the file, as do the browser's `diff`, `merge` and `merge_all`. `censor` decoded the file lossily, writing U+FFFD into the anonymised file, and passed an AGS3 file's rows through unscrubbed; it now throws for a byte that is not UTF-8, an empty file and an AGS3 file. `censor` takes no encoding option, so a file that is not UTF-8 cannot be anonymised in the browser (#1382).",
+        "text": "**Breaking: the browser's `compute_fixes`, `apply_fixes` and `censor` refuse what `read` refuses.** `compute_fixes` returned no fixes for an empty file or an AGS3 file, where `lat fix` and the Python and Node `fix` refuse them; it now throws with `read`'s message, and so it does for a byte the encoding does not decode. `apply_fixes` throws for such a byte rather than writing U+FFFD into the file, as do the browser's `diff`, `merge` and `merge_all`. `censor` decoded the file lossily, writing U+FFFD into the anonymised file, and passed an AGS3 file's rows through unscrubbed; it now throws for an empty file, an AGS3 file and a byte the encoding does not decode. `censor` gains `read`'s `encoding` option, default UTF-8, so a windows-1252 file is anonymised once `encoding: \"windows-1252\"` is named; naming `utf-8` still refuses the byte (#1382).",
         "breaking": true
       }
     ],

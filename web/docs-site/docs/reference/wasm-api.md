@@ -237,7 +237,7 @@ A file `read` refuses throws here too, with `read`'s message: one with no GROUP
 row (an empty file), one in AGS3's syntax, or a byte the encoding does not
 decode. Name the file's encoding, such as `windows-1252`, to fix it. `apply_fixes`,
 `diff`, `merge` and `merge_all` throw for such a byte as well. `censor` throws
-for all three, and has no encoding option, so it takes UTF-8 only.
+for all three, and takes the same `encoding` option as `read`.
 
 `onCodeCase: "standard"` and `recode` ask for an ABBR code rewrite, with the same meaning as on `merge`. It comes back
 as one safe `recode_abbreviation` fix. A set whose rewrite would give two rows

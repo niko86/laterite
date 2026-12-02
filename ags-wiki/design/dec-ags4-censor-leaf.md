@@ -80,7 +80,8 @@ dropCustom, includeFreetext }) -> { text, tally }`. It SHA-256-hashes the input
 bytes for `PROJ_ID`'s filehash (the full 64-hex — the same digest the leaf's
 `filehash` action always used), lossily decodes the bytes (matching the
 browser's existing `TextDecoder({fatal:false})` policy; superseded by #1382,
-which refuses what `read` refuses instead), resolves the
+which refuses what `read` refuses instead and adds `read`'s `encoding`
+option), resolves the
 classification SSOT (`sensitive_headings.json`) into a `Policy`, optionally
 restricts it to the user's ticked heading codes via `Policy::retain_codes`,
 and runs the leaf. The engine wasm's own dependency graph gained
