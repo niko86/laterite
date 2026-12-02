@@ -42,6 +42,12 @@ pub struct UnpackStats {
 // so there is nothing to own; each call site borrows the propagated error.
 #[allow(dead_code)]
 fn napi_err(e: &TransportError) -> Error {
+    // A missing input alone takes the `kind␟code␟message` form, so the TS face
+    // raises the `FileNotFoundError` (exit 3) every other door raises for it
+    // (#1369). The rest stay the plain messages they were.
+    if let TransportError::FileNotFound(_) = e {
+        return Error::from_reason(format!("not_found{}3{}{e}", crate::SEP, crate::SEP));
+    }
     Error::from_reason(e.to_string())
 }
 

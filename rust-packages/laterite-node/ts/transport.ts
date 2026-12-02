@@ -14,8 +14,24 @@ import {
   transportUnpack,
   transportUnpackBytes,
 } from "./native";
+import { fromNativeError } from "./errors";
 
 export type { PackStats, UnpackStats };
+
+/** Run a native file operation, throwing `FileNotFoundError` (exit 3) for a
+ *  missing input as every other door does (#1369). Only that failure carries
+ *  the native `kind␟code␟message` form; every other one is rethrown as the
+ *  plain `Error` it was. */
+function fromDisk<T>(call: () => T): T {
+  try {
+    return call();
+  } catch (e) {
+    if (e instanceof Error && e.message.includes("\u001f")) {
+      throw fromNativeError(e);
+    }
+    throw e;
+  }
+}
 
 /**
  * zstd-compress `src` → `dest` for transport — content-agnostic, so it works on
@@ -27,10 +43,11 @@ export type { PackStats, UnpackStats };
  * data — higher levels buy minutes, not bytes). `0` is zstd's own default; a
  * negative level is faster and compresses less.
  * @returns The output size, compression ratio vs source, and elapsed seconds.
+ * @throws {FileNotFoundError} If `src` does not exist (exit code 3).
  * @throws If `level` is not a whole number, or is one zstd does not have.
  */
 export function pack(src: string, dest: string, level?: number): PackStats {
-  return transportPack(src, dest, level);
+  return fromDisk(() => transportPack(src, dest, level));
 }
 
 /**
@@ -39,9 +56,10 @@ export function pack(src: string, dest: string, level?: number): PackStats {
  * @param src - Path to the compressed `.zst` file.
  * @param dest - Path the decompressed output is written to.
  * @returns The output size and elapsed seconds.
+ * @throws {FileNotFoundError} If `src` does not exist (exit code 3).
  */
 export function unpack(src: string, dest: string): UnpackStats {
-  return transportUnpack(src, dest);
+  return fromDisk(() => transportUnpack(src, dest));
 }
 
 /**
@@ -59,6 +77,7 @@ export function unpack(src: string, dest: string): UnpackStats {
  *   openable everywhere). Lower is faster but weaker; a factor outside the
  *   accepted range is refused, and the error states the range.
  * @returns The output size, compression ratio vs source, and elapsed seconds.
+ * @throws {FileNotFoundError} If `src` does not exist (exit code 3).
  * @throws If `level` or `logN` is not a whole number, `level` is one zstd does
  *   not have, or `logN` is out of range.
  */
@@ -69,7 +88,7 @@ export function lock(
   level?: number,
   logN?: number,
 ): PackStats {
-  return transportLock(src, dest, password, level, logN);
+  return fromDisk(() => transportLock(src, dest, password, level, logN));
 }
 
 /**
@@ -80,6 +99,7 @@ export function lock(
  * @param dest - Path the recovered output is written to.
  * @param password - Passphrase the envelope was sealed with.
  * @returns The output size and elapsed seconds.
+ * @throws {FileNotFoundError} If `src` does not exist (exit code 3).
  * @throws If the passphrase is wrong or the input is not a passphrase envelope.
  */
 export function unlock(
@@ -87,7 +107,7 @@ export function unlock(
   dest: string,
   password: string,
 ): UnpackStats {
-  return transportUnlock(src, dest, password);
+  return fromDisk(() => transportUnlock(src, dest, password));
 }
 
 // --- in-memory (bytes) forms -------------------------------------------------

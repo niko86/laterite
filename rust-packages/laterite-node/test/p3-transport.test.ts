@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { transport } from "../ts/index";
+import { Ags4Error, FileNotFoundError, transport } from "../ts/index";
 
 const dir = mkdtempSync(join(tmpdir(), "laterite-transport-"));
 const p = (name: string) => join(dir, name);
@@ -78,6 +78,44 @@ describe("lock / unlock (zstd + age passphrase)", () => {
     expect(() =>
       transport.unlock(p("secret2.zst.age"), p("nope.ags"), "wrong"),
     ).toThrow();
+  });
+});
+
+describe("a missing input", () => {
+  // FileNotFoundError, exit 3, as every other door throws for it; it was a
+  // plain Error with no exit code (#1369). Any other failure stays plain.
+  it("throws FileNotFoundError from each file form", () => {
+    const missing = p("absent.ags");
+    for (const call of [
+      () => transport.pack(missing, p("m.zst")),
+      () => transport.unpack(missing, p("m.ags")),
+      () => transport.lock(missing, p("m.age"), "pw", undefined, TEST_LOG_N),
+      () => transport.unlock(missing, p("m.ags"), "pw"),
+    ]) {
+      let caught: unknown;
+      try {
+        call();
+      } catch (e) {
+        caught = e;
+      }
+      expect(caught).toBeInstanceOf(FileNotFoundError);
+      expect((caught as FileNotFoundError).exitCode).toBe(3);
+      expect((caught as Error).message).toBe(`file not found: ${missing}`);
+    }
+  });
+
+  it("leaves a different failure the plain Error it was", () => {
+    const src = p("secret3.ags");
+    writeFileSync(src, PAYLOAD);
+    transport.lock(src, p("secret3.zst.age"), "right", undefined, TEST_LOG_N);
+    let caught: unknown;
+    try {
+      transport.unlock(p("secret3.zst.age"), p("nope3.ags"), "wrong");
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect(caught).not.toBeInstanceOf(Ags4Error);
   });
 });
 

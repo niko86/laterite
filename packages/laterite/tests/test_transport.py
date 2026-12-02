@@ -100,6 +100,32 @@ def test_unlock_wrong_password_raises(ags_file: Path, tmp_path: Path) -> None:
     assert "laterite error" in str(exc.value)
 
 
+def test_a_missing_path_raises_laterites_file_not_found(tmp_path: Path) -> None:
+    """A missing input is laterite's ``FileNotFoundError`` (the builtin and an
+    ``Ags4Error``, exit 3) as on every other door, not a ``RuntimeError``
+    (#1369). Another failure keeps its ``RuntimeError``."""
+    import builtins
+
+    import laterite
+
+    missing = tmp_path / "absent.ags"
+    out = tmp_path / "out"
+    for name, call in [
+        ("pack", lambda: transport.pack(missing, dest=out)),
+        ("unpack", lambda: transport.unpack(missing, dest=out)),
+        ("lock", lambda: transport.lock(missing, password="p", dest=out)),
+        ("unlock", lambda: transport.unlock(missing, password="p", dest=out)),
+    ]:
+        with pytest.raises(laterite.FileNotFoundError) as exc:
+            call()
+        assert isinstance(exc.value, builtins.FileNotFoundError), name
+        assert isinstance(exc.value, laterite.Ags4Error), name
+        assert not isinstance(exc.value, RuntimeError), name
+        assert exc.value.exit_code == 3, name
+        assert exc.value.filename == str(missing), name
+        assert not out.exists(), name
+
+
 def test_lock_both_levels_work(ags_file: Path, tmp_path: Path) -> None:
     out1 = transport.lock(
         ags_file, password="p", level=1, log_n=_TEST_LOG_N, dest=tmp_path / "l1.age"

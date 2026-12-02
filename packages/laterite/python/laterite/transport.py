@@ -23,10 +23,17 @@ Two pairs of operations:
 
 from __future__ import annotations
 
+import errno
+import os
 from os import PathLike
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from . import _laterite_native as _native
+from ._errors import FileNotFoundError as _FileNotFoundError
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 __all__ = [
     "lock",
@@ -51,6 +58,24 @@ def _src_path(src: str | PathLike[str], *, fn: str) -> Path:
             f"have an Ags4File, call .save(path) first, then {fn}(path)."
         )
     return Path(src)
+
+
+def _from_disk(src: Path, call: Callable[..., Any], *args: Any) -> None:
+    """Run a native file operation on ``src``, raising laterite's
+    [`FileNotFoundError`][laterite.FileNotFoundError] when ``src`` is missing.
+
+    The native call words a missing input as a ``RuntimeError``; every other
+    door of the wheel raises ``FileNotFoundError`` for it, the builtin and an
+    ``Ags4Error`` with exit code 3 (#1369). Asked only once the call has failed,
+    so a file that is there costs nothing, and every other failure stands."""
+    try:
+        call(*args)
+    except RuntimeError:
+        if not src.exists():
+            raise _FileNotFoundError(
+                errno.ENOENT, os.strerror(errno.ENOENT), str(src)
+            ) from None
+        raise
 
 
 def _default_pack_out(src: Path) -> Path:
@@ -107,12 +132,13 @@ def pack(
 
     Raises:
         TypeError: If ``src`` is not a path-like (e.g. an ``Ags4File``).
+        FileNotFoundError: If ``src`` does not exist (laterite's, exit code 3).
         RuntimeError: If ``level`` is one zstd does not have, or the underlying
             zstd operation fails.
     """
     src_path = _src_path(src, fn="pack")
     out = Path(dest) if dest is not None else _default_pack_out(src_path)
-    _native.transport_pack(str(src_path), str(out), level)
+    _from_disk(src_path, _native.transport_pack, str(src_path), str(out), level)
     return out
 
 
@@ -135,11 +161,12 @@ def unpack(
 
     Raises:
         TypeError: If ``src`` is not a path-like.
+        FileNotFoundError: If ``src`` does not exist (laterite's, exit code 3).
         RuntimeError: If the input is not valid zstd or the operation fails.
     """
     src_path = _src_path(src, fn="unpack")
     out = Path(dest) if dest is not None else _default_unpack_out(src_path)
-    _native.transport_unpack(str(src_path), str(out))
+    _from_disk(src_path, _native.transport_unpack, str(src_path), str(out))
     return out
 
 
@@ -178,13 +205,22 @@ def lock(
 
     Raises:
         TypeError: If ``src`` is not a path-like.
+        FileNotFoundError: If ``src`` does not exist (laterite's, exit code 3).
         RuntimeError: If the underlying zstd or age operation fails, ``level``
             is one zstd does not have, or ``log_n`` is outside the accepted
             range.
     """
     src_path = _src_path(src, fn="lock")
     out = Path(dest) if dest is not None else _default_lock_out(src_path)
-    _native.transport_lock(str(src_path), str(out), password, level, log_n)
+    _from_disk(
+        src_path,
+        _native.transport_lock,
+        str(src_path),
+        str(out),
+        password,
+        level,
+        log_n,
+    )
     return out
 
 
@@ -210,12 +246,13 @@ def unlock(
 
     Raises:
         TypeError: If ``src`` is not a path-like.
+        FileNotFoundError: If ``src`` does not exist (laterite's, exit code 3).
         RuntimeError: If the passphrase is wrong, the envelope is not a
             passphrase envelope, or decompression fails.
     """
     src_path = _src_path(src, fn="unlock")
     out = Path(dest) if dest is not None else _default_unlock_out(src_path)
-    _native.transport_unlock(str(src_path), str(out), password)
+    _from_disk(src_path, _native.transport_unlock, str(src_path), str(out), password)
     return out
 
 
