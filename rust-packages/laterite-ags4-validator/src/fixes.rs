@@ -988,50 +988,39 @@ fn tran_defaults_fix(
     dict: Dictionary<'_>,
     line_text: &HashMap<u32, &str>,
 ) -> Option<Fix> {
+    use std::fmt::Write as _;
     let tran = parsed.groups.get("TRAN")?;
     tran.rows.first()?;
     let lookup = AbbrLookup::of(parsed)?;
-    let mut rescued = parsed.group_order.iter().flat_map(|code| {
-        let g = &parsed.groups[code];
-        g.types
-            .iter()
-            .enumerate()
-            .filter(|(_, ty)| ty.trim() == "PA")
-            .filter_map(|(ci, _)| Some((ci, g.headings.get(ci)?.as_str())))
-            .flat_map(move |(ci, hd)| {
-                g.rows
-                    .iter()
-                    .filter_map(move |r| g.value_at(r, ci).map(|v| (hd, v)))
-            })
-    });
-    let (hd, v) = rescued.find(|(hd, v)| lookup.default_split(hd, v).is_some())?;
+    let (hd, v) = first_default_split(parsed, &lookup)?;
 
-    let wanted = [("TRAN_DLIM", DEFAULT_DLIM), ("TRAN_RCON", DEFAULT_RCON)];
     let present = |h: &str| tran.headings.iter().position(|x| x == h);
-    let missing: Vec<(&str, &str)> = wanted
-        .into_iter()
-        .filter(|(h, _)| present(h).is_none())
-        .collect();
-    if missing.is_empty() {
-        return None;
-    }
-
-    let width = tran.headings.len();
+    let mut missing: Vec<(&str, &str)> = Vec::new();
     let mut edits = Vec::new();
-    let mut declared = missing.clone();
-    // A present column left empty takes its default in every DATA row.
-    for (h, default) in wanted {
-        let Some(ci) = present(h) else { continue };
-        let before = edits.len();
-        for row in &tran.rows {
-            if tran.value_at(row, ci).unwrap_or("").is_empty() {
-                edits.push(cell_edit(line_text, row.line, ci, default)?);
+    let mut declared = String::new();
+    for (h, default) in [("TRAN_DLIM", DEFAULT_DLIM), ("TRAN_RCON", DEFAULT_RCON)] {
+        let named = if let Some(ci) = present(h) {
+            // A present column left empty takes its default in every DATA row.
+            let before = edits.len();
+            for row in &tran.rows {
+                if tran.value_at(row, ci).unwrap_or("").is_empty() {
+                    edits.push(cell_edit(line_text, row.line, ci, default)?);
+                }
             }
-        }
-        if edits.len() > before {
-            declared.insert(0, (h, default));
+            edits.len() > before
+        } else {
+            missing.push((h, default));
+            true
+        };
+        if named {
+            if !declared.is_empty() {
+                declared.push_str(" and ");
+            }
+            let _ = write!(declared, "{h} {default:?}");
         }
     }
+    let first = missing.first()?.0;
+
     // The absent ones go where the dictionary orders them: before the first
     // present heading it ranks after them, else at the end. A heading it does
     // not know ranks last, as Rule 9 places user-defined ones. Both absent
@@ -1039,51 +1028,39 @@ fn tran_defaults_fix(
     let eff = EffectiveDict::build(parsed, dict);
     let order = eff.headings("TRAN");
     let rank = |h: &str| order.iter().position(|o| *o == h).unwrap_or(usize::MAX);
+    let width = tran.headings.len();
     let at = tran
         .headings
         .iter()
-        .position(|h| rank(h) > rank(missing[0].0))
+        .position(|h| rank(h) > rank(first))
         .unwrap_or(width);
-    let meta = |h: &str| eff.heading("TRAN", h);
-    let mut rows: Vec<(Option<u32>, Vec<&str>)> = vec![
-        (tran.heading_line, missing.iter().map(|(h, _)| *h).collect()),
-        (
-            tran.unit_line,
-            missing
-                .iter()
-                .map(|(h, _)| meta(h).map_or("", |m| m.unit))
-                .collect(),
-        ),
-        (
-            tran.type_line,
-            missing
-                .iter()
-                .map(|(h, _)| meta(h).map_or("X", |m| m.ags_type))
-                .collect(),
-        ),
-    ];
-    rows.extend(
-        tran.rows
-            .iter()
-            .map(|r| (Some(r.line), missing.iter().map(|(_, d)| *d).collect())),
-    );
-    for (line, cells) in rows {
+    // HEADING, UNIT and TYPE rows (0, 1, 2), then every DATA row (3).
+    let lines = [tran.heading_line, tran.unit_line, tran.type_line]
+        .into_iter()
+        .enumerate()
+        .chain(tran.rows.iter().map(|r| (3, Some(r.line))));
+    for (row_kind, line) in lines {
         let Some(line) = line else { continue };
+        let mut fields = String::new();
+        for &(h, default) in &missing {
+            let meta = eff.heading("TRAN", h);
+            let cell = match row_kind {
+                0 => h,
+                1 => meta.map_or("", |m| m.unit),
+                2 => meta.map_or("X", |m| m.ags_type),
+                _ => default,
+            };
+            let _ = write!(fields, ",\"{cell}\"");
+        }
         edits.push(insert_fields(
             line_text.get(&line)?,
             line,
             width,
             at,
-            &cells,
+            &fields,
         )?);
     }
 
-    declared.sort_by_key(|(h, _)| *h);
-    let declared = declared
-        .iter()
-        .map(|(h, d)| format!("{h} {d:?}"))
-        .collect::<Vec<_>>()
-        .join(" and ");
     Some(Fix {
         kind: FixKind::InsertTranRcon,
         label: format!(
@@ -1097,36 +1074,55 @@ fn tran_defaults_fix(
     })
 }
 
-/// The edit adding `cells` as new fields before field `at` of the `width`-field
-/// line `raw` (after its last field when `at == width`). `None` unless the
-/// line is cleanly quoted and exactly `width` fields wide, so the new fields
-/// cannot land inside or beside a malformed one.
-fn insert_fields(
-    raw: &str,
-    line: u32,
-    width: usize,
-    at: usize,
-    cells: &[&str],
-) -> Option<SpanEdit> {
+/// The first `PA` value, in file order, that the default concatenator would
+/// rescue (`AbbrLookup::default_split`), with its heading.
+fn first_default_split<'p>(
+    parsed: &'p ParsedFile,
+    lookup: &AbbrLookup<'_>,
+) -> Option<(&'p str, &'p str)> {
+    for code in &parsed.group_order {
+        let g = &parsed.groups[code];
+        for (ci, ty) in g.types.iter().enumerate() {
+            let Some(hd) = g.headings.get(ci).filter(|_| ty.trim() == "PA") else {
+                continue;
+            };
+            for row in &g.rows {
+                if let Some(v) = g.value_at(row, ci)
+                    && lookup.default_split(hd, v).is_some()
+                {
+                    return Some((hd, v));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// The edit adding `fields` (`,"a","b"`, each new field after a comma) before
+/// field `at` of the `width`-field line `raw`, or after its last field when
+/// `at == width`. `None` unless the line is cleanly quoted and exactly `width`
+/// fields wide, so the new fields cannot land inside or beside a malformed one.
+fn insert_fields(raw: &str, line: u32, width: usize, at: usize, fields: &str) -> Option<SpanEdit> {
     // Widths are one AGS4 group's heading count, nowhere near u32::MAX.
     #[allow(clippy::cast_possible_truncation)]
     let field = |i: usize| field_span(raw, i as u32);
     if width == 0 || !row_is_clean(raw) || field(width).is_some() {
         return None;
     }
-    field(width - 1)?;
-    let quoted: Vec<String> = cells.iter().map(|c| format!("\"{c}\"")).collect();
-    let chars: Vec<char> = raw.chars().collect();
+    let (_, last) = field(width - 1)?;
+    let quote_at = |i: u32| raw.chars().nth(i as usize) == Some('"');
     let (pos, text) = if at < width {
-        let (s, _) = field(at)?;
-        let open = s.checked_sub(1)?;
-        (chars.get(open as usize) == Some(&'"')).then_some(())?;
-        (open, format!("{},", quoted.join(",")))
+        // Before the opening quote of field `at`, the leading comma moved
+        // to the end.
+        let open = field(at)?.0.checked_sub(1)?;
+        (
+            quote_at(open).then_some(open)?,
+            format!("{},", &fields[1..]),
+        )
     } else {
-        let (_, e) = field(width - 1)?;
-        let close = e as usize;
-        (chars.get(close) == Some(&'"') && close + 1 == chars.len()).then_some(())?;
-        (e + 1, format!(",{}", quoted.join(",")))
+        // After the closing quote of the last field, which ends the line.
+        let ends = quote_at(last) && raw.chars().count() == last as usize + 1;
+        (ends.then_some(last + 1)?, fields.to_string())
     };
     Some(SpanEdit {
         line,
