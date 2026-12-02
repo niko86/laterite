@@ -6,7 +6,7 @@ tags: [design, decision, roadmap]
 decided: 2026-05-30
 supersedes: []
 from_gap: []
-related: [validator-site, tech-stack-wasm, pyo3-boundary, crate-map, laterite-cli, parity-model, dec-rust-drives-python, O-62, design/_README]
+related: [validator-site, tech-stack-wasm, pyo3-boundary, crate-map, laterite-cli, parity-model, dec-rust-drives-python, O-62, O-64, design/_README]
 sources: []
 ---
 
@@ -451,6 +451,18 @@ no value rewrite. That fix is the first whose edit adds a line (a replacement
 starting with a line break, at the end of the `UNIT` group's last line), so a
 preview that assumes one edit stays on one line must not.
 
+## A fix that adds a column (#1243)
+
+The `TRAN` defaults repair ([[O-64]]) is the first fix that adds a column, and
+it keeps the engine caveat above: one zero-width edit per `TRAN` line (HEADING,
+UNIT, TYPE, every DATA row) inserts the new fields at the same index, the
+dictionary position, so the columns move in lockstep. It answers no finding of
+its own column: an absent `TRAN_DLIM` / `TRAN_RCON` raises nothing ([[O-23]]),
+so it hangs off the Rule 16 finding it clears and carries that rule, with the
+existing `insert_tran_rcon` kind. It refuses a `TRAN` line that is not quoted
+throughout or not exactly as wide as its HEADING, rather than guess where the
+field belongs.
+
 ## Related
 
-[[validator-site]] · [[tech-stack-wasm]] · [[pyo3-boundary]] · [[crate-map]] · [[laterite-cli]] · [[parity-model]] · [[dec-rust-drives-python]] · [[O-62]]
+[[validator-site]] · [[tech-stack-wasm]] · [[pyo3-boundary]] · [[crate-map]] · [[laterite-cli]] · [[parity-model]] · [[dec-rust-drives-python]] · [[O-62]] · [[O-64]]

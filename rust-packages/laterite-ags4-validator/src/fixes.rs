@@ -32,7 +32,12 @@
 //!    not. Rows that share a KEY and differ anywhere else are a conflict only
 //!    a person can settle, and are left as Rule 10a reports them.
 //!  * **Rule 11a/11b** — insert the spec-default `TRAN_DLIM` (`|`) /
-//!    `TRAN_RCON` (`+`) when missing.
+//!    `TRAN_RCON` (`+`) into an empty cell of a column `TRAN` declares.
+//!  * **Rule 16 (concatenator)** — **Risky**: when `TRAN` lacks either column
+//!    and a `PA` value would pass split on the default `+` (O-64), add the
+//!    absent columns and fill an empty one, both with their defaults. Kind
+//!    `insert_tran_rcon`, as the concatenator is what it repairs. Nothing
+//!    without a `TRAN` group, which Rule 14 reports.
 //!  * **Rule 8** — reformat a numeric cell (nDP/nSCI/nSF) to its declared
 //!    precision, but *only* when the cell actually parses as `f64` (never
 //!    touch a non-numeric cell — that's a different, unsafe defect).
@@ -79,7 +84,7 @@ use crate::effective_dict::EffectiveDict;
 use crate::findings::{Findings, Target};
 use crate::parse::{ParsedFile, field_span, split_ags_line};
 use crate::rules::date_columns::{DateColumn, Reading, Shape, date_columns};
-use crate::rules::groups::AbbrLookup;
+use crate::rules::groups::{AbbrLookup, DEFAULT_DLIM, DEFAULT_RCON};
 use crate::rules::typed_values::{format_ndp, format_nsci, format_nsf};
 use laterite_ags4_reference::recode::{Mapping, Rewrite, plan_rewrite, resolve_mapping};
 // The rewrite's vocabulary, re-exported so a surface that only depends on the
@@ -475,7 +480,7 @@ pub fn compute_fixes_directed(
         if found.contains_key(RULE_11A) {
             insert(
                 "TRAN_DLIM",
-                "|",
+                DEFAULT_DLIM,
                 RULE_11A,
                 FixKind::InsertTranDlim,
                 "Insert the default record-link delimiter \"|\" into TRAN_DLIM (Rule 11a)",
@@ -484,12 +489,22 @@ pub fn compute_fixes_directed(
         if found.contains_key(RULE_11B) {
             insert(
                 "TRAN_RCON",
-                "+",
+                DEFAULT_RCON,
                 RULE_11B,
                 FixKind::InsertTranRcon,
                 "Insert the default record-link concatenator \"+\" into TRAN_RCON (Rule 11b)",
             );
         }
+    }
+
+    // -- Rule 16 (concatenator): declare the default TRAN_DLIM / TRAN_RCON
+    //    for a file that lacks a column and whose Rule 16 finding the default
+    //    split would clear (O-64). A file with both columns gets the safe
+    //    fills above instead, since Rule 11a/11b report an empty one there.
+    if found.contains_key(RULE_16)
+        && let Some(fix) = tran_defaults_fix(parsed, dict, &line_text)
+    {
+        fixes.push(fix);
     }
 
     // -- Rule 8: reformat a numeric cell to its declared precision, only
@@ -953,6 +968,173 @@ pub fn compute_fixes_directed(
     }
 
     fixes
+}
+
+/// The risky O-64 repair: give `TRAN` the default `TRAN_DLIM` and `TRAN_RCON`
+/// when it lacks one of the columns and some `PA` value fails Rule 16 only
+/// because nothing splits it (`AbbrLookup::default_split`). An absent column
+/// is added at its dictionary position, on the HEADING, UNIT and TYPE rows and
+/// every DATA row; a present one that is empty gets the default, since Rule
+/// 11 stays silent while either column is absent and so no fill above covers
+/// it. One fix for both, because the owner's ruling adds them together.
+///
+/// Risky: it asserts how the producer meant the file to be read, and a
+/// declared delimiter also lets Rule 11c start checking record links. `None`
+/// with no `TRAN` group (Rule 14) or DATA row, or when any `TRAN` line is not
+/// one a field can be added to cleanly: quoted throughout, and as wide as its
+/// HEADING row (Rule 4 owns a short or long row).
+fn tran_defaults_fix(
+    parsed: &ParsedFile,
+    dict: Dictionary<'_>,
+    line_text: &HashMap<u32, &str>,
+) -> Option<Fix> {
+    let tran = parsed.groups.get("TRAN")?;
+    tran.rows.first()?;
+    let lookup = AbbrLookup::of(parsed)?;
+    let mut rescued = parsed.group_order.iter().flat_map(|code| {
+        let g = &parsed.groups[code];
+        g.types
+            .iter()
+            .enumerate()
+            .filter(|(_, ty)| ty.trim() == "PA")
+            .filter_map(|(ci, _)| Some((ci, g.headings.get(ci)?.as_str())))
+            .flat_map(move |(ci, hd)| {
+                g.rows
+                    .iter()
+                    .filter_map(move |r| g.value_at(r, ci).map(|v| (hd, v)))
+            })
+    });
+    let (hd, v) = rescued.find(|(hd, v)| lookup.default_split(hd, v).is_some())?;
+
+    let wanted = [("TRAN_DLIM", DEFAULT_DLIM), ("TRAN_RCON", DEFAULT_RCON)];
+    let present = |h: &str| tran.headings.iter().position(|x| x == h);
+    let missing: Vec<(&str, &str)> = wanted
+        .into_iter()
+        .filter(|(h, _)| present(h).is_none())
+        .collect();
+    if missing.is_empty() {
+        return None;
+    }
+
+    let width = tran.headings.len();
+    let mut edits = Vec::new();
+    let mut declared = missing.clone();
+    // A present column left empty takes its default in every DATA row.
+    for (h, default) in wanted {
+        let Some(ci) = present(h) else { continue };
+        let before = edits.len();
+        for row in &tran.rows {
+            if tran.value_at(row, ci).unwrap_or("").is_empty() {
+                edits.push(cell_edit(line_text, row.line, ci, default)?);
+            }
+        }
+        if edits.len() > before {
+            declared.insert(0, (h, default));
+        }
+    }
+    // The absent ones go where the dictionary orders them: before the first
+    // present heading it ranks after them, else at the end. A heading it does
+    // not know ranks last, as Rule 9 places user-defined ones. Both absent
+    // share one spot, since nothing ranks between the two.
+    let eff = EffectiveDict::build(parsed, dict);
+    let order = eff.headings("TRAN");
+    let rank = |h: &str| order.iter().position(|o| *o == h).unwrap_or(usize::MAX);
+    let at = tran
+        .headings
+        .iter()
+        .position(|h| rank(h) > rank(missing[0].0))
+        .unwrap_or(width);
+    let meta = |h: &str| eff.heading("TRAN", h);
+    let mut rows: Vec<(Option<u32>, Vec<&str>)> = vec![
+        (tran.heading_line, missing.iter().map(|(h, _)| *h).collect()),
+        (
+            tran.unit_line,
+            missing
+                .iter()
+                .map(|(h, _)| meta(h).map_or("", |m| m.unit))
+                .collect(),
+        ),
+        (
+            tran.type_line,
+            missing
+                .iter()
+                .map(|(h, _)| meta(h).map_or("X", |m| m.ags_type))
+                .collect(),
+        ),
+    ];
+    rows.extend(
+        tran.rows
+            .iter()
+            .map(|r| (Some(r.line), missing.iter().map(|(_, d)| *d).collect())),
+    );
+    for (line, cells) in rows {
+        let Some(line) = line else { continue };
+        edits.push(insert_fields(
+            line_text.get(&line)?,
+            line,
+            width,
+            at,
+            &cells,
+        )?);
+    }
+
+    declared.sort_by_key(|(h, _)| *h);
+    let declared = declared
+        .iter()
+        .map(|(h, d)| format!("{h} {d:?}"))
+        .collect::<Vec<_>>()
+        .join(" and ");
+    Some(Fix {
+        kind: FixKind::InsertTranRcon,
+        label: format!(
+            "Declare {declared} in TRAN, the defaults, so {v:?} under {hd} splits into codes \
+             ABBR defines (Rule 16)"
+        ),
+        rule: RULE_16.to_string(),
+        line: tran.heading_line,
+        risk: FixRisk::Risky,
+        edits,
+    })
+}
+
+/// The edit adding `cells` as new fields before field `at` of the `width`-field
+/// line `raw` (after its last field when `at == width`). `None` unless the
+/// line is cleanly quoted and exactly `width` fields wide, so the new fields
+/// cannot land inside or beside a malformed one.
+fn insert_fields(
+    raw: &str,
+    line: u32,
+    width: usize,
+    at: usize,
+    cells: &[&str],
+) -> Option<SpanEdit> {
+    // Widths are one AGS4 group's heading count, nowhere near u32::MAX.
+    #[allow(clippy::cast_possible_truncation)]
+    let field = |i: usize| field_span(raw, i as u32);
+    if width == 0 || !row_is_clean(raw) || field(width).is_some() {
+        return None;
+    }
+    field(width - 1)?;
+    let quoted: Vec<String> = cells.iter().map(|c| format!("\"{c}\"")).collect();
+    let chars: Vec<char> = raw.chars().collect();
+    let (pos, text) = if at < width {
+        let (s, _) = field(at)?;
+        let open = s.checked_sub(1)?;
+        (chars.get(open as usize) == Some(&'"')).then_some(())?;
+        (open, format!("{},", quoted.join(",")))
+    } else {
+        let (_, e) = field(width - 1)?;
+        let close = e as usize;
+        (chars.get(close) == Some(&'"') && close + 1 == chars.len()).then_some(())?;
+        (e + 1, format!(",{}", quoted.join(",")))
+    };
+    Some(SpanEdit {
+        line,
+        start: pos,
+        end: pos,
+        replacement: text,
+        expected: String::new(),
+    })
 }
 
 /// Whether applying `trims` — `(heading, value) → repaired` — would merge two
@@ -4218,5 +4400,180 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&excluded.fixed), src);
         let other = run(Some(&["8".to_string()]), &[]);
         assert!(row_removals(&other.applied).is_empty());
+    }
+
+    /// The #1243 file: ABBR defines `LOCA_TYPE` codes `CP` and `RC`, and LOCA
+    /// holds `value`. `tran` is the TRAN group's HEADING, TYPE and DATA cells
+    /// (UNIT all blank); `None` leaves the group out.
+    fn concat_file(tran: Option<Tran>, value: &str) -> String {
+        let row = |tag: &str, cells: &[&str]| {
+            let quoted: Vec<String> = cells.iter().map(|c| format!(",\"{c}\"")).collect();
+            format!("\"{tag}\"{}\r\n", quoted.concat())
+        };
+        let mut s = String::from(HEAD);
+        if let Some((h, t, d)) = tran {
+            s.push_str("\r\n\"GROUP\",\"TRAN\"\r\n");
+            s.push_str(&row("HEADING", h));
+            s.push_str(&row("UNIT", &vec![""; h.len()]));
+            s.push_str(&row("TYPE", t));
+            s.push_str(&row("DATA", d));
+        }
+        s.push_str(
+            "\r\n\"GROUP\",\"ABBR\"\r\n\"HEADING\",\"ABBR_HDNG\",\"ABBR_CODE\",\"ABBR_DESC\"\r\n\
+             \"UNIT\",\"\",\"\",\"\"\r\n\"TYPE\",\"X\",\"X\",\"X\"\r\n\
+             \"DATA\",\"LOCA_TYPE\",\"CP\",\"Cable percussion\"\r\n\
+             \"DATA\",\"LOCA_TYPE\",\"RC\",\"Rotary cored\"\r\n\
+             \r\n\"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\"LOCA_TYPE\"\r\n\
+             \"UNIT\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"PA\"\r\n",
+        );
+        s.push_str(&row("DATA", &["BH1", value]));
+        s
+    }
+
+    type Tran = (
+        &'static [&'static str],
+        &'static [&'static str],
+        &'static [&'static str],
+    );
+
+    /// The O-64 repair among `src`'s fixes: the concatenator kind under Rule 16.
+    fn concat_fixes(src: &str) -> Vec<Fix> {
+        let (parsed, found) = check(src);
+        compute_fixes(&parsed, &found, Dictionary::bundled(FALLBACK))
+            .into_iter()
+            .filter(|f| f.kind == FixKind::InsertTranRcon && f.rule == RULE_16)
+            .collect()
+    }
+
+    const NO_COLUMNS: Tran = (
+        &["TRAN_ISNO", "TRAN_AGS", "TRAN_REM"],
+        &["X", "X", "X"],
+        &["1", "4.1", "none"],
+    );
+
+    #[test]
+    fn a_default_split_adds_both_tran_columns_under_risky_only() {
+        let src = concat_file(Some(NO_COLUMNS), "CP+RC");
+        let (plain, out) = fixed(&src, false, DateMismatchMode::Values);
+        assert_eq!(plain, src, "the default tier adds no column");
+        assert_eq!(out.risky_available, 1);
+        assert_eq!(rule_count(&out.residual, RULE_16), 1);
+
+        let (repaired, out) = fixed(&src, true, DateMismatchMode::Values);
+        assert_eq!(out.applied.len(), 1, "{:?}", out.applied);
+        let fix = &out.applied[0];
+        assert_eq!(
+            (fix.kind, fix.risk),
+            (FixKind::InsertTranRcon, FixRisk::Risky)
+        );
+        assert_eq!(
+            fix.label,
+            "Declare TRAN_DLIM \"|\" and TRAN_RCON \"+\" in TRAN, the defaults, so \"CP+RC\" \
+             under LOCA_TYPE splits into codes ABBR defines (Rule 16)"
+        );
+        // Dictionary order: after TRAN_AGS, before TRAN_REM.
+        for line in [
+            "\"HEADING\",\"TRAN_ISNO\",\"TRAN_AGS\",\"TRAN_DLIM\",\"TRAN_RCON\",\"TRAN_REM\"\r\n",
+            "\"UNIT\",\"\",\"\",\"\",\"\",\"\"\r\n",
+            "\"TYPE\",\"X\",\"X\",\"X\",\"X\",\"X\"\r\n",
+            "\"DATA\",\"1\",\"4.1\",\"|\",\"+\",\"none\"\r\n",
+        ] {
+            assert!(repaired.contains(line), "{line:?} not in {repaired:?}");
+        }
+        for rule in [RULE_16, RULE_11A, RULE_11B, RULE_4, RULE_7] {
+            assert_eq!(
+                rule_count(&out.residual, rule),
+                0,
+                "{rule}: {:?}",
+                out.residual
+            );
+        }
+    }
+
+    #[test]
+    fn no_tran_group_gets_no_concatenator_fix() {
+        assert!(concat_fixes(&concat_file(None, "CP+RC")).is_empty());
+    }
+
+    #[test]
+    fn a_value_the_split_does_not_rescue_gets_no_concatenator_fix() {
+        for v in ["CP+XX", "CPRC", "CP + RC"] {
+            assert!(
+                concat_fixes(&concat_file(Some(NO_COLUMNS), v)).is_empty(),
+                "{v:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_present_delimiter_is_kept_and_only_the_concatenator_added() {
+        let tran: Tran = (&["TRAN_ISNO", "TRAN_DLIM"], &["X", "X"], &["1", ";"]);
+        let src = concat_file(Some(tran), "CP+RC");
+        let (repaired, out) = fixed(&src, true, DateMismatchMode::Values);
+        assert!(
+            out.applied[0]
+                .label
+                .starts_with("Declare TRAN_RCON \"+\" in TRAN")
+        );
+        assert!(
+            repaired.contains("\"HEADING\",\"TRAN_ISNO\",\"TRAN_DLIM\",\"TRAN_RCON\"\r\n"),
+            "{repaired:?}"
+        );
+        assert!(
+            repaired.contains("\"DATA\",\"1\",\";\",\"+\"\r\n"),
+            "{repaired:?}"
+        );
+        assert_eq!(rule_count(&out.residual, RULE_16), 0);
+    }
+
+    #[test]
+    fn an_empty_concatenator_beside_an_absent_delimiter_is_filled_too() {
+        // Rule 11 is silent while TRAN_DLIM is absent, so no safe fill covers
+        // the empty TRAN_RCON: this fix declares both.
+        let tran: Tran = (&["TRAN_ISNO", "TRAN_RCON"], &["X", "X"], &["1", ""]);
+        let src = concat_file(Some(tran), "CP+RC");
+        let fixes = concat_fixes(&src);
+        assert_eq!(fixes.len(), 1);
+        assert!(
+            fixes[0]
+                .label
+                .starts_with("Declare TRAN_DLIM \"|\" and TRAN_RCON \"+\"")
+        );
+        let (repaired, out) = fixed(&src, true, DateMismatchMode::Values);
+        assert!(
+            repaired.contains("\"HEADING\",\"TRAN_ISNO\",\"TRAN_DLIM\",\"TRAN_RCON\"\r\n"),
+            "{repaired:?}"
+        );
+        assert!(
+            repaired.contains("\"DATA\",\"1\",\"|\",\"+\"\r\n"),
+            "{repaired:?}"
+        );
+        assert_eq!(rule_count(&out.residual, RULE_16), 0);
+    }
+
+    #[test]
+    fn both_columns_present_leave_the_empty_one_to_the_safe_fill() {
+        let tran: Tran = (
+            &["TRAN_ISNO", "TRAN_DLIM", "TRAN_RCON"],
+            &["X", "X", "X"],
+            &["1", "|", ""],
+        );
+        let src = concat_file(Some(tran), "CP+RC");
+        assert!(concat_fixes(&src).is_empty());
+        let (repaired, out) = fixed(&src, false, DateMismatchMode::Values);
+        assert_eq!(out.applied.len(), 1);
+        assert_eq!(
+            (out.applied[0].rule.as_str(), out.applied[0].risk),
+            (RULE_11B, FixRisk::Safe)
+        );
+        assert!(repaired.contains("\"DATA\",\"1\",\"|\",\"+\"\r\n"));
+        assert_eq!(rule_count(&out.residual, RULE_16), 0);
+    }
+
+    #[test]
+    fn a_tran_row_short_of_its_heading_gets_no_concatenator_fix() {
+        let src = concat_file(Some(NO_COLUMNS), "CP+RC")
+            .replace("\"DATA\",\"1\",\"4.1\",\"none\"", "\"DATA\",\"1\",\"4.1\"");
+        assert!(concat_fixes(&src).is_empty());
     }
 }

@@ -1639,3 +1639,34 @@ def test_verbs_that_do_not_read_stdin_refuse_dash(
         f"{argv[0]} needs a file path\n"
     )
     assert [p.name for p in tmp_path.iterdir()] == ["a.ags"]
+
+
+_CONCAT = (
+    _FIX.parents[2]
+    / "laterite-ags4-xcheck"
+    / "cases"
+    / "inputs"
+    / "undeclared_concatenator.ags"
+)
+
+
+def test_an_undeclared_concatenator_is_hinted_and_declared_only_under_risky(
+    capsys: Any, tmp_path: Any
+) -> None:
+    """#1243 / O-64, as on the binary: `--show-fyi` names the parts, plain
+    `fix` adds no column, `fix --risky` declares both and leaves it clean."""
+    code, out, _ = _run(capsys, "validate", str(_CONCAT), "--show-fyi", "--json")
+    assert code == 1
+    fyi = json.loads(out)["findings"]["FYI (Related to Rule 16)"]
+    assert any('would be defined as "CP" and "RC"' in f["desc"] for f in fyi)
+
+    out_path = tmp_path / "out.ags"
+    args = ["fix", str(_CONCAT), "--fix-out", str(out_path), "--json"]
+    code, out, _ = _run(capsys, *args)
+    assert (code, json.loads(out)["applied"]) == (1, [])
+    assert b"TRAN_RCON" not in out_path.read_bytes()
+    code, out, _ = _run(capsys, *args, "--risky")
+    applied = json.loads(out)["applied"]
+    assert code == 0
+    assert [(a["kind"], a["risk"]) for a in applied] == [("insert_tran_rcon", "risky")]
+    assert b'"B","|","+",""\r\n' in out_path.read_bytes()

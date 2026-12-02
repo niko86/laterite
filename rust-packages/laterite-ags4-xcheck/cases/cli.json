@@ -35,6 +35,24 @@
       "input": { "fixture": "rust-packages/laterite-ags4-validator/tests/fixtures/rule8_dp_wrong_precision.ags", "as": "data.ags" },
       "legs": ["cli-native", "cli-uvx", "cli-npx"],
       "spec_ref": "`lat fix data.ags --json` emits `{file, dest, applied, residual}` — the machine report laterite-dev#545 gave `fix` (the one verb that rewrites the user's data), which ACCEPTED but silently IGNORED `--json` before. The fixture applies a real DP-precision fix, so `applied` is NON-EMPTY — this pins the per-entry `{kind,label,rule,line,risk}` serialization, hand-synced across native serde_json / uvx json.dumps / npx JSON.stringify (npx must coerce napi's `undefined`→`null` for an absent `line`, the exact drift an empty `applied` would hide). Run with a relative name so `file`/`dest` are launcher-independent; raw stdout + exit (0 clean · 1 residual) is the pinned value."
+    },
+    {
+      "id": "cli.fix.json.concatenator.safe",
+      "op": "fix_json",
+      "input": { "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/undeclared_concatenator.ags", "as": "data.ags" },
+      "legs": ["cli-native", "cli-uvx", "cli-npx"],
+      "spec_ref": "#1243 / O-64: a TRAN group without TRAN_DLIM / TRAN_RCON, and a PA cell `CP+RC` whose parts ABBR defines. Plain `lat fix` must add no column: `applied` is empty, the Rule 16 residual stays, exit 1. The pair with the `--risky` case is the point."
+    },
+    {
+      "id": "cli.fix.json.concatenator.risky",
+      "op": "fix_json",
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/undeclared_concatenator.ags",
+        "as": "data.ags",
+        "flags": ["--risky"]
+      },
+      "legs": ["cli-native", "cli-uvx", "cli-npx"],
+      "spec_ref": "#1243 / O-64: the same file under `lat fix --risky` applies one `insert_tran_rcon` fix under Rule 16, risk `risky`, which declares TRAN_DLIM and TRAN_RCON with their defaults, and the repaired file is clean: exit 0. Each launcher wires `--risky` by hand, so a launcher that dropped it would split here against the other two."
     }
   ]
 }

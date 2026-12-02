@@ -419,6 +419,54 @@ fn fix_risky_hint_shows_only_when_risky_fixes_are_withheld() {
     );
 }
 
+#[test]
+fn an_undeclared_concatenator_is_hinted_and_declared_only_under_risky() {
+    // #1243 / O-64: TRAN lacks TRAN_DLIM / TRAN_RCON, so `CP+RC` is checked
+    // whole. `--show-fyi` names the parts; `fix` leaves TRAN alone and counts
+    // one risky fix; `fix --risky` declares both columns and the file is clean.
+    let src = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../laterite-ags4-xcheck/cases/inputs/undeclared_concatenator.ags");
+    let v = lat(["validate", "--show-fyi", src.to_str().unwrap()]);
+    assert!(
+        stdout(&v).contains("would be defined as \"CP\" and \"RC\""),
+        "{}",
+        stdout(&v)
+    );
+
+    let d = scratch();
+    let file = d.join("a.ags");
+    let out = d.join("out.ags");
+    std::fs::copy(&src, &file).unwrap();
+    let safe = lat([
+        "fix",
+        file.to_str().unwrap(),
+        "--fix-out",
+        out.to_str().unwrap(),
+    ]);
+    assert!(
+        stdout(&safe).contains("1 more fixable with --risky "),
+        "{}",
+        stdout(&safe)
+    );
+    assert!(!std::fs::read_to_string(&out).unwrap().contains("TRAN_RCON"));
+
+    let risky = lat([
+        "fix",
+        file.to_str().unwrap(),
+        "--fix-out",
+        out.to_str().unwrap(),
+        "--risky",
+    ]);
+    assert_eq!(risky.status.code(), Some(0), "{}", stdout(&risky));
+    assert!(
+        std::fs::read_to_string(&out).unwrap().contains(
+            "\"DATA\",\"1\",\"2026-01-01\",\"A\",\"Draft\",\"4.1.1\",\"B\",\"|\",\"+\",\"\""
+        ),
+        "{}",
+        std::fs::read_to_string(&out).unwrap()
+    );
+}
+
 // --- rules ------------------------------------------------------------------
 
 #[test]

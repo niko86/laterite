@@ -115,4 +115,19 @@ To see which case a column is in before fixing anything, validate with FYIs
 on. Each date column that does not follow its UNIT gets one note saying what
 the column looks like and what a fix would do.
 
+## Concatenated abbreviations
+
+A `PA` value such as `CP+RC` is only split into its codes when `TRAN_RCON`
+declares the concatenator. When the `TRAN` group has no `TRAN_RCON` column, or
+leaves it empty, the whole value is looked up in `ABBR` and fails Rule 16, even
+if `CP` and `RC` are both defined there. Validate with FYIs on and each such
+value gets a note naming the codes it would split into on the default `+`.
+
+The risky fixes repair it. When `TRAN` lacks `TRAN_DLIM` or `TRAN_RCON`, they
+add the missing columns, and fill an empty one, with the defaults `|` and `+`.
+Plain `fix` adds no columns, because the file never said how its values were
+meant to be read. A file with no `TRAN` group gets nothing: Rule 14 reports
+that, and only you can state the transmission. Declaring a delimiter also lets
+Rule 11c check any record links, so validate the result.
+
 See also: [CLI reference](../reference/cli.md) · [Validate a delivery](./validate-a-delivery.md)

@@ -348,7 +348,7 @@ O-N below is an internal decision or behavioural note, not for external circulat
 - **Evidence**: one file, a `PA` cell of `"CP+RC"`, ABBR defining `CP` and `RC` separately. With `TRAN_RCON` populated as `"+"` neither engine reports a Rule 16 finding. With the heading removed both report one — ours *"Abbreviation \"CP+RC\" under SAMP_TYPE is not defined in the ABBR group."*, python-ags4 1.2.0's *"\"CP+RC\" under SAMP_TYPE in SAMP not found in ABBR group."* Under the stated default both would split and find each part defined. That extra Rule 16 finding is the SOLE difference between the two runs on our side: nothing else changes, and in particular nothing reports the missing `TRAN_RCON` itself, so the only diagnostic the reader gets names an abbreviation their file never used.
 - **Assessment**: 16a's substance is implemented in both engines and neither gives it an id, which is why enumerating catalogue rule ids reads it as a gap — `ags_rules()` and `rules_meta.json` list implemented CHECKS, not spec RULES, the same trap O-18 records for Rule 18a. The one real departure is the default, and the two ways to lack a concatenator do not behave alike. An **empty** `TRAN_RCON` cell raises Rule 11b, so the reader gets the real diagnosis beside the spurious Rule 16. An **absent** `TRAN_RCON` heading raises nothing at all — it is `OTHER` status, so Rule 10b does not ask for it either — and the only finding such a file produces is a Rule 16 naming an abbreviation it never used. The second case is the one worth fixing: ignoring a stated default is defensible when something else names the fault, and misleading when nothing does.
 - **Upstream-reportable**: **[SPEC]** — two independent implementations both ignore a default the prose states outright, which is stronger evidence that the sentence is doing no work than either engine would be alone. AGS-DFWG should either say the default applies when TRAN_RCON is absent, or drop it and let Rule 11b carry the requirement.
-- **Our decision**: keep parity with python-ags4 — split only on a populated `TRAN_RCON` — and record the departure here rather than diverge silently. Rule 16a stays covered under Rule 16's id: a dedicated `16a` id would split one condition across two rule names for no reader benefit, which is the call O-18 makes for 18a.
+- **Our decision**: keep parity with python-ags4 — split only on a populated `TRAN_RCON` — and record the departure here rather than diverge silently. Rule 16a stays covered under Rule 16's id: a dedicated `16a` id would split one condition across two rule names for no reader benefit, which is the call O-18 makes for 18a. The misleading case is answered beside the verdict, not by changing it: [[O-64]] adds an FYI naming the parts the default would find, and a risky fix that declares the `TRAN` defaults.
 
 ### O-55 [SPEC] DICT_PGRP is conditionally REQUIRED, merely permitted, and unmentioned — three DICT clauses, three answers
 - **Observed**: both engines treat a blank `DICT_PGRP` on a `DICT_TYPE='GROUP'`
@@ -1084,6 +1084,56 @@ O-N below is an internal decision or behavioural note, not for external circulat
   `UNIT` group when it is not listed, so no Rule 15 finding is left. This
   tightened released behaviour: a lone day-first value in an ISO column
   used to be rewritten by a plain `fix` and now needs the risky fixes.
+
+### O-64 [VARIANCE] A PA value that fails Rule 16 only because no concatenator is declared gets a laterite-originated FYI (Related to Rule 16), and a risky fix that declares the TRAN defaults; python-ags4 has no such check
+- **Observed** (#1243): a `PA` value such as `"CP+RC"` in a file whose
+  `TRAN` has no `TRAN_RCON` column, or an empty one, is not split
+  ([[O-54]]), so Rule 16 reports the whole value as one undefined code even
+  when ABBR defines `CP` and `RC` under that heading. An absent column
+  raises no Rule 11a/11b finding ([[O-23]]), so in that state the Rule 16
+  error is the only finding, and it names a code the file never meant to
+  use. Nothing in it points at `TRAN`, and the existing `TRAN_DLIM` /
+  `TRAN_RCON` fills had nothing to fire on.
+- **Spec** (`spec:AGS4-4.2-2025.pdf §4.1.1 Rules 11a, 11b, 16a`): the
+  record-link delimiter and the concatenator are declared in `TRAN`, and
+  each rule names a default character for its own. Each part of a
+  concatenated field is to be defined separately in ABBR. Whether the
+  default applies to a file that declares nothing is the question
+  [[O-54]] records; neither engine applies it.
+- **python-ags4** (`check.py::rule_16`): the same unsplit lookup and the
+  same single finding. It has no check that tries the default or says the
+  concatenator is missing.
+- **Assessment**: the verdict is right by [[O-54]]'s decision and stays.
+  The gap is diagnosis and repair: the reader is told a code is missing
+  when the cause is two columns missing from another group. Appending the
+  explanation to the error is ruled out for the reason [[O-57]] gives
+  (`laterite.compat` matches that text), so it is a separate finding.
+  Adding columns to `TRAN` states how the producer meant the file to be
+  read, and a declared delimiter also lets Rule 11c start checking record
+  links, so the repair is a guess at intent and belongs in the risky tier.
+- **Upstream-reportable**: **[NO]** — an additive laterite advisory and
+  repair, not a python-ags4 defect. The spec question under it is
+  [[O-54]]'s, which already carries the report.
+- **Our decision** (#1243): with FYIs on, a value gets one `FYI (Related
+  to Rule 16)` when the file declares no concatenator (`TRAN_RCON` absent
+  or empty, or no `TRAN` group at all) and the value would pass Rule 16
+  split on the default `+`: every part the split yields is a code ABBR
+  defines under that heading or is empty (Rule 16's own reading of
+  `"A++B"`), and at least one part is a code. The match is exact, so a
+  padded part (`"CP + RC"`) gets no such FYI. It names the heading, the
+  value and its parts, and says which of absent or empty applies. For
+  that value it takes the place of the [[O-57]] padding note and the
+  [[O-61]] suggestions. The error is unchanged and the label is the
+  existing one, so compat's severity classifier and the parity label set
+  see nothing new. `fix` gains the matching repair in the risky tier, kind
+  `insert_tran_rcon` under Rule 16: when `TRAN` lacks either column and at
+  least one value qualifies, each absent column is added at its
+  dictionary position on every `TRAN` line, and a present one that is
+  empty is filled, both with their defaults, in one fix. With both
+  columns present Rule 11a/11b report an empty one and the existing safe
+  fills repair it, so this fix stays out of the way. No `TRAN` group, no
+  DATA row, or a `TRAN` line that is not cleanly quoted to its HEADING's
+  width: no fix.
 
 ## Post-V8 — #422 quote-aware universal-newline line splitting
 
