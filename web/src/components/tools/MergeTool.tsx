@@ -201,7 +201,7 @@ export const MergeTool: Component = () => {
             </For>
           </Select>
         </label>
-        <span class="flex items-center gap-1.5">
+        <span class="flex flex-wrap items-center gap-1.5">
           <span class="text-fg-dim">
             Stamp a merge transmission (all five, or none):
           </span>

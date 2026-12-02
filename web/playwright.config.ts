@@ -16,6 +16,9 @@ const LANDING_SPEC = /landing\.spec\.ts$/;
 // ending in "landing.spec.ts", or all three light lanes would run it too.
 const LANDING_DARK_SPEC = /landing\.dark\.spec\.ts$/;
 
+// The Tools-panes phone lane's spec (#1341), named once for the same reason.
+const PHONE_SPEC = /phone-tools\.spec\.ts$/;
+
 // End-to-end tests drive the REAL app (wasm validator in a Web Worker +
 // DuckDB-wasm) in headless Chromium against a local `vite preview` of the
 // production build — the same artefact that deploys. This replaces the
@@ -43,7 +46,7 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      testIgnore: [LANDING_SPEC, LANDING_DARK_SPEC],
+      testIgnore: [LANDING_SPEC, LANDING_DARK_SPEC, PHONE_SPEC],
       use: { browserName: "chromium", viewport: { width: 1280, height: 800 } },
     },
     {
@@ -57,6 +60,16 @@ export default defineConfig({
         browserName: "chromium",
         viewport: { width: 390, height: 844 },
         isMobile: true,
+      },
+    },
+    {
+      // Every Tools pane at a STRICT phone viewport (#1341) — no isMobile, for
+      // the same reason as the landing lane below: its zoom hides overflow.
+      name: "phone",
+      testMatch: PHONE_SPEC,
+      use: {
+        browserName: "chromium",
+        viewport: { width: 390, height: 844 },
       },
     },
     {
