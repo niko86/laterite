@@ -16,15 +16,25 @@
 // leg self-skips when its artifact is absent (in CI --require-legs all fails it).
 //
 //   node tools/xcheck/emit_js.mjs --out <dir> [--cases <dir>] [--repo-root <dir>]
+//                                 [--pr-subset] [--leg node|wasm-engine ...]
+//
+// `--pr-subset` keeps only the cases tagged `pr: true` (#1379), the same filter
+// every other emitter and the comparator apply. `--leg` runs only the named legs,
+// for a CI job that has built one artifact and not the other; a named leg that
+// cannot load fails the run instead of skipping.
 
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-function loadCases(casesDir) {
-  return readdirSync(casesDir)
+function loadCases(casesDir, prSubset) {
+  const cases = readdirSync(casesDir)
     .filter((f) => f.endsWith(".json"))
     .sort()
     .flatMap((f) => JSON.parse(readFileSync(join(casesDir, f), "utf8")).cases);
+  if (!prSubset) return cases;
+  const tagged = cases.filter((c) => c.pr === true);
+  console.error(`emit_js: --pr-subset: ${cases.length - tagged.length} untagged case(s) skipped`);
+  return tagged;
 }
 
 /** Typed inline `build` groups → node `buildAgs4`'s `[[code, rowObjects]]` shape:
@@ -277,28 +287,43 @@ function collect(leg, engine, cases, observe) {
   return { schema: 1, leg, engine, cases: observations };
 }
 
+const RUNNERS = { node: runNode, "wasm-engine": runWasm };
+
 function parseArgs(argv) {
-  const opts = { out: "output/xcheck", cases: "rust-packages/laterite-ags4-xcheck/cases", repoRoot: "." };
+  const opts = {
+    out: "output/xcheck",
+    cases: "rust-packages/laterite-ags4-xcheck/cases",
+    repoRoot: ".",
+    prSubset: false,
+    legs: [],
+  };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--out") opts.out = argv[++i];
     else if (argv[i] === "--cases") opts.cases = argv[++i];
     else if (argv[i] === "--repo-root") opts.repoRoot = argv[++i];
-    else throw new Error(`unknown arg: ${argv[i]}`);
+    else if (argv[i] === "--pr-subset") opts.prSubset = true;
+    else if (argv[i] === "--leg") {
+      const leg = argv[++i];
+      if (!(leg in RUNNERS)) throw new Error(`unknown leg: ${leg}`);
+      opts.legs.push(leg);
+    } else throw new Error(`unknown arg: ${argv[i]}`);
   }
   return opts;
 }
 
 async function main() {
-  const { out, cases: casesDir, repoRoot } = parseArgs(process.argv.slice(2));
-  const cases = loadCases(casesDir);
+  const { out, cases: casesDir, repoRoot, prSubset, legs } = parseArgs(process.argv.slice(2));
+  const cases = loadCases(casesDir, prSubset);
   mkdirSync(out, { recursive: true });
-  for (const run of [runNode, runWasm]) {
+  for (const [leg, run] of Object.entries(RUNNERS)) {
+    if (legs.length && !legs.includes(leg)) continue;
     try {
       const payload = await run(cases, repoRoot);
       const path = join(out, `${payload.leg}.json`);
       writeFileSync(path, JSON.stringify(payload, null, 2));
       console.error(`${payload.leg}: ${Object.keys(payload.cases).length} cases -> ${path}`);
     } catch (e) {
+      if (legs.length) throw e;
       console.error(`leg unavailable — skipping (${e.message.split("\n")[0]})`);
     }
   }

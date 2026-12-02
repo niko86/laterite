@@ -13,6 +13,14 @@ A launcher whose executable is missing self-skips (writes no file); in CI
 `xcheck --require-legs all` turns that skip into a failure.
 
     python tools/xcheck/emit_cli.py --out <dir> [--cases <dir>] [--repo-root <dir>]
+                                    [--pr-subset] [--leg <name> ...]
+
+``--pr-subset`` keeps only the cases tagged ``pr: true`` (#1379), the same
+filter every other emitter and the comparator apply. ``--leg`` runs only the
+named launchers, for a CI job that has built some of them and not the others:
+there a launcher that is present but not built (``bin.mjs`` with no dist, or an
+interpreter with no ``laterite``) would answer every case with a crash. A named
+launcher whose executable is missing fails the run instead of skipping.
 """
 
 from __future__ import annotations
@@ -42,11 +50,18 @@ def launchers(repo_root: Path) -> dict[str, list[str] | None]:
     }
 
 
-def load_cases(cases_dir: Path) -> list[dict]:
+def load_cases(cases_dir: Path, pr_subset: bool = False) -> list[dict]:
     cases: list[dict] = []
     for path in sorted(cases_dir.glob("*.json")):
         cases.extend(json.loads(path.read_text())["cases"])
-    return cases
+    if not pr_subset:
+        return cases
+    tagged = [c for c in cases if c.get("pr", False)]
+    print(
+        f"emit_cli: --pr-subset: {len(cases) - len(tagged)} untagged case(s) skipped",
+        flush=True,
+    )
+    return tagged
 
 
 #: Which `lat <verb>` each CLI op exercises. The authority for xcheck VERB
@@ -467,15 +482,26 @@ def main() -> None:
     ap.add_argument("--out", default="output/xcheck")
     ap.add_argument("--cases", default="rust-packages/laterite-ags4-xcheck/cases")
     ap.add_argument("--repo-root", default=".")
+    ap.add_argument("--pr-subset", action="store_true")
+    ap.add_argument(
+        "--leg",
+        action="append",
+        choices=("cli-native", "cli-uvx", "cli-npx"),
+        help="run only this launcher (repeatable); default all three",
+    )
     args = ap.parse_args()
 
     repo_root = Path(args.repo_root)
-    cases = load_cases(Path(args.cases))
+    cases = load_cases(Path(args.cases), args.pr_subset)
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     for leg, argv0 in launchers(repo_root).items():
+        if args.leg and leg not in args.leg:
+            continue
         if argv0 is None:
+            if args.leg:
+                raise SystemExit(f"emit_cli: {leg} was asked for and is not built")
             print(f"{leg}: launcher unavailable — skipping", flush=True)
             continue
         engine = engine_of(argv0, repo_root)

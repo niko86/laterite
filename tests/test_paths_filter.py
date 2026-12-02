@@ -127,6 +127,14 @@ agreement without it):
                           agreement. Falsified first the #786 way: a planted
                           `_matches` inversion on `.rs` paths produced 13330
                           mismatches. `dot: true`, as above.
+  #1379 (xcheck subset)  2019 paths x 64 patterns = 129216 pairs, exact agreement
+                        — `tools/xcheck/**` and `xcheck-allow.json` joined
+                          the `compliance` filter: the xcheck PR subset's
+                          emitters run in build-ext, node and ts-lint, and
+                          its allowlist is read in `compliance`. Falsified
+                          first the #786 way: a planted `_matches`
+                          inversion on `.rs` paths produced 14400
+                          mismatches. `dot: true`, as above.
 
 Only the PATTERN COUNT in the newest entry is gated, by
 `test_cross_check_series_is_current`. The path count and the pair total are
@@ -803,7 +811,6 @@ BUILDLESS_TOOLS = [
     # narrowing working.
     "tools/bench-cert-parse-share.py",
     "tools/bench-cert-python-routes.py",
-    "tools/xcheck/emit_py.py",  # nightly.yml, which has no path filter
     "ags-wiki/.bootstrap/lint.py",  # wiki-lint.yml
     "ags-wiki/.bootstrap/reindex.py",  # wiki-lint.yml
     "examples/laterite_tour.py",  # a marimo notebook; no job runs it

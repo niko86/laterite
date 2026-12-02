@@ -88,6 +88,50 @@ finding to triage: the comparison an entry would excuse did not happen between
 the things it claims. Adding an entry for one does not silence it — it fails
 *twice*, since the entry then trips the allowlist's own staleness check.
 
+### Where it runs: nightly, and a tagged subset on PRs
+
+The full case set runs nightly, in `repo:.github/workflows/nightly.yml`'s
+`output-values` job, which builds all four surfaces itself.
+
+A case tagged `"pr": true` also runs on pull requests (#1379). Every refusal
+case is tagged, and no other case is. The tagged cases run inside the
+`compliance` job in `repo:.github/workflows/ci.yml`, on the builds that job's
+producers already make, so the subset adds no job and no path filter of its own:
+
+| producer job | legs it emits | built from |
+|---|---|---|
+| `build-ext` | `python`, `cli-uvx`, `cli-native` | the cdylib it compiles; `cli-uvx` is `python -m laterite._cli` in that venv; a release `lat` |
+| `node` | `node`, `cli-npx` | the napi addon and tsup dist it builds; `cli-npx` is this checkout's `bin.mjs` |
+| `ts-lint` | `wasm-engine` | the tier-1 wasm build in `web/src/wasm` |
+| `compliance` | `rust-leaf`, `rust-facade` | the workspace, then compares |
+
+None of these legs runs a published package. The browser leg on a PR is the
+tier-1 build the app ships. Nightly builds the full-feature engine instead, so
+the two runs cover different wasm builds.
+
+`--pr-subset` is the one switch for this. Every emitter and the comparator take
+it, and each prints how many untagged cases it skipped. In subset mode the
+comparator:
+
+- holds each tagged case to every rule a full run does, with both anti-rot
+  switches on;
+- always loads the `rust-leaf` file, because no tagged case lists that leg and
+  every other leg's engine is checked against it. Under
+  `--require-engines all`, a missing `rust-leaf` file fails the run;
+- does not call an allowlist entry stale if its case was skipped, since that
+  case never ran. Entries for tagged cases are still staleness-checked;
+- fails a tagged case whose `equivalent_to` sibling is untagged, because that
+  comparison would otherwise pass without being made;
+- prints one line, pass or fail, with the number of tagged cases checked, the
+  number of untagged cases skipped, and the number of allowlist entries left to
+  the nightly run.
+
+`--leg` on `repo:tools/xcheck/emit_cli.py` and `repo:tools/xcheck/emit_js.mjs`
+lets a producer run only the legs it built. A leg asked for by name that cannot
+load fails the producer instead of skipping. Without the flag, a launcher that
+exists but was not built would answer every case with a crash: `bin.mjs` with
+no dist, or an interpreter without `laterite`.
+
 ## Relationship to laterite-ags4-compliance
 Separate concern, separate crate. [[laterite-ags4-compliance]] checks *findings*
 agreement; this crate checks *output values*. The case-list SSOT lives here, and
@@ -107,7 +151,8 @@ flowchart LR
   parse[laterite-ags4-parse] --> xcheck
   core[laterite-ags4-core] --> xcheck
   facade[laterite facade] --> xcheck
-  xcheck -->|value-agreement verdict| ci[output-value CI gate]
+  xcheck -->|full set| nightly[nightly.yml output-values]
+  xcheck -->|pr: true subset| ci[ci.yml compliance job]
 ```
 
 ## Related
