@@ -87,6 +87,8 @@ OP_VERBS: dict[str, str] = {
     "refuse_read": "read",
     "refuse_validate": "validate",
     "refuse_merge": "merge",
+    "refuse_fix": "fix",
+    "refuse_diff": "diff",
 }
 
 #: `lat`'s exit codes that are results, not refusals: 0 clean, 1 findings.
@@ -100,18 +102,21 @@ _REFUSAL_FLAGS = {
     "on_type_clash": "--on-type-clash",
     "on_missing_tran": "--on-missing-tran",
     "on_code_case": "--on-code-case",
+    "encoding": "--encoding",
 }
 
 
 def refusal(argv0: list[str], case: dict, repo_root: Path) -> dict:
-    """`lat read|validate|merge …` for a `refuse_*` case (#1372), as the shared
-    `{refused, kind, exit_code}`. `lat` has an exit code and nothing else, so
-    `kind` is always null and the comparator holds this leg to the code alone
-    (#1360's ruling). A result code (0 or 1) is not a refusal, and then there
-    is no code to compare either: a call that succeeded has none on any leg.
+    """`lat read|validate|merge|fix|diff …` for a `refuse_*` case (#1372), as
+    the shared `{refused, kind, exit_code}`. `lat` has an exit code and nothing
+    else, so `kind` is always null and the comparator holds this leg to the
+    code alone (#1360's ruling). A result code (0 or 1) is not a refusal, and
+    then there is no code to compare either: a call that succeeded has none on
+    any leg.
 
     Run from the repo root with repo-relative inputs, so a path in a message
-    is the same on every launcher; the merged file goes to a temp dir."""
+    is the same on every launcher; the merged or repaired file goes to a temp
+    dir."""
     inp = case["input"]
     flags: list[str] = []
     for key, value in inp.get("opts", {}).items():
@@ -126,6 +131,12 @@ def refusal(argv0: list[str], case: dict, repo_root: Path) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         if verb == "merge":
             args = [*inp["files"], "--out", str(Path(tmp) / "merged.ags")]
+        elif verb == "diff":
+            args = list(inp["files"])
+        elif verb == "fix":
+            # Written off the fixtures tree: a repair the case does not refuse
+            # must not land beside the input.
+            args = [inp["fixture"], "--fix-out", str(Path(tmp) / "fixed.ags")]
         else:
             args = [inp["fixture"]]
             if verb == "read" and "group" in inp:
@@ -437,7 +448,7 @@ def observe(argv0: list[str], case: dict, repo_root: Path) -> dict | None:
         return pack_out(argv0, case, repo_root)
     if op == "unpack_roundtrip":
         return unpack_roundtrip(argv0, case, repo_root)
-    if op in ("refuse_read", "refuse_validate", "refuse_merge"):
+    if op in OP_VERBS and op.startswith("refuse_"):
         return refusal(argv0, case, repo_root)
     return None
 

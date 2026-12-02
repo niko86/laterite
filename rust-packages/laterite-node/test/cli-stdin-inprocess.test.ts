@@ -3,7 +3,7 @@
 // of `ts/cli.ts`. A file of its own because the mock is the whole module's:
 // `cli-inprocess.test.ts` reads real files through the same import.
 // `cli.test.ts` pipes real stdin into the built `bin.mjs`.
-import { mkdtempSync, readFileSync as realRead } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync as realRead } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -135,6 +135,21 @@ describe("lat - (in-process)", () => {
     const human = runPiped(["fix", "-", "--fix-out", dest], RULE8);
     expect(human.code).toBe(1);
     expect(human.stdout).toContain(`→ ${dest}`);
+  });
+
+  it("fix refuses stdin bytes read refuses, exit 4, nothing written (#1382)", () => {
+    const dest = join(tmp(), "out.ags");
+    for (const flags of [[], ["--encoding", "utf-8"]]) {
+      const r = runPiped(["fix", "-", "--fix-out", dest, ...flags], CP1252);
+      expect(r.code).toBe(4);
+      expect(existsSync(dest)).toBe(false);
+    }
+    const named = runPiped(
+      ["fix", "-", "--fix-out", dest, "--encoding", "cp1252"],
+      CP1252,
+    );
+    expect(named.code).not.toBe(4);
+    expect(realRead(dest, "utf8")).toContain("Café at 5°");
   });
 
   it.each([

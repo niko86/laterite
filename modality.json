@@ -253,7 +253,8 @@
         "status": "covered",
         "ops": [
           "fix_dest",
-          "fix_json"
+          "fix_json",
+          "refuse_fix"
         ]
       },
       {
@@ -274,7 +275,8 @@
         "capability": "diff",
         "status": "covered",
         "ops": [
-          "diff_json"
+          "diff_json",
+          "refuse_diff"
         ]
       },
       {

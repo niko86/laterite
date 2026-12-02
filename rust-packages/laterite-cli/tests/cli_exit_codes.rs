@@ -470,6 +470,84 @@ fn not_ags4_bytes_that_are_not_utf8_read() {
     );
 }
 
+/// `lat fix`, `lat diff` and `lat merge` read bytes that are not UTF-8 as
+/// U+FFFD and wrote it into their output (#1382). Each exits 4 as `lat read`
+/// does, `--encoding utf-8` or not, stdin included, and nothing is written.
+#[test]
+fn not_ags4_bytes_that_are_not_utf8_fixed_diffed_and_merged() {
+    let dir = scratch();
+    let clean = write(&dir, "clean.ags", CLEAN);
+    let bad = dir.join("latin1.ags");
+    let mut bytes = CLEAN.as_bytes().to_vec();
+    bytes.extend_from_slice(b"\"DATA\",\"P2\",\"caf\xe9\"\r\n");
+    std::fs::write(&bad, &bytes).unwrap();
+    let out = dir.join("out.ags");
+    for flags in [&[][..], &["--encoding", "utf-8"][..]] {
+        let with = |verb: &[&std::ffi::OsStr]| {
+            let mut argv = verb.to_vec();
+            argv.extend(flags.iter().map(std::ffi::OsStr::new));
+            lat(argv)
+        };
+        let (b, c, o) = (bad.as_os_str(), clean.as_os_str(), out.as_os_str());
+        for (verb, facade, code) in [
+            (
+                "fix",
+                ags4::fix(&bad).run().map(|_| ()),
+                with(&["fix".as_ref(), b, "--fix-out".as_ref(), o]),
+            ),
+            (
+                "diff",
+                ags4::diff(&clean, &bad).run().map(|_| ()),
+                with(&["diff".as_ref(), c, b]),
+            ),
+            (
+                "merge",
+                ags4::merge([&clean, &bad]).run().map(|_| ()),
+                with(&["merge".as_ref(), c, b, "--out".as_ref(), o]),
+            ),
+        ] {
+            agree(
+                &format!("a byte that is not UTF-8, `lat {verb}` {flags:?}"),
+                ErrorKind::NotAgs4,
+                facade,
+                code,
+            );
+            assert!(!out.exists(), "{verb} {flags:?}: nothing is written");
+        }
+    }
+    // Stdin is a file like any other to `lat fix`.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_lat"))
+        .args([
+            "fix".as_ref(),
+            "-".as_ref(),
+            "--fix-out".as_ref(),
+            out.as_os_str(),
+        ])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("spawn lat");
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), &bytes).unwrap();
+    assert_eq!(child.wait().unwrap().code(), Some(4), "`lat fix -`");
+    assert!(!out.exists(), "`lat fix -`: nothing is written");
+    // Named, the encoding that decodes the byte reads it.
+    assert_eq!(
+        lat([
+            "merge".as_ref(),
+            clean.as_os_str(),
+            bad.as_os_str(),
+            "--out".as_ref(),
+            out.as_os_str(),
+            "--encoding".as_ref(),
+            "windows-1252".as_ref(),
+        ]),
+        Some(0)
+    );
+    let merged = std::fs::read_to_string(&out).expect("merged is UTF-8");
+    assert!(merged.contains("caf\u{e9}"), "{merged}");
+}
+
 /// An export reads through the same codec, so a file that is not AGS4 to read
 /// at all is refused as `read` refuses it: `lat excel` exited 6 (#1374).
 #[cfg(feature = "excel")]

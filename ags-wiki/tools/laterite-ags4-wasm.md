@@ -48,11 +48,13 @@ sources: []
 
 > [!note] A seventh export: `censor` (laterite-dev#581 Phase 2, 2026-07-18)
 > `censor(data, sensitiveJson, { selectedCodes, token, dropCustom,
-> includeFreetext }) -> { text, tally }` wraps the shared `laterite-ags4-censor`
+> includeFreetext, encoding }) -> { text, tally }` wraps the shared `laterite-ags4-censor`
 > scrub engine, so the browser Anonymiser's Download action drives the SAME
 > anonymisation logic `laterite-ags4-corpus-qa` uses instead of a hand-written TS
 > scrub. It SHA-256-hashes the input bytes for `PROJ_ID`'s filehash (the full
-> 64-hex), lossily decodes them, resolves `sensitive_headings.json` into a
+> 64-hex), refuses what `read` refuses (a byte the named `encoding`,
+> default UTF-8, does not decode, no GROUP row, AGS3 — it decoded lossily
+> until #1382), resolves `sensitive_headings.json` into a
 > `Policy` (optionally restricted to the user's selected heading codes via
 > `Policy::retain_codes`), and runs the leaf. Async/batch, reached through the
 > validator worker's new `censor` RPC op — reusing this crate's existing wasm
@@ -106,7 +108,10 @@ none. [[tech-stack-wasm]] carries the split and the measurements:
   returning new UTF-8 bytes). `compute_fixes` gained the same
   `check_parsed_with_dict` fix as `validate`, so the fixes offered are
   computed against the same dictionary `lat fix` would use on the same
-  bytes. Each `Fix` carries a `risk` (`safe` | `risky`): *safe* fixes are
+  bytes. Since #1382 it throws for a file `read` refuses (no GROUP row,
+  AGS3, a byte the encoding does not decode) instead of returning `[]`, as
+  `lat fix` refuses it; `apply_fixes`, `diff` and `merge` refuse such a byte
+  too. Each `Fix` carries a `risk` (`safe` | `risky`): *safe* fixes are
   bulk-applicable (fix-all-safe), *risky* ones guess intent and are opt-in.
   The risk field is what lets the engine *offer* fixes it previously
   withheld — e.g. `NormalizeTypography` substitutes smart-quotes / em-dashes
@@ -175,9 +180,10 @@ none. [[tech-stack-wasm]] carries the split and the measurements:
   (`repo:web/src/components/tools/MergeTool.tsx`). See
   [[dec-ags4-merge-semantics]].
 - `censor(data, sensitiveJson, { selectedCodes, token, dropCustom,
-  includeFreetext })` → `{ text, tally }` (the **Tools → Anonymiser** Download
+  includeFreetext, encoding })` → `{ text, tally }` (the **Tools → Anonymiser** Download
   action, laterite-dev#581 Phase 2, 2026-07-18). SHA-256-hashes `data` for `PROJ_ID`'s
-  filehash (full 64-hex), lossily decodes it, resolves
+  filehash (full 64-hex), refuses what `read` refuses under `read`'s
+  `encoding` option (#1382), resolves
   `sensitive_headings.json` into a `Policy` via
   `laterite_ags4_censor::Policy::from_sensitive_json`, restricts it to
   `selected_codes` when given (`Policy::retain_codes` — `null` keeps every

@@ -390,6 +390,39 @@ describe("cli (in-process): read", () => {
     expect(stderr).toBe("error: input is not valid UTF-8\n");
   });
 
+  it("fix, diff and merge of non-UTF-8 bytes → exit 4, as read (#1382)", () => {
+    // They read the byte as U+FFFD, and fix and merge wrote it into the file.
+    const dir = tmp();
+    const f = join(dir, "latin1.ags");
+    const head =
+      '"GROUP","PROJ"\r\n"HEADING","PROJ_ID"\r\n"UNIT",""\r\n"TYPE","ID"\r\n';
+    const clean = join(dir, "clean.ags");
+    writeFileSync(clean, `${head}"DATA","P1"\r\n`);
+    writeFileSync(f, Buffer.from(`${head}"DATA","café"\r\n`, "latin1"));
+    const out = join(dir, "out.ags");
+    for (const flags of [[], ["--encoding", "utf-8"]]) {
+      for (const argv of [
+        ["fix", f, "--fix-out", out],
+        ["diff", clean, f],
+        ["merge", clean, f, "--out", out],
+      ]) {
+        expect(runCli([...argv, ...flags]).code).toBe(4);
+        expect(existsSync(out)).toBe(false);
+      }
+    }
+    const named = runCli([
+      "merge",
+      clean,
+      f,
+      "--out",
+      out,
+      "--encoding",
+      "windows-1252",
+    ]);
+    expect(named.code).toBe(0);
+    expect(readFileSync(out, "utf8")).toContain("café");
+  });
+
   it("certify of bytes read cannot decode → exit 1, as the binary", () => {
     // `read` refuses the byte (#1377), but certify validates: the mint
     // refuses over the Rule 1 errors, exit 1, not read's 4.

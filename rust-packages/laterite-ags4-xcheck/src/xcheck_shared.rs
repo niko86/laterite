@@ -132,6 +132,9 @@ pub struct RefusalOpts {
     pub on_missing_tran: Option<String>,
     #[serde(default)]
     pub on_code_case: Option<String>,
+    /// The WHATWG label the input is decoded with (#1382).
+    #[serde(default)]
+    pub encoding: Option<String>,
 }
 
 #[derive(Deserialize, Debug, Clone)]

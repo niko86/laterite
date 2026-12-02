@@ -71,12 +71,20 @@ pub(crate) struct CensorOptions {
     token: Option<String>,
     drop_custom: Option<bool>,
     include_freetext: Option<bool>,
+    /// `read`'s option (#1382): once `censor` refused what `read` refuses, a
+    /// windows-1252 file had no other way into the Anonymiser.
+    encoding: Option<String>,
 }
 
 #[cfg(feature = "censor")]
 impl WasmOptions for CensorOptions {
-    const KEYS: &'static [&'static str] =
-        &["selectedCodes", "token", "dropCustom", "includeFreetext"];
+    const KEYS: &'static [&'static str] = &[
+        "selectedCodes",
+        "token",
+        "dropCustom",
+        "includeFreetext",
+        "encoding",
+    ];
     const WHAT: &'static str = "censor options";
 }
 
@@ -97,6 +105,10 @@ export interface CensorOptions {
   /** Tokenise description free-text rather than only stripping its `[units]`.
    *  Default **false**. */
   includeFreetext?: boolean;
+  /** `"utf-8"` (default) or `"windows-1252"`, as for `read`. A byte the
+   *  encoding does not decode is refused, never replaced. The anonymised
+   *  `text` is a string either way. */
+  encoding?: "utf-8" | "windows-1252";
 }
 "#;
 
@@ -119,6 +131,10 @@ extern "C" {
 /// `PROJ_ID`'s filehash is the full 64-hex SHA-256 of `data` (a KEY field —
 /// full width so a collision is cryptographically nil); the leaf takes that id
 /// precomputed, so this wrapper hashes the bytes.
+///
+/// Throws for a file `read` refuses, in `read`'s words: no GROUP row, AGS3's
+/// syntax, or a byte the encoding (`opts.encoding`, default UTF-8) does not
+/// decode (#1382).
 ///
 /// Behind the `censor` feature (#330) — with it goes the only sha2/hex use in
 /// the crate.
@@ -150,9 +166,19 @@ fn censor_core(data: &[u8], sensitive_json: &str, o: CensorOptions) -> Result<Ce
     let drop_custom = o.drop_custom.unwrap_or(false);
     let token = o.token.unwrap_or_else(|| "[REDACTED]".to_string());
 
-    // Lossy decode (matches the Anonymiser's `TextDecoder({fatal:false})`): a
-    // browser anonymises what it can rather than skipping non-UTF-8 outright.
-    let text = String::from_utf8_lossy(data);
+    // Refused as `read` refuses it, in its words (#1382): no GROUP row, AGS3's
+    // syntax, or a byte the encoding does not decode. A lossy decode wrote
+    // U+FFFD into the anonymised file for each byte it could not read, and an
+    // AGS3 file's rows are no rows the scrub knows, so its data came back
+    // untouched.
+    let encoding = crate::resolve::resolve_encoding(o.encoding.as_deref())?;
+    crate::read::parse_as_read(data, encoding)?;
+    // No BOM handling: under UTF-8 this is `from_utf8`, so the scrub sees the
+    // bytes it saw before an encoding could be named. The parse above already
+    // refused anything this cannot decode.
+    let text = encoding
+        .decode_without_bom_handling_and_without_replacement(data)
+        .ok_or_else(|| crate::read::refusal(laterite_ags4_parse::ParseError::NotUtf8))?;
     let file_id = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(data));
 
     let mut policy =
@@ -298,6 +324,64 @@ mod tests {
             CensorOptions::default(),
         ));
         assert!(!msg.is_empty(), "a bad policy document must be reported");
+    }
+
+    #[cfg(feature = "censor")]
+    #[test]
+    fn a_file_read_refuses_is_refused_in_reads_words() {
+        // #1382: a byte that is not UTF-8 came back as U+FFFD in the anonymised
+        // file, and an AGS3 file's rows passed through unscrubbed.
+        let mut not_utf8 = SENSITIVE_FILE.to_vec();
+        not_utf8.extend_from_slice(b"\"DATA\",\"BH02\",\"1\xB0\"\r\n");
+        for (what, data, says) in [
+            ("not UTF-8", not_utf8.as_slice(), "not valid UTF-8"),
+            ("empty", &b""[..], "not a parseable AGS4 file"),
+            (
+                "AGS3",
+                &b"\"**PROJ\"\r\n\"*PROJ_ID\"\r\n\"SECRET\"\r\n"[..],
+                "not supported",
+            ),
+        ] {
+            let msg = err(censor_core(data, SENSITIVE, CensorOptions::default()));
+            assert!(msg.contains(says), "{what}: {msg}");
+            // Naming UTF-8 is no licence to replace a byte it cannot decode.
+            let named = CensorOptions {
+                encoding: Some("utf-8".into()),
+                ..Default::default()
+            };
+            let msg = err(censor_core(data, SENSITIVE, named));
+            assert!(msg.contains(says), "{what}, utf-8 named: {msg}");
+        }
+    }
+
+    #[cfg(feature = "censor")]
+    #[test]
+    fn a_named_encoding_reads_the_byte_utf8_refuses() {
+        // 0xB0 is `°` in windows-1252: named, the file is anonymised and the
+        // byte survives as its character rather than as U+FFFD. It sits in an
+        // unclassified heading so the scrub leaves the cell alone.
+        let mut cp1252 = SENSITIVE_FILE.to_vec();
+        cp1252.extend_from_slice(
+            b"\r\n\"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\"LOCA_TYPE\"\r\n\
+\"UNIT\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"PA\"\r\n\"DATA\",\"BH02\",\"CP 45\xB0\"\r\n",
+        );
+        let out = censor_core(
+            &cp1252,
+            SENSITIVE,
+            CensorOptions {
+                encoding: Some("windows-1252".into()),
+                ..Default::default()
+            },
+        )
+        .expect("censors");
+        assert!(!out.text.contains('\u{FFFD}'), "{}", out.text);
+        assert!(out.text.contains('\u{B0}'), "{}", out.text);
+        assert!(!out.text.contains("523145.67"), "{}", out.text);
+        let unknown = CensorOptions {
+            encoding: Some("klingon-1".into()),
+            ..Default::default()
+        };
+        assert!(err(censor_core(SENSITIVE_FILE, SENSITIVE, unknown)).contains("unknown encoding"));
     }
 
     #[cfg(feature = "censor")]

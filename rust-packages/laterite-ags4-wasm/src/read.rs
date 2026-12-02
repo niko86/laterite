@@ -13,7 +13,6 @@ use crate::boundary::{WasmOptions, decode_opts};
 use crate::resolve::resolve_encoding;
 use laterite_ags4_parse::{ParsedFile, ParsedGroup, parse_bytes_lossless};
 use laterite_ags4_types::sql_type_for_unit;
-use laterite_ags4_validator::ValidatorError;
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
@@ -595,6 +594,26 @@ fn read_core(data: &[u8], encoding_label: Option<&str>) -> Result<ParsedDataset,
     read_core_with(data, encoding_label, false, false)
 }
 
+/// `data` parsed as `read` parses it, refused in `read`'s words: lossless, so
+/// a byte the encoding does not decode is not AGS4 rather than U+FFFD (#1377).
+/// One copy for every door that refuses what `read` refuses (#1382), so none
+/// can word it differently, and the slim build carries the path once.
+pub(crate) fn parse_as_read(
+    data: &[u8],
+    encoding: &'static encoding_rs::Encoding,
+) -> Result<ParsedFile, String> {
+    parse_bytes_lossless(data, encoding).map_err(refusal)
+}
+
+/// `read`'s words for a parse it refuses, which are `validate`'s. A door that
+/// refuses without parsing (`apply_fixes` decoding text) calls this rather
+/// than converting the error itself, which put a second copy of the
+/// conversion in the slim build and took it over its size ceiling.
+#[inline(never)]
+pub(crate) fn refusal(e: laterite_ags4_parse::ParseError) -> String {
+    crate::resolve::parse_refusal(e).1
+}
+
 /// The host-testable core of [`read`].
 fn read_core_with(
     data: &[u8],
@@ -606,8 +625,7 @@ fn read_core_with(
     // Lossless: a byte the encoding does not decode is refused as not AGS4, not
     // replaced, as every other surface's `read` refuses it (#1377). `validate`
     // keeps its lossy decode, which is how it reports the byte under Rule 1.
-    let mut parsed =
-        parse_bytes_lossless(data, encoding).map_err(|e| ValidatorError::from(e).to_string())?;
+    let mut parsed = parse_as_read(data, encoding)?;
     let mut own_headings = Vec::new();
     if recover_duplicate_headings {
         for (code, group) in &mut parsed.groups {
@@ -646,6 +664,7 @@ mod tests {
     use crate::testdata::{CLEAN, LOCA_A, err};
     use laterite_ags4_parse::parse_bytes;
     use laterite_ags4_types::sql_type;
+    use laterite_ags4_validator::ValidatorError;
 
     // `Array` provides `is_null`/`len`; ArrayRef/DataType/TimeUnit assert the
     // shape of what the shared laterite-ags4-types builder hands back.

@@ -6,10 +6,10 @@
 //! the UI already renders that channel. The report shapes below are what a
 //! consumer reads, and the TS beside them is what it reads them through.
 use crate::boundary::{WasmOptions, decode_opts};
-use crate::resolve::{build_custom_dict, classify, resolve_dict_override, resolve_encoding};
+use crate::resolve::{build_custom_dict, parse_refusal, resolve_dict_override, resolve_encoding};
 use laterite_ags4_parse::parse_bytes;
 use laterite_ags4_validator::{
-    CheckOptions, ValidatorError, WorldScope, check_parsed_with_dict, findings, verdict::Verdict,
+    CheckOptions, WorldScope, check_parsed_with_dict, findings, verdict::Verdict,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -473,7 +473,7 @@ fn run_with_budget(data: &[u8], o: &ValidateOptions, max_shown_total: usize) -> 
         Err(e) => {
             // #168 Phase 3: convert the leaf's ParseError via the validator's
             // `From` bridge so `classify` (and the surfaced text) is unchanged.
-            let (kind, message) = classify(&ValidatorError::from(e));
+            let (kind, message) = parse_refusal(e);
             return ValidationReport::failure(kind, message);
         }
     };

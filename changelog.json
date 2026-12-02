@@ -255,6 +255,14 @@
       {
         "text": "**Breaking: `laterite.transport` raises `laterite.FileNotFoundError` for a missing input, as every other door of the wheel does.** `pack`, `unpack`, `lock` and `unlock` raised a `RuntimeError` for a path that does not exist; they now raise `FileNotFoundError`, both the builtin and an `Ags4Error`, with exit code 3, so `except RuntimeError` no longer catches it. Node's `transport.pack`, `unpack`, `lock` and `unlock` likewise throw `FileNotFoundError` (exit code 3) where they threw a plain `Error`. Every other transport failure, such as a wrong passphrase, is unchanged (#1369).",
         "breaking": true
+      },
+      {
+        "text": "**Breaking: `fix`, `diff` and `merge` refuse bytes they cannot decode, as `read` does.** A byte that is not UTF-8 was read as the replacement character U+FFFD, and `fix` and `merge` wrote it into the repaired or merged file, so `lat merge cp1252.ags clean.ags` produced a file holding a character neither input held. Each now refuses it as not AGS4, exit 4: the Rust crate with `ErrorKind::NotAgs4`, Python and Node with `NotAgs4Error`, and all three `lat` launchers, stdin included. Naming the encoding that decodes the byte reads it (`encoding=\"windows-1252\"`, `--encoding cp1252`); naming `utf-8` refuses it, as on `read`. An empty file and an AGS3 one were refused already. `validate` keeps its lossy decode (O-32) (#1382).",
+        "breaking": true
+      },
+      {
+        "text": "**Breaking: the browser's `compute_fixes`, `apply_fixes` and `censor` refuse what `read` refuses.** `compute_fixes` returned no fixes for an empty file or an AGS3 file, where `lat fix` and the Python and Node `fix` refuse them; it now throws with `read`'s message, and so it does for a byte the encoding does not decode. `apply_fixes` throws for such a byte rather than writing U+FFFD into the file, as do the browser's `diff`, `merge` and `merge_all`. `censor` decoded the file lossily, writing U+FFFD into the anonymised file, and passed an AGS3 file's rows through unscrubbed; it now throws for an empty file, an AGS3 file and a byte the encoding does not decode. `censor` gains `read`'s `encoding` option, default UTF-8, so a windows-1252 file is anonymised once `encoding: \"windows-1252\"` is named; naming `utf-8` still refuses the byte (#1382).",
+        "breaking": true
       }
     ],
     "deprecated": [],

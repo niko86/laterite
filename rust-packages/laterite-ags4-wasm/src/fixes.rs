@@ -6,7 +6,6 @@
 //! exactly the findings the report shows.
 use crate::boundary::{WasmOptions, decode_opts};
 use crate::resolve::{build_custom_dict, resolve_dict_override, resolve_encoding};
-use laterite_ags4_parse::parse_bytes;
 use laterite_ags4_validator::fixes::{DateMismatchMode, Recode, compute_recode_fix};
 use laterite_ags4_validator::{CheckOptions, CodeRewrite, WorldScope, check_parsed_with_dict};
 use serde::Serialize;
@@ -107,9 +106,12 @@ extern "C" {
 ///
 /// Parses + runs the full rule engine (FYI on, so e.g. the Rule 1 BOM
 /// path is seen), then `laterite_ags4_validator::fixes::compute_fixes`. Returns a
-/// JSON-compatible `Fix[]` (empty array on a parse error — there's
-/// nothing to fix in an un-parseable file, and `validate` already
-/// surfaces the error to the UI).
+/// JSON-compatible `Fix[]`.
+///
+/// Throws for a file `read` refuses, in `read`'s words (#1382): one with no
+/// GROUP row (an empty file among them), one in AGS3's syntax, and bytes the
+/// encoding does not decode, which a fix would otherwise write back as U+FFFD.
+/// `lat fix` and the Python and Node `fix` refuse the same files.
 ///
 /// * `opts` — a `FixOptions` object; every field optional, so
 ///   `compute_fixes(data)` is a complete call. An unrecognised key is refused
@@ -205,13 +207,16 @@ impl<'a> FixDto<'a> {
 
 /// The host-testable core of [`compute_fixes`].
 ///
-/// Every failure yields an EMPTY fix list rather than an error, and that is the
-/// whole design: this door has no error channel, so the alternative to "no
-/// fixes" is fixes computed against the wrong decoding or the wrong dictionary —
-/// offering the user a button that silently corrupts their file. Four distinct
-/// ways in (bad edition, bad encoding, unparseable bytes, a failed check) all
-/// had to collapse to the same empty answer, and none of them could be reached
-/// from a test while they lived behind a `FixesJs` return type.
+/// An unknown edition or encoding label yields an EMPTY fix list: the
+/// alternative is fixes computed against the wrong decoding or the wrong
+/// dictionary, a button that silently corrupts the user's file. So does a
+/// file that reads but whose check fails, as one declaring an AGS3 edition.
+///
+/// A file `read` refuses is an `Err`, as it is from `read` and from every
+/// other surface's `fix` (#1382): no GROUP row, AGS3's syntax, or a byte the
+/// encoding does not decode. An empty list would read as "nothing to fix" in
+/// a file that was never judged, and fixes computed over U+FFFD would write
+/// it into the file.
 ///
 /// A requested rewrite the file cannot honour is an `Err`: it is the caller's
 /// argument, and an empty list would read as "nothing to rewrite". So is a
@@ -243,9 +248,7 @@ fn compute_fixes_core(
         .map(laterite_ags4_validator::overlay::CustomDict::build_delta)
         .transpose()
         .map_err(|e| e.to_string())?;
-    let Ok(parsed) = parse_bytes(data, encoding) else {
-        return Ok(Vec::new());
-    };
+    let parsed = crate::read::parse_as_read(data, encoding)?;
     let mut opts = CheckOptions::default();
     opts.dict_version = dict_over;
     opts.include_fyi = true;
@@ -253,6 +256,9 @@ fn compute_fixes_core(
     opts.custom_dict = custom;
     // Through the door, so the fixes offered in the browser are computed against the
     // same dictionary `lat fix` would use on the same bytes (the O-42 guard included).
+    // A file that reads but cannot be judged (a `TRAN_AGS` naming AGS3) still
+    // yields no fixes: `read` does not refuse it, and the landing demo asks for
+    // fixes beside a `validate` that reports the refusal itself.
     let Ok((
         laterite_ags4_validator::findings::Collected {
             findings: found, ..
@@ -307,6 +313,9 @@ pub fn apply_fixes(
 /// The host-testable core of [`apply_fixes`]: decode with the caller's
 /// encoding, apply, re-encode as UTF-8.
 ///
+/// A byte the encoding does not decode is refused in `read`'s words, never
+/// written into the output as U+FFFD (#1382).
+///
 /// The BOM capture is the load-bearing part — `apply_fixes` honours "keep the
 /// BOM" when `StripBom` was not among the selected fixes, so this has to read
 /// the raw bytes rather than the decoded text (`encoding_rs` eats the mark).
@@ -319,7 +328,12 @@ fn apply_fixes_core(
     // Decode to text + capture the BOM the same way the engine does, so
     // apply_fixes can honour "keep the BOM" when StripBom isn't selected.
     let has_bom = data.starts_with(&[0xEF, 0xBB, 0xBF]);
-    let (text, _enc, _had) = encoding.decode(data);
+    let (text, _enc, had_errors) = encoding.decode(data);
+    if had_errors {
+        return Err(crate::read::refusal(
+            laterite_ags4_parse::ParseError::NotUtf8,
+        ));
+    }
     let out = laterite_ags4_validator::fixes::apply_fixes(&text, has_bom, fixes);
     Ok(out.into_bytes())
 }
@@ -398,11 +412,26 @@ mod tests {
     }
 
     // ---------------------------------------------------------------
-    // compute_fixes_core — four ways to return nothing
+    // compute_fixes_core — two ways to return nothing, and the refusals
     // ---------------------------------------------------------------
 
-    /// `compute_fixes_core` with no rewrite asked for — the four ways to
-    /// nothing below are about the file, never the options.
+    /// `compute_fixes_core` with no rewrite asked for, so an `Err` is about
+    /// the file, never the options.
+    fn refused(data: &[u8], encoding_label: Option<&str>) -> Option<String> {
+        compute_fixes_core(
+            data,
+            None,
+            encoding_label,
+            None,
+            false,
+            &CodeRewrite::default(),
+            DateMismatchMode::Values,
+        )
+        .err()
+    }
+
+    /// `compute_fixes_core` with no rewrite asked for — the two ways to
+    /// nothing below are about the labels, never the file.
     fn core(
         data: &[u8],
         dict_version: Option<&str>,
@@ -607,9 +636,29 @@ mod tests {
         assert!(core(&lf, None, Some("klingon-1")).is_empty());
     }
 
+    /// A file `read` refuses is refused here, in `read`'s words, where it used
+    /// to yield no fixes, which read as "nothing to fix" (#1382).
     #[test]
-    fn unparseable_bytes_yield_no_fixes() {
-        assert!(core(b"not an ags file at all", None, None).is_empty());
+    fn a_file_read_refuses_is_refused_not_answered_with_no_fixes() {
+        for (what, data) in [
+            ("empty", &b""[..]),
+            ("no GROUP row", &b"not an ags file at all"[..]),
+        ] {
+            let why = refused(data, None).unwrap_or_else(|| panic!("{what}: not refused"));
+            assert!(why.contains("not a parseable AGS4 file"), "{what}: {why}");
+        }
+        let ags3 = refused(b"\"**PROJ\"\r\n\"*PROJ_ID\"\r\n\"P1\"\r\n", None)
+            .expect("an AGS3 file is refused");
+        assert!(ags3.contains("not supported"), "{ags3}");
+        // A byte UTF-8 does not decode: refused whether or not utf-8 is named,
+        // fixed once windows-1252 is. The LF ending gives it a fix to offer.
+        let cp = b"\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\"\r\n\
+\"UNIT\",\"\"\r\n\"TYPE\",\"X\"\r\n\"DATA\",\"90\xB0\"\n";
+        for label in [None, Some("utf-8")] {
+            let why = refused(cp, label).unwrap_or_else(|| panic!("{label:?}: not refused"));
+            assert!(why.contains("not valid UTF-8"), "{label:?}: {why}");
+        }
+        assert!(!core(cp, None, Some("windows-1252")).is_empty());
     }
 
     /// The delivery with its one XTRA row written twice, and the dictionary that
@@ -682,6 +731,16 @@ mod tests {
                 || msg.to_ascii_lowercase().contains("klingon"),
             "the rejection must name the encoding, got: {msg}"
         );
+    }
+
+    #[test]
+    fn applying_fixes_to_bytes_the_encoding_does_not_decode_is_refused() {
+        // They would otherwise come back as U+FFFD, written into the file (#1382).
+        let mut bad = CLEAN.to_vec();
+        bad.extend_from_slice(b"\"DATA\",\"\xB0\"\r\n");
+        let msg = err(apply_fixes_core(&bad, None, &[]));
+        assert!(msg.contains("not valid UTF-8"), "{msg}");
+        assert!(apply_fixes_core(&bad, Some("windows-1252"), &[]).is_ok());
     }
 
     #[test]

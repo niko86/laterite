@@ -391,6 +391,10 @@ impl<'a> Diff<'a> {
     }
 
     /// Decode both sides with this encoding instead of UTF-8 — a WHATWG label.
+    ///
+    /// A byte the encoding does not decode is refused with
+    /// [`ErrorKind::NotAgs4`], as [`read`](super::read) refuses it, rather than
+    /// compared as U+FFFD.
     #[must_use]
     pub fn encoding(mut self, label: impl Into<String>) -> Diff<'a> {
         self.encoding = Some(label.into());
@@ -415,8 +419,10 @@ impl<'a> Diff<'a> {
 
         let enc = laterite_ags4_parse::resolve_encoding(self.encoding.as_deref())
             .ok_or_else(|| super::bad_encoding(self.encoding.as_deref().unwrap_or_default()))?;
+        // Lossless, as `read` is: a byte the encoding does not decode is refused
+        // as not AGS4 rather than compared as U+FFFD (#1382).
         let parse = |bytes: &[u8], which: &str| {
-            laterite_ags4_parse::parse_bytes(bytes, enc)
+            laterite_ags4_parse::parse_bytes_lossless(bytes, enc)
                 .map_err(laterite_ags4_validator::ValidatorError::from)
                 .map_err(|e| {
                     Error::with_source(

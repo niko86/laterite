@@ -950,10 +950,12 @@ fn diff_core(
             format!("unknown encoding {:?}", encoding.unwrap_or("")),
         )
     })?;
-    let pa = laterite_ags4_parse::parse_bytes(a, enc)
+    // Lossless, as `read` is: a byte the encoding does not decode is refused as
+    // not AGS4 rather than compared as U+FFFD (#1382).
+    let pa = laterite_ags4_parse::parse_bytes_lossless(a, enc)
         .map_err(ValidatorError::from)
         .map_err(|e| map_err(&e))?;
-    let pb = laterite_ags4_parse::parse_bytes(b, enc)
+    let pb = laterite_ags4_parse::parse_bytes_lossless(b, enc)
         .map_err(ValidatorError::from)
         .map_err(|e| map_err(&e))?;
     // KEY headings come from the dictionary: the custom one when given, else
@@ -1094,10 +1096,12 @@ fn merge_core(
             format!("unknown encoding {:?}", encoding.unwrap_or("")),
         )
     })?;
+    // Lossless, as `read` is: a byte the encoding does not decode is refused as
+    // not AGS4, never merged into the output as U+FFFD (#1382).
     let parsed: Vec<_> = files
         .iter()
         .map(|b| {
-            laterite_ags4_parse::parse_bytes(b, enc)
+            laterite_ags4_parse::parse_bytes_lossless(b, enc)
                 .map_err(ValidatorError::from)
                 .map_err(|e| map_err(&e))
         })

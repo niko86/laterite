@@ -95,10 +95,11 @@ file. Stdin has no folder and no name, so a verb that needs one is refused
 
     A file that is not AGS4 to read at all is refused (exit 4), as `validate`
     refuses it: one with no GROUP row (an empty file), one in AGS3's syntax,
-    or bytes that are not UTF-8. `excel` refuses each the same way. A byte
-    the named `--encoding` does not decode is refused too, never replaced, so
-    `--encoding utf-8` refuses what no flag refuses; cp1252 and latin1 decode
-    every byte.
+    or bytes that are not UTF-8. `excel`, `fix`, `diff` and `merge` refuse
+    each the same way, so no repaired or merged file carries a replaced byte.
+    A byte the named `--encoding` does not decode is refused too, never
+    replaced, so `--encoding utf-8` refuses what no flag refuses; cp1252 and
+    latin1 decode every byte.
 
     --csv                CSV output (RFC-4180 quoting) instead of the table
     --out <path>         write to <path> instead of stdout
