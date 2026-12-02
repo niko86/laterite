@@ -374,6 +374,9 @@
       {
         "text": "**Breaking: the Rust crate refuses an AGS3 file as an unsupported edition when it reads one, as `validate` does.** `read`, `read_bytes`, `read_str`, `read_reader` and `Read::only`, and `to_excel` and `to_excel_bytes`, called it `ErrorKind::NotAgs4`; they now say `ErrorKind::UnsupportedEdition`, as `validate`, Python and Node do. Both exit 4. `laterite-ags4-core` gains `ags4_codec::read_refusal` and `ReadRefusal`, which say why bytes are not AGS4 to read at all, for the doors that read through its codec (#1373).",
         "breaking": true
+      },
+      {
+        "text": "The browser `validate` reports an unknown `dictVersion` as `error.kind: \"bad_dict\"`, the kind the Rust crate, Python, Node and `lat` give it (exit 5). It said `bad_args` (#1375)."
       }
     ],
     "security": []

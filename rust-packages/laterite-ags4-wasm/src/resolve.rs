@@ -43,7 +43,7 @@ pub(crate) fn resolve_encoding(
 
 /// Map a UI dict-version string to a forced edition. `None` / `"auto"`
 /// ⇒ `Ok(None)` (auto-detect from `TRAN_AGS`). An unrecognised string
-/// returns `Err(message)` (the caller turns it into a `bad_args`
+/// returns `Err(message)` (the caller turns it into a `bad_dict`
 /// report); we return the short message rather than the whole report so
 /// the `Err` variant stays small (clippy `result_large_err`).
 /// The parse is `hostopts` (#923) — one copy per workspace, not per surface.
