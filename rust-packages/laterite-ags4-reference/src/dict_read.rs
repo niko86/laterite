@@ -29,7 +29,12 @@ pub(crate) fn read_ags_dict(
 ) -> Result<DictionaryFile, DictError> {
     let opts = ParseOptions {
         encoding: enc,
-        on_invalid_utf8: InvalidUtf8::LossyReplace,
+        // Refused, as a read refuses it (#1385): a byte `enc` does not decode
+        // would otherwise become U+FFFD in a heading name, type or unit, a
+        // definition the dictionary never held, and every finding judged
+        // against it. Naming the encoding it is in reads it; naming UTF-8 does
+        // not license the replacement.
+        on_invalid_utf8: InvalidUtf8::Reject,
         strict_structure: false,
         // Needs the DICT group's HEADING/DATA rows, not just its location.
         locate_only: false,
@@ -40,7 +45,14 @@ pub(crate) fn read_ags_dict(
     let parsed = parse_bytes_opts(bytes, opts).map_err(|e| match e {
         // No GROUP rows at all → this isn't a dictionary we can read.
         ParseError::NotAgs4(_) => DictError::NotADictionary,
-        other => DictError::Parse(format!("{other:?}")),
+        // Each in words, where the parse error's `Debug` spelling stood: the
+        // reader is owed a sentence, and the slim browser build the bytes.
+        ParseError::NotUtf8 => DictError::Parse(format!("a byte is not valid {}", enc.name())),
+        ParseError::UnsupportedEdition { found } => {
+            DictError::Parse(format!("AGS edition {found:?} is not supported"))
+        }
+        ParseError::Structure(why) => DictError::Parse(why),
+        ParseError::TooLarge => DictError::Parse("too large".to_string()),
     })?;
 
     let dict = parsed.groups.get("DICT").ok_or(DictError::NotADictionary)?;

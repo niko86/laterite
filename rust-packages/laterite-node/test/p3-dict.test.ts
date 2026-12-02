@@ -73,6 +73,46 @@ describe("lat node — custom-dictionary overlay (laterite-dev#568)", () => {
     ).toThrow(BadDictError);
   });
 
+  // `xtra.dict.ags` with a degree sign written in windows-1252: one byte that
+  // is not UTF-8. It was read as U+FFFD, and the file judged against a
+  // definition the dictionary never held (#1385).
+  const DICT_CP1252 = resolve(
+    pkgDir,
+    "../laterite-ags4-xcheck/cases/inputs/refuse_dict_cp1252.ags",
+  );
+
+  it("a dictionary that is not UTF-8 throws BadDictError, utf-8 named or not", () => {
+    for (const encoding of [undefined, "utf-8"]) {
+      for (const call of [
+        () => validate(DELIVERY, { dictionary: DICT_CP1252, encoding }),
+        () => fix(DELIVERY, { dictionary: DICT_CP1252, encoding }),
+      ]) {
+        expect(call).toThrow(BadDictError);
+        expect(call).toThrow(/not valid UTF-8/);
+      }
+    }
+    const r = cli("validate", DELIVERY, "--dict", DICT_CP1252);
+    expect(r.status).toBe(5);
+    expect(r.stderr).toMatch(/not valid UTF-8/);
+  });
+
+  it("the call's encoding reads the dictionary in the encoding it names", () => {
+    const r = validate(DELIVERY, {
+      dictionary: DICT_CP1252,
+      encoding: "windows-1252",
+    });
+    expect(xtra(r)).toBe(0);
+    const out = cli(
+      "validate",
+      DELIVERY,
+      "--dict",
+      DICT_CP1252,
+      "--encoding",
+      "windows-1252",
+    );
+    expect([0, 1]).toContain(out.status);
+  });
+
   it("revalidateReason is undefined without a certificate", () => {
     expect(
       validate(DELIVERY, { dictionary: DICT_JSON }).revalidateReason,
