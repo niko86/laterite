@@ -94,9 +94,10 @@ impl ValidatorError {
 /// Map the shared parse leaf's terminal into the validator's (#168 Phase 2).
 /// The validator's `parse` wrappers convert via this so every caller keeps
 /// handling `ValidatorError` unchanged. The leaf's `NotUtf8` / `Structure`
-/// only arise in `Reject` mode, which the validator never uses (it decodes
-/// lossily and surfaces non-UTF-8 as a Rule 1 finding — O-32), so they map to
-/// the closest validator error to keep the conversion total.
+/// only arise in `Reject` mode, which validation never uses (it decodes
+/// lossily and surfaces non-UTF-8 as a Rule 1 finding — O-32). A library
+/// `read` does (`parse_file_lossless`, #1377), and is refused as not AGS4,
+/// as `lat read` refuses the same bytes.
 impl From<laterite_ags4_parse::ParseError> for ValidatorError {
     fn from(e: laterite_ags4_parse::ParseError) -> Self {
         use laterite_ags4_parse::ParseError as P;

@@ -79,7 +79,14 @@ fn ags4_bytes_to_xlsx<'py>(
     truncate_excess_fields: bool,
     encoding: Option<&str>,
 ) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyDict>)> {
-    let data = crate::decoded(data.to_vec(), encoding)?;
+    // A byte the label does not decode is refused, not replaced (#1377), in
+    // the words `map_cli_err` gives every other refusal here.
+    let data = crate::decoded(data.to_vec(), encoding)?.map_err(|r| {
+        pyo3::exceptions::PyRuntimeError::new_err(format!(
+            "laterite error (exit {}): {r}",
+            r.exit_code()
+        ))
+    })?;
     let (xlsx, stats) = laterite_ags4_excel::ags4_bytes_to_xlsx_with(
         &data,
         ordered_keys,

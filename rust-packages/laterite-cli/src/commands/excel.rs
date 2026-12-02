@@ -4,7 +4,7 @@
 
 use std::process::exit;
 
-use laterite_ags4_core::ags4_codec::ReadOptions;
+use laterite_ags4_core::ags4_codec::{ReadOptions, read_refusal};
 use laterite_ags4_core::error::CliError;
 
 use crate::cli::ExcelArgs;
@@ -125,6 +125,18 @@ pub fn run(args: &ExcelArgs) -> ! {
             exit(6);
         }
         Err(e) => {
+            // An export reads through the codec, which numbers a file that is
+            // not AGS4 to read at all (empty, AGS3, not UTF-8) as a schema
+            // error, exit 6. `lat read` refuses each with 4, so the input is
+            // asked why, once the export has failed (#1374).
+            let unreadable = export
+                .then(|| std::fs::read(&args.input).ok())
+                .flatten()
+                .and_then(|raw| read_refusal(&decoded(raw, encoding)));
+            if let Some(refusal) = unreadable {
+                eprintln!("error: {refusal}");
+                exit(refusal.exit_code());
+            }
             eprintln!("error: {e}");
             exit(e.exit_code());
         }

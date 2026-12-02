@@ -491,6 +491,7 @@ pub use laterite_ags4_validator::parse::split_ags_line
 pub use laterite_ags4_validator::parse::split_ags_line_spans
 pub fn laterite_ags4_validator::parse::parse_bytes(&[u8], &'static encoding_rs::Encoding) -> core::result::Result<laterite_ags4_parse::ParsedFile, laterite_ags4_validator::error::ValidatorError>
 pub fn laterite_ags4_validator::parse::parse_file(&std::path::Path) -> core::result::Result<laterite_ags4_parse::ParsedFile, laterite_ags4_validator::error::ValidatorError>
+pub fn laterite_ags4_validator::parse::parse_file_lossless(&std::path::Path, &'static encoding_rs::Encoding) -> core::result::Result<laterite_ags4_parse::ParsedFile, laterite_ags4_validator::error::ValidatorError>
 pub fn laterite_ags4_validator::parse::parse_file_with_encoding(&std::path::Path, &'static encoding_rs::Encoding) -> core::result::Result<laterite_ags4_parse::ParsedFile, laterite_ags4_validator::error::ValidatorError>
 pub fn laterite_ags4_validator::parse::parse_str(&str) -> core::result::Result<laterite_ags4_parse::ParsedFile, laterite_ags4_validator::error::ValidatorError>
 pub mod laterite_ags4_validator::rules

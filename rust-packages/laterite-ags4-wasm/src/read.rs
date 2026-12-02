@@ -11,7 +11,7 @@
 //! the native conversion — parity by construction.
 use crate::boundary::{WasmOptions, decode_opts};
 use crate::resolve::resolve_encoding;
-use laterite_ags4_parse::{ParsedFile, ParsedGroup, parse_bytes};
+use laterite_ags4_parse::{ParsedFile, ParsedGroup, parse_bytes_lossless};
 use laterite_ags4_types::sql_type_for_unit;
 use laterite_ags4_validator::ValidatorError;
 use serde::Serialize;
@@ -603,8 +603,11 @@ fn read_core_with(
     truncate_excess_fields: bool,
 ) -> Result<ParsedDataset, String> {
     let encoding = resolve_encoding(encoding_label)?;
+    // Lossless: a byte the encoding does not decode is refused as not AGS4, not
+    // replaced, as every other surface's `read` refuses it (#1377). `validate`
+    // keeps its lossy decode, which is how it reports the byte under Rule 1.
     let mut parsed =
-        parse_bytes(data, encoding).map_err(|e| ValidatorError::from(e).to_string())?;
+        parse_bytes_lossless(data, encoding).map_err(|e| ValidatorError::from(e).to_string())?;
     let mut own_headings = Vec::new();
     if recover_duplicate_headings {
         for (code, group) in &mut parsed.groups {
@@ -641,6 +644,7 @@ mod tests {
     use super::*;
     use crate::build::{BuildOptions, build_ags4_core};
     use crate::testdata::{CLEAN, LOCA_A, err};
+    use laterite_ags4_parse::parse_bytes;
     use laterite_ags4_types::sql_type;
 
     // `Array` provides `is_null`/`len`; ArrayRef/DataType/TimeUnit assert the
@@ -1404,6 +1408,19 @@ mod tests {
             ds.bytes().unwrap_or_else(|_| panic!("bytes")),
             text.into_bytes()
         );
+    }
+
+    #[test]
+    fn a_byte_the_encoding_does_not_decode_is_refused_not_replaced() {
+        // 0xB0 alone is not UTF-8: refused whether or not utf-8 is named, read
+        // as the degree sign once the caller names windows-1252 (#1377).
+        let src = b"\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\",\"PROJ_NAME\"\r\n\
+\"UNIT\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"X\"\r\n\"DATA\",\"P1\",\"90\xB0\"\r\n";
+        for label in [None, Some("utf-8")] {
+            let why = err(read_core(src, label));
+            assert!(why.contains("not valid UTF-8"), "{label:?}: {why}");
+        }
+        assert!(read_core(src, Some("windows-1252")).is_ok());
     }
 
     // --- keys_json / content_hash_json (#1311) -----------------------------

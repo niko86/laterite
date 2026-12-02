@@ -152,6 +152,7 @@ decode, same UTF-8 handling, same AGS3 sniff:
 | profile | is | used by |
 |---|---|---|
 | `validating()` | lossy decode; per-row/per-line source offsets dropped | the rule engine |
+| `validating()` + `Reject` | as above, but invalid bytes refused | the binding reads (`parse_bytes_lossless`) |
 | `lean()` | reject invalid bytes; source offsets retained | the read codec (+ `strict_structure`) |
 | `lean()` + `locate_only` | retains no text: GROUP records only | the certificate index |
 
@@ -230,7 +231,10 @@ stays in the body for Rule 6 to flag (`O-2`).
 on. The split is deliberate and ratified as `O-46`: the lean read path rejects
 non-UTF-8 (a data reader must not silently invent characters), while the
 validator decodes lossily so its rule engine can still report *every* problem
-rather than stopping at the first (`O-32`).
+rather than stopping at the first (`O-32`). The binding reads (Python, Node,
+browser) take the read side of that split through `parse_bytes_lossless`: the
+validating walk with `Reject`, so a byte the named encoding does not decode is
+refused as not AGS4 on every `read` (#1377).
 
 ## Where it lives
 

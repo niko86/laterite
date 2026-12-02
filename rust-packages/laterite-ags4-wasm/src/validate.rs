@@ -445,7 +445,9 @@ fn run_with_budget(data: &[u8], o: &ValidateOptions, max_shown_total: usize) -> 
 
     let dict_over = match resolve_dict_override(o.dict_version.as_deref()) {
         Ok(v) => v,
-        Err(message) => return ValidationReport::failure("bad_args", message),
+        // An edition names a dictionary, so an unknown one is `bad_dict`, the
+        // kind every other surface's validate gives it (#1375).
+        Err(message) => return ValidationReport::failure("bad_dict", message),
     };
     let encoding = match resolve_encoding(o.encoding.as_deref()) {
         Ok(e) => e,
@@ -790,7 +792,8 @@ mod tests {
             },
         );
         assert!(!r.ok);
-        assert_eq!(kind_of(&r), "bad_args");
+        // `bad_dict`, as the facade, Python, Node and `lat` call it (#1375).
+        assert_eq!(kind_of(&r), "bad_dict");
         assert!(
             r.error.as_ref().is_some_and(|e| e.message.contains("4.9")),
             "the rejected edition must appear in the message"

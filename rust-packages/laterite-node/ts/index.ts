@@ -11,7 +11,9 @@ import { type DuckdbStats, stripSynthKeys } from "./duckdb";
 import {
   Ags4Error,
   FileNotFoundError,
+  NotAgs4Error,
   StaleCertError,
+  UnsupportedEditionError,
   fromNativeError,
   makeError,
   raiseFor,
@@ -1475,6 +1477,10 @@ function excelStatsOf(r: ExcelBytesResult): ExcelStats {
  *
  * @throws {FileNotFoundError} `source` is a path that could not be opened: the
  *   error {@link read} throws for it. Nothing is written.
+ * @throws {NotAgs4Error} `source` is not AGS4 to read at all (an empty file):
+ *   the error {@link read} throws for it. Nothing is written.
+ * @throws {UnsupportedEditionError} `source` is in AGS3's syntax: the error
+ *   {@link read} throws for it. Nothing is written.
  */
 export function toExcel(
   source: string | Uint8Array,
@@ -1533,11 +1539,15 @@ function exportError(
   try {
     file = read(source);
   } catch (unread) {
-    // A path that cannot be opened is what `read` says it is, not the
-    // converter's "schema error … No such file" or Node's own `ENOENT`. Any
-    // other is not a file this surface reads at all, so there is no group to
-    // name.
-    return unread instanceof FileNotFoundError ? unread : e;
+    // A path that cannot be opened, or bytes that are not AGS4 to read at all
+    // (empty, AGS3), are what `read` says they are, not the converter's
+    // "schema error …" or Node's own `ENOENT` (#1374). Any other is not a file
+    // this surface reads at all, so there is no group to name.
+    return unread instanceof FileNotFoundError ||
+      unread instanceof NotAgs4Error ||
+      unread instanceof UnsupportedEditionError
+      ? unread
+      : e;
   }
   try {
     const refusal = file._refusal(groups, recover, truncate);

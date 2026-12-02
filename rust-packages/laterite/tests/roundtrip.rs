@@ -585,3 +585,100 @@ fn a_row_with_more_fields_than_headings_is_refused_by_default() {
     let row = proj.row(0).unwrap();
     assert_eq!(row.cell("PROJ_NAME"), Some("Old"));
 }
+
+/// A file in AGS3's own syntax, as `validate` sees it.
+const AGS3: &str = concat!(
+    "\"**PROJ\"\r\n",
+    "\"*PROJ_ID\",\"*PROJ_NAME\"\r\n",
+    "\"<UNITS>\",\"\"\r\n",
+    "\"P1\",\"An AGS3 file\"\r\n",
+);
+
+/// #1373. The read codec reports an AGS3 file as a malformed one, so `read`
+/// called it `NotAgs4` where `validate`, Python and Node all say
+/// `UnsupportedEdition`. Every door that reads through the codec now asks.
+#[test]
+fn an_ags3_file_is_refused_as_an_unsupported_edition() {
+    for (door, err) in [
+        ("read_str", ags4::read_str(AGS3).run().unwrap_err()),
+        ("read_bytes", ags4::read_bytes(AGS3).run().unwrap_err()),
+        (
+            "only",
+            ags4::read_str(AGS3).only(["PROJ"]).run().unwrap_err(),
+        ),
+    ] {
+        assert_eq!(
+            err.kind(),
+            laterite::ErrorKind::UnsupportedEdition,
+            "{door}"
+        );
+        assert_eq!(err.exit_code(), 4, "{door}");
+    }
+    let validated = ags4::validate_str(AGS3).run().unwrap_err();
+    assert_eq!(validated.kind(), laterite::ErrorKind::UnsupportedEdition);
+}
+
+/// #1376. A file with no GROUP row read as a document with no groups, where
+/// `validate` and every other surface's `read` refuse it as not AGS4.
+#[test]
+fn a_file_with_no_group_row_is_refused_as_not_ags4() {
+    for (input, why) in [
+        ("", "empty"),
+        ("   \r\n\r\n", "blank lines"),
+        ("hello\r\n", "text"),
+    ] {
+        for (door, result) in [
+            ("read_str", ags4::read_str(input).run()),
+            ("read_bytes", ags4::read_bytes(input).run()),
+            (
+                "read_reader",
+                ags4::read_reader(input.as_bytes()).unwrap().run(),
+            ),
+            ("only", ags4::read_str(input).only(["PROJ"]).run()),
+        ] {
+            let err = result.expect_err(why);
+            assert_eq!(err.kind(), laterite::ErrorKind::NotAgs4, "{door}: {why}");
+            assert_eq!(err.exit_code(), 4, "{door}: {why}");
+        }
+    }
+    // A file whose only group is set aside by `only` still reads, as nothing.
+    let only_a_repeat = "\"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\"LOCA_ID\"\r\n";
+    let doc = ags4::read_str(only_a_repeat).only(["PROJ"]).run().unwrap();
+    assert!(doc.codes().is_empty());
+}
+
+#[test]
+fn a_byte_the_named_encoding_does_not_decode_is_refused_not_replaced() {
+    // 0xB0 alone is not UTF-8; it is the degree sign in windows-1252 (#1377).
+    let src: &[u8] =
+        b"\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\"\r\n\"UNIT\",\"\"\r\n\"TYPE\",\"ID\"\r\n\"DATA\",\"P\xB0\"\r\n";
+    for (door, result) in [
+        ("read", ags4::read_bytes(src).run().map(|_| ())),
+        (
+            "read utf-8",
+            ags4::read_bytes(src).encoding("utf-8").run().map(|_| ()),
+        ),
+        (
+            "to_excel utf-8",
+            ags4::to_excel_bytes(src)
+                .encoding("utf-8")
+                .run()
+                .map(|_| ()),
+        ),
+    ] {
+        let err = result.expect_err(door);
+        assert_eq!(err.kind(), laterite::ErrorKind::NotAgs4, "{door}");
+        assert_eq!(err.exit_code(), 4, "{door}");
+    }
+    let doc = ags4::read_bytes(src)
+        .encoding("windows-1252")
+        .run()
+        .unwrap();
+    let ids: Vec<&str> = doc
+        .group("PROJ")
+        .unwrap()
+        .rows()
+        .filter_map(|r| r.cell("PROJ_ID"))
+        .collect();
+    assert_eq!(ids, ["P\u{b0}"]);
+}

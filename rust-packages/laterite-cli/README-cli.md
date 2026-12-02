@@ -93,6 +93,13 @@ file. Stdin has no folder and no name, so a verb that needs one is refused
     a table. It is listed, and refused (exit 6) when it is the group asked for;
     the file's other groups read as usual.
 
+    A file that is not AGS4 to read at all is refused (exit 4), as `validate`
+    refuses it: one with no GROUP row (an empty file), one in AGS3's syntax,
+    or bytes that are not UTF-8. `excel` refuses each the same way. A byte
+    the named `--encoding` does not decode is refused too, never replaced, so
+    `--encoding utf-8` refuses what no flag refuses; cp1252 and latin1 decode
+    every byte.
+
     --csv                CSV output (RFC-4180 quoting) instead of the table
     --out <path>         write to <path> instead of stdout
     --encoding <name>    source encoding: utf-8 (default) | cp1252 | latin1 |

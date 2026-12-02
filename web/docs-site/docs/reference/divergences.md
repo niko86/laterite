@@ -38,7 +38,7 @@ same source, so a record cannot be resolved there and stay live here.
 |---|---|
 | **O-1** | Rule 1 downgrades extended ASCII (128–255) to an **FYI** rather than a hard error, matching python-ags4's relaxation of the spec's "entirely ASCII". |
 | **O-54** | A field holding concatenated abbreviations is only split when TRAN_RCON is populated. The specification names "+" as the default when it is absent; neither laterite nor python-ags4 applies it, so such a field is reported as one undefined abbreviation instead of being split into its parts. |
-| **O-32** | Non-UTF-8 input is decoded **lossily** (python's `errors="replace"`), not refused. |
+| **O-32** | Validation decodes non-UTF-8 input **lossily** (python's `errors="replace"`) and reports it under Rule 1, rather than refusing it. |
 
 ## Where laterite changed to match python-ags4
 

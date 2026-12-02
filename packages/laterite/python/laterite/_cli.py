@@ -1258,7 +1258,7 @@ def _run_certify(args: argparse.Namespace) -> int:
 
     It no longer decides anything. `certify()` runs the validation itself and refuses a
     file with errors, which is the one rule there has ever been."""
-    from . import Ags4Error, read
+    from . import Ags4Error, NotAgs4Error, read
 
     stdin = args.file == _STDIN
     if stdin and args.out is None:
@@ -1267,7 +1267,12 @@ def _run_certify(args: argparse.Namespace) -> int:
     dv = None if args.dict_version == "auto" else args.dict_version
     ckw = {"dictionary": args.dict, "dict_replace": args.dict_replace}
     try:
-        handle = read(_stdin_bytes() if stdin else args.file, encoding=args.encoding)
+        src = _stdin_bytes() if stdin else args.file
+        try:
+            handle = read(src, encoding=args.encoding)
+        except NotAgs4Error:
+            _mint_refusal(src, args.encoding, dv, args.dict, args.dict_replace)
+            raise
         dest = (
             handle.certify(args.out, dict_version=dv, **ckw)
             if args.out
@@ -1288,6 +1293,44 @@ def _run_certify(args: argparse.Namespace) -> int:
         return 4
     print(f"certificate written to {dest}")
     return 0
+
+
+def _mint_refusal(
+    src: str | bytes,
+    encoding: str | None,
+    dict_version: str | None,
+    dictionary: str | None,
+    dict_replace: bool,
+) -> None:
+    """Raise the mint's own refusal of ``src`` where it has one, else return.
+
+    ``read`` refuses a byte its encoding does not decode (#1377), but the mint
+    validates, decoding lossily as ``validate`` does, and refuses such a file
+    over its Rule 1 errors: ``cannot certify``, exit 1, as the binary says.
+    Asked only once ``read`` has refused, so the launchers keep exiting alike;
+    any other refusal of the mint's leaves ``read``'s standing."""
+    from datetime import UTC, datetime
+    from pathlib import Path
+
+    from . import Ags4Error, _split_dict
+
+    raw = src if isinstance(src, bytes) else Path(src).read_bytes()
+    dict_path, dict_bytes = _split_dict(dictionary)
+    try:
+        _native.Sidecar.mint(
+            raw,
+            datetime.now(UTC).isoformat(),
+            dict_version=dict_version,
+            encoding=encoding,
+            dict_path=dict_path,
+            dict_bytes=dict_bytes,
+            dict_replace=dict_replace,
+            retained=None,
+            measured=None,
+        )
+    except ValueError as e:
+        if "cannot certify" in str(e):
+            raise Ags4Error(str(e)) from None
 
 
 def _emit(body: str, out: str | None) -> int:
@@ -1340,6 +1383,10 @@ def _run_read(args: argparse.Namespace) -> int:
         # is not text). This said 4, the code for a group the file lacks.
         print(f"error: {e}", file=sys.stderr)
         return 6
+    if raw.get("ok") is False:
+        # Not AGS4 to read at all: refused as the binary refuses it, exit 4.
+        print(f"error: {raw['error']}", file=sys.stderr)
+        return raw["exit_code"]
 
     order = raw["order"]
     if args.group in raw["refused"] and args.recover_duplicate_headings:
@@ -1366,9 +1413,6 @@ def _run_read(args: argparse.Namespace) -> int:
         )
         return 6
     if args.group is None:
-        if not order:
-            print("note: no groups in the file", file=sys.stderr)
-            return 0
         body = (
             _json.dumps(order, indent=2, ensure_ascii=False) + "\n"
             if args.json
@@ -1549,6 +1593,12 @@ def _run_excel(args: argparse.Namespace) -> int:
                 format_numeric_columns=not args.no_format_numeric,
             )
     except Exception as e:
+        unreadable = _unreadable(args.input, args.encoding) if export else None
+        if unreadable is not None:
+            # Not AGS4 to read at all: refused as `lat read` refuses it, exit 4,
+            # where the converter's own failure is a schema error (#1374).
+            print(f"error: {unreadable['error']}", file=sys.stderr)
+            return unreadable["exit_code"]
         recover = args.recover_duplicate_headings
         refused = (
             _first_repeated_heading(args.input, recover, args.groups, args.encoding)
@@ -1593,6 +1643,17 @@ def _run_excel(args: argparse.Namespace) -> int:
     for warning in done["warnings"]:
         print(f"  warning: {warning}", file=sys.stderr)
     return 0
+
+
+def _unreadable(path: str, encoding: str | None) -> dict | None:
+    """The failure dict `lat read` refuses `path` with when it is not AGS4 to
+    read at all, or None. Asked only once an export has failed, so a file
+    that exports is read once."""
+    try:
+        raw = _native.read_groups_raw(path, encoding=encoding)
+    except Exception:
+        return None
+    return raw if raw.get("ok") is False else None
 
 
 def _first_repeated_heading(

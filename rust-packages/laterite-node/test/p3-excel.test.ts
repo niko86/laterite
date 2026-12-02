@@ -4,7 +4,14 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FileNotFoundError, fromExcel, read, toExcel } from "../ts/index";
+import {
+  FileNotFoundError,
+  NotAgs4Error,
+  UnsupportedEditionError,
+  fromExcel,
+  read,
+  toExcel,
+} from "../ts/index";
 
 const AGS =
   [
@@ -149,6 +156,34 @@ describe("an Excel door given a path that cannot be opened", () => {
       expect((e as FileNotFoundError).message).toBe(fromRead.message);
     }
     expect(readdirSync(dir)).toEqual([]);
+  });
+
+  // A file that is not AGS4 to read at all: toExcel threw a plain `Error` in
+  // the converter's words, where read() throws a typed refusal, exit 4 (#1374).
+  it.each([
+    ["an empty file", "", NotAgs4Error],
+    [
+      "AGS3 syntax",
+      '"**PROJ"\r\n"*PROJ_ID"\r\n"P1"\r\n',
+      UnsupportedEditionError,
+    ],
+  ] as const)("toExcel refuses %s as read() refuses it", (_what, body, cls) => {
+    const dir = mkdtempSync(join(tmpdir(), "lat-excel-"));
+    const src = join(dir, "unreadable.ags");
+    writeFileSync(src, body);
+    const fromRead = thrownBy(() => read(src)) as Error;
+    expect(fromRead).toBeInstanceOf(cls);
+    for (const run of [
+      () => toExcel(src),
+      () => toExcel(src, join(dir, "out.xlsx")),
+      () => toExcel(Buffer.from(body)),
+    ]) {
+      const e = thrownBy(run) as NotAgs4Error;
+      expect(e).toBeInstanceOf(cls);
+      expect(e.message).toBe(fromRead.message);
+      expect(e.exitCode).toBe(4);
+    }
+    expect(readdirSync(dir)).toEqual(["unreadable.ags"]);
   });
 
   it("fromExcel keeps the converter's error for a file that is not a workbook", () => {

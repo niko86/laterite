@@ -10,6 +10,7 @@ way to say `encoding="cp1252"`.)
 from __future__ import annotations
 
 import laterite as L
+import pytest
 
 # A minimal AGS4 file whose only non-ASCII byte is 0xB0 — the degree sign in
 # cp1252, but invalid UTF-8 (so UTF-8 decode replaces it with U+FFFD → Rule 1).
@@ -31,10 +32,12 @@ def _write(tmp_path, data=_CP1252, name="legacy.ags"):
 
 def test_chained_validate_reuses_the_read_encoding(tmp_path):
     """`read(p, encoding="cp1252").validate()` decodes the file as cp1252 (so the
-    degree sign is a clean extended-ASCII char), while the default UTF-8 read sees
-    a replacement char and flags Rule 1 — the handle stays faithful to its bytes."""
+    degree sign is a clean extended-ASCII char), while the default UTF-8 read
+    refuses the byte it cannot decode (#1377) — the handle stays faithful to its
+    bytes."""
     p = _write(tmp_path)
-    assert _has_rule1(L.read(str(p)).validate().report)  # UTF-8: U+FFFD → Rule 1
+    with pytest.raises(L.NotAgs4Error):
+        L.read(str(p))
     assert not _has_rule1(L.read(str(p), encoding="cp1252").validate().report)
 
 

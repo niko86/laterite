@@ -25,6 +25,7 @@ import datetime as dt
 
 import laterite
 import pytest
+from laterite.ags4 import read_typed
 from laterite.ags_types import parse_value
 
 # ---------------------------------------------------------------------------
@@ -173,11 +174,22 @@ def test_non_utf8_validate_reports_rule_1_without_raising(tmp_path):
     assert "AGS Format Rule 1" in rep.by_rule()
 
 
-def test_non_utf8_read_substitutes_u_fffd(tmp_path):
-    """read() decodes the bad byte to U+FFFD rather than raising — the
-    replacement char lands in the parsed value."""
+def test_non_utf8_read_refuses_unless_an_encoding_decodes_it(tmp_path):
+    """read() is not validate(): it hands the text back, so a byte that does
+    not decode is refused as not AGS4 rather than read as U+FFFD (#1377).
+    Naming utf-8 refuses it too; naming the encoding that decodes it reads it."""
     bad = tmp_path / "cp1252.ags"
     bad.write_bytes(_NON_UTF8_BYTES)
-    f = laterite.read(str(bad))  # must not raise
-    proj_name = f["PROJ"]["PROJ_NAME"].to_list()
-    assert proj_name == ["temp 20�C site"]
+    for door in (
+        lambda: laterite.read(str(bad)),
+        lambda: laterite.read(_NON_UTF8_BYTES),
+        lambda: laterite.read(str(bad), encoding="utf-8"),
+        lambda: read_typed(str(bad)),
+        lambda: read_typed(str(bad), encoding="utf-8"),
+    ):
+        with pytest.raises(laterite.NotAgs4Error) as exc:
+            door()
+        assert exc.value.exit_code == 4
+    f = laterite.read(str(bad), encoding="cp1252")
+    assert f["PROJ"]["PROJ_NAME"].to_list() == ["temp 20°C site"]
+    assert read_typed(str(bad), encoding="cp1252").proj_name == "temp 20°C site"

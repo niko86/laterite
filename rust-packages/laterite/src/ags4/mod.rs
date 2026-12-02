@@ -86,6 +86,27 @@ fn bad_encoding(label: &str) -> Error {
     )
 }
 
+/// `raw` decoded from the encoding `label` names, as UTF-8 for the codec.
+///
+/// A byte the encoding does not decode is refused as not AGS4, never replaced:
+/// naming an encoding chooses how the bytes are read, it does not license
+/// substituting U+FFFD for the ones that do not read (#1377). Naming `utf-8`
+/// therefore refuses what no label refuses. The lookup is resolved inline, as
+/// [`bad_encoding`] explains.
+pub(crate) fn transcoded(label: &str, raw: &[u8]) -> Result<Vec<u8>, Error> {
+    let enc =
+        laterite_ags4_parse::resolve_encoding(Some(label)).ok_or_else(|| bad_encoding(label))?;
+    let (text, _, had_errors) = enc.decode(raw);
+    if had_errors {
+        return Err(Error::with_source(
+            ErrorKind::NotAgs4,
+            "cannot read as AGS4",
+            laterite_ags4_core::ags4_codec::ReadRefusal::NotUtf8,
+        ));
+    }
+    Ok(text.into_owned().into_bytes())
+}
+
 /// Map an engine error onto one of ours, from the engine's own kind token.
 ///
 /// The token, not the variants. `ValidatorError::kind()` is documented as the
@@ -119,6 +140,33 @@ pub(crate) fn read_refusal_kind(e: &CliError) -> ErrorKind {
         CliError::DuplicateHeading { .. } | CliError::ExcessFields { .. } => ErrorKind::Other,
         CliError::FileNotFound(_) | CliError::Schema(_) => ErrorKind::NotAgs4,
     }
+}
+
+/// The kind a read through the codec takes when `bytes` are not AGS4 to read
+/// at all, or `None` when they are and the codec's own error stands.
+///
+/// The codec's `Schema` names an AGS3 file and a malformed one alike, so it
+/// reads as `NotAgs4` above; asked of the bytes, an AGS3 file is
+/// `UnsupportedEdition`, as `validate` and every other surface call it (#1373).
+pub(crate) fn unreadable_kind(
+    bytes: &[u8],
+) -> Option<(ErrorKind, laterite_ags4_core::ags4_codec::ReadRefusal)> {
+    use laterite_ags4_core::ags4_codec::ReadRefusal;
+    let refusal = laterite_ags4_core::ags4_codec::read_refusal(bytes)?;
+    let kind = match refusal {
+        ReadRefusal::UnsupportedEdition { .. } => ErrorKind::UnsupportedEdition,
+        // No GROUP row, or bytes that do not decode: not AGS4, as `validate`
+        // refuses both.
+        _ => ErrorKind::NotAgs4,
+    };
+    Some((kind, refusal))
+}
+
+/// The kind a read the codec refused takes: what the bytes are where that
+/// decides it, else the codec's own variant. Every door that reads through
+/// the codec numbers its refusals here, so none can number them differently.
+pub(crate) fn read_failure_kind(bytes: &[u8], e: &CliError) -> ErrorKind {
+    unreadable_kind(bytes).map_or_else(|| read_refusal_kind(e), |(kind, _)| kind)
 }
 
 /// Findings from the engine, flattened into our own shape.
@@ -356,11 +404,7 @@ impl Read {
         let raw_for_cert = raw.clone();
         let bytes = match (&self.source, &self.encoding) {
             (Source::Text(_), _) | (_, None) => raw,
-            (_, Some(label)) => {
-                let enc = laterite_ags4_parse::resolve_encoding(Some(label))
-                    .ok_or_else(|| bad_encoding(label))?;
-                enc.decode(&raw).0.into_owned().into_bytes()
-            }
+            (_, Some(label)) => transcoded(label, &raw)?,
         };
 
         let opts = read_options(self.recover_duplicate_headings, self.truncate_excess_fields);
@@ -441,20 +485,29 @@ impl Read {
                 }
             })
         };
-        parsed
-            // `raw`, not `bytes`: a certificate minted from this handle must hash
-            // what the file actually holds, not what we decoded it into. See
-            // `Document::source_bytes`.
-            .map(|parsed| Document::new(parsed, raw_for_cert, self.encoding.clone()))
-            .map(|mut doc| {
-                // `only` without a usable index is still a filter — the caller
-                // asked for these groups and gets these groups, just not cheaply.
-                if !self.only.is_empty() {
-                    doc.retain_only(&self.only);
-                }
-                doc
-            })
-            .map_err(|e| Error::with_source(read_refusal_kind(&e), "cannot read as AGS4", e))
+        let parsed = parsed.map_err(|e| {
+            Error::with_source(read_failure_kind(&bytes, &e), "cannot read as AGS4", e)
+        })?;
+        // The codec reads a file with no GROUP row as one with no groups. That
+        // is no document to hand back: `validate` refuses it as not AGS4, and so
+        // does every other surface's `read` (#1376). Asked of the bytes only
+        // when nothing came back, so a file whose every group was set aside
+        // above still reads.
+        if parsed.order().is_empty()
+            && let Some((kind, refusal)) = unreadable_kind(&bytes)
+        {
+            return Err(Error::with_source(kind, "cannot read as AGS4", refusal));
+        }
+        // `raw`, not `bytes`: a certificate minted from this handle must hash
+        // what the file actually holds, not what we decoded it into. See
+        // `Document::source_bytes`.
+        let mut doc = Document::new(parsed, raw_for_cert, self.encoding.clone());
+        // `only` without a usable index is still a filter — the caller asked
+        // for these groups and gets these groups, just not cheaply.
+        if !self.only.is_empty() {
+            doc.retain_only(&self.only);
+        }
+        Ok(doc)
     }
 }
 

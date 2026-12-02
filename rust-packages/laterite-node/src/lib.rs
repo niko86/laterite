@@ -23,10 +23,10 @@ use laterite_ags4_validator::findings::{Findings, Severity};
 use laterite_ags4_validator::fixes::Fix;
 use laterite_ags4_validator::verdict::Verdict;
 // #168 Phase 3: text/bytes parse through the leaf directly; the FS entry
-// (`parse_file_with_encoding`) stays in the validator (it owns NotFound/Io).
-use laterite_ags4_parse::{ParsedFile, parse_bytes, parse_str};
+// (`parse_file_lossless`) stays in the validator (it owns NotFound/Io).
+use laterite_ags4_parse::{ParsedFile, parse_bytes, parse_bytes_lossless, parse_str};
 use laterite_ags4_types::sql_type_for_unit;
-use laterite_ags4_validator::parse::parse_file_with_encoding;
+use laterite_ags4_validator::parse::parse_file_lossless;
 use laterite_ags4_validator::{
     CheckOptions, CodeRewrite, DateMismatchMode, DictVersion, FixError, ValidatorError, WorldScope,
     fix_document_directed, overlay, rule_metadata_json, tran_ags_of,
@@ -67,6 +67,13 @@ fn classify(e: &ValidatorError) -> (i32, &'static str) {
 fn thrown(e: &ValidatorError) -> Error {
     let (code, kind) = classify(e);
     Error::from_reason(format!("{kind}{SEP}{code}{SEP}{e}"))
+}
+
+/// The read codec's [`ReadRefusal`](laterite_ags4_core::ags4_codec::ReadRefusal)
+/// in the same `kind␟code␟message` shape, so `fromNativeError` raises the
+/// class `read` raises for the same bytes.
+fn refusal_thrown(r: &laterite_ags4_core::ags4_codec::ReadRefusal) -> Error {
+    Error::from_reason(format!("{}{SEP}{}{SEP}{r}", r.kind(), r.exit_code()))
 }
 
 /// The version of THIS package — the npm `laterite` you installed.
@@ -494,19 +501,21 @@ pub fn parse_arrow(
     // `text` wins, then `data` (raw bytes — V8's ~512 MB string cap doesn't apply,
     // so a web backend can hand a large upload straight in without `.toString()`),
     // then a `path` the engine reads itself. Text is already decoded UTF-8 →
-    // `parse_str`; bytes / path decode with the requested encoding.
+    // `parse_str`; bytes / path decode with the requested encoding, losslessly:
+    // a byte it does not decode is refused as not AGS4, not replaced, as `lat
+    // read` refuses it (#1377). `validate` keeps its lossy decode.
     let parsed = if let Some(t) = text {
         parse_str(&t)
             .map_err(ValidatorError::from)
             .map_err(|e| thrown(&e))?
     } else if let Some(d) = data {
         let enc = resolve_encoding(encoding.as_deref()).map_err(|e| bad_encoding(&e))?;
-        parse_bytes(d.as_ref(), enc)
+        parse_bytes_lossless(d.as_ref(), enc)
             .map_err(ValidatorError::from)
             .map_err(|e| thrown(&e))?
     } else if let Some(p) = path {
         let enc = resolve_encoding(encoding.as_deref()).map_err(|e| bad_encoding(&e))?;
-        parse_file_with_encoding(Path::new(&p), enc).map_err(|e| thrown(&e))?
+        parse_file_lossless(Path::new(&p), enc).map_err(|e| thrown(&e))?
     } else {
         return Err(Error::from_reason(format!(
             "bad_args{SEP}5{SEP}provide `path`, `text`, or `data`"
@@ -1369,8 +1378,19 @@ pub fn read_groups_raw(
     let read = laterite_ags4_core::ags4_codec::read_ags4_bytes_partial(
         &bytes,
         read_opts_from(recover_duplicate_headings, truncate_excess_fields),
-    )
-    .map_err(|e| Error::from_reason(e.to_string()))?;
+    );
+    // The codec numbers an AGS3 file and bytes that are not UTF-8 as schema
+    // errors, and reads a file with no GROUP row as no groups. The binary's
+    // `lat read` refuses all three as not AGS4, exit 4, and so does the
+    // caller, from this classified throw (#1374, #1376).
+    let nothing_read = match &read {
+        Ok(p) => p.order().is_empty(),
+        Err(_) => true,
+    };
+    if nothing_read && let Some(refusal) = laterite_ags4_core::ags4_codec::read_refusal(&bytes) {
+        return Err(refusal_thrown(&refusal));
+    }
+    let read = read.map_err(|e| Error::from_reason(e.to_string()))?;
     let parsed = read.sound();
     let refused: Map<String, Value> = read
         .refused()
@@ -2057,12 +2077,22 @@ fn resolve_encoding(
 
 /// `raw` decoded from the `encoding` label into the UTF-8 the read codec
 /// takes; left alone without one, as the facade's `Read::encoding` leaves it.
+///
+/// A byte the label does not decode throws the read codec's not-UTF-8
+/// refusal rather than hand on `U+FFFD` for a byte the file holds (#1377):
+/// naming an encoding chooses the decoding, it never permits a lossy one.
 fn decoded(raw: Vec<u8>, encoding: Option<&str>) -> Result<Vec<u8>> {
     let Some(label) = encoding else {
         return Ok(raw);
     };
     let enc = resolve_encoding(Some(label)).map_err(|m| bad_encoding(&m))?;
-    Ok(enc.decode(&raw).0.into_owned().into_bytes())
+    let (text, _, had_errors) = enc.decode(&raw);
+    if had_errors {
+        return Err(refusal_thrown(
+            &laterite_ags4_core::ags4_codec::ReadRefusal::NotUtf8,
+        ));
+    }
+    Ok(text.into_owned().into_bytes())
 }
 
 /// The `kind␟code␟message` shape TS's `fromNativeError` maps to a typed error.

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import laterite
+import pytest
 from laterite import _cli
 
 _FIX = (
@@ -181,12 +182,71 @@ def test_certify_out_to_directory_errors(tmp_path: Path, capsys: Any) -> None:
 # --- read --------------------------------------------------------------------
 
 
-def test_read_empty_file_notes_no_groups(tmp_path: Path, capsys: Any) -> None:
+@pytest.mark.parametrize("body", ["", "   \r\n"])
+def test_read_refuses_a_file_with_no_group_row(
+    tmp_path: Path, capsys: Any, body: str
+) -> None:
+    # Not AGS4, exit 4, as `lat validate` and the binary's `lat read` refuse it.
+    # It used to print a note and exit 0 (#1376).
     empty = tmp_path / "empty.ags"
-    empty.write_text("   \r\n")
-    code, _, err = _run(capsys, "read", str(empty))
-    assert code == 0
-    assert "no groups" in err
+    empty.write_text(body)
+    for args in (["read", str(empty)], ["read", str(empty), "PROJ"]):
+        code, out, err = _run(capsys, *args)
+        assert code == 4, args
+        assert out == ""
+        assert err == "error: not a parseable AGS4 file: no GROUP rows found\n"
+
+
+_AGS3 = '"**PROJ"\r\n"*PROJ_ID"\r\n"P1"\r\n'
+_NOT_UTF8 = b'"GROUP","PROJ"\r\n"HEADING","PROJ_ID"\r\n"DATA","caf\xe9"\r\n'
+
+
+@pytest.mark.parametrize(
+    ("body", "said"),
+    [
+        (_AGS3.encode(), 'unsupported AGS edition "3.x (AGS3 format)"'),
+        (_NOT_UTF8, "input is not valid UTF-8"),
+    ],
+)
+def test_read_refuses_what_is_not_ags4_with_exit_4(
+    tmp_path: Path, capsys: Any, body: bytes, said: str
+) -> None:
+    # `lat validate` and the binary exit 4 for both; this exited 6 (#1374).
+    src = tmp_path / "unreadable.ags"
+    src.write_bytes(body)
+    for args in (["read", str(src)], ["read", str(src), "PROJ"]):
+        code, out, err = _run(capsys, *args)
+        assert code == 4, args
+        assert out == ""
+        assert err == f"error: {said}\n"
+
+
+def test_certify_refuses_bytes_read_cannot_decode_over_their_findings(
+    tmp_path: Path, capsys: Any
+) -> None:
+    # `read` refuses the byte (#1377), but certify validates as the binary
+    # does: the mint refuses over the Rule 1 errors, exit 1, not read's 4.
+    src = tmp_path / "latin1.ags"
+    src.write_bytes(_NOT_UTF8)
+    code, out, err = _run(capsys, "certify", str(src))
+    assert code == 1
+    assert out == ""
+    assert err.startswith("cannot certify:")
+    assert not (tmp_path / "latin1.ags.idx").exists()
+
+
+@pytest.mark.parametrize("body", [b"", _AGS3.encode(), _NOT_UTF8])
+def test_excel_refuses_what_read_refuses_with_exit_4(
+    tmp_path: Path, capsys: Any, body: bytes
+) -> None:
+    # The export reads through the same codec; it exited 6 (#1374).
+    src = tmp_path / "unreadable.ags"
+    src.write_bytes(body)
+    out = tmp_path / "out.xlsx"
+    code, _, err = _run(capsys, "excel", str(src), str(out))
+    read_code, _, read_err = _run(capsys, "read", str(src))
+    assert (code, err) == (read_code, read_err) == (4, read_err)
+    assert not out.exists()
 
 
 def test_read_group_list_to_out_file(tmp_path: Path, capsys: Any) -> None:
@@ -272,11 +332,13 @@ def test_unlock_missing_input_returns_3(tmp_path: Path, capsys: Any) -> None:
 # --- excel -------------------------------------------------------------------
 
 
-def test_excel_export_failure_returns_6(tmp_path: Path, capsys: Any) -> None:
-    # --export forces the export direction; an unparseable input fails in the
-    # native writer → exit 6.
+def test_excel_export_of_a_file_that_is_not_ags4_returns_4(
+    tmp_path: Path, capsys: Any
+) -> None:
+    # --export forces the export direction; input with no GROUP row is refused
+    # as `lat read` refuses it, exit 4. It was the native writer's 6 (#1374).
     code, _, err = _run(
         capsys, "excel", "--export", str(_garbage(tmp_path)), str(tmp_path / "o.xlsx")
     )
-    assert code == 6
-    assert "error" in err.lower()
+    assert code == 4
+    assert err == "error: not a parseable AGS4 file: no GROUP rows found\n"

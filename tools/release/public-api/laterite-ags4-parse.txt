@@ -404,6 +404,7 @@ pub fn laterite_ags4_parse::field_span(&str, u32) -> core::option::Option<(u32, 
 pub fn laterite_ags4_parse::line_spans(&[u8]) -> laterite_ags4_parse::LineSpans<'_>
 pub fn laterite_ags4_parse::numbered_line_spans(&[u8]) -> laterite_ags4_parse::NumberedLineSpans<'_>
 pub fn laterite_ags4_parse::parse_bytes(&[u8], &'static encoding_rs::Encoding) -> core::result::Result<laterite_ags4_parse::ParsedFile, laterite_ags4_parse::ParseError>
+pub fn laterite_ags4_parse::parse_bytes_lossless(&[u8], &'static encoding_rs::Encoding) -> core::result::Result<laterite_ags4_parse::ParsedFile, laterite_ags4_parse::ParseError>
 pub fn laterite_ags4_parse::parse_bytes_opts(&[u8], laterite_ags4_parse::ParseOptions) -> core::result::Result<laterite_ags4_parse::ParsedFile, laterite_ags4_parse::ParseError>
 pub fn laterite_ags4_parse::parse_str(&str) -> core::result::Result<laterite_ags4_parse::ParsedFile, laterite_ags4_parse::ParseError>
 pub fn laterite_ags4_parse::resolve_encoding(core::option::Option<&str>) -> core::option::Option<&'static encoding_rs::Encoding>

@@ -20,7 +20,13 @@ import {
   validate,
 } from "./index";
 import { loadCert } from "./cert";
-import { StaleCertError } from "./errors";
+import {
+  Ags4Error,
+  NotAgs4Error,
+  StaleCertError,
+  UnsupportedEditionError,
+  fromNativeError,
+} from "./errors";
 import { FixResult } from "./fix-result";
 import {
   ags4BytesToXlsx,
@@ -35,6 +41,7 @@ import {
   renderReadJson,
   resolveEncodingLabel,
   registryDictionaryJson,
+  Sidecar,
   typeClashModes,
   missingTranModes,
   dictRowsModes,
@@ -872,15 +879,14 @@ function runRead(p: Parsed, json: boolean): number {
       ),
     ) as typeof raw;
   } catch (e) {
-    fail((e as Error).message, exitCodeFor(e));
+    // Bytes that are not AGS4 to read at all come back classified, as the
+    // library's `read` raises them; anything else is the codec's own words.
+    const err = fromNativeError(e);
+    fail(err.message, exitCodeFor(err));
   }
   const group = p.positionals[1];
   const out = str(p.flags["out"]);
   if (!group) {
-    if (raw.order.length === 0) {
-      note("no groups in the file");
-      return 0;
-    }
     emit(
       json
         ? `${JSON.stringify(raw.order, null, 2)}\n`
@@ -1492,13 +1498,22 @@ function runCertify(p: Parsed): number {
     // records what they actually returned — this launcher used to validate first and
     // hand the verdict over, which made the certificate's contents an assertion by the
     // caller rather than a measurement by the engine.
-    const dest = read(stdin ? stdinBytes() : file, {
-      encoding: str(p.flags["encoding"]),
-    }).certify(str(p.flags["out"]), {
+    const src = stdin ? stdinBytes() : file;
+    const encoding = str(p.flags["encoding"]);
+    const opts = {
       dictVersion: str(p.flags["dict-version"]),
       dictionary: str(p.flags["dict"]),
       dictReplace: !!p.flags["dict-replace"],
-    });
+    };
+    const handle = (() => {
+      try {
+        return read(src, { encoding });
+      } catch (e) {
+        if (e instanceof NotAgs4Error) mintRefusal(src, encoding, opts);
+        throw e;
+      }
+    })();
+    const dest = handle.certify(str(p.flags["out"]), opts);
     // STDOUT, like the binary and uvx. This line is the verb's RESULT, not a progress
     // note — `CERT=$(lat certify f.ags)` is the obvious way to use it, and this
     // launcher alone wrote it to stderr, handing every such script an empty string.
@@ -1511,6 +1526,34 @@ function runCertify(p: Parsed): number {
       fail(msg, 1);
     }
     fail(msg, exitCodeFor(e));
+  }
+}
+
+/** Throw the mint's own refusal of `src` where it has one, else return.
+ *  `read` refuses a byte its encoding does not decode (#1377), but the mint
+ *  validates, decoding lossily as `validate` does, and refuses such a file over
+ *  its Rule 1 errors: `cannot certify`, exit 1, as the binary says. Asked only
+ *  once `read` has refused, so the launchers keep exiting alike; any other
+ *  refusal of the mint's leaves `read`'s standing. */
+function mintRefusal(
+  src: string | Uint8Array,
+  encoding: string | undefined,
+  opts: { dictVersion?: string; dictionary?: string; dictReplace: boolean },
+): void {
+  const raw = typeof src === "string" ? readFileSync(src) : src;
+  try {
+    Sidecar.mint(
+      raw,
+      new Date().toISOString(),
+      opts.dictVersion,
+      encoding,
+      undefined,
+      opts.dictionary,
+      undefined,
+      opts.dictReplace,
+    );
+  } catch (e) {
+    if (/cannot certify/i.test((e as Error).message)) throw e;
   }
 }
 
@@ -1607,6 +1650,23 @@ function runTransport(verb: string, p: Parsed): number {
  *  it is the first group the recovery flag cannot read either, with the
  *  suffixed name that is taken. Asked only once an export has failed, so a
  *  file that exports is read once. */
+/** The error `lat read` refuses `file` with when it is not AGS4 to read at
+ *  all, or undefined. Asked only once an export has failed, so a file that
+ *  exports is read once. */
+function unreadable(
+  file: string,
+  encoding: string | undefined,
+): Ags4Error | undefined {
+  try {
+    readGroupsRaw(file, false, undefined, encoding);
+  } catch (e) {
+    const err = fromNativeError(e);
+    if (err instanceof NotAgs4Error || err instanceof UnsupportedEditionError)
+      return err;
+  }
+  return undefined;
+}
+
 function firstRepeatedHeading(
   file: string,
   recover: boolean,
@@ -1675,6 +1735,10 @@ function runExcel(p: Parsed): number {
         formatNumericColumns: !p.flags["no-format-numeric"],
       });
   } catch (e) {
+    // Not AGS4 to read at all: refused as `lat read` refuses it, exit 4, where
+    // the converter's own failure is a schema error (#1374).
+    const notAgs4 = exp ? unreadable(input, encoding) : undefined;
+    if (notAgs4 !== undefined) fail(notAgs4.message, notAgs4.exitCode);
     const refused = exp
       ? firstRepeatedHeading(input, recover, groups, encoding)
       : undefined;
