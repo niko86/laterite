@@ -270,6 +270,47 @@ def test_to_excel_refuses_what_read_refuses(
     assert not out.exists()
 
 
+_CLEAN_PROJ = b'"GROUP","PROJ"\r\n"HEADING","PROJ_ID"\r\n"UNIT",""\r\n"TYPE","ID"\r\n'
+_DEGREE = _CLEAN_PROJ + b'"DATA","P\xb0"\r\n'
+
+
+@pytest.mark.parametrize(
+    ("body", "exc"),
+    [
+        (_DEGREE, L.NotAgs4Error),
+        (b"", L.NotAgs4Error),
+        (b'"**PROJ"\r\n"*PROJ_ID"\r\n"P1"\r\n', L.UnsupportedEditionError),
+    ],
+)
+@pytest.mark.parametrize("encoding", [None, "utf-8"])
+def test_fix_diff_and_merge_refuse_what_read_refuses(
+    body: bytes, exc: type[L.Ags4Error], encoding: str | None
+) -> None:
+    # fix, diff and merge read a byte that is not UTF-8 as U+FFFD, and fix and
+    # merge wrote it into their output. Each now raises what `read` raises,
+    # exit 4, whether or not utf-8 is named (#1382).
+    clean = _CLEAN_PROJ + b'"DATA","P1"\r\n'
+    with pytest.raises(exc) as raised:
+        L.read(body, encoding=encoding)
+    assert raised.value.exit_code == 4
+    for door, call in (
+        ("fix", lambda: L.fix(data=body, encoding=encoding)),
+        ("diff", lambda: L.diff(clean, body, encoding=encoding)),
+        ("merge", lambda: L.merge(clean, body, encoding=encoding)),
+    ):
+        with pytest.raises(exc) as raised:
+            call()
+        assert raised.value.exit_code == 4, door
+
+
+def test_fix_and_merge_read_the_byte_once_its_encoding_is_named() -> None:
+    clean = _CLEAN_PROJ + b'"DATA","P1"\r\n'
+    assert "P°" in L.fix(data=_DEGREE, encoding="cp1252").text
+    merged = L.merge(clean, _DEGREE, encoding="cp1252").text
+    assert "P°" in merged and "�" not in merged
+    L.diff(clean, _DEGREE, encoding="cp1252")
+
+
 def test_from_excel_non_xlsx_path_reraises(tmp_path: Path) -> None:
     # A file that isn't a workbook fails to open with a RuntimeError that is not
     # "No valid AGS4 data", so _excel_convert re-raises it unchanged.

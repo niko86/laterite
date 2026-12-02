@@ -24,7 +24,7 @@ use laterite_ags4_validator::fixes::Fix;
 use laterite_ags4_validator::verdict::Verdict;
 // #168 Phase 3: text/bytes parse through the leaf directly; the FS entry
 // (`parse_file_lossless`) stays in the validator (it owns NotFound/Io).
-use laterite_ags4_parse::{ParsedFile, parse_bytes, parse_bytes_lossless, parse_str};
+use laterite_ags4_parse::{ParsedFile, parse_bytes_lossless, parse_str};
 use laterite_ags4_types::sql_type_for_unit;
 use laterite_ags4_validator::parse::parse_file_lossless;
 use laterite_ags4_validator::{
@@ -1062,10 +1062,12 @@ pub fn diff(
     let forced = resolve_edition(dict_version.as_deref())
         .map_err(|m| Error::from_reason(format!("bad_dict{SEP}5{SEP}{m}")))?;
     let enc = resolve_encoding(encoding.as_deref()).map_err(|e| bad_encoding(&e))?;
-    let pa = parse_bytes(a.as_ref(), enc)
+    // Lossless, as `read` is: a byte the encoding does not decode is refused as
+    // not AGS4 rather than compared as U+FFFD (#1382).
+    let pa = parse_bytes_lossless(a.as_ref(), enc)
         .map_err(ValidatorError::from)
         .map_err(|e| thrown(&e))?;
-    let pb = parse_bytes(b.as_ref(), enc)
+    let pb = parse_bytes_lossless(b.as_ref(), enc)
         .map_err(ValidatorError::from)
         .map_err(|e| thrown(&e))?;
     // KEY headings come from the dictionary: the custom one when given, else the
@@ -1205,10 +1207,12 @@ pub fn merge(
     let forced = resolve_edition(dict_version.as_deref())
         .map_err(|m| Error::from_reason(format!("bad_dict{SEP}5{SEP}{m}")))?;
     let enc = resolve_encoding(encoding.as_deref()).map_err(|e| bad_encoding(&e))?;
+    // Lossless, as `read` is: a byte the encoding does not decode is refused as
+    // not AGS4, never merged into the output as U+FFFD (#1382).
     let parsed: Vec<_> = files
         .iter()
         .map(|b| {
-            parse_bytes(b.as_ref(), enc)
+            parse_bytes_lossless(b.as_ref(), enc)
                 .map_err(ValidatorError::from)
                 .map_err(|e| thrown(&e))
         })

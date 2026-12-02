@@ -1844,7 +1844,9 @@ pub struct FixOutcome {
 /// verbatim (byte-for-byte idempotent), but a non-UTF-8 source is still
 /// transcoded to UTF-8 — otherwise the "output is always UTF-8" promise would
 /// leak raw source bytes, and re-reading them as UTF-8 would diverge from how
-/// the source was read.
+/// the source was read. A byte `opts.encoding` does not decode is refused as
+/// [`ValidatorError::NotAgs4`](crate::ValidatorError::NotAgs4), never written
+/// out as U+FFFD (#1382).
 pub fn fix_document(
     raw: &[u8],
     opts: &crate::CheckOptions,
@@ -1962,7 +1964,13 @@ pub fn fix_document_directed(
     on_date_mismatch: DateMismatchMode,
 ) -> Result<FixOutcome, FixError> {
     let has_bom = raw.starts_with(&[0xEF, 0xBB, 0xBF]);
-    let pf = crate::parse::parse_bytes(raw, opts.encoding)?;
+    // Lossless, as a read is: a fix writes the text back out, so a byte the
+    // encoding does not decode would come out as U+FFFD, a character the file
+    // never held. It is refused as not AGS4 instead, unless the caller names
+    // an encoding that decodes it (#1382). `validate` keeps its lossy decode
+    // (O-32).
+    let pf = laterite_ags4_parse::parse_bytes_lossless(raw, opts.encoding)
+        .map_err(crate::ValidatorError::from)?;
     let delta = opts
         .custom_dict
         .as_ref()
@@ -2009,12 +2017,8 @@ pub fn fix_document_directed(
         // once re-read as UTF-8, make `read(enc).fix().validate()` disagree with
         // `read(enc).validate()`. Decode the way the parser did
         // (`decode_without_bom_handling`, BOM stripped) so the emitted bytes
-        // re-parse to the same findings. The UTF-8-label case still needs this
-        // else-branch when `raw` ISN'T valid UTF-8: the encoding sniffer resolves
-        // an unlabelled non-UTF-8 file to UTF_8 and the parser lossy-decodes it, so
-        // `raw.to_vec()` there would emit the invalid bytes verbatim (0x80 etc.) —
-        // the exact contract breach #416 meant to close, reached via the default
-        // `encoding=None` path rather than an explicit non-UTF-8 label.
+        // re-parse to the same findings. Bytes the encoding does not decode
+        // never get here: the parse above refused them.
         let fixed = if std::ptr::eq(opts.encoding, encoding_rs::UTF_8)
             && std::str::from_utf8(raw).is_ok()
         {
@@ -3267,18 +3271,11 @@ mod tests {
     }
 
     #[test]
-    fn fix_document_noop_emits_valid_utf8_even_under_a_utf8_label() {
-        // The gap #416 left: the no-op fast-path keyed on the encoding *label*
-        // (UTF_8 → return verbatim), but the sniffer resolves an unlabelled
-        // non-UTF-8 file to UTF_8 and the parser lossy-decodes it — so `raw` can
-        // be invalid UTF-8 while `opts.encoding == UTF_8`. Returning it verbatim
-        // leaked 0x80 into the "always UTF-8" output (caught by the Python
-        // fix-chain property on the default `encoding=None` path). Now the
-        // fast-path also requires `raw` to already be valid UTF-8; otherwise the
-        // bytes are lossy-decoded the way the parser saw them (0x80 → U+FFFD), so
-        // `fix()` output re-parses to the same findings the read did.
-        // Build the invalid byte at runtime (a lone 0x80) so it isn't a literal
-        // clippy can const-fold into "always errors".
+    fn a_byte_the_encoding_does_not_decode_is_refused_not_replaced() {
+        // A fix writes its text back out, so a byte UTF-8 does not decode would
+        // come out as U+FFFD, a character the file never held. It is refused as
+        // not AGS4, as a read refuses it, and read as cp1252 once that is named
+        // (#1382). Built at runtime (a lone 0x80) so clippy cannot const-fold it.
         let mut raw = b"\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\",\"PROJ_NAME\"\r\n\
                         \"UNIT\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"X\"\r\n\
                         \"DATA\",\"P1\",\"a"
@@ -3289,14 +3286,17 @@ mod tests {
             std::str::from_utf8(&raw).is_err(),
             "0x80 is not valid UTF-8"
         );
-        // encoding == UTF_8 (the default sniff), but the bytes are NOT valid UTF-8.
-        let out = fix_document(&raw, &CheckOptions::default(), false).expect("fixes");
-        std::str::from_utf8(&out.fixed)
-            .expect("no-op output under a UTF-8 label must still be valid UTF-8");
-        assert_ne!(
-            out.fixed, raw,
-            "invalid-UTF-8 bytes must not be returned verbatim"
-        );
+        let Err(e) = fix_document(&raw, &CheckOptions::default(), false) else {
+            panic!("a byte UTF-8 does not decode must be refused");
+        };
+        assert_eq!((e.kind(), e.exit_code()), ("not_ags4", 4), "{e}");
+        let cp1252 = CheckOptions {
+            encoding: encoding_rs::WINDOWS_1252,
+            ..CheckOptions::default()
+        };
+        let out = fix_document(&raw, &cp1252, false).expect("cp1252 decodes 0x80");
+        let s = std::str::from_utf8(&out.fixed).expect("output is UTF-8");
+        assert!(s.contains("a\u{20AC}b") && !s.contains('\u{FFFD}'), "{s:?}");
     }
 
     #[test]

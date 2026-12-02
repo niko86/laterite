@@ -800,7 +800,9 @@ export interface FixOptions {
   text?: string;
   /** Force an edition (`"4.0.3"`…`"4.2"`); default auto-detects from `TRAN_AGS`. */
   dictVersion?: string;
-  /** Source encoding label (`"utf-8"` default, `"windows-1252"`, …). */
+  /** Source encoding label (`"utf-8"` default, `"windows-1252"`, …). A byte it
+   * does not decode throws `NotAgs4Error`, never a replacement character in
+   * the repaired file. */
   encoding?: string;
   /** Also apply the intent-guessing (risky) fixes, not just the safe set. */
   risky?: boolean;
@@ -1063,7 +1065,8 @@ export interface DiffOptions {
    * `"4.2"`); default takes it from the revision's `TRAN_AGS`. With
    * `dictionary`, selects the overlay base. */
   dictVersion?: string;
-  /** Source encoding label for path / bytes inputs (default `"utf-8"`). */
+  /** Source encoding label for path / bytes inputs (default `"utf-8"`). A
+   * byte it does not decode throws `NotAgs4Error`, as `read` does. */
   encoding?: string;
   /** A custom AGS4 dictionary — a file path or the raw `.ags`/JSON bytes of one —
    *  layered over a base edition detected from the dictionary itself unless
@@ -1268,7 +1271,8 @@ export interface MergeOptions {
   /** Force the edition used to resolve KEY headings; default takes it from the
    * newest file's `TRAN_AGS`. With `dictionary`, selects the overlay base. */
   dictVersion?: string;
-  /** Source encoding label for path / bytes inputs (default `"utf-8"`). */
+  /** Source encoding label for path / bytes inputs (default `"utf-8"`). A
+   * byte it does not decode throws `NotAgs4Error`, as `read` does. */
   encoding?: string;
   /** A custom AGS4 dictionary — a file path or the raw `.ags`/JSON bytes of one —
    *  layered over a base edition detected from the dictionary itself unless

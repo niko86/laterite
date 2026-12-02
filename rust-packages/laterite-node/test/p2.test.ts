@@ -23,6 +23,9 @@ import {
   type Report,
   buildAgs4,
   buildAgs4Unchecked,
+  diff,
+  fix,
+  merge,
   read,
   validate,
 } from "../ts/index";
@@ -215,6 +218,34 @@ describe("read/validate from raw bytes (the V8 string-cap door)", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("fix, diff and merge refuse the byte too, as read does (#1382)", () => {
+    // They read it as U+FFFD, and fix and merge wrote it into their output.
+    const head =
+      '"GROUP","PROJ"\r\n"HEADING","PROJ_ID"\r\n"UNIT",""\r\n"TYPE","ID"\r\n';
+    const clean = Buffer.from(`${head}"DATA","P1"\r\n`);
+    const w1252 = Buffer.from(`${head}"DATA","Pré"\r\n`, "latin1");
+    for (const encoding of [undefined, "utf-8"]) {
+      for (const door of [
+        () => fix(w1252, { encoding }),
+        () => diff(clean, w1252, { encoding }),
+        () => merge([clean, w1252], { encoding }),
+      ]) {
+        let caught: unknown;
+        try {
+          door();
+        } catch (e) {
+          caught = e;
+        }
+        expect(caught).toBeInstanceOf(NotAgs4Error);
+        expect((caught as NotAgs4Error).exitCode).toBe(4);
+      }
+    }
+    expect(fix(w1252, { encoding: "windows-1252" }).text).toContain("Pré");
+    const merged = merge([clean, w1252], { encoding: "windows-1252" }).text;
+    expect(merged).toContain("Pré");
+    expect(merged).not.toContain("�");
   });
 });
 

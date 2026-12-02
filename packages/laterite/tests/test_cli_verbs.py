@@ -1431,6 +1431,53 @@ def test_read_stdin_decodes_with_encoding_as_a_file(
     assert "not found in <stdin> (present: " in err
 
 
+@pytest.mark.parametrize("flags", [[], ["--encoding", "utf-8"]])
+def test_fix_diff_and_merge_refuse_bytes_read_refuses(
+    capsys: Any, monkeypatch: Any, tmp_path: Any, flags: list[str]
+) -> None:
+    # They read the cp1252 byte as U+FFFD and fix and merge wrote it out; each
+    # now exits 4 as `lat read` does, stdin included, and writes nothing (#1382).
+    out_ags = tmp_path / "out.ags"
+    cp, clean = str(_CP1252), str(_CLEAN)
+    for argv in (
+        ["fix", cp, "--fix-out", str(out_ags)],
+        ["diff", clean, cp],
+        ["merge", clean, cp, "--out", str(out_ags)],
+    ):
+        code, _, err = _run(capsys, *argv, *flags)
+        assert code == 4, (argv, err)
+        assert not out_ags.exists(), argv
+    code, _, err = _piped(
+        capsys,
+        monkeypatch,
+        _CP1252.read_bytes(),
+        "fix",
+        "-",
+        "--fix-out",
+        str(out_ags),
+        *flags,
+    )
+    assert code == 4, err
+    assert not out_ags.exists()
+
+
+def test_merge_reads_the_byte_once_cp1252_is_named(capsys: Any, tmp_path: Any) -> None:
+    out_ags = tmp_path / "out.ags"
+    code, _, err = _run(
+        capsys,
+        "merge",
+        str(_CLEAN),
+        str(_CP1252),
+        "--out",
+        str(out_ags),
+        "--encoding",
+        "cp1252",
+    )
+    assert code == 0, err
+    merged = out_ags.read_text(encoding="utf-8")
+    assert "Café at 5°" in merged and "�" not in merged
+
+
 def test_fix_and_certify_read_stdin_into_the_named_destination(
     capsys: Any, monkeypatch: Any, tmp_path: Any
 ) -> None:

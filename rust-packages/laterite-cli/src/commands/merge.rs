@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::exit;
 
 use laterite_ags4_merge::{MergeError, MergeOpts, TranStamp, merge_parsed_in};
-use laterite_ags4_parse::parse_bytes;
+use laterite_ags4_parse::parse_bytes_lossless;
 use laterite_ags4_validator::dict::{Dictionary, FALLBACK};
 use laterite_ags4_validator::{CheckOptions, ValidatorError, resolve_dict_version, tran_ags_of};
 use laterite_cliutil::Spinner;
@@ -31,10 +31,12 @@ pub fn run(args: &MergeArgs, json: bool, quiet: bool) -> ! {
             exit(3);
         }
     };
+    // Lossless, as `lat read` is: a byte the encoding does not decode exits 4
+    // as not AGS4 rather than being merged into the output as U+FFFD (#1382).
     let parsed: Vec<_> = args
         .files
         .iter()
-        .map(|p| match parse_bytes(&read(p), opts.encoding) {
+        .map(|p| match parse_bytes_lossless(&read(p), opts.encoding) {
             Ok(pf) => pf,
             Err(e) => {
                 eprintln!("error: {}: {}", p.display(), ValidatorError::from(e));

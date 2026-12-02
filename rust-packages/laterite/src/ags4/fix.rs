@@ -117,6 +117,10 @@ impl Fix {
     /// effect to work around: a fix run rewrites the document, and emitting it
     /// back into a legacy encoding would be a second chance to lose the `°` and
     /// `±` that made the file cp1252 in the first place.
+    ///
+    /// A byte the encoding does not decode is refused with
+    /// [`ErrorKind::NotAgs4`], as [`read`](super::read) refuses it, rather than
+    /// written out as U+FFFD.
     #[must_use]
     pub fn encoding(mut self, label: impl Into<String>) -> Fix {
         self.encoding = Some(label.into());

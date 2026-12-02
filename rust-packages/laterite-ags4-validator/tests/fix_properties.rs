@@ -428,7 +428,17 @@ fn fixture_corpus_upholds_the_invariants() {
         if path.extension().and_then(|e| e.to_str()) != Some("ags") {
             continue;
         }
-        let raw = std::fs::read(&path).expect("read fixture");
+        let mut raw = std::fs::read(&path).expect("read fixture");
+        // The cp1252 and latin1 Rule 1 fixtures are not UTF-8, which `fix`
+        // refuses rather than write U+FFFD out (#1382). Swept as the text
+        // their encoding names, so the corpus still covers them.
+        if std::str::from_utf8(&raw).is_err() {
+            raw = encoding_rs::WINDOWS_1252
+                .decode(&raw)
+                .0
+                .into_owned()
+                .into_bytes();
+        }
         // A non-AGS4 fixture (e.g. the AGS3 sample) can't be fixed — fix_document
         // rejects the edition. That refusal is correct; skip it, don't fail.
         if fix_document(&raw, &check_opts(), false).is_err() {

@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::process::exit;
 
-use laterite_ags4_parse::parse_bytes;
+use laterite_ags4_parse::parse_bytes_lossless;
 use laterite_ags4_validator::dict::{Dictionary, FALLBACK};
 use laterite_ags4_validator::{CheckOptions, ValidatorError, resolve_dict_version, tran_ags_of};
 use laterite_cliutil::Spinner;
@@ -29,7 +29,9 @@ pub fn run(args: &DiffArgs, json: bool, quiet: bool) -> ! {
     };
     let raw_a = read(a);
     let raw_b = read(b);
-    let parse = |raw: &[u8], p: &Path| match parse_bytes(raw, opts.encoding) {
+    // Lossless, as `lat read` is: a byte the encoding does not decode exits 4
+    // as not AGS4 rather than being compared as U+FFFD (#1382).
+    let parse = |raw: &[u8], p: &Path| match parse_bytes_lossless(raw, opts.encoding) {
         Ok(pf) => pf,
         Err(e) => {
             eprintln!("error: {}: {}", p.display(), ValidatorError::from(e));

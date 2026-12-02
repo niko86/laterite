@@ -409,6 +409,10 @@ impl<'a> Merge<'a> {
     }
 
     /// Decode every source with this encoding instead of UTF-8 — a WHATWG label.
+    ///
+    /// A byte the encoding does not decode is refused with
+    /// [`ErrorKind::NotAgs4`], as [`read`](super::read) refuses it, rather than
+    /// merged into the output as U+FFFD.
     #[must_use]
     pub fn encoding(mut self, label: impl Into<String>) -> Merge<'a> {
         self.encoding = Some(label.into());
@@ -520,11 +524,13 @@ impl<'a> Merge<'a> {
         let enc = laterite_ags4_parse::resolve_encoding(self.encoding.as_deref())
             .ok_or_else(|| super::bad_encoding(self.encoding.as_deref().unwrap_or_default()))?;
 
+        // Lossless, as `read` is: a byte the encoding does not decode is refused
+        // as not AGS4, never merged into the output as U+FFFD (#1382).
         let mut parsed = Vec::with_capacity(self.sources.len());
         for (i, source) in self.sources.iter().enumerate() {
             let bytes = source.bytes()?;
             parsed.push(
-                laterite_ags4_parse::parse_bytes(&bytes, enc)
+                laterite_ags4_parse::parse_bytes_lossless(&bytes, enc)
                     .map_err(laterite_ags4_validator::ValidatorError::from)
                     .map_err(|e| {
                         Error::with_source(

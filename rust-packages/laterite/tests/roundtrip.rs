@@ -682,3 +682,60 @@ fn a_byte_the_named_encoding_does_not_decode_is_refused_not_replaced() {
         .collect();
     assert_eq!(ids, ["P\u{b0}"]);
 }
+
+/// #1382. `fix`, `diff` and `merge` decoded a byte that is not UTF-8 as
+/// U+FFFD, and `fix` and `merge` wrote it into their output. Each refuses it
+/// now as `read` does, named `utf-8` or not, and reads it once windows-1252 is
+/// named. An empty file and an AGS3 one were refused already; held here too.
+#[test]
+fn fix_diff_and_merge_refuse_what_read_refuses() {
+    let clean: &[u8] =
+        b"\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\"\r\n\"UNIT\",\"\"\r\n\"TYPE\",\"ID\"\r\n\"DATA\",\"P1\"\r\n";
+    let degree: &[u8] =
+        b"\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\"\r\n\"UNIT\",\"\"\r\n\"TYPE\",\"ID\"\r\n\"DATA\",\"P\xB0\"\r\n";
+    for (what, bad, kind) in [
+        ("not UTF-8", degree, laterite::ErrorKind::NotAgs4),
+        ("empty", &b""[..], laterite::ErrorKind::NotAgs4),
+        (
+            "AGS3",
+            AGS3.as_bytes(),
+            laterite::ErrorKind::UnsupportedEdition,
+        ),
+    ] {
+        for named in [None, Some("utf-8")] {
+            let mut fix = ags4::fix_bytes(bad);
+            let mut diff = ags4::diff_bytes(clean, bad);
+            let mut merge = ags4::merge_bytes([clean, bad]);
+            if let Some(label) = named {
+                fix = fix.encoding(label);
+                diff = diff.encoding(label);
+                merge = merge.encoding(label);
+            }
+            for (door, result) in [
+                ("fix", fix.run().map(|_| ())),
+                ("diff", diff.run().map(|_| ())),
+                ("merge", merge.run().map(|_| ())),
+            ] {
+                let err = result.expect_err(&format!("{door} {what} {named:?}"));
+                assert_eq!(err.kind(), kind, "{door} {what} {named:?}: {err}");
+                assert_eq!(err.exit_code(), 4, "{door} {what} {named:?}");
+            }
+        }
+    }
+    let fixed = ags4::fix_bytes(degree)
+        .encoding("windows-1252")
+        .run()
+        .unwrap();
+    assert!(fixed.text().contains("P\u{b0}"), "{}", fixed.text());
+    let merged = ags4::merge_bytes([clean, degree])
+        .encoding("windows-1252")
+        .run()
+        .unwrap();
+    assert!(merged.text().contains("P\u{b0}"), "{}", merged.text());
+    assert!(
+        ags4::diff_bytes(clean, degree)
+            .encoding("windows-1252")
+            .run()
+            .is_ok()
+    );
+}

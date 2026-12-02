@@ -4062,7 +4062,11 @@ def fix(
             positionally.
         dict_version: AGS dictionary version (edition) to validate the repaired
             file against. ``None`` derives it from the file's ``TRAN_AGS``.
-        encoding: Override the source's text encoding. ``None`` auto-detects.
+        encoding: WHATWG encoding label for the source; defaults to UTF-8. A
+            byte it does not decode raises [`NotAgs4Error`][laterite.NotAgs4Error]
+            rather than being written out as a replacement character, so name
+            the legacy encoding (``cp1252``, which decodes every byte) for a
+            file that is not UTF-8.
         risky: When ``True``, also apply the intent-guessing fixes (duplicate-heading
             rename, date rewrites that need a guess, typography) on top of the
             always-on safe set. Defaults to ``False``.
@@ -4141,6 +4145,9 @@ def fix(
         Ags4Error: If ``in_place=True`` but the source is not a path (so there is
             nothing to overwrite) — use ``out=<path>`` or [`FixResult.save`][laterite.FixResult.save]
             instead.
+        NotAgs4Error: The source has no GROUP row, or holds a byte ``encoding``
+            does not decode (exit code 4).
+        UnsupportedEditionError: The source is in AGS3's syntax (exit code 4).
     """
     import json
 
@@ -4256,8 +4263,11 @@ def diff(
         dict_version: Dictionary edition (e.g. ``"4.1"``) used to resolve each group's
             KEY headings. Defaults to ``None``, which takes the edition from the
             revision's ``TRAN_AGS`` stamp.
-        encoding: Source text encoding for both documents. Defaults to ``None`` (the
-            native parser sniffs it).
+        encoding: WHATWG encoding label for both documents; defaults to UTF-8.
+            A byte it does not decode raises [`NotAgs4Error`][laterite.NotAgs4Error]
+            rather than being compared as a replacement character, so name the
+            legacy encoding (``cp1252``, which decodes every byte) for a file
+            that is not UTF-8.
         dictionary: A custom AGS4 dictionary — a path or the raw ``.ags``/JSON bytes
             of one — layered over a base edition detected from the dictionary itself
             unless ``dict_version`` forces it or ``dict_replace`` drops it. It
@@ -4280,6 +4290,10 @@ def diff(
 
     Raises:
         ValueError: ``max_rows_per_group`` is negative.
+        NotAgs4Error: Either document has no GROUP row, or holds a byte
+            ``encoding`` does not decode (exit code 4).
+        UnsupportedEditionError: Either document is in AGS3's syntax (exit
+            code 4).
     """
     import json
 
@@ -4501,7 +4515,11 @@ def merge(
             produced. Has no effect when ``tran`` is given.
         dict_version: Dictionary edition used to resolve each group's KEY headings.
             Defaults to ``None`` (taken from the newest file's ``TRAN_AGS``).
-        encoding: Source text encoding for every input. Defaults to ``None`` (sniffed).
+        encoding: WHATWG encoding label for every input; defaults to UTF-8. A
+            byte it does not decode raises [`NotAgs4Error`][laterite.NotAgs4Error]
+            rather than being merged as a replacement character, so name the
+            legacy encoding (``cp1252``, which decodes every byte) for a file
+            that is not UTF-8.
         tran: The transmission the merged file represents, as a
             [`TranStamp`][laterite.TranStamp]. Omit it and ``TRAN`` is reconciled
             like any other group, with a warning noting no merge-transmission
@@ -4594,6 +4612,9 @@ def merge(
         ValueError: Fewer than two sources were given, ``dict_rows`` is not
             ``"keep"`` or ``"prune"``, or ``row_order`` is not ``"input"`` or
             ``"key"``.
+        NotAgs4Error: A source has no GROUP row, or holds a byte ``encoding``
+            does not decode (exit code 4).
+        UnsupportedEditionError: A source is in AGS3's syntax (exit code 4).
     """
     if len(sources) < 2:
         raise ValueError("merge needs at least two source documents")
