@@ -1219,30 +1219,10 @@ fn in_dictionary_order(
     dict: &Dictionary,
     declared: Option<&EffectiveDict>,
 ) -> OwnedGroup {
-    let order: Cow<'_, [&str]> = match declared {
-        Some(ed) => Cow::Owned(ed.headings(&og.code)),
-        None => dict.group_headings(&og.code),
-    };
-    let width = og.headings.len();
-    if order.is_empty() || og.rows.iter().any(|r| r.len() != width) {
-        return og;
-    }
-    // Each heading's place in `order`, looked up once rather than per
-    // comparison; `None` for a heading neither dictionary knows.
-    let ranks: Vec<Option<usize>> = og
-        .headings
-        .iter()
-        .map(|h| order.iter().position(|o| o == h))
-        .collect();
-    if dict.group(&og.code).is_none() && ranks.contains(&None) {
-        return og;
-    }
-    let mut perm: Vec<usize> = (0..width).collect();
-    // Stable, so duplicate or unknown headings keep their incoming order.
-    perm.sort_by_key(|&i| ranks[i].map_or((1, i), |rank| (0, rank)));
-    if perm.iter().enumerate().all(|(to, &from)| to == from) {
+    let Some(perm) = dictionary_permutation(&og.code, &og.headings, &og.rows, dict, declared)
+    else {
         return og; // already in order — the common case costs no row work
-    }
+    };
     // Moves each cell rather than cloning it: a permuted group costs one
     // Vec per row, never a copy of its strings.
     let permute = |v: &mut Vec<String>| {
@@ -1254,6 +1234,131 @@ fn in_dictionary_order(
     permute(&mut og.types);
     og.rows.iter_mut().for_each(permute);
     og
+}
+
+/// The permutation [`in_dictionary_order`] applies — `perm[to] = from` — or
+/// `None` when the group is left as given, which includes a group already in
+/// order. Apart so [`write_ags4_in_dictionary_order`] orders borrowed groups by
+/// the same ranking rather than a second copy of it.
+fn dictionary_permutation<S: AsRef<str>>(
+    code: &str,
+    headings: &[S],
+    rows: &[Vec<String>],
+    dict: &Dictionary,
+    declared: Option<&EffectiveDict>,
+) -> Option<Vec<usize>> {
+    let order: Cow<'_, [&str]> = match declared {
+        Some(ed) => Cow::Owned(ed.headings(code)),
+        None => dict.group_headings(code),
+    };
+    let width = headings.len();
+    if order.is_empty() || rows.iter().any(|r| r.len() != width) {
+        return None;
+    }
+    // Each heading's place in `order`, looked up once rather than per
+    // comparison; `None` for a heading neither dictionary knows.
+    let ranks: Vec<Option<usize>> = headings
+        .iter()
+        .map(|h| order.iter().position(|o| *o == h.as_ref()))
+        .collect();
+    if dict.group(code).is_none() && ranks.contains(&None) {
+        return None;
+    }
+    let mut perm: Vec<usize> = (0..width).collect();
+    // Stable, so duplicate or unknown headings keep their incoming order.
+    perm.sort_by_key(|&i| ranks[i].map_or((1, i), |rank| (0, rank)));
+    if perm.iter().enumerate().all(|(to, &from)| to == from) {
+        return None;
+    }
+    Some(perm)
+}
+
+/// [`write_ags4`](crate::write_ags4), with each group's headings, and every
+/// UNIT, TYPE and DATA cell with them, first put in the order Rule 7 checks:
+/// the standard headings in dictionary order, then the ones the groups' own
+/// DICT declares, in the order it lists them, then any heading neither knows,
+/// in the order it arrived. The ordering is the one every build and merge
+/// writes with, so a door that hands this its groups writes what they do.
+///
+/// The edition is the one the groups' own `TRAN_AGS` names, resolved as
+/// validation resolves it, because that is the edition Rule 7 will read the
+/// written file against; with none, or one no edition is bundled for, the
+/// validator's fallback.
+///
+/// Nothing else changes: no UNIT or TYPE is filled, no cell is formatted and
+/// nothing is judged. Excel import is why this exists (#1394): a sheet's
+/// columns arrive in whatever order the workbook has them, and writing them in
+/// that order failed Rule 7.
+///
+/// # Errors
+///
+/// As [`write_ags4`](crate::write_ags4).
+pub fn write_ags4_in_dictionary_order<W: std::io::Write>(
+    out: &mut W,
+    groups: &[EmitGroup<'_>],
+) -> Result<(), EmitError> {
+    let tran_ags = groups.iter().find(|g| g.code == "TRAN").and_then(|g| {
+        let ci = g.headings.iter().position(|h| *h == "TRAN_AGS")?;
+        g.rows.first()?.get(ci).map(String::as_str)
+    });
+    let edition = laterite_ags4_validator::resolve_dict_version(None, tran_ags)
+        .map_or(laterite_ags4_validator::dict::FALLBACK, |(v, _)| v);
+    let dict = Dictionary::bundled(edition);
+    let mut seen = DictSeen::default();
+    for g in groups.iter().filter(|g| g.code == "DICT") {
+        let headings: Vec<String> = g.headings.iter().map(|h| (*h).to_string()).collect();
+        seen.record(&headings, g.rows);
+    }
+    let file = seen.file_dict();
+    let declared = (!file.is_empty()).then(|| EffectiveDict::new(dict, file));
+    let perms: Vec<Option<Vec<usize>>> = groups
+        .iter()
+        .map(|g| dictionary_permutation(g.code, &g.headings, g.rows, &dict, declared.as_ref()))
+        .collect();
+    // The view borrows its rows, so a moved group's are built first and held
+    // here; a group already in order is borrowed as it came.
+    let moved: Vec<Option<Vec<Vec<String>>>> = groups
+        .iter()
+        .zip(&perms)
+        .map(|(g, perm)| {
+            let perm = perm.as_ref()?;
+            Some(
+                g.rows
+                    .iter()
+                    .map(|r| perm.iter().map(|&i| r[i].clone()).collect())
+                    .collect(),
+            )
+        })
+        .collect();
+    let views: Vec<EmitGroup<'_>> = groups
+        .iter()
+        .zip(perms.iter().zip(&moved))
+        .map(|(g, (perm, rows))| match (perm, rows) {
+            (Some(perm), Some(rows)) => EmitGroup {
+                code: g.code,
+                headings: pick(&g.headings, perm),
+                units: pick(&g.units, perm),
+                types: pick(&g.types, perm),
+                rows,
+            },
+            _ => EmitGroup {
+                code: g.code,
+                headings: g.headings.clone(),
+                units: g.units.clone(),
+                types: g.types.clone(),
+                rows: g.rows,
+            },
+        })
+        .collect();
+    crate::writer::write_ags4(out, &views)
+}
+
+/// `cells` in `perm`'s order. A UNIT or TYPE row shorter than the headings
+/// pads with `""`, which the writer fills exactly as it fills a missing cell.
+fn pick<'s>(cells: &[&'s str], perm: &[usize]) -> Vec<&'s str> {
+    perm.iter()
+        .map(|&i| cells.get(i).copied().unwrap_or(""))
+        .collect()
 }
 
 /// Hybrid metadata resolution: the caller's explicit non-blank value
@@ -2586,6 +2691,44 @@ mod tests {
             emit_ags4(&tret_build(reversed), &bare).unwrap().bytes
         );
         assert_eq!(tret_written(&unchecked), TRET_WRITTEN);
+    }
+
+    /// The writer door Excel import uses orders by the same function: the
+    /// DICT read from the groups it is given, each cell moved with its
+    /// heading, and nothing filled (#1394).
+    #[test]
+    fn the_ordering_writer_door_orders_as_build_does() {
+        let reversed = &tret_orders()[1];
+        let groups = tret_build(reversed);
+        let rows: Vec<Vec<Vec<String>>> = groups
+            .iter()
+            .map(|g| {
+                g.rows
+                    .iter()
+                    .map(|r| r.iter().map(|v| format_cell(v, "X")).collect())
+                    .collect()
+            })
+            .collect();
+        let views: Vec<EmitGroup<'_>> = groups
+            .iter()
+            .zip(&rows)
+            .map(|(g, rows)| EmitGroup {
+                code: &g.code,
+                headings: g.headings.iter().map(String::as_str).collect(),
+                units: Vec::new(),
+                types: Vec::new(),
+                rows,
+            })
+            .collect();
+        let mut out = Vec::new();
+        write_ags4_in_dictionary_order(&mut out, &views).unwrap();
+        assert_eq!(tret_written(&out), TRET_WRITTEN);
+        let (headings, units, written) = emitted_group(&out, "TRET");
+        let at = |h: &str| headings.iter().position(|x| x == h).unwrap();
+        for (h, v) in TRET_CELLS {
+            assert_eq!(written[0][at(h)], v, "{h}");
+        }
+        assert!(units.iter().all(String::is_empty), "{units:?}");
     }
 
     /// A heading the DICT does not list keeps its arrival order, after the

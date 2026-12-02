@@ -698,7 +698,8 @@ export class Ags4File {
       );
     } catch (e) {
       // A dictionary the mint cannot use arrives in the native `kind␟code␟message` shape,
-      // so it becomes `BadDictError` (exit 5), as on every other door. The mint's own
+      // so it becomes `BadDictError` (exit 5), as on every other door, and an AGS3
+      // `TRAN_AGS` becomes `UnsupportedEditionError` (exit 4), as `read` raises it. The mint's own
       // "cannot certify" has no such shape and passes through as a plain `Ags4Error`.
       throw fromNativeError(e);
     }

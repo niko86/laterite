@@ -8967,6 +8967,8 @@ class Sidecar:
     version: Any
     warnings: Any
 
+class UnsupportedEdition(ValueError): ...
+
 # Re-exported by `laterite.groups` (its TYPE_CHECKING star import) for
 # `from laterite.groups import PROJ, ...`. DO NOT EDIT BY HAND.
 __all__ = [

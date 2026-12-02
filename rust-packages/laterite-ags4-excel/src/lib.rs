@@ -41,7 +41,7 @@ use rust_xlsxwriter::Workbook;
 
 use laterite_ags4_core::ags4_codec::{AgsGroup, ReadOptions, read_ags4_bytes_partial};
 use laterite_ags4_core::error::CliError;
-use laterite_ags4_emit::{EmitError, EmitGroup, write_ags4};
+use laterite_ags4_emit::{EmitError, EmitGroup, write_ags4_in_dictionary_order};
 
 /// Stats returned by both conversion helpers. The PyO3 layer surfaces
 /// these as a dict on the Python side.
@@ -437,8 +437,11 @@ pub fn xlsx_bytes_to_ags4(
         })
         .collect();
 
+    // A sheet's columns come in whatever order the workbook holds them, and
+    // written in that order a LOCA_GL ahead of LOCA_ID failed Rule 7 (#1394).
+    // Ordered as every build and merge orders them, by the one function.
     let mut out: Vec<u8> = Vec::new();
-    write_ags4(&mut out, &emit_views).map_err(emit_err)?;
+    write_ags4_in_dictionary_order(&mut out, &emit_views).map_err(emit_err)?;
 
     Ok((
         out,
@@ -453,7 +456,7 @@ pub fn xlsx_bytes_to_ags4(
 /// Map the AGS4 writer's error onto excel's `CliError` surface. This was
 /// `impl From<EmitError> for CliError` in `laterite-ags4-core`; inlined here
 /// (excel is its sole caller) so `core` no longer depends on the `emit` leaf —
-/// the `core → emit → validator` layering cut (#441). `write_ags4` only yields
+/// the `core → emit → validator` layering cut (#441). The writer only yields
 /// `Write` / `EmbeddedNewline`; the `Reparse` / `Invalid` arms are unreachable
 /// here but kept for totality, preserving the original messages verbatim.
 fn emit_err(e: EmitError) -> CliError {
@@ -1213,6 +1216,131 @@ mod tests {
         let ags_out = dir.path().join("out.ags");
         let err = excel_to_ags4(&xlsx, &ags_out, false).unwrap_err();
         assert!(matches!(err, CliError::Schema(_)));
+    }
+
+    // --- headings in the order Rule 7 checks (#1394) -----------------------
+
+    /// One sheet: `cols` are `(heading, unit, type, [data…])`, written in the
+    /// order given, after the HEADING column.
+    fn sheet(wb: &mut Workbook, name: &str, cols: &[(&str, &str, &str, &[&str])]) {
+        let s = wb.add_worksheet().set_name(name).unwrap();
+        for (r, tag) in (0u32..).zip(["HEADING", "UNIT", "TYPE"]) {
+            s.write_string(r, 0, tag).unwrap();
+        }
+        let rows = cols.first().map_or(0, |c| c.3.len());
+        for (r, _) in (3u32..).zip(0..rows) {
+            s.write_string(r, 0, "DATA").unwrap();
+        }
+        for (c, (h, unit, ty, data)) in (1u16..).zip(cols) {
+            s.write_string(0, c, *h).unwrap();
+            s.write_string(1, c, *unit).unwrap();
+            s.write_string(2, c, *ty).unwrap();
+            for (r, v) in (3u32..).zip(data.iter()) {
+                s.write_string(r, c, *v).unwrap();
+            }
+        }
+    }
+
+    /// A workbook whose LOCA sheet has `LOCA_GL` ahead of `LOCA_ID`, plus two
+    /// user-defined headings the DICT sheet declares in the other order from
+    /// the sheet's, and, if `undeclared`, one heading nothing declares (which
+    /// Rule 9 reports, and Rule 7 then cannot judge).
+    fn out_of_order_workbook(undeclared: bool) -> Vec<u8> {
+        let mut wb = Workbook::new();
+        sheet(&mut wb, "PROJ", &[("PROJ_ID", "", "ID", &["P1"])]);
+        sheet(
+            &mut wb,
+            "TRAN",
+            &[
+                ("TRAN_ISNO", "", "X", &["1"]),
+                ("TRAN_DATE", "yyyy-mm-dd", "DT", &["2026-12-02"]),
+                ("TRAN_PROD", "", "X", &["Producer"]),
+                ("TRAN_STAT", "", "X", &["Draft"]),
+                ("TRAN_AGS", "", "X", &["4.1.1"]),
+                ("TRAN_RECV", "", "X", &["Receiver"]),
+                ("TRAN_DLIM", "", "X", &["|"]),
+                ("TRAN_RCON", "", "X", &["+"]),
+            ],
+        );
+        let loca: [(&str, &str, &str, &[&str]); 5] = [
+            ("LOCA_XTRB", "", "X", &["b1", "b2"]),
+            ("LOCA_GL", "m", "2DP", &["12.50", "7.25"]),
+            ("LOCA_UNDC", "", "X", &["u1", "u2"]),
+            ("LOCA_XTRA", "", "X", &["a1", "a2"]),
+            ("LOCA_ID", "", "ID", &["BH1", "BH2"]),
+        ];
+        let loca: Vec<_> = loca
+            .into_iter()
+            .filter(|c| undeclared || c.0 != "LOCA_UNDC")
+            .collect();
+        sheet(&mut wb, "LOCA", &loca);
+        let dict_cols = |grp: &[&'static str; 2], hdng: &[&'static str; 2]| {
+            [
+                ("DICT_TYPE", "", "PA", ["HEADING", "HEADING"]),
+                ("DICT_GRP", "", "X", *grp),
+                ("DICT_HDNG", "", "X", *hdng),
+                ("DICT_STAT", "", "X", ["OTHER", "OTHER"]),
+                ("DICT_DTYP", "", "X", ["X", "X"]),
+                ("DICT_DESC", "", "X", ["First extra", "Second extra"]),
+                ("DICT_UNIT", "", "X", ["", ""]),
+            ]
+        };
+        let cols = dict_cols(&["LOCA", "LOCA"], &["LOCA_XTRA", "LOCA_XTRB"]);
+        let cols: Vec<(&str, &str, &str, &[&str])> = cols
+            .iter()
+            .map(|(h, u, t, d)| (*h, *u, *t, &d[..]))
+            .collect();
+        sheet(&mut wb, "DICT", &cols);
+        wb.save_to_buffer().unwrap()
+    }
+
+    #[test]
+    fn excel_import_writes_headings_in_the_order_rule_7_checks() {
+        let (ags, _) = xlsx_bytes_to_ags4(&out_of_order_workbook(true), false).unwrap();
+        let parsed = read_ags4_bytes(&ags).unwrap();
+        let loca = parsed.get("LOCA").unwrap();
+        // Standard in dictionary order, then the DICT's in DICT order, then
+        // the undeclared heading, where it was relative to the others.
+        assert_eq!(
+            loca.headings(),
+            ["LOCA_ID", "LOCA_GL", "LOCA_XTRA", "LOCA_XTRB", "LOCA_UNDC"]
+        );
+        // Every cell moved with its heading: UNIT, TYPE and each DATA row.
+        let text = String::from_utf8(ags.clone()).unwrap();
+        let block: Vec<&str> = text
+            .split("\r\n\r\n")
+            .find(|b| b.starts_with("\"GROUP\",\"LOCA\""))
+            .unwrap()
+            .lines()
+            .collect();
+        assert_eq!(
+            block[2..],
+            [
+                r#""UNIT","","m","","","""#,
+                r#""TYPE","ID","2DP","X","X","X""#,
+                r#""DATA","BH1","12.50","a1","b1","u1""#,
+                r#""DATA","BH2","7.25","a2","b2","u2""#,
+            ]
+        );
+        // Groups already in order are written as they came.
+        assert_eq!(
+            parsed.get("DICT").unwrap().headings()[..3],
+            ["DICT_TYPE", "DICT_GRP", "DICT_HDNG"]
+        );
+    }
+
+    #[test]
+    fn what_excel_import_writes_passes_rule_7() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("out.ags");
+        let (ags, _) = xlsx_bytes_to_ags4(&out_of_order_workbook(false), false).unwrap();
+        std::fs::write(&path, ags).unwrap();
+        let found = laterite_ags4_validator::check_file(
+            &path,
+            &laterite_ags4_validator::CheckOptions::default(),
+        )
+        .unwrap();
+        assert!(!found.contains_key("AGS Format Rule 7"), "{found:?}");
     }
 
     #[test]

@@ -27,7 +27,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { census, main } from "../ts/cli";
 import { fromExcel, read, validate } from "../ts/index";
-import { BadDictError } from "../ts/errors";
+import { BadDictError, UnsupportedEditionError } from "../ts/errors";
 import { BuildResult } from "../ts/build-result";
 import { parseValue } from "../ts/ags-types";
 import { ancestorChain, inheritedKeyNames } from "../ts/registry";
@@ -422,6 +422,39 @@ describe("cli (in-process): read", () => {
     ]);
     expect(named.code).toBe(0);
     expect(readFileSync(out, "utf8")).toContain("café");
+  });
+
+  it("certify of an AGS3 TRAN_AGS → unsupported edition, exit 4, as validate (#1394)", () => {
+    // An AGS4-shaped file whose TRAN_AGS names AGS 3.1: it reads, and no
+    // edition can judge it. The library threw a kindless Ags4Error.
+    const ags3 = resolve(
+      pkgDir,
+      "..",
+      "laterite-ags4-xcheck",
+      "cases",
+      "inputs",
+      "refuse_tran_ags3.ags",
+    );
+    const dir = tmp();
+    for (const mint of [
+      () => read(ags3).certifyBytes(),
+      () => read(ags3).certify(join(dir, "lib.ags.idx")),
+    ]) {
+      let thrown: unknown;
+      try {
+        mint();
+      } catch (e) {
+        thrown = e;
+      }
+      expect(thrown).toBeInstanceOf(UnsupportedEditionError);
+      expect((thrown as UnsupportedEditionError).exitCode).toBe(4);
+    }
+    expect(runCli(["validate", ags3]).code).toBe(4);
+    const out = join(dir, "o.ags.idx");
+    const { code, stderr } = runCli(["certify", ags3, "--out", out]);
+    expect(code).toBe(4);
+    expect(stderr).not.toMatch(/cannot certify/);
+    expect(existsSync(out)).toBe(false);
   });
 
   it("certify with a dictionary it cannot use → exit 5, as validate (#1389)", () => {

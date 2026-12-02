@@ -24,6 +24,7 @@ pub use arrow_in::{
 pub use emit::{
     DictRows, EmitMode, EmitOpts, EmitResult, GroupInput, KeptCells, TranStamp, TranStampError,
     emit_ags4, emit_ags4_keeping, emit_ags4_keeping_in, emit_ags4_owned, emit_ags4_unchecked,
+    write_ags4_in_dictionary_order,
 };
 pub use error::EmitError;
 pub use row_order::{RowOrder, is_numeric_key_type, numeric_key_value};

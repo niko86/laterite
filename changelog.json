@@ -279,6 +279,10 @@
       {
         "text": "**Breaking: `certify` with a dictionary it cannot use exits 5 on every `lat`.** `lat certify clean.ags --dict <bad dictionary>` exited 5 from the Rust binary, 1 from the wheel's `lat` and 6 from the Node `lat`, for a dictionary that is unparseable, is not UTF-8, or is a data file with no DICT group. All three now exit 5, as `lat validate` does for the same dictionary; a file the mint declines to certify still exits 1. In the libraries, `certify()` and `certify_bytes()` on a bad dictionary raise `BadDictError` in Python and Node, as `validate` does, where Python raised the base `Ags4Error` and Node a bare error. If you branch on the exit code or the class of a failed certify, a bad dictionary now takes the bad-dictionary branch.",
         "breaking": true
+      },
+      {
+        "text": "**Breaking: `certify` of a file whose `TRAN_AGS` names AGS3 raises `UnsupportedEditionError`.** `certify()` and `certify_bytes()` raised the base `Ags4Error` in Python, with exit code 1, and a bare `Ags4Error` in Node, for a file whose `TRAN_AGS` names AGS 3.x. They now raise `UnsupportedEditionError` (exit code 4) in both, as `validate` does for the same file, and the wheel's `lat certify` exits 4 where it exited 1, as the Rust and Node `lat` do. If you branch on the class or exit code of a failed certify, such a file now takes the unsupported-edition branch. (#1394)",
+        "breaking": true
       }
     ],
     "deprecated": [],
@@ -420,6 +424,9 @@
         "prs": [
           1386
         ]
+      },
+      {
+        "text": "**Excel import writes headings in the order Rule 7 checks.** Importing a workbook wrote each sheet's columns in the sheet's order, so a LOCA sheet with `LOCA_GL` ahead of `LOCA_ID` produced a file that failed Rule 7. Import now orders them as `build_ags4` does: standard headings in dictionary order, then those the workbook's DICT sheet declares, in its order, then any other in the order it came. Every UNIT, TYPE and DATA cell moves with its heading. This holds for Python's `from_excel` and `compat.excel_to_AGS4`, Node's `fromExcel`, the browser's `xlsx_to_ags4`, every `lat excel`, and the Rust crate, which gains `write_ags4_in_dictionary_order` in `laterite-ags4-emit`. Only output that failed Rule 7, or already broke Rule 9, changes order. (#1394)"
       }
     ],
     "security": []
