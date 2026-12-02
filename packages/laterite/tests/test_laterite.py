@@ -1518,6 +1518,30 @@ def test_from_excel_writes_headings_in_the_order_rule_7_checks(tmp_path):
     assert "AGS Format Rule 7" not in laterite.validate(str(out)).by_rule()
 
 
+def test_compat_excel_to_ags4_keeps_the_sheet_order(tmp_path):
+    """#1394, owner ruling: the python-ags4 drop-in writes each sheet's columns in
+    the sheet's order, as python-ags4 does, even where that fails Rule 7. The
+    LOCA_GL-first sheet round-trips through compat exactly as it went in."""
+    from laterite import compat as AGS4
+
+    xlsx = tmp_path / "order.xlsx"
+    xlsx.write_bytes(laterite.to_excel(text=_OUT_OF_ORDER))
+    out = tmp_path / "compat.ags"
+    AGS4.excel_to_AGS4(str(xlsx), str(out))
+    back = laterite.read(str(out))
+    assert back.headings("LOCA") == ["LOCA_XTRB", "LOCA_GL", "LOCA_XTRA", "LOCA_ID"]
+    loca = next(
+        b
+        for b in out.read_bytes().decode().split("\r\n\r\n")
+        if b.startswith('"GROUP","LOCA"')
+    )
+    assert loca.split("\r\n")[2:4] == [
+        '"UNIT","","m","",""',
+        '"TYPE","X","2DP","X","ID"',
+    ]
+    assert "AGS Format Rule 7" in laterite.validate(str(out)).by_rule()
+
+
 def test_from_excel_handle_is_self_contained(tmp_path):
     """from_excel(xlsx) returns a handle that validates without a backing file — its
     source is the bytes, not the (deleted) temp path."""

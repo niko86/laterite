@@ -1073,7 +1073,10 @@ def excel_to_AGS4(
     Each worksheet with a ``HEADING`` column becomes one AGS4 group.
     Columns not matching Rule 19's ``[A-Z0-9]{4}_[A-Z0-9]{1,4}`` regex
     are dropped (with a warning); rows whose HEADING isn't UNIT /
-    TYPE / DATA are dropped.
+    TYPE / DATA are dropped. Each sheet's columns are written in the
+    sheet's order, as python-ags4 writes them, so a sheet whose columns
+    are out of dictionary order writes a file that fails Rule 7;
+    ``laterite.from_excel`` writes the order Rule 7 checks.
 
     Args:
         input_file: Path to the XLSX file.
@@ -1098,10 +1101,13 @@ def excel_to_AGS4(
             bundled version string nor an AGS4 dict file we can read.
     """
     try:
+        # Each sheet's columns in the sheet's order, as python-ags4 writes
+        # them; `laterite.from_excel` writes the order Rule 7 checks (#1394).
         _native.excel_to_ags4(
             str(input_file),
             str(output_file),
             bool(format_numeric_columns),
+            sheet_order=True,
         )
     except RuntimeError as exc:
         # A no-data XLSX surfaces as Ags4Error (== AGS4Error) directly from the

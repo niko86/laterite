@@ -426,7 +426,7 @@
         ]
       },
       {
-        "text": "**Excel import writes headings in the order Rule 7 checks.** Importing a workbook wrote each sheet's columns in the sheet's order, so a LOCA sheet with `LOCA_GL` ahead of `LOCA_ID` produced a file that failed Rule 7. Import now orders them as `build_ags4` does: standard headings in dictionary order, then those the workbook's DICT sheet declares, in its order, then any other in the order it came. Every UNIT, TYPE and DATA cell moves with its heading. This holds for Python's `from_excel` and `compat.excel_to_AGS4`, Node's `fromExcel`, the browser's `xlsx_to_ags4`, every `lat excel`, and the Rust crate, which gains `write_ags4_in_dictionary_order` in `laterite-ags4-emit`. Only output that failed Rule 7, or already broke Rule 9, changes order. (#1394)"
+        "text": "**Excel import writes headings in the order Rule 7 checks.** Importing a workbook wrote each sheet's columns in the sheet's order, so a LOCA sheet with `LOCA_GL` ahead of `LOCA_ID` produced a file that failed Rule 7. Import now orders them as `build_ags4` does: standard headings in dictionary order, then those the workbook's DICT sheet declares, in its order, then any other in the order it came. Every UNIT, TYPE and DATA cell moves with its heading. This holds for Python's `from_excel`, Node's `fromExcel`, the browser's `xlsx_to_ags4`, every `lat excel`, and the Rust crate, which gains `write_ags4_in_dictionary_order` in `laterite-ags4-emit`. The python-ags4 drop-in, `laterite.compat.excel_to_AGS4`, keeps writing each sheet's columns in the sheet's order, as python-ags4 does. Only output that failed Rule 7, or already broke Rule 9, changes order. (#1394)"
       }
     ],
     "security": []

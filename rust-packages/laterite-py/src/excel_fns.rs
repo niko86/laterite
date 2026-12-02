@@ -46,14 +46,23 @@ fn ags4_to_excel<'py>(
 }
 
 #[pyfunction]
-#[pyo3(signature = (input_file, output_file, format_numeric_columns=true))]
+#[pyo3(signature = (input_file, output_file, format_numeric_columns=true, sheet_order=false))]
 fn excel_to_ags4<'py>(
     py: Python<'py>,
     input_file: &str,
     output_file: &str,
     format_numeric_columns: bool,
+    sheet_order: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
-    let stats = laterite_ags4_excel::excel_to_ags4(
+    // `sheet_order` is `laterite.compat`'s: the drop-in writes each sheet's
+    // columns as python-ags4 does, where every other door writes the order
+    // Rule 7 checks (owner ruling on #1394).
+    let convert = if sheet_order {
+        laterite_ags4_excel::excel_to_ags4_in_sheet_order
+    } else {
+        laterite_ags4_excel::excel_to_ags4
+    };
+    let stats = convert(
         &PathBuf::from(input_file),
         &PathBuf::from(output_file),
         format_numeric_columns,

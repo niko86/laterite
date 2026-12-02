@@ -19,4 +19,5 @@ pub fn laterite_ags4_excel::ags4_bytes_to_xlsx_with(&[u8], core::option::Option<
 pub fn laterite_ags4_excel::ags4_to_excel(&std::path::Path, &std::path::Path, core::option::Option<alloc::vec::Vec<alloc::string::String>>) -> core::result::Result<laterite_ags4_excel::ExcelStats, laterite_ags4_core::error::CliError>
 pub fn laterite_ags4_excel::ags4_to_excel_with(&std::path::Path, &std::path::Path, core::option::Option<alloc::vec::Vec<alloc::string::String>>, laterite_ags4_core::ags4_codec::ReadOptions) -> core::result::Result<laterite_ags4_excel::ExcelStats, laterite_ags4_core::error::CliError>
 pub fn laterite_ags4_excel::excel_to_ags4(&std::path::Path, &std::path::Path, bool) -> core::result::Result<laterite_ags4_excel::ExcelStats, laterite_ags4_core::error::CliError>
+pub fn laterite_ags4_excel::excel_to_ags4_in_sheet_order(&std::path::Path, &std::path::Path, bool) -> core::result::Result<laterite_ags4_excel::ExcelStats, laterite_ags4_core::error::CliError>
 pub fn laterite_ags4_excel::xlsx_bytes_to_ags4(&[u8], bool) -> core::result::Result<(alloc::vec::Vec<u8>, laterite_ags4_excel::ExcelStats), laterite_ags4_core::error::CliError>

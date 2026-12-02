@@ -41,7 +41,7 @@ use rust_xlsxwriter::Workbook;
 
 use laterite_ags4_core::ags4_codec::{AgsGroup, ReadOptions, read_ags4_bytes_partial};
 use laterite_ags4_core::error::CliError;
-use laterite_ags4_emit::{EmitError, EmitGroup, write_ags4_in_dictionary_order};
+use laterite_ags4_emit::{EmitError, EmitGroup, write_ags4, write_ags4_in_dictionary_order};
 
 /// Stats returned by both conversion helpers. The PyO3 layer surfaces
 /// these as a dict on the Python side.
@@ -297,9 +297,32 @@ pub fn excel_to_ags4(
     output: &Path,
     format_numeric_columns: bool,
 ) -> Result<ExcelStats, CliError> {
+    excel_path_to_ags4(input, output, format_numeric_columns, true)
+}
+
+/// [`excel_to_ags4`], with each sheet's columns written in the sheet's own
+/// order rather than the order Rule 7 checks, as python-ags4's
+/// `excel_to_AGS4` writes them. `laterite.compat` is the one caller: a drop-in
+/// keeps python-ags4's behaviour (owner ruling on #1394), while every native
+/// surface writes dictionary order. A sheet with its columns out of that order
+/// writes a file that fails Rule 7.
+pub fn excel_to_ags4_in_sheet_order(
+    input: &Path,
+    output: &Path,
+    format_numeric_columns: bool,
+) -> Result<ExcelStats, CliError> {
+    excel_path_to_ags4(input, output, format_numeric_columns, false)
+}
+
+fn excel_path_to_ags4(
+    input: &Path,
+    output: &Path,
+    format_numeric_columns: bool,
+    dictionary_order: bool,
+) -> Result<ExcelStats, CliError> {
     let bytes = std::fs::read(input)
         .map_err(|e| CliError::Schema(format!("read {}: {e}", input.display())))?;
-    let (ags4, stats) = xlsx_bytes_to_ags4(&bytes, format_numeric_columns)?;
+    let (ags4, stats) = convert(&bytes, format_numeric_columns, dictionary_order)?;
     std::fs::write(output, ags4)
         .map_err(|e| CliError::Schema(format!("create {}: {e}", output.display())))?;
     Ok(stats)
@@ -314,6 +337,16 @@ pub fn excel_to_ags4(
 pub fn xlsx_bytes_to_ags4(
     input: &[u8],
     format_numeric_columns: bool,
+) -> Result<(Vec<u8>, ExcelStats), CliError> {
+    convert(input, format_numeric_columns, true)
+}
+
+/// Both directions' one converter; `dictionary_order` false writes each
+/// sheet's columns as the sheet holds them ([`excel_to_ags4_in_sheet_order`]).
+fn convert(
+    input: &[u8],
+    format_numeric_columns: bool,
+    dictionary_order: bool,
 ) -> Result<(Vec<u8>, ExcelStats), CliError> {
     let mut workbook = open_workbook_auto_from_rs(Cursor::new(input))
         .map_err(|e| CliError::Schema(format!("open xlsx: {e}")))?;
@@ -439,9 +472,14 @@ pub fn xlsx_bytes_to_ags4(
 
     // A sheet's columns come in whatever order the workbook holds them, and
     // written in that order a LOCA_GL ahead of LOCA_ID failed Rule 7 (#1394).
-    // Ordered as every build and merge orders them, by the one function.
+    // Ordered as every build and merge orders them, by the one function,
+    // unless the caller is the python-ags4 drop-in.
     let mut out: Vec<u8> = Vec::new();
-    write_ags4_in_dictionary_order(&mut out, &emit_views).map_err(emit_err)?;
+    if dictionary_order {
+        write_ags4_in_dictionary_order(&mut out, &emit_views).map_err(emit_err)?;
+    } else {
+        write_ags4(&mut out, &emit_views).map_err(emit_err)?;
+    }
 
     Ok((
         out,
@@ -1326,6 +1364,20 @@ mod tests {
         assert_eq!(
             parsed.get("DICT").unwrap().headings()[..3],
             ["DICT_TYPE", "DICT_GRP", "DICT_HDNG"]
+        );
+    }
+
+    #[test]
+    fn the_sheet_order_door_keeps_each_sheets_columns_as_given() {
+        // The python-ags4 drop-in's door: sheet order, as python-ags4 writes.
+        let dir = tempdir().unwrap();
+        let (xlsx, out) = (dir.path().join("in.xlsx"), dir.path().join("out.ags"));
+        std::fs::write(&xlsx, out_of_order_workbook(true)).unwrap();
+        excel_to_ags4_in_sheet_order(&xlsx, &out, false).unwrap();
+        let parsed = read_ags4(&out).unwrap();
+        assert_eq!(
+            parsed.get("LOCA").unwrap().headings(),
+            ["LOCA_XTRB", "LOCA_GL", "LOCA_UNDC", "LOCA_XTRA", "LOCA_ID"]
         );
     }
 

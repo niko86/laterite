@@ -116,3 +116,16 @@ encoding. The free `to_excel` (Python) and `toExcel` (Node) do not, so a
 read: `laterite.read("delivery.ags", encoding="windows-1252").to_excel("out.xlsx")`
 in Python, and `read("delivery.ags", { encoding: "windows-1252" }).toExcel("out.xlsx")`
 in Node.
+
+### Importing a workbook whose columns are out of order
+
+`laterite.from_excel`, Node's `fromExcel`, the browser's `xlsx_to_ags4()` and
+`lat excel` write each group's headings in the order Rule 7 checks: standard
+headings in dictionary order, then the ones the DICT sheet declares, in its order.
+`laterite.compat.excel_to_AGS4` writes them in the sheet's order, as python-ags4
+does, so a sheet with `LOCA_GL` ahead of `LOCA_ID` writes a file that fails Rule 7
+there.
+
+**Do this instead:** import with `laterite.from_excel(xlsx, out)` when the file
+has to validate, or put the sheet's columns in order before converting it with
+the drop-in.
