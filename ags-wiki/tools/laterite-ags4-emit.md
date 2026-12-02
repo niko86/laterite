@@ -56,11 +56,21 @@ Two layers, both public:
   else for a KEY the parent group defines the parent's, else `""` / `"X"`;
   the DICT steps run only when the build carries a DICT, #1205), format each cell
   (`laterite_ags4_types::ags4_str` for typed values, verbatim for strings), put
-  each dictionary group's headings (and their cells) in dictionary order, with
-  headings the dictionary does not know kept after them in arrival order, so no
-  producer can fail Rule 7 by column order (#993, #994), optionally sort each
-  group's rows by its KEY headings (`RowOrder::Key`, #1008; off by default), write
-  the sections, then apply the chosen `EmitMode`.
+  each group's headings (and their cells) in the order Rule 7 checks (see
+  below), optionally sort each group's rows by its KEY headings
+  (`RowOrder::Key`, #1008; off by default), write the sections, then apply the
+  chosen `EmitMode`.
+
+**Heading order.** No producer can fail Rule 7 by column order (#993, #994):
+the standard headings go in dictionary order, then the ones the build's DICT
+declares, in DICT order (#1391), then any neither knows, in arrival order. The
+order is the validator's own [[effective-dictionary]]
+(`EffectiveDict::headings`), which the one-call doors read ahead of the
+stream. An `ArrowEmitSession` orders by a DICT pushed before the group, or by
+one handed to `look_ahead_dict`, as the browser's `build_ags4_ipc` does. A
+group only the DICT defines is left as given when the DICT omits any of its
+headings: those are usually the inherited keys that lead the row, and no
+dictionary places them.
 
 The pipeline **streams and judges its own writing**
 ([[dec-emit-streamed-verdict]]): each group's section is formatted, written

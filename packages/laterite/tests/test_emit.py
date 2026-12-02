@@ -609,6 +609,125 @@ def test_a_tran_description_does_not_break_rule_7():
     assert out.findings == []
 
 
+# --- user-defined headings follow the DICT group (#1391) --------------------
+
+# TRET's own headings against their values, in the issue's order. SLEN, CMC and
+# VSTC are user-defined; the DICT lists them in that order.
+_TRET_CELLS = {
+    "TRET_TESN": "1",
+    "TRET_SDIA": "38.00",
+    "TRET_SLEN": "76.00",
+    "TRET_IMC": "21",
+    "TRET_FMC": "19",
+    "TRET_CMC": "20",
+    "TRET_VSTC": "4",
+}
+# Standard headings in dictionary order, then user-defined in DICT order.
+_TRET_WRITTEN = [
+    "TRET_TESN",
+    "TRET_SDIA",
+    "TRET_IMC",
+    "TRET_FMC",
+    "TRET_SLEN",
+    "TRET_CMC",
+    "TRET_VSTC",
+]
+_SAMP = {
+    "LOCA_ID": "BH1",
+    "SAMP_TOP": "1.00",
+    "SAMP_REF": "1",
+    "SAMP_TYPE": "U",
+    "SAMP_ID": "S1",
+}
+_SPEC = {**_SAMP, "SPEC_REF": "1", "SPEC_DPTH": "1.10"}
+
+
+def _tret_frames(order: list[str]) -> dict[str, pl.DataFrame]:
+    """A complete build whose TRET frame carries its own headings in `order`,
+    with the DICT declaring the user-defined ones LAST, after the group."""
+
+    def frame(cells: dict[str, str]) -> pl.DataFrame:
+        return pl.DataFrame({h: [v] for h, v in cells.items()})
+
+    declared = [
+        ("TRET_SLEN", "2DP", "mm", "Specimen length after trimming"),
+        ("TRET_CMC", "X", "%", "Water content after consolidation"),
+        ("TRET_VSTC", "X", "", "Test cell reference"),
+    ]
+    dict_ = pl.DataFrame(
+        {
+            "DICT_TYPE": ["HEADING"] * 3,
+            "DICT_GRP": ["TRET"] * 3,
+            "DICT_HDNG": [h for h, *_ in declared],
+            "DICT_STAT": ["OTHER"] * 3,
+            "DICT_DTYP": [t for _, t, *_ in declared],
+            "DICT_DESC": [d for *_, d in declared],
+            "DICT_UNIT": [u for _, _, u, _ in declared],
+        }
+    )
+    return {
+        "PROJ": frame({"PROJ_ID": "P1"}),
+        "LOCA": frame({"LOCA_ID": "BH1"}),
+        "SAMP": frame(_SAMP),
+        "TREG": frame(_SPEC),
+        "TRET": frame({**_SPEC, **{h: _TRET_CELLS[h] for h in order}}),
+        "DICT": dict_,
+    }
+
+
+_ISSUE_ORDERS = [list(_TRET_CELLS), list(reversed(_TRET_CELLS))]
+
+
+def _tret_written(text: str) -> list[str]:
+    return [h for h in _group_rows(text, "TRET")["headings"] if h.startswith("TRET_")]
+
+
+@pytest.mark.parametrize("order", _ISSUE_ORDERS, ids=["issue", "reversed"])
+@pytest.mark.parametrize("mode", ["autofix", "report", "strict"])
+def test_user_defined_headings_are_written_in_dict_order(order, mode):
+    # The reversed frame wrote VSTC, CMC, SLEN and failed Rule 7 before #1391.
+    out = laterite.build_ags4(
+        _tret_frames(order), mode=mode, synthesise_metadata=True, **_TRAN
+    )
+    assert _tret_written(out.text) == _TRET_WRITTEN
+    assert out.findings == []
+    assert laterite.validate(out.bytes).findings.is_empty()
+    # Each cell moved with its heading.
+    rows = _group_rows(out.text, "TRET")
+    data = dict(zip(rows["headings"], _data_rows(out.text, "TRET")[0], strict=True))
+    assert {h: data[h] for h in _TRET_CELLS} == _TRET_CELLS
+    assert rows["units"][rows["headings"].index("TRET_SLEN")] == "mm"
+
+
+@pytest.mark.parametrize("order", _ISSUE_ORDERS, ids=["issue", "reversed"])
+def test_unchecked_writes_user_defined_headings_in_dict_order(order):
+    frames = _tret_frames(order)
+    raw = laterite.build_ags4_unchecked(frames)
+    assert _tret_written(raw.decode("utf-8")) == _TRET_WRITTEN
+    assert raw == laterite.build_ags4(frames, mode="report").bytes
+
+
+def test_a_heading_the_dict_does_not_list_follows_in_frame_order():
+    frames = _tret_frames(["TRET_TESN", "TRET_VSTC", "TRET_CMC", "TRET_SLEN"])
+    frames["TRET"] = (
+        frames["TRET"]
+        .insert_column(7, pl.Series("TRET_XTRB", ["b"]))
+        .with_columns(pl.Series("TRET_XTRA", ["a"]))
+    )
+    out = laterite.build_ags4(frames, mode="report")
+    assert _tret_written(out.text) == [
+        "TRET_TESN",
+        "TRET_SLEN",
+        "TRET_CMC",
+        "TRET_VSTC",
+        "TRET_XTRB",
+        "TRET_XTRA",
+    ]
+    # Undeclared, so Rule 9 still reports both.
+    rule_9 = {f["desc"] for f in out.findings if f["rule"] == "AGS Format Rule 9"}
+    assert len(rule_9) == 2, out.findings
+
+
 # --- build_ags4_unchecked (#858): the no-verdict door -----------------------
 
 

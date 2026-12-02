@@ -282,6 +282,22 @@ no group ahead, so there only an earlier DICT can key one. The judged doors
 take it (Python `row_order=`, Node and wasm `{ rowOrder }`); merge passes
 `MergeOpts::row_order` through. The unchecked doors stay `Input`.
 
+## Update (2026-12-02): user-defined headings in DICT order (#1391)
+
+Emit put a group's standard headings in dictionary order but its
+user-defined ones in arrival order, so a frame whose DICT headings came in
+another order wrote a file our own validator failed under Rule 7. The
+column order is now the validator's [[effective-dictionary]]: standard
+headings, then the DICT's in DICT order (Rules 9 and 18a), then undeclared
+ones in arrival order. It is decided in the one place every group is written
+from, in every mode, on every door; merge inherits it. The one-call doors
+read the DICT ahead, so it applies wherever the DICT sits. A session still
+sees no group ahead, so `ArrowEmitSession::look_ahead_dict` lets a caller
+hand it the DICT first, and the browser's `build_ags4_ipc` now does, which
+also brings that door's DICT UNIT/TYPE fill and KEY sort level with the JSON
+door's. Not done, by owner ruling on #1388: placing user-defined headings
+among the standard ones, which no supported edition allows.
+
 ## Update (2026-10-11): synthesis follows the opt-in in every mode (#1069)
 
 **Reverses the "`report`/`strict` are unchanged" line of the 2026-06-25

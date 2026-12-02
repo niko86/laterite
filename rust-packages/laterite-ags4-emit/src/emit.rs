@@ -30,6 +30,7 @@ use laterite_ags4_validator::parse::{ParsedFile, parse_bytes};
 use laterite_ags4_validator::{
     CheckOptions, DictVersion, ValidatorError, WorldScope, check_parsed,
 };
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -918,7 +919,7 @@ impl<'a> EmitStream<'a> {
     /// caller keep the formatted slab alive across the stream.
     #[allow(clippy::needless_pass_by_value)]
     pub(crate) fn push(&mut self, og: OwnedGroup) -> Result<(), EmitError> {
-        let mut og = in_dictionary_order(og, self.dict);
+        let mut og = in_dictionary_order(og, self.dict, self.declared.as_ref());
         if og.code == "DICT" && !self.dict_seen.looked_ahead {
             self.record_dict(&og);
         }
@@ -993,7 +994,8 @@ impl<'a> EmitStream<'a> {
         }
         if let Some(acc) = self.synth.take() {
             for og in acc.synthesised(self.dict, self.opts.tran.as_ref()) {
-                self.write_group(&in_dictionary_order(og, self.dict))?;
+                let og = in_dictionary_order(og, self.dict, self.declared.as_ref());
+                self.write_group(&og)?;
             }
         }
         // A zero-group build fails exactly as the parse-back used to:
@@ -1187,8 +1189,9 @@ pub(crate) struct OwnedGroup {
 
 /// Put a group's headings — and every UNIT, TYPE and DATA cell with them — in
 /// the order Rule 7 checks: the edition's standard headings in dictionary
-/// order, then any heading the dictionary does not know, in the order it
-/// arrived.
+/// order, then the headings the build's DICT group declares for the group, in
+/// the order it lists them (Rules 9 and 18a), then any heading neither knows,
+/// in the order it arrived.
 ///
 /// Emit used to write whatever order it was handed, so a merge whose later
 /// input introduced a heading (#994), a stamped TRAN with a description
@@ -1196,27 +1199,47 @@ pub(crate) struct OwnedGroup {
 /// failing Rule 7, and autofix does not repair order. Doing it here, the one
 /// place every group is written from, covers every producer at once.
 ///
-/// Non-standard headings keep their relative order because the emitter
-/// streams groups and so cannot rely on having seen the DICT group that
-/// orders them; a caller who lists DICT headings in DICT order (the order
-/// Rule 7 wants) gets them back unchanged. A group the dictionary does not
-/// know, or one with a row whose width differs from its HEADING row, is left
-/// exactly as given — the validity mode reports those, and a permutation
-/// would only guess.
-fn in_dictionary_order(mut og: OwnedGroup, dict: &Dictionary) -> OwnedGroup {
-    let order = dict.group_headings(&og.code);
+/// The order is the validator's own: `declared` is the standard edition with
+/// the build's DICT layered over it, the same [`EffectiveDict`] Rule 7 reads
+/// the written file with, so the two cannot disagree about where a
+/// user-defined heading goes. Placing those in arrival order instead wrote a
+/// frame whose DICT headings came in another order as a Rule 7 failure
+/// (#1391). `declared` is `None` while the build has shown no DICT row: a
+/// one-call door reads every DICT ahead, while a session orders a group only
+/// by a DICT pushed before it.
+///
+/// Left exactly as given: a group neither dictionary knows, one with a row
+/// whose width differs from its HEADING row, and a group only the DICT defines
+/// when the DICT leaves some of its headings out. The validity mode reports
+/// all three, and a permutation would only guess — in the last, the headings
+/// a DICT omits are typically the inherited keys that lead the row, and no
+/// dictionary says where they go.
+fn in_dictionary_order(
+    mut og: OwnedGroup,
+    dict: &Dictionary,
+    declared: Option<&EffectiveDict>,
+) -> OwnedGroup {
+    let order: Cow<'_, [&str]> = match declared {
+        Some(ed) => Cow::Owned(ed.headings(&og.code)),
+        None => dict.group_headings(&og.code),
+    };
     let width = og.headings.len();
     if order.is_empty() || og.rows.iter().any(|r| r.len() != width) {
         return og;
     }
+    // Each heading's place in `order`, looked up once rather than per
+    // comparison; `None` for a heading neither dictionary knows.
+    let ranks: Vec<Option<usize>> = og
+        .headings
+        .iter()
+        .map(|h| order.iter().position(|o| o == h))
+        .collect();
+    if dict.group(&og.code).is_none() && ranks.contains(&None) {
+        return og;
+    }
     let mut perm: Vec<usize> = (0..width).collect();
     // Stable, so duplicate or unknown headings keep their incoming order.
-    perm.sort_by_key(|&i| {
-        order
-            .iter()
-            .position(|h| *h == og.headings[i])
-            .map_or((1, i), |rank| (0, rank))
-    });
+    perm.sort_by_key(|&i| ranks[i].map_or((1, i), |rank| (0, rank)));
     if perm.iter().enumerate().all(|(to, &from)| to == from) {
         return og; // already in order — the common case costs no row work
     }
@@ -2374,6 +2397,256 @@ mod tests {
         let r = emit_ags4(&[proj(), dict, loca], &opts).unwrap();
         let (headings, _, _) = emitted_group(&r.bytes, "LOCA");
         assert_eq!(headings, strings(&["LOCA_ID", "LOCA_TYPE", "LOCA_XTRA"]));
+        assert!(!r.findings.contains_key(RULE_7), "{:?}", r.findings);
+    }
+
+    // --- user-defined headings in DICT order (#1391) -------------------------
+
+    /// TRET's own headings, as the issue names them, against their values.
+    /// `SLEN`, `CMC` and `VSTC` are user-defined: the DICT below lists them in
+    /// that order, while the standard ones are `TESN`, `SDIA`, `IMC`, `FMC`.
+    const TRET_CELLS: [(&str, &str); 7] = [
+        ("TRET_TESN", "1"),
+        ("TRET_SDIA", "38.00"),
+        ("TRET_SLEN", "76.00"),
+        ("TRET_IMC", "21"),
+        ("TRET_FMC", "19"),
+        ("TRET_CMC", "20"),
+        ("TRET_VSTC", "4"),
+    ];
+
+    /// Where Rules 7, 9 and 18a put them: standard in dictionary order, then
+    /// user-defined in DICT order.
+    const TRET_WRITTEN: [&str; 7] = [
+        "TRET_TESN",
+        "TRET_SDIA",
+        "TRET_IMC",
+        "TRET_FMC",
+        "TRET_SLEN",
+        "TRET_CMC",
+        "TRET_VSTC",
+    ];
+
+    /// A complete, valid build whose TRET frame carries its own headings in
+    /// `order` (after the inherited keys), with the DICT declaring the three
+    /// user-defined ones LAST, after the group it orders — the case a
+    /// streaming emitter can only get right by reading the DICT ahead.
+    fn tret_build(order: &[&str]) -> Vec<GroupInput> {
+        let group = |code: &str, cols: &[(&str, &str)]| GroupInput {
+            code: code.into(),
+            headings: cols.iter().map(|(h, _)| (*h).to_string()).collect(),
+            units: None,
+            types: None,
+            rows: vec![cols.iter().map(|(_, v)| c(*v)).collect()],
+        };
+        let samp: [(&str, &str); 5] = [
+            ("LOCA_ID", "BH1"),
+            ("SAMP_TOP", "1.00"),
+            ("SAMP_REF", "1"),
+            ("SAMP_TYPE", "U"),
+            ("SAMP_ID", "S1"),
+        ];
+        let spec: Vec<(&str, &str)> = samp
+            .iter()
+            .copied()
+            .chain([("SPEC_REF", "1"), ("SPEC_DPTH", "1.10")])
+            .collect();
+        let tret: Vec<(&str, &str)> = spec
+            .iter()
+            .copied()
+            .chain(order.iter().map(|h| {
+                *TRET_CELLS
+                    .iter()
+                    .find(|(name, _)| name == h)
+                    .expect("a TRET heading")
+            }))
+            .collect();
+        let declare = |h: &str, dtyp: &str, unit: &str, desc: &str| {
+            vec![
+                c("HEADING"),
+                c("TRET"),
+                c(h),
+                c("OTHER"),
+                c(dtyp),
+                c(desc),
+                c(unit),
+                c(""),
+                c(""),
+                c(""),
+            ]
+        };
+        let dict = GroupInput {
+            code: "DICT".into(),
+            headings: strings(&[
+                "DICT_TYPE",
+                "DICT_GRP",
+                "DICT_HDNG",
+                "DICT_STAT",
+                "DICT_DTYP",
+                "DICT_DESC",
+                "DICT_UNIT",
+                "DICT_EXMP",
+                "DICT_PGRP",
+                "DICT_REM",
+            ]),
+            units: None,
+            types: None,
+            rows: vec![
+                declare("TRET_SLEN", "2DP", "mm", "Specimen length after trimming"),
+                declare("TRET_CMC", "X", "%", "Water content after consolidation"),
+                declare("TRET_VSTC", "X", "", "Test cell reference"),
+            ],
+        };
+        vec![
+            group("PROJ", &[("PROJ_ID", "P1")]),
+            group("LOCA", &[("LOCA_ID", "BH1")]),
+            group("SAMP", &samp),
+            group("TREG", &spec),
+            group("TRET", &tret),
+            dict,
+        ]
+    }
+
+    /// The issue's two frames: its own example's order, and that reversed.
+    fn tret_orders() -> [Vec<&'static str>; 2] {
+        let forward: Vec<&str> = TRET_CELLS.iter().map(|(h, _)| *h).collect();
+        let reversed = forward.iter().rev().copied().collect();
+        [forward, reversed]
+    }
+
+    fn tret_opts(mode: EmitMode) -> EmitOpts {
+        EmitOpts {
+            mode,
+            synthesise_metadata: true,
+            tran: Some(stamp()),
+            ..EmitOpts::default()
+        }
+    }
+
+    /// TRET's own headings, after its inherited keys, as `bytes` wrote them.
+    fn tret_written(bytes: &[u8]) -> Vec<String> {
+        emitted_group(bytes, "TRET")
+            .0
+            .into_iter()
+            .filter(|h| h.starts_with("TRET_"))
+            .collect()
+    }
+
+    /// The reversed frame wrote `VSTC, CMC, SLEN` and failed Rule 7 before
+    /// this: user-defined headings went out in arrival order.
+    #[test]
+    fn user_defined_headings_follow_the_dict_in_every_mode() {
+        for order in tret_orders() {
+            for mode in [EmitMode::Report, EmitMode::AutoFix, EmitMode::Strict] {
+                let r = emit_ags4(&tret_build(&order), &tret_opts(mode))
+                    .unwrap_or_else(|e| panic!("{order:?} {mode:?}: {e}"));
+                assert_eq!(tret_written(&r.bytes), TRET_WRITTEN, "{order:?} {mode:?}");
+                assert!(
+                    r.findings.is_empty(),
+                    "{order:?} {mode:?}: {:?}",
+                    r.findings
+                );
+            }
+        }
+    }
+
+    /// Each cell moves with its heading, UNIT and TYPE rows included.
+    #[test]
+    fn a_reordered_user_defined_heading_keeps_its_cells() {
+        let reversed = &tret_orders()[1];
+        let r = emit_ags4(&tret_build(reversed), &tret_opts(EmitMode::Report)).unwrap();
+        let (headings, units, rows) = emitted_group(&r.bytes, "TRET");
+        let at = |h: &str| headings.iter().position(|x| x == h).unwrap();
+        for (h, v) in TRET_CELLS {
+            assert_eq!(rows[0][at(h)], v, "{h}");
+        }
+        assert_eq!(units[at("TRET_SLEN")], "mm");
+        assert_eq!(units[at("TRET_CMC")], "%");
+    }
+
+    /// The other cell doors write the same bytes: the consuming one, and the
+    /// unchecked one (whose bytes are the judged Report build's).
+    #[test]
+    fn every_cell_door_orders_user_defined_headings_by_the_dict() {
+        let reversed = &tret_orders()[1];
+        let judged = emit_ags4(&tret_build(reversed), &tret_opts(EmitMode::Report))
+            .unwrap()
+            .bytes;
+        let owned = emit_ags4_owned(tret_build(reversed), &tret_opts(EmitMode::Report))
+            .unwrap()
+            .bytes;
+        assert_eq!(owned, judged);
+        let bare = EmitOpts {
+            mode: EmitMode::Report,
+            ..EmitOpts::default()
+        };
+        let unchecked = emit_ags4_unchecked(tret_build(reversed), bare.edition).unwrap();
+        assert_eq!(
+            unchecked,
+            emit_ags4(&tret_build(reversed), &bare).unwrap().bytes
+        );
+        assert_eq!(tret_written(&unchecked), TRET_WRITTEN);
+    }
+
+    /// A heading the DICT does not list keeps its arrival order, after the
+    /// ones it does; Rule 9 still reports it.
+    #[test]
+    fn an_undeclared_heading_follows_the_declared_ones_in_arrival_order() {
+        let mut groups = tret_build(&["TRET_VSTC", "TRET_CMC", "TRET_SLEN", "TRET_TESN"]);
+        let tret = groups.iter_mut().find(|g| g.code == "TRET").unwrap();
+        tret.headings.insert(7, "TRET_XTRB".into());
+        tret.headings.insert(9, "TRET_XTRA".into());
+        tret.rows[0].insert(7, c("b"));
+        tret.rows[0].insert(9, c("a"));
+        let r = emit_ags4(&groups, &tret_opts(EmitMode::Report)).unwrap();
+        assert_eq!(
+            tret_written(&r.bytes),
+            strings(&[
+                "TRET_TESN",
+                "TRET_SLEN",
+                "TRET_CMC",
+                "TRET_VSTC",
+                "TRET_XTRB",
+                "TRET_XTRA"
+            ])
+        );
+        assert!(
+            r.findings.contains_key("AGS Format Rule 9"),
+            "{:?}",
+            r.findings
+        );
+    }
+
+    /// A group only the DICT defines is put in the order the DICT lists its
+    /// headings; with no DICT it is still left as given (above).
+    #[test]
+    fn a_dict_defined_group_is_written_in_dict_order() {
+        let r = emit_ags4(
+            &[
+                proj(),
+                loca_with(&["LOCA_ID"], &["BH1"]),
+                GroupInput {
+                    code: "XLAB".into(),
+                    headings: strings(&["XLAB_VAL", "LOCA_ID"]),
+                    units: None,
+                    types: None,
+                    rows: vec![vec![c("1.5"), c("BH1")]],
+                },
+                dict_of(&[
+                    ["GROUP", "XLAB", "", ""],
+                    ["HEADING", "XLAB", "LOCA_ID", "KEY"],
+                    ["HEADING", "XLAB", "XLAB_VAL", "OTHER"],
+                ]),
+            ],
+            &EmitOpts {
+                mode: EmitMode::Report,
+                ..EmitOpts::default()
+            },
+        )
+        .unwrap();
+        let (headings, _, rows) = emitted_group(&r.bytes, "XLAB");
+        assert_eq!(headings, strings(&["LOCA_ID", "XLAB_VAL"]));
+        assert_eq!(rows, vec![strings(&["BH1", "1.5"])]);
         assert!(!r.findings.contains_key(RULE_7), "{:?}", r.findings);
     }
 

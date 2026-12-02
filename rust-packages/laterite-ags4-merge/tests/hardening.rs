@@ -335,6 +335,54 @@ fn a_heading_a_later_input_adds_lands_in_dictionary_order() {
     assert_eq!(cell(loca, bh1, "LOCA_TYPE").as_deref(), Some(""));
 }
 
+/// #1391: user-defined headings the inputs bring in another order are written
+/// in the order the DICT lists them, after the standard ones. The union put
+/// the first file's `LOCA_XTRB` before the second's `LOCA_XTRA`, which the
+/// DICT lists first, and the merged file failed Rule 7.
+#[test]
+fn user_defined_headings_a_merge_unions_follow_the_dict() {
+    let dict = "\r\n\"GROUP\",\"DICT\"\r\n\
+         \"HEADING\",\"DICT_TYPE\",\"DICT_GRP\",\"DICT_HDNG\",\"DICT_STAT\",\"DICT_DTYP\",\"DICT_DESC\"\r\n\
+         \"UNIT\",\"\",\"\",\"\",\"\",\"\",\"\"\r\n\"TYPE\",\"PA\",\"X\",\"X\",\"X\",\"X\",\"X\"\r\n\
+         \"DATA\",\"HEADING\",\"LOCA\",\"LOCA_XTRA\",\"OTHER\",\"X\",\"First extra\"\r\n\
+         \"DATA\",\"HEADING\",\"LOCA\",\"LOCA_XTRB\",\"OTHER\",\"X\",\"Second extra\"\r\n";
+    let a = loca_file(
+        r#""LOCA_ID","LOCA_XTRB""#,
+        r#""","""#,
+        r#""ID","X""#,
+        r#""BH1","b""#,
+    ) + dict;
+    let b = loca_file(
+        r#""LOCA_ID","LOCA_XTRA""#,
+        r#""","""#,
+        r#""ID","X""#,
+        r#""BH2","a""#,
+    ) + dict;
+    let res = merge_parsed(&[p(&a), p(&b)], &lenient_no_tran()).unwrap();
+    let out = reparse(&res.bytes);
+    let loca = &out.groups["LOCA"];
+    assert_eq!(loca.headings, ["LOCA_ID", "LOCA_XTRA", "LOCA_XTRB"]);
+    let bh1 = rows_with(loca, "LOCA_ID", "BH1")[0];
+    assert_eq!(cell(loca, bh1, "LOCA_XTRB").as_deref(), Some("b"));
+    let bh2 = rows_with(loca, "LOCA_ID", "BH2")[0];
+    assert_eq!(cell(loca, bh2, "LOCA_XTRA").as_deref(), Some("a"));
+
+    let v = laterite_ags4_validator::DictVersion::V4_1_1;
+    let mut opts = laterite_ags4_validator::CheckOptions::default();
+    opts.dict_version = Some(v);
+    let found = laterite_ags4_validator::check_parsed(
+        &out,
+        &laterite_ags4_validator::Dictionary::bundled(v),
+        &opts,
+        &laterite_ags4_validator::WorldScope::None,
+    )
+    .expect("checks")
+    .findings;
+    for rule in ["AGS Format Rule 7", "AGS Format Rule 9"] {
+        assert!(!found.contains_key(rule), "{found:?}");
+    }
+}
+
 #[test]
 fn a_stamped_merge_tran_with_a_description_is_in_dictionary_order() {
     // merge's own TRAN synthesiser appended TRAN_DESC after TRAN_REM.
