@@ -34,6 +34,17 @@ fn two_files(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// One test at a time: each of these writes a script and then execs it, and on
+/// Linux a fork from a sibling test thread landing while that write handle is
+/// open hands the child the handle, so the exec fails with ETXTBSY (#1349).
+/// A rename cannot help (the child holds the same inode); excluding the forks can.
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// A stand-in for `uv` that appends the flag it was run with (`--selfcheck` or
 /// `--encoding-fallback`) to `log`, then answers as the wrapper would.
 #[cfg(unix)]
@@ -61,6 +72,7 @@ fn logging_uv(dir: &Path, log: &Path) -> PathBuf {
 #[cfg(unix)]
 #[test]
 fn a_given_oracle_is_used_without_a_second_selfcheck() {
+    let _serial = serial();
     let tmp = tempfile::tempdir().expect("tempdir");
     let log = tmp.path().join("calls.log");
     let uv = logging_uv(tmp.path(), &log);
@@ -92,6 +104,7 @@ fn a_given_oracle_is_used_without_a_second_selfcheck() {
 
 #[test]
 fn no_oracle_is_a_rust_only_run() {
+    let _serial = serial();
     let tmp = tempfile::tempdir().expect("tempdir");
     let files = two_files(tmp.path());
     // Nothing to spawn: a None oracle never reaches for uv at all.
@@ -101,6 +114,7 @@ fn no_oracle_is_a_rust_only_run() {
 
 #[test]
 fn a_missing_path_is_exit_3() {
+    let _serial = serial();
     let tmp = tempfile::tempdir().expect("tempdir");
     let missing = tmp.path().join("absent.ags");
     assert_eq!(run_with(&[missing], None, &ctx()).expect("no write"), 3);
