@@ -120,9 +120,10 @@ plus more behind the features described below
 > of health (`apply_fixes` would then rewrite the file from that mis-decode).
 > Python raised on the same input; the crate's own test suite *codified* the
 > asymmetry ("an unknown label falls back to UTF-8, not an error") rather than
-> catching it. Now every export raises instead (`validate`/`parse`/`diff`/
-> `merge`/`read`/`certify`/`apply_fixes` throw a `JsError`; `compute_fixes`, which
-> has no error channel, returns no fixes) — matching Python. The browser's own
+> catching it. Now every export raises instead (`diff`/`merge`/`read`/`certify`/
+> `apply_fixes`/`compute_fixes` throw, and `validate` reports it in
+> `report.error`) — matching Python. Since #1298 each throw carries
+> `kind: "invalid_argument"` and `exitCode: 5`, as Python's and Node's do. The browser's own
 > encoding `<select>` only offers UTF-8/Windows-1252 (a closed union), so the UI
 > itself could never trigger the old fallback, but a direct wasm caller could.
 > See [[data-single-source-audit]] and [[surface-census]]'s `encodings` table.

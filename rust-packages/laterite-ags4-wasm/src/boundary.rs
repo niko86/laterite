@@ -8,6 +8,149 @@
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
+// ---------------------------------------------------------------------------
+// Refusals (#1298)
+// ---------------------------------------------------------------------------
+//
+// Python and Node raise an error a caller can catch by class, and `lat` exits
+// with a code; the browser threw a plain `Error` a caller could tell apart only
+// by its message. Every throw now carries the facade's `ErrorKind` token as
+// `kind` and that kind's `lat` exit code as `exitCode`, both set in the one
+// `From<Refusal> for JsValue` below, so no door can spell either differently.
+
+/// What went wrong, in the facade's vocabulary (`laterite::ErrorKind`).
+///
+/// A copy of the facade's table rather than the facade itself: the facade pulls
+/// the transport stack, which does not build for wasm32. The copy is held to
+/// the facade by `kinds_match_the_facade`, token for token and code for code.
+/// `StaleCert` is absent because no browser door consumes a certificate, so
+/// none can find one stale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// The four merge refusals exist only where `merge` does.
+#[cfg_attr(not(feature = "merge"), allow(dead_code))]
+pub enum Kind {
+    Io,
+    NotAgs4,
+    UnsupportedEdition,
+    BadDict,
+    InvalidArgument,
+    WorldCheckRequiresSource,
+    Emit,
+    TypeConflict,
+    UnitConflict,
+    MissingTran,
+    KeyCollision,
+    /// The facade's `Other`: a refusal no shared token names.
+    Other,
+}
+
+impl Kind {
+    /// The shared wire token.
+    pub(crate) fn token(self) -> &'static str {
+        match self {
+            Kind::Io => "io",
+            Kind::NotAgs4 => "not_ags4",
+            Kind::UnsupportedEdition => "unsupported_edition",
+            Kind::BadDict => "bad_dict",
+            Kind::InvalidArgument => "invalid_argument",
+            Kind::WorldCheckRequiresSource => "world_check_requires_source",
+            Kind::Emit => "emit",
+            Kind::TypeConflict => "type_conflict",
+            Kind::UnitConflict => "unit_conflict",
+            Kind::MissingTran => "missing_tran",
+            Kind::KeyCollision => "key_collision",
+            Kind::Other => "error",
+        }
+    }
+
+    /// The code `lat` exits with for the same failure.
+    pub(crate) fn exit_code(self) -> u8 {
+        match self {
+            Kind::Io => 3,
+            Kind::NotAgs4 | Kind::UnsupportedEdition => 4,
+            Kind::BadDict | Kind::InvalidArgument | Kind::WorldCheckRequiresSource => 5,
+            Kind::Emit
+            | Kind::TypeConflict
+            | Kind::UnitConflict
+            | Kind::MissingTran
+            | Kind::KeyCollision
+            | Kind::Other => 6,
+        }
+    }
+
+    /// A refusal of this kind saying `message`.
+    pub(crate) fn with(self, message: String) -> Refusal {
+        Refusal {
+            kind: self,
+            message,
+        }
+    }
+}
+
+/// A door's refusal: the kind a caller routes on and the message it shows.
+/// Every fallible core returns this, and every export throws it as is.
+#[derive(Debug)]
+#[cfg_attr(test, derive(PartialEq))]
+pub struct Refusal {
+    pub(crate) kind: Kind,
+    pub(crate) message: String,
+}
+
+#[wasm_bindgen]
+extern "C" {
+    /// `Reflect.set` without js-sys's `catch`. It throws only on a frozen or
+    /// proxied target and a fresh `Error` is neither, so the slim build, which
+    /// is gate-held, need not carry the arm.
+    #[wasm_bindgen(js_namespace = Reflect, js_name = set)]
+    fn reflect_set(target: &JsValue, key: &JsValue, value: &JsValue);
+}
+
+/// The one place a refusal becomes a thrown `Error`. Out of line on purpose:
+/// every export reaches it through `?`, and the slim build is gate-held, so it
+/// is compiled once rather than once per door. `JsError` rather than
+/// `js_sys::Error` because the build already imports its constructor.
+impl From<Refusal> for JsValue {
+    #[inline(never)]
+    fn from(r: Refusal) -> JsValue {
+        let e = JsValue::from(JsError::new(&r.message));
+        reflect_set(&e, &"kind".into(), &r.kind.token().into());
+        reflect_set(&e, &"exitCode".into(), &r.kind.exit_code().into());
+        e
+    }
+}
+
+ts_section! {
+    TS_ERROR,
+    TS_ERROR_SECTION,
+    r#"
+/** Why a call failed: the token Python's and Node's errors and the Rust crate's
+ *  `ErrorKind` carry for the same failure. `"error"` is a refusal no other
+ *  token names. */
+export type ErrorKind = "io" | "not_ags4" | "unsupported_edition" | "bad_dict"
+  | "invalid_argument" | "world_check_requires_source" | "emit"
+  | "type_conflict" | "unit_conflict" | "missing_tran" | "key_collision"
+  | "error";
+
+/** What every export throws: a plain `Error` carrying two fields. Read them
+ *  off the caught value; there is no class to test with `instanceof`. */
+export interface EngineError extends Error {
+  kind: ErrorKind;
+  /** The code `lat` exits with for the same failure: 3 unreadable, 4 not
+   *  AGS4 or an edition this build refuses, 5 a bad dictionary or argument,
+   *  6 anything else. */
+  exitCode: 3 | 4 | 5 | 6;
+}
+"#
+}
+
+/// The message alone, so a test's `err()` reads a refusal as it reads a string.
+#[cfg(test)]
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
 /// The `tran` argument's wire shape — one object, not five positional slots.
 ///
 /// Every field is `Option` here and required by `TranStamp::from_parts`, which
@@ -44,7 +187,7 @@ impl TranInput {
     /// outer object's keys, so a misspelled `producr` inside `tran` slips past
     /// it — but then `producer` is unset, and "all five or none" reports it by
     /// name. Requiredness covers what enumeration does not.
-    pub(crate) fn fold(self) -> Result<Option<laterite_ags4_emit::TranStamp>, String> {
+    pub(crate) fn fold(self) -> Result<Option<laterite_ags4_emit::TranStamp>, Refusal> {
         let stamp = laterite_ags4_emit::TranStamp::from_parts(
             self.issue,
             self.date,
@@ -54,7 +197,7 @@ impl TranInput {
             self.description,
             self.remarks,
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Kind::InvalidArgument.with(e.to_string()))?;
         Ok(stamp)
     }
 }
@@ -108,8 +251,20 @@ fn unknown_key(known: &[&str], present: &str) -> Option<String> {
     // The realistic typos are casing (`DictVersion`) and the s/z spelling split
     // (`synthesizeMetadata`), not arbitrary edit distance — so normalise exactly
     // those two and offer a direct suggestion when one matches.
-    let norm = |s: &str| s.to_ascii_lowercase().replace('z', "s");
-    Some(match known.iter().find(|k| norm(k) == norm(present)) {
+    //
+    // Byte by byte rather than over two normalised `String`s: both rewrites keep
+    // the length, so the comparison is the same, and the slim build is gate-held.
+    let norm = |b: u8| match b.to_ascii_lowercase() {
+        b'z' => b's',
+        b => b,
+    };
+    let close = |k: &&&str| {
+        k.len() == present.len()
+            && k.bytes()
+                .zip(present.bytes())
+                .all(|(a, b)| norm(a) == norm(b))
+    };
+    Some(match known.iter().find(close) {
         Some(k) => format!("unknown option {present:?} — did you mean {k:?}?"),
         None => format!(
             "unknown option {present:?}; expected one of {}",
@@ -120,33 +275,42 @@ fn unknown_key(known: &[&str], present: &str) -> Option<String> {
 
 /// Decode an options object, refusing keys the struct does not know.
 ///
-/// Returns the message rather than a `JsError` so each export can route it into
-/// the channel it already uses: `validate` folds it into a
-/// `ValidationReport::failure("bad_args", …)` like every other caller mistake
-/// it reports, while `certify` — already fallible — throws. One decoder, two
-/// existing channels, no new third way for an argument to be wrong.
-pub(crate) fn decode_opts<T: WasmOptions>(opts: Option<JsValue>) -> Result<T, String> {
-    use wasm_bindgen::JsCast;
-
+/// Returns a [`Refusal`] rather than throwing so each export can route it into
+/// the channel it already uses: `validate` folds it into its report like every
+/// other caller mistake it reports, while `certify` — already fallible — throws.
+/// One decoder, two existing channels, no new third way for an argument to be
+/// wrong. Always `invalid_argument`.
+pub(crate) fn decode_opts<T: WasmOptions>(opts: Option<JsValue>) -> Result<T, Refusal> {
     let Some(v) = opts.filter(|v| !v.is_undefined() && !v.is_null()) else {
         return Ok(T::default());
     };
+    check_keys(&v, T::KEYS, T::WHAT)?;
+    serde_wasm_bindgen::from_value(v)
+        .map_err(|e| Kind::InvalidArgument.with(format!("{}: {e}", T::WHAT)))
+}
+
+/// The half of [`decode_opts`] that does not depend on `T`, out of line so
+/// each options type does not compile its own copy into a gate-held build.
+#[inline(never)]
+fn check_keys(v: &JsValue, keys: &[&str], what: &str) -> Result<(), Refusal> {
+    use wasm_bindgen::JsCast;
+
+    let bad = |m: String| Kind::InvalidArgument.with(m);
     if !v.is_object() {
-        return Err(format!(
-            "{} must be an object of named options, e.g. {{ {} }}",
-            T::WHAT,
-            T::KEYS.first().copied().unwrap_or_default()
-        ));
+        return Err(bad(format!(
+            "{what} must be an object of named options, e.g. {{ {} }}",
+            keys.first().copied().unwrap_or_default()
+        )));
     }
     let obj: &js_sys::Object = v.unchecked_ref();
     for key in js_sys::Object::keys(obj).iter() {
         if let Some(k) = key.as_string()
-            && let Some(msg) = unknown_key(T::KEYS, &k)
+            && let Some(msg) = unknown_key(keys, &k)
         {
-            return Err(format!("{}: {msg}", T::WHAT));
+            return Err(bad(format!("{what}: {msg}")));
         }
     }
-    serde_wasm_bindgen::from_value(v).map_err(|e| format!("{}: {e}", T::WHAT))
+    Ok(())
 }
 
 /// Serialise a plain report into its declared TS type — json-compatible, so the
@@ -170,12 +334,12 @@ pub(crate) fn decode_opts<T: WasmOptions>(opts: Option<JsValue>) -> Result<T, St
 /// clean and missed every time. Having one serializer is now the only thing
 /// standing between the next result struct and the same bug; `serializer_
 /// consistency_tests` asserts there is still only one.
-pub(crate) fn to_js<T: Serialize, J: JsCast>(value: &T) -> Result<J, JsError> {
+pub(crate) fn to_js<T: Serialize, J: JsCast>(value: &T) -> Result<J, Refusal> {
     let serializer = serde_wasm_bindgen::Serializer::json_compatible();
     value
         .serialize(&serializer)
         .map(JsCast::unchecked_into)
-        .map_err(|e| JsError::new(&e.to_string()))
+        .map_err(|e| Kind::Other.with(e.to_string()))
 }
 
 #[cfg(test)]
@@ -192,6 +356,96 @@ mod tests {
     use crate::merge::MergeOptions;
     use crate::testdata::err;
     use crate::validate::ValidateOptions;
+
+    /// Every kind, so the table tests below see each one.
+    const ALL: [Kind; 12] = [
+        Kind::Io,
+        Kind::NotAgs4,
+        Kind::UnsupportedEdition,
+        Kind::BadDict,
+        Kind::InvalidArgument,
+        Kind::WorldCheckRequiresSource,
+        Kind::Emit,
+        Kind::TypeConflict,
+        Kind::UnitConflict,
+        Kind::MissingTran,
+        Kind::KeyCollision,
+        Kind::Other,
+    ];
+
+    /// The facade's kind for `k`. Exhaustive over this crate's kinds, so a new
+    /// one must be paired here before it compiles.
+    fn facade(k: Kind) -> laterite::ErrorKind {
+        use laterite::ErrorKind as F;
+        match k {
+            Kind::Io => F::Io,
+            Kind::NotAgs4 => F::NotAgs4,
+            Kind::UnsupportedEdition => F::UnsupportedEdition,
+            Kind::BadDict => F::BadDictionary,
+            Kind::InvalidArgument => F::InvalidArgument,
+            Kind::WorldCheckRequiresSource => F::WorldCheckRequiresSource,
+            Kind::Emit => F::Emit,
+            Kind::TypeConflict => F::TypeConflict,
+            Kind::UnitConflict => F::UnitConflict,
+            Kind::MissingTran => F::MissingTran,
+            Kind::KeyCollision => F::KeyCollision,
+            Kind::Other => F::Other,
+        }
+    }
+
+    /// The browser's table is a copy of the facade's (#1298): the same token
+    /// and the same exit code for every kind, so a caller routing on either
+    /// field reads what Python, Node and the Rust crate give.
+    #[test]
+    fn kinds_match_the_facade() {
+        for k in ALL {
+            let f = facade(k);
+            assert_eq!(k.token(), f.as_str(), "{k:?}");
+            assert_eq!(i32::from(k.exit_code()), f.exit_code(), "{k:?}");
+        }
+        // The one facade kind left out, and why: no browser door consumes a
+        // certificate. Any other omission is a kind the browser cannot name.
+        let mut tokens: Vec<&str> = ALL.iter().map(|k| k.token()).collect();
+        tokens.push(laterite::ErrorKind::StaleCertificate.as_str());
+        tokens.sort_unstable();
+        tokens.dedup();
+        assert_eq!(tokens.len(), ALL.len() + 1, "two kinds share a token");
+    }
+
+    /// The published `ErrorKind` union is the table, token for token: a kind
+    /// thrown but missing from the union would be a value the `.d.ts` says
+    /// cannot happen.
+    #[test]
+    fn the_ts_error_kind_union_is_the_table() {
+        let union = TS_ERROR
+            .split("export type ErrorKind =")
+            .nth(1)
+            .and_then(|rest| rest.split(';').next())
+            .expect("the ErrorKind union is declared");
+        let mut declared: Vec<&str> = union
+            .split('|')
+            .map(|t| t.trim().trim_matches('"'))
+            .collect();
+        let mut table: Vec<&str> = ALL.iter().map(|k| k.token()).collect();
+        declared.sort_unstable();
+        table.sort_unstable();
+        assert_eq!(declared, table);
+    }
+
+    /// A partial transmission stamp is the caller's argument.
+    #[test]
+    fn a_partial_tran_is_an_invalid_argument() {
+        let r = TranInput {
+            issue: Some("1".into()),
+            ..Default::default()
+        }
+        .fold()
+        .expect_err("a partial stamp is refused");
+        assert_eq!(
+            (r.kind.token(), r.kind.exit_code()),
+            ("invalid_argument", 5)
+        );
+    }
 
     /// `KEYS` must name exactly the struct's own serde fields.
     ///

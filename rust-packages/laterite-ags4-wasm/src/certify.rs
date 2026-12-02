@@ -4,8 +4,8 @@
 //! certificate is byte-for-byte the same statement as one from `lat certify`.
 //! Behind the `certify` feature: it is the only door onto `laterite-ags4-trust`,
 //! so a build without it drops the whole certificate stack.
-use crate::boundary::{WasmOptions, decode_opts};
-use crate::resolve::{build_custom_dict, resolve_dict_override, resolve_encoding};
+use crate::boundary::{Kind, Refusal, WasmOptions, decode_opts};
+use crate::resolve::{build_custom_dict, classify, resolve_dict_override, resolve_encoding};
 use laterite_ags4_validator::CheckOptions;
 use wasm_bindgen::prelude::*;
 
@@ -94,24 +94,26 @@ extern "C" {
 /// so a build without it drops the whole certificate stack.
 #[cfg(feature = "certify")]
 #[wasm_bindgen]
-pub fn certify(data: &[u8], opts: CertifyOptionsJs) -> Result<String, JsError> {
+pub fn certify(data: &[u8], opts: CertifyOptionsJs) -> Result<String, Refusal> {
     console_error_panic_hook::set_once();
 
     // certify is already fallible, so its decode errors throw — the channel it
     // has, not a new one. (Contrast `validate`, which reports them.)
-    let o: CertifyOptions = decode_opts(Some(JsValue::from(opts))).map_err(|m| JsError::new(&m))?;
-    certify_core(data, &o).map_err(|m| JsError::new(&m))
+    let o: CertifyOptions = decode_opts(Some(JsValue::from(opts)))?;
+    certify_core(data, &o)
 }
 
 /// The host-testable core of [`certify`], for the same reason [`run`] is one:
 /// a `JsValue` in the signature puts a function beyond `cargo test`, which is
 /// the only lane this crate has.
 #[cfg(feature = "certify")]
-fn certify_core(data: &[u8], o: &CertifyOptions) -> Result<String, String> {
+fn certify_core(data: &[u8], o: &CertifyOptions) -> Result<String, Refusal> {
     let checked_at = o.checked_at.clone().ok_or_else(|| {
-        "certify options: `checkedAt` is required — wasm has no clock, so the caller supplies \
-         the timestamp (e.g. new Date().toISOString())"
-            .to_string()
+        Kind::InvalidArgument.with(
+            "certify options: `checkedAt` is required — wasm has no clock, so the caller \
+             supplies the timestamp (e.g. new Date().toISOString())"
+                .to_string(),
+        )
     })?;
 
     let dict_over = resolve_dict_override(o.dict_version.as_deref())?;
@@ -127,10 +129,21 @@ fn certify_core(data: &[u8], o: &CertifyOptions) -> Result<String, String> {
     opts.dict_version = dict_over;
     opts.encoding = encoding;
     opts.custom_dict = custom_dict;
+    // The facade's kinds for a refused mint: a file with error-severity findings
+    // has nothing to certify, which is the caller's argument; a file that cannot
+    // be validated takes the validator's kind, as `validate` gives it.
     let sidecar =
-        laterite_ags4_trust::mint(data, &opts, checked_at, None).map_err(|e| e.to_string())?;
-    let json = sidecar.to_json().map_err(|e| e.to_string())?;
-    String::from_utf8(json).map_err(|e| e.to_string())
+        laterite_ags4_trust::mint(data, &opts, checked_at, None).map_err(|e| match &e {
+            laterite_ags4_trust::MintError::Validate(v) => classify(v),
+            laterite_ags4_trust::MintError::NotCertifiable { .. } => {
+                Kind::InvalidArgument.with(e.to_string())
+            }
+            laterite_ags4_trust::MintError::NotIndexable(_) => Kind::Other.with(e.to_string()),
+        })?;
+    let json = sidecar
+        .to_json()
+        .map_err(|e| Kind::Other.with(e.to_string()))?;
+    String::from_utf8(json).map_err(|e| Kind::Other.with(e.to_string()))
 }
 
 #[cfg(test)]
@@ -260,10 +273,13 @@ mod tests {
             dictionary: Some(b"{ not a dictionary".to_vec()),
             ..Default::default()
         };
-        let msg = match certify_core(CLEAN, &o) {
+        let r = match certify_core(CLEAN, &o) {
             Ok(_) => panic!("a broken dictionary must not certify"),
-            Err(m) => m,
+            Err(r) => r,
         };
+        // `validate`'s kind for the same dictionary (#1298).
+        assert_eq!((r.kind.token(), r.kind.exit_code()), ("bad_dict", 5));
+        let msg = r.message;
         assert!(
             msg.contains("bad dict"),
             "the dictionary must be named as the problem, got: {msg}"
@@ -328,8 +344,12 @@ mod tests {
             },
         ) {
             Ok(_) => panic!("a file with error findings must not certify"),
-            Err(m) => m,
+            Err(r) => r,
         };
+        // The facade's kind: a file with errors has nothing to certify, which
+        // is the caller's argument (#1298).
+        assert_eq!(msg.kind.token(), "invalid_argument");
+        let msg = msg.message;
         assert!(
             msg.contains("error-severity"),
             "the refusal must name what blocked it, got: {msg}"

@@ -57,10 +57,10 @@ value. Every leg reports `{refused, kind, exit_code}` in the facade's
 `ErrorKind` vocabulary, each emitter mapping its own error classes onto it. The
 legs cannot all say the same amount, so the comparator holds each to the case's
 `expect` through what it can report: the facade, Python and Node on kind and
-exit code; the three `lat` launchers on exit code alone; the browser engine on
-having refused, and on its kind only where `validate` gives one. The browser's
-other verbs throw a plain `Error`, so a case cites #1298 in `kind_unknown`
-until that lands. The ops are `refuse_read`, `refuse_validate`, `refuse_fix`,
+exit code; the three `lat` launchers on exit code alone. The browser engine is
+held to kind and exit code like the library legs: since #1298 its thrown errors
+and `validate`'s `report.error` carry both, and the `kind_unknown` waiver that
+excused it is gone. The ops are `refuse_read`, `refuse_validate`, `refuse_fix`,
 `refuse_diff`, `refuse_merge` and `refuse_certify` (`refuse_fix` and
 `refuse_diff` since #1382, `refuse_certify` since #1389); the browser's
 `refuse_fix` door is `compute_fixes`. An `encoding` option is handed to every

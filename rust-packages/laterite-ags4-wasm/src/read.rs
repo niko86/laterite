@@ -9,8 +9,8 @@
 //! parse_datetime}` the native DuckDB conversion uses, off the file's own TYPE
 //! row (`convert.rs` does the same), so the explorer casts a file IDENTICALLY to
 //! the native conversion — parity by construction.
-use crate::boundary::{WasmOptions, decode_opts};
-use crate::resolve::resolve_encoding;
+use crate::boundary::{Kind, Refusal, WasmOptions, decode_opts};
+use crate::resolve::{parse_refusal, resolve_encoding};
 use laterite_ags4_parse::{ParsedFile, ParsedGroup, parse_bytes_lossless};
 use laterite_ags4_types::sql_type_for_unit;
 use serde::Serialize;
@@ -134,9 +134,8 @@ impl ParsedDataset {
         code: &str,
         keys: Option<bool>,
         content_hash: Option<bool>,
-    ) -> Result<Vec<u8>, JsError> {
+    ) -> Result<Vec<u8>, Refusal> {
         self.arrow_ipc_core(code, keys.unwrap_or(false), content_hash.unwrap_or(false))
-            .map_err(|m| JsError::new(&m))
     }
 
     /// One group's rows as a JSON array-of-arrays.
@@ -177,8 +176,8 @@ impl ParsedDataset {
     /// A group with a DATA row that has more fields than headings throws too,
     /// naming the group and the line as `lat read` does, unless `read` was
     /// given `truncateExcessFields`.
-    pub fn rows_json(&self, code: &str) -> Result<String, JsError> {
-        self.rows_json_core(code).map_err(|m| JsError::new(&m))
+    pub fn rows_json(&self, code: &str) -> Result<String, Refusal> {
+        self.rows_json_core(code)
     }
 
     /// One group's content-addressed keys as a JSON string: an object of two
@@ -191,8 +190,8 @@ impl ParsedDataset {
     ///
     /// The rows are `rows_json`'s, in its order, so the two zip by index. A
     /// group either row door refuses is refused here in the same words.
-    pub fn keys_json(&self, code: &str) -> Result<String, JsError> {
-        self.keys_json_core(code).map_err(|m| JsError::new(&m))
+    pub fn keys_json(&self, code: &str) -> Result<String, Refusal> {
+        self.keys_json_core(code)
     }
 
     /// One group's `_content_hash` per DATA row as a JSON array of strings —
@@ -204,9 +203,8 @@ impl ParsedDataset {
     ///
     /// The rows are `rows_json`'s, in its order. A group either row door
     /// refuses is refused here in the same words.
-    pub fn content_hash_json(&self, code: &str) -> Result<String, JsError> {
+    pub fn content_hash_json(&self, code: &str) -> Result<String, Refusal> {
         self.content_hash_json_core(code)
-            .map_err(|m| JsError::new(&m))
     }
 
     /// The file as AGS4 text: every group in file order, every field quoted,
@@ -218,17 +216,15 @@ impl ParsedDataset {
     /// written back whole, so this throws naming the group and the line,
     /// unless `read` was given `truncateExcessFields`, which writes the row
     /// without its extra values.
-    pub fn text(&self) -> Result<String, JsError> {
-        self.text_core().map_err(|m| JsError::new(&m))
+    pub fn text(&self) -> Result<String, Refusal> {
+        self.text_core()
     }
 
     /// [`Self::text`] encoded UTF-8: the bytes to save or download. AGS4 is
     /// a text format, so this is `text()` as bytes, whatever encoding `read`
     /// was given. Throws as `text()` does.
-    pub fn bytes(&self) -> Result<Vec<u8>, JsError> {
-        self.text_core()
-            .map(String::into_bytes)
-            .map_err(|m| JsError::new(&m))
+    pub fn bytes(&self) -> Result<Vec<u8>, Refusal> {
+        self.text_core().map(String::into_bytes)
     }
 }
 
@@ -272,14 +268,17 @@ impl ParsedDataset {
 
     /// The group `code` names, if the row doors may read it: its absence and
     /// its refusal are each door's error, in the same words.
-    fn readable_group(&self, code: &str) -> Result<&ParsedGroup, String> {
-        let group = self
-            .parsed
-            .groups
-            .get(code)
-            .ok_or_else(|| format!("group {code:?} not in dataset"))?;
+    ///
+    /// A code the file does not hold is the caller's argument, as the facade
+    /// calls an unknown group code. A group that cannot be read faithfully is
+    /// the facade's `Other`, which `lat read` exits 6 for.
+    fn readable_group(&self, code: &str) -> Result<&ParsedGroup, Refusal> {
+        let group =
+            self.parsed.groups.get(code).ok_or_else(|| {
+                Kind::InvalidArgument.with(format!("group {code:?} not in dataset"))
+            })?;
         match self.refusal(code, group) {
-            Some(refusal) => Err(refusal),
+            Some(refusal) => Err(Kind::Other.with(refusal)),
             None => Ok(group),
         }
     }
@@ -322,20 +321,21 @@ impl ParsedDataset {
     }
 
     /// The core of [`ParsedDataset::keys_json`].
-    fn keys_json_core(&self, code: &str) -> Result<String, String> {
+    fn keys_json_core(&self, code: &str) -> Result<String, Refusal> {
         let group = self.readable_group(code)?;
         let keys = self.row_ids(code, group).map(|ids| {
             let (id, parent): (Vec<_>, Vec<_>) = ids.into_iter().unzip();
             serde_json::json!({ "_id": id, "_parent_id": parent })
         });
-        serde_json::to_string(&keys).map_err(|e| format!("keys json for {code}: {e}"))
+        serde_json::to_string(&keys)
+            .map_err(|e| Kind::Other.with(format!("keys json for {code}: {e}")))
     }
 
     /// The core of [`ParsedDataset::content_hash_json`].
-    fn content_hash_json_core(&self, code: &str) -> Result<String, String> {
+    fn content_hash_json_core(&self, code: &str) -> Result<String, Refusal> {
         let group = self.readable_group(code)?;
         serde_json::to_string(&Self::content_hashes(code, group))
-            .map_err(|e| format!("content hash json for {code}: {e}"))
+            .map_err(|e| Kind::Other.with(format!("content hash json for {code}: {e}")))
     }
 
     /// The core of [`ParsedDataset::text`]: the writer Python's `.text` uses
@@ -343,12 +343,12 @@ impl ParsedDataset {
     /// headings, refusing a row with fields its headings cannot hold as
     /// Python and Node do. A repeated heading is not refused: written under
     /// the file's own headings it is the file as it was.
-    fn text_core(&self) -> Result<String, String> {
+    fn text_core(&self) -> Result<String, Refusal> {
         for code in &self.parsed.group_order {
             if let Some(group) = self.parsed.groups.get(code)
                 && let Some(refusal) = self.excess_refusal(code, group)
             {
-                return Err(refusal);
+                return Err(Kind::Other.with(refusal));
             }
         }
         let mut blocks = laterite_ags4_emit::canonical_matrix_blocks(&self.parsed);
@@ -362,8 +362,8 @@ impl ParsedDataset {
         }
         let mut out = Vec::new();
         laterite_ags4_emit::write_ags4_matrix(&mut out, &blocks, false)
-            .map_err(|e| e.to_string())?;
-        String::from_utf8(out).map_err(|e| format!("AGS4 text is not UTF-8: {e}"))
+            .map_err(|e| Kind::Emit.with(e.to_string()))?;
+        String::from_utf8(out).map_err(|e| Kind::Emit.with(format!("AGS4 text is not UTF-8: {e}")))
     }
 
     /// The core of [`ParsedDataset::meta`]: `None` for a code the file does not
@@ -415,7 +415,7 @@ impl ParsedDataset {
     /// column was numeric), and a short DATA row pads with `null` rather than
     /// coming back narrow. Both keep this positional against `meta`'s parallel
     /// arrays, which is the contract a consumer zips the two by.
-    fn rows_json_core(&self, code: &str) -> Result<String, String> {
+    fn rows_json_core(&self, code: &str) -> Result<String, Refusal> {
         let group = self.readable_group(code)?;
         let cols = group.headings.len();
         let rows: Vec<serde_json::Value> = (0..group.rows.len())
@@ -434,7 +434,8 @@ impl ParsedDataset {
                 )
             })
             .collect();
-        serde_json::to_string(&rows).map_err(|e| format!("rows json for {code}: {e}"))
+        serde_json::to_string(&rows)
+            .map_err(|e| Kind::Other.with(format!("rows json for {code}: {e}")))
     }
 
     /// The core of [`ParsedDataset::arrow_ipc`], with the two flags already
@@ -445,7 +446,7 @@ impl ParsedDataset {
         code: &str,
         keys: bool,
         content_hash: bool,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<Vec<u8>, Refusal> {
         let group = self.readable_group(code)?;
 
         // Typed columns + IPC framing both come from laterite-ags4-types now
@@ -473,7 +474,7 @@ impl ParsedDataset {
             group.rows.len(),
             |col, row| group.cell(col, row),
         )
-        .map_err(|e| format!("arrow ipc for {code}: {e}"))?;
+        .map_err(|e| Kind::Other.with(format!("arrow ipc for {code}: {e}")))?;
         Ok(buf)
     }
 }
@@ -537,16 +538,15 @@ pub fn read(
     data: &[u8],
     encoding_label: Option<String>,
     opts: Option<ReadOptionsJs>,
-) -> Result<ParsedDataset, JsError> {
+) -> Result<ParsedDataset, Refusal> {
     console_error_panic_hook::set_once();
-    let o: ReadOptions = decode_opts(opts.map(JsValue::from)).map_err(|m| JsError::new(&m))?;
+    let o: ReadOptions = decode_opts(opts.map(JsValue::from))?;
     read_core_with(
         data,
         encoding_label.as_deref(),
         o.recover_duplicate_headings,
         o.truncate_excess_fields,
     )
-    .map_err(|m| JsError::new(&m))
 }
 
 /// `read`'s named options: the two read recoveries `lat read` has, both off.
@@ -590,7 +590,7 @@ extern "C" {
 /// must report the SAME text here as it does from `validate`, and only this
 /// conversion makes that true.
 #[cfg(test)]
-fn read_core(data: &[u8], encoding_label: Option<&str>) -> Result<ParsedDataset, String> {
+fn read_core(data: &[u8], encoding_label: Option<&str>) -> Result<ParsedDataset, Refusal> {
     read_core_with(data, encoding_label, false, false)
 }
 
@@ -601,17 +601,8 @@ fn read_core(data: &[u8], encoding_label: Option<&str>) -> Result<ParsedDataset,
 pub(crate) fn parse_as_read(
     data: &[u8],
     encoding: &'static encoding_rs::Encoding,
-) -> Result<ParsedFile, String> {
-    parse_bytes_lossless(data, encoding).map_err(refusal)
-}
-
-/// `read`'s words for a parse it refuses, which are `validate`'s. A door that
-/// refuses without parsing (`apply_fixes` decoding text) calls this rather
-/// than converting the error itself, which put a second copy of the
-/// conversion in the slim build and took it over its size ceiling.
-#[inline(never)]
-pub(crate) fn refusal(e: laterite_ags4_parse::ParseError) -> String {
-    crate::resolve::parse_refusal(e).1
+) -> Result<ParsedFile, Refusal> {
+    parse_bytes_lossless(data, encoding).map_err(parse_refusal)
 }
 
 /// The host-testable core of [`read`].
@@ -620,7 +611,7 @@ fn read_core_with(
     encoding_label: Option<&str>,
     recover_duplicate_headings: bool,
     truncate_excess_fields: bool,
-) -> Result<ParsedDataset, String> {
+) -> Result<ParsedDataset, Refusal> {
     let encoding = resolve_encoding(encoding_label)?;
     // Lossless: a byte the encoding does not decode is refused as not AGS4, not
     // replaced, as every other surface's `read` refuses it (#1377). `validate`
@@ -936,6 +927,49 @@ mod tests {
     fn reading_with_an_unknown_encoding_is_refused() {
         let msg = err(read_core(CLEAN, Some("klingon-1")));
         assert!(!msg.is_empty(), "an unknown encoding must be reported");
+    }
+
+    /// Each way `read` and its row doors refuse, in the facade's kind and the
+    /// exit code `lat read` gives the same file (#1298): the cases xcheck
+    /// holds every surface to, plus the two argument mistakes.
+    #[test]
+    fn each_read_refusal_carries_the_facades_kind() {
+        use crate::testdata::refused;
+        macro_rules! input {
+            ($f:literal) => {
+                include_bytes!(concat!("../../laterite-ags4-xcheck/cases/inputs/", $f))
+            };
+        }
+        assert_eq!(
+            refused(read_core(input!("refuse_empty.ags"), None)),
+            ("not_ags4", 4)
+        );
+        assert_eq!(
+            refused(read_core(input!("refuse_ags3.ags"), None)),
+            ("unsupported_edition", 4)
+        );
+        assert_eq!(
+            refused(read_core(input!("refuse_not_utf8.ags"), None)),
+            ("not_ags4", 4)
+        );
+        assert_eq!(
+            refused(read_core(CLEAN, Some("klingon-1"))),
+            ("invalid_argument", 5)
+        );
+        let ds = read_core(CLEAN, None).expect("reads");
+        assert_eq!(refused(ds.rows_json_core("NOPE")), ("invalid_argument", 5));
+        // A group that reads but not as a table: no shared token names it, so
+        // it is the facade's `Other`, which `lat read` exits 6 for.
+        for (fixture, at) in [
+            (&input!("excess_fields.ags")[..], "excess"),
+            (&input!("repeated_heading.ags")[..], "repeated"),
+        ] {
+            let ds = read_core(fixture, None).expect("the file opens");
+            assert_eq!(refused(ds.rows_json_core("LOCA")), ("error", 6), "{at}");
+            assert_eq!(refused(ds.keys_json_core("LOCA")), ("error", 6), "{at}");
+        }
+        let ds = read_core(input!("excess_fields.ags"), None).expect("the file opens");
+        assert_eq!(refused(ds.text_core()), ("error", 6));
     }
 
     #[test]
@@ -1458,7 +1492,7 @@ mod tests {
 \"DATA\",\"BH01\",\"523400.00\",\"10.0\",\"\"\r\n\"DATA\",\"BH02\",\"523500.00\",\"12.75\",\"\"\r\n\
 \"DATA\",\"BH03\",\"523600.00\",\"9.25\",\"\"\r\n";
 
-    fn json(s: Result<String, String>) -> serde_json::Value {
+    fn json(s: Result<String, Refusal>) -> serde_json::Value {
         serde_json::from_str(&s.expect("reads")).expect("valid JSON")
     }
 

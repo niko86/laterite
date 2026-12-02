@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createChannel,
   EngineUnavailableError,
+  errorKind,
   type OkReply,
 } from "./workerChannel";
 import type { WorkerReq, WorkerRes } from "./engineDispatch";
@@ -155,6 +156,25 @@ describe("createChannel", () => {
 
     last().send({ id: ids[0]!, ok: false, error: "bad file" });
     await expect(a.promise).rejects.toThrow("bad file");
+  });
+
+  it("puts the engine's kind back on the error it rejects with", async () => {
+    // A pane routes on `kind` (#1298), so it has to survive the worker hop.
+    const { channel, last } = harness();
+    const a = pending();
+    const b = pending();
+    channel.post(VALIDATE, new Uint8Array([1]), a.entry);
+    channel.post(VALIDATE, new Uint8Array([2]), b.entry);
+    const [ida, idb] = last().posted.map((p) => p.msg.id as number);
+
+    last().send({ id: ida!, ok: false, error: "clash", kind: "type_conflict" });
+    const e = await a.promise.catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(Error);
+    expect(errorKind(e)).toBe("type_conflict");
+
+    // A failure with no kind (not the engine's) rejects with none.
+    last().send({ id: idb!, ok: false, error: "boom" });
+    expect(errorKind(await b.promise.catch((x: unknown) => x))).toBeUndefined();
   });
 
   it("ignores a reply to an id nobody is waiting on", () => {

@@ -126,14 +126,17 @@ fn ts_interfaces_match_the_serde_structs() {
         "ValErr",
         declared_fields(TS_VALIDATE_RESULT, "ValErr"),
         serde_keys(&ValErr {
-            kind: "not_ags4".into(),
+            kind: "not_ags4",
+            exit_code: 4,
             message: "m".into(),
         }),
     );
     assert_same(
         "ValidationReport",
         declared_fields(TS_VALIDATE_RESULT, "ValidationReport"),
-        serde_keys(&ValidationReport::failure("not_ags4", "m".into())),
+        serde_keys(&ValidationReport::failure(
+            crate::boundary::Kind::NotAgs4.with("m".into()),
+        )),
     );
     assert_same(
         "EmitFinding",
@@ -329,7 +332,7 @@ fn ts_interfaces_match_the_serde_structs() {
 #[test]
 fn the_interface_parser_can_see_a_missing_field() {
     let mut fields = declared_fields(TS_VALIDATE_RESULT, "ValErr");
-    assert_eq!(fields, vec!["kind", "message"]);
+    assert_eq!(fields, vec!["kind", "exit_code", "message"]);
     fields.pop();
     assert_ne!(fields, serde_keys(&a_finding()));
 }

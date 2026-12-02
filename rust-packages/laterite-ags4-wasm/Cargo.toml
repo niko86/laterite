@@ -221,3 +221,8 @@ hex = { version = "0.4", optional = true }
 # production cast goes through laterite_ags4_types::parse_datetime, the test
 # computes the expected epoch-µs instant straight from chrono.
 chrono = { version = "0.4", default-features = false, features = ["std"] }
+# The facade crate, for one test: `kinds_match_the_facade` holds this crate's
+# copy of the `ErrorKind` table (tokens and exit codes) to the original. Not a
+# runtime dependency: the facade pulls the transport stack, which does not
+# build for wasm32.
+laterite = { path = "../laterite" }

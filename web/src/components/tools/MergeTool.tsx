@@ -22,6 +22,7 @@ import { goTo } from "../../lib/nav";
 import { dictVersion, setEncoding } from "../../lib/settings";
 import { downloadBlob, baseName } from "../../lib/download";
 import { tier1EngineFailureMessage } from "../../lib/engineFailure";
+import { errorKind } from "../../lib/workerChannel";
 import { mergeVerdict } from "../../lib/mergeVerdict";
 import {
   DEFAULT_MAX_FINDINGS_PER_RULE,
@@ -323,14 +324,14 @@ const FilePicker: Component<{
 
 /** A TYPE clash offers a way out; a UNIT clash deliberately does NOT (no mode can
  *  absorb metres-vs-millimetres, and offering a button would send the user in a
- *  circle — see laterite-dev#501). So only offer the modes when the engine says "type conflict". */
+ *  circle — see laterite-dev#501). So only offer the modes when the engine's
+ *  error is a `type_conflict` (#1298). */
 const MergeError: Component<{
   error: unknown;
   mode: TypeClashMode;
   onChoose: (m: TypeClashMode) => void;
 }> = (props) => {
-  const isTypeClash = () =>
-    String(props.error).toLowerCase().includes("type conflict");
+  const isTypeClash = () => errorKind(props.error) === "type_conflict";
   // Promote first — it is the option that keeps the column's type.
   const offers = () =>
     CLASH_MODES.filter((m) => m.value !== "error" && m.value !== props.mode);

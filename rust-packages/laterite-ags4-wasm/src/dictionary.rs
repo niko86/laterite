@@ -5,7 +5,7 @@
 //! EMPTY descriptions. This exposes the validator's real per-edition standard
 //! dictionary instead: canonical names + descriptions + units + types + status,
 //! selectable across 4.0.3 … 4.2 (the same data the engine validates against).
-use crate::boundary::to_js;
+use crate::boundary::{Refusal, to_js};
 use crate::resolve::resolve_dict_override;
 use laterite_ags4_validator::dict::FALLBACK;
 use wasm_bindgen::prelude::*;
@@ -62,9 +62,9 @@ extern "C" {
 /// shape — built by the shared `dict::dictionary_dto` (#294 F#6), the same
 /// source `laterite.registry.dictionary()` and Node's render.
 #[wasm_bindgen]
-pub fn dictionary(dict_version: Option<String>) -> Result<StandardDictJs, JsError> {
+pub fn dictionary(dict_version: Option<String>) -> Result<StandardDictJs, Refusal> {
     console_error_panic_hook::set_once();
-    let dto = dictionary_core(dict_version.as_deref()).map_err(|m| JsError::new(&m))?;
+    let dto = dictionary_core(dict_version.as_deref())?;
     to_js(&dto)
 }
 
@@ -72,7 +72,7 @@ pub fn dictionary(dict_version: Option<String>) -> Result<StandardDictJs, JsErro
 /// → [`FALLBACK`]) and build the shared DTO.
 fn dictionary_core(
     dict_version: Option<&str>,
-) -> Result<laterite_ags4_validator::dict::DictionaryDto, String> {
+) -> Result<laterite_ags4_validator::dict::DictionaryDto, Refusal> {
     let version = resolve_dict_override(dict_version)?.unwrap_or(FALLBACK);
     Ok(laterite_ags4_validator::dict::dictionary_dto(version))
 }

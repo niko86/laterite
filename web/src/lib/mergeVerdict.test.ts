@@ -70,7 +70,7 @@ describe("mergeVerdict", () => {
   it("never reads a report that could not be produced as clean", () => {
     const v = mergeVerdict(quiet, {
       ...report(),
-      error: { kind: "not_ags4", message: "not an AGS4 file" },
+      error: { kind: "not_ags4", exit_code: 4, message: "not an AGS4 file" },
     });
     expect(v.clean).toBe(false);
     expect(v.tone).toBe("warn");

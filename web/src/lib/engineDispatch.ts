@@ -285,7 +285,7 @@ export type WorkerRes =
       sheets: number;
       rows: number;
     }
-  | { id: number; ok: false; error: string };
+  | { id: number; ok: false; error: string; kind?: string };
 
 /** The header counts of a report, sent alongside gzipped bytes so the UI
  *  can label the download without re-parsing the compressed payload. */

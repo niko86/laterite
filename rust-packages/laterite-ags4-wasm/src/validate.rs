@@ -5,8 +5,10 @@
 //! `report.error = {kind, message}` rather than as a thrown exception, because
 //! the UI already renders that channel. The report shapes below are what a
 //! consumer reads, and the TS beside them is what it reads them through.
-use crate::boundary::{WasmOptions, decode_opts};
-use crate::resolve::{build_custom_dict, parse_refusal, resolve_dict_override, resolve_encoding};
+use crate::boundary::{Refusal, WasmOptions, decode_opts};
+use crate::resolve::{
+    build_custom_dict, classify, parse_refusal, resolve_dict_override, resolve_encoding,
+};
 use laterite_ags4_parse::parse_bytes;
 use laterite_ags4_validator::{
     CheckOptions, WorldScope, check_parsed_with_dict, findings, verdict::Verdict,
@@ -78,7 +80,10 @@ fn as_map<S: serde::Serializer>(cuts: &[(String, Cut)], s: S) -> Result<S::Ok, S
 /// machine token the UI switches on; `message` is the human string.
 #[derive(Serialize)]
 pub(crate) struct ValErr {
-    pub(crate) kind: String,
+    pub(crate) kind: &'static str,
+    /// The code `lat` exits with for the same failure, as a thrown error's
+    /// `exitCode` carries it (#1298).
+    pub(crate) exit_code: u8,
     pub(crate) message: String,
 }
 
@@ -139,7 +144,7 @@ pub(crate) struct ValidationReport {
 }
 
 impl ValidationReport {
-    pub(crate) fn failure(kind: &str, message: String) -> Self {
+    pub(crate) fn failure(r: Refusal) -> Self {
         ValidationReport {
             ok: false,
             dict_version: String::new(),
@@ -155,8 +160,9 @@ impl ValidationReport {
             findings: Vec::new(),
             truncated: Vec::new(),
             error: Some(ValErr {
-                kind: kind.to_string(),
-                message,
+                kind: r.kind.token(),
+                exit_code: r.kind.exit_code(),
+                message: r.message,
             }),
             revalidate_reason: None,
         }
@@ -212,8 +218,10 @@ export interface RuleGroup {
 
 /** An un-validatable input — not a rule violation. */
 export interface ValErr {
-  /** Stable machine token: `not_ags4` | `unsupported_edition` | `bad_args` | … */
-  kind: string;
+  /** The same token a thrown error's `kind` carries. */
+  kind: ErrorKind;
+  /** The code `lat` exits with for the same failure. */
+  exit_code: 3 | 4 | 5 | 6;
   message: string;
 }
 
@@ -366,7 +374,7 @@ extern "C" {
 ///
 /// Infallible by design. A bad option — unknown key, unknown edition, unknown
 /// encoding, unparseable dictionary — comes back as
-/// `report.error = { kind: "bad_args" | "bad_dict", message }`, the same channel
+/// `report.error = { kind: "invalid_argument" | "bad_dict", exit_code, message }`, the same channel
 /// the caller already handles, rather than as a thrown exception that the UI
 /// would have to catch somewhere else.
 ///
@@ -378,7 +386,7 @@ pub fn validate(data: &[u8], opts: Option<ValidateOptionsJs>) -> ValidationRepor
 
     // A bad option key is a caller mistake, and `run` already reports every
     // other caller mistake — unknown edition, unknown encoding, unparseable
-    // dictionary — as `bad_args`/`bad_dict` in the report itself. Throwing here
+    // dictionary — as `invalid_argument`/`bad_dict` in the report itself. Throwing here
     // instead would split one error channel in two: some argument errors the UI
     // renders through `report.error.kind`, others arriving as a rejected
     // promise. `validate` stays infallible.
@@ -387,7 +395,7 @@ pub fn validate(data: &[u8], opts: Option<ValidateOptionsJs>) -> ValidationRepor
     // return early for.
     let report = match decode_opts(opts.map(JsValue::from)) {
         Ok(o) => run(data, &o),
-        Err(message) => ValidationReport::failure("bad_args", message),
+        Err(r) => ValidationReport::failure(r),
     };
     // json_compatible so the JS side sees plain objects + null (not Map
     // / undefined) — same shape the CLI emits.
@@ -447,13 +455,13 @@ fn run_with_budget(data: &[u8], o: &ValidateOptions, max_shown_total: usize) -> 
         Ok(v) => v,
         // An edition names a dictionary, so an unknown one is `bad_dict`, the
         // kind every other surface's validate gives it (#1375).
-        Err(message) => return ValidationReport::failure("bad_dict", message),
+        Err(r) => return ValidationReport::failure(r),
     };
     let encoding = match resolve_encoding(o.encoding.as_deref()) {
         Ok(e) => e,
         // Same channel a bad dict_version uses: the caller SEES the bad label,
         // instead of getting findings that are artefacts of a UTF-8 fallback.
-        Err(message) => return ValidationReport::failure("bad_args", message),
+        Err(r) => return ValidationReport::failure(r),
     };
     // The custom-dict overlay is resolved (base detected, delta built, hash minted)
     // once here, before parsing the delivery — a bad dictionary is the DICTIONARY's
@@ -465,7 +473,7 @@ fn run_with_budget(data: &[u8], o: &ValidateOptions, max_shown_total: usize) -> 
         encoding,
     ) {
         Ok(c) => c,
-        Err(message) => return ValidationReport::failure("bad_dict", message),
+        Err(r) => return ValidationReport::failure(r),
     };
 
     let parsed = match parse_bytes(data, encoding) {
@@ -473,8 +481,7 @@ fn run_with_budget(data: &[u8], o: &ValidateOptions, max_shown_total: usize) -> 
         Err(e) => {
             // #168 Phase 3: convert the leaf's ParseError via the validator's
             // `From` bridge so `classify` (and the surfaced text) is unchanged.
-            let (kind, message) = parse_refusal(e);
-            return ValidationReport::failure(kind, message);
+            return ValidationReport::failure(parse_refusal(e));
         }
     };
 
@@ -502,7 +509,7 @@ fn run_with_budget(data: &[u8], o: &ValidateOptions, max_shown_total: usize) -> 
         kind,
     ) = match check_parsed_with_dict(&parsed, &opts, &WorldScope::None) {
         Ok(r) => r,
-        Err(e) => return ValidationReport::failure(e.kind(), e.to_string()),
+        Err(e) => return ValidationReport::failure(classify(&e)),
     };
 
     // Computed before `found` is consumed by the serialization walk below, and
@@ -778,8 +785,20 @@ mod tests {
         assert_eq!(err.kind, "bad_dict");
     }
 
-    fn kind_of(r: &ValidationReport) -> String {
-        r.error.as_ref().map(|e| e.kind.clone()).unwrap_or_default()
+    /// The report's kind, held to the exit code that kind carries, so a test
+    /// naming the kind checks both fields a consumer reads.
+    fn kind_of(r: &ValidationReport) -> &'static str {
+        let Some(e) = r.error.as_ref() else {
+            return "";
+        };
+        let code = match e.kind {
+            "io" => 3,
+            "not_ags4" | "unsupported_edition" => 4,
+            "bad_dict" | "invalid_argument" | "world_check_requires_source" => 5,
+            _ => 6,
+        };
+        assert_eq!(e.exit_code, code, "{} carries {code}", e.kind);
+        e.kind
     }
 
     #[test]
@@ -812,7 +831,9 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert_eq!(kind_of(&r), "bad_args");
+        // The facade's token for a bad argument; this report said `bad_args`
+        // until #1298.
+        assert_eq!(kind_of(&r), "invalid_argument");
         assert_eq!(
             r.finding_count, 0,
             "no findings may be invented on a failure"
@@ -821,7 +842,7 @@ mod tests {
 
     #[test]
     fn an_unparseable_dictionary_is_the_dictionarys_problem() {
-        // A distinct kind from `bad_args` on purpose: the delivery is fine and
+        // A distinct kind from `invalid_argument` on purpose: the delivery is fine and
         // the DICTIONARY is broken, and the UI points at a different input.
         let r = run(
             DELIVERY,
@@ -1119,7 +1140,7 @@ mod tests {
             },
         );
         assert_ne!(
-            r.error.as_ref().map(|e| e.kind.clone()).unwrap_or_default(),
+            r.error.as_ref().map(|e| e.kind).unwrap_or_default(),
             "bad_dict",
             "an overlay on a forced base must be accepted: {:?}",
             r.error.as_ref().map(|e| e.message.clone())

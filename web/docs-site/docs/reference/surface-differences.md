@@ -71,6 +71,22 @@ A certificate that does not exist reads `not found` on all three.
 
 ## In code
 
+### Catching a refusal
+
+Every surface tells its refusals apart, in a different shape. Python and Node
+raise an `Ags4Error` subclass you catch by class, such as `NotAgs4Error`, with
+the exit code on it: `exit_code` in Python, `exitCode` in Node. The browser has
+no classes. It throws a plain `Error` with two fields set on it: `kind`, the
+token the Rust crate's `ErrorKind` gives the same failure, and `exitCode`.
+
+Example: reading an empty file raises `NotAgs4Error` in Python and Node, and
+throws an `Error` whose `kind` is `not_ags4` in the browser. All three carry
+exit code `4`.
+
+**Do this instead:** in the browser, route on `kind`, never on the message. The
+exit code is the same on every surface, so code shared between them can route
+on that. See [When a call fails](wasm-api.md#when-a-call-fails).
+
 ### Several SQL statements in one `sql()` call
 
 Python and Node both run every statement. Python returns the result of the last
@@ -85,8 +101,8 @@ both. See [SQL across groups](../cookbook/sql-across-groups.md).
 ### A row with more fields than its group has headings
 
 Every surface refuses such a row by default, and reads it without the extra
-values when asked. `lat` exits `6`, and the Python, Node and Rust crate errors
-carry exit code `6`. They differ in how much they refuse.
+values when asked. `lat` exits `6`, and the Python, Node, browser and Rust crate
+errors carry exit code `6`. They differ in how much they refuse.
 `lat read` and the Rust crate refuse the whole file. The Python, Node and
 browser libraries open the file and refuse only the group that holds the row:
 its rows, and any write that includes it.

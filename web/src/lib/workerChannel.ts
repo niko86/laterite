@@ -21,7 +21,16 @@ export type WorkerEnvelope =
   | { type: "ready" }
   | { type: "initError"; error: string }
   | { id: number; ok: true }
-  | { id: number; ok: false; error: string };
+  | { id: number; ok: false; error: string; kind?: string };
+
+/** The engine's `kind` on a thrown error (#1298), or `undefined` for anything
+ *  else. A worker sends it beside the message and the channel puts it back on
+ *  the `Error` it rejects with, so a pane can route on the token rather than on
+ *  the words. */
+export const errorKind = (e: unknown): string | undefined => {
+  const kind = (e as { kind?: unknown } | null | undefined)?.kind;
+  return typeof kind === "string" ? kind : undefined;
+};
 
 /** A SUCCESSFUL reply to a request — all `settle` ever sees. The channel
  *  handles the other three shapes itself: the two lifecycle messages, and a
@@ -174,7 +183,12 @@ export function createChannel<
       // so the listener sees the ENVELOPE; the constraint guarantees every
       // `ok: true` member of `Res` is such a reply, and narrowing back to the
       // caller's protocol is exactly what this channel exists to centralise.
-      if (!msg.ok) p.reject(new Error(msg.error));
+      if (!msg.ok)
+        p.reject(
+          msg.kind === undefined
+            ? new Error(msg.error)
+            : Object.assign(new Error(msg.error), { kind: msg.kind }),
+        );
       else settle(msg as OkReply<Res>, p);
     });
 

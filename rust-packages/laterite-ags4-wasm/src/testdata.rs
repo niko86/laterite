@@ -36,9 +36,18 @@ pub(crate) const LOCA_B: &[u8] = b"\"GROUP\",\"PROJ\"\r\n\
 \"DATA\",\"BH01\",\"999.00\"\r\n\
 \"DATA\",\"BH03\",\"300.00\"\r\n";
 
-pub(crate) fn err(r: Result<impl Sized, String>) -> String {
+/// The message of a refusal (or of any error that displays as one).
+pub(crate) fn err<E: std::fmt::Display>(r: Result<impl Sized, E>) -> String {
     match r {
         Ok(_) => panic!("expected an error, got Ok"),
-        Err(m) => m,
+        Err(m) => m.to_string(),
+    }
+}
+
+/// The kind a refusal would throw with, and the exit code that comes with it.
+pub(crate) fn refused(r: Result<impl Sized, crate::boundary::Refusal>) -> (&'static str, u8) {
+    match r {
+        Ok(_) => panic!("expected a refusal, got Ok"),
+        Err(r) => (r.kind.token(), r.kind.exit_code()),
     }
 }

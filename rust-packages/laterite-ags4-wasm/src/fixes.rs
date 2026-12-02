@@ -4,8 +4,8 @@
 //! never perturbed. Both reuse the validate skeleton — resolve the encoding,
 //! parse, resolve the dictionary, run the rules — so a fix is computed against
 //! exactly the findings the report shows.
-use crate::boundary::{WasmOptions, decode_opts};
-use crate::resolve::{build_custom_dict, resolve_dict_override, resolve_encoding};
+use crate::boundary::{Kind, Refusal, WasmOptions, decode_opts};
+use crate::resolve::{build_custom_dict, classify, resolve_dict_override, resolve_encoding};
 use laterite_ags4_validator::fixes::{DateMismatchMode, Recode, compute_recode_fix};
 use laterite_ags4_validator::{CheckOptions, CodeRewrite, WorldScope, check_parsed_with_dict};
 use serde::Serialize;
@@ -50,15 +50,24 @@ impl WasmOptions for FixOptions {
 }
 
 impl FixOptions {
-    fn rewrite(&mut self) -> Result<CodeRewrite, String> {
+    fn rewrite(&mut self) -> Result<CodeRewrite, Refusal> {
         Ok(CodeRewrite {
-            on_code_case: self.on_code_case.as_deref().unwrap_or("keep").parse()?,
+            on_code_case: self
+                .on_code_case
+                .as_deref()
+                .unwrap_or("keep")
+                .parse()
+                .map_err(|m| Kind::InvalidArgument.with(m))?,
             recode: self.recode.take().unwrap_or_default(),
         })
     }
 
-    fn date_mismatch(&self) -> Result<DateMismatchMode, String> {
-        self.on_date_mismatch.as_deref().unwrap_or("values").parse()
+    fn date_mismatch(&self) -> Result<DateMismatchMode, Refusal> {
+        self.on_date_mismatch
+            .as_deref()
+            .unwrap_or("values")
+            .parse()
+            .map_err(|m| Kind::InvalidArgument.with(m))
     }
 }
 
@@ -134,11 +143,11 @@ extern "C" {
 /// `onDateMismatch: "unit"` (#1241) swaps the date rewrites for the fixes that
 /// change a column's UNIT instead; each is risky, under Rule 8.
 #[wasm_bindgen]
-pub fn compute_fixes(data: &[u8], opts: Option<FixOptionsJs>) -> Result<FixesJs, JsError> {
+pub fn compute_fixes(data: &[u8], opts: Option<FixOptionsJs>) -> Result<FixesJs, Refusal> {
     console_error_panic_hook::set_once();
-    let mut o: FixOptions = decode_opts(opts.map(JsValue::from)).map_err(|m| JsError::new(&m))?;
-    let rewrite = o.rewrite().map_err(|m| JsError::new(&m))?;
-    let dates = o.date_mismatch().map_err(|m| JsError::new(&m))?;
+    let mut o: FixOptions = decode_opts(opts.map(JsValue::from))?;
+    let rewrite = o.rewrite()?;
+    let dates = o.date_mismatch()?;
     let fixes = compute_fixes_core(
         data,
         o.dict_version.as_deref(),
@@ -147,8 +156,7 @@ pub fn compute_fixes(data: &[u8], opts: Option<FixOptionsJs>) -> Result<FixesJs,
         o.dict_replace.unwrap_or(false),
         &rewrite,
         dates,
-    )
-    .map_err(|m| JsError::new(&m))?;
+    )?;
     let serializer = serde_wasm_bindgen::Serializer::json_compatible();
     Ok(fixes
         .iter()
@@ -233,7 +241,7 @@ fn compute_fixes_core(
     dict_replace: bool,
     rewrite: &CodeRewrite,
     dates: DateMismatchMode,
-) -> Result<Vec<laterite_ags4_validator::fixes::Fix>, String> {
+) -> Result<Vec<laterite_ags4_validator::fixes::Fix>, Refusal> {
     let dict_over = resolve_dict_override(dict_version)?;
     let encoding = resolve_encoding(encoding_label)?;
     let custom = build_custom_dict(dictionary, dict_replace, dict_over, encoding)?;
@@ -243,7 +251,7 @@ fn compute_fixes_core(
         .as_ref()
         .map(laterite_ags4_validator::overlay::CustomDict::build_delta)
         .transpose()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Kind::BadDict.with(e.to_string()))?;
     let parsed = crate::read::parse_as_read(data, encoding)?;
     let mut opts = CheckOptions::default();
     opts.dict_version = dict_over;
@@ -260,7 +268,7 @@ fn compute_fixes_core(
         },
         dv,
         _kind,
-    ) = check_parsed_with_dict(&parsed, &opts, &WorldScope::None).map_err(|e| e.to_string())?;
+    ) = check_parsed_with_dict(&parsed, &opts, &WorldScope::None).map_err(|e| classify(&e))?;
     let dict = delta.as_ref().map_or_else(
         || laterite_ags4_validator::dict::Dictionary::bundled(dv),
         laterite_ags4_validator::dict::Dictionary::layered,
@@ -268,7 +276,8 @@ fn compute_fixes_core(
     let mut fixes =
         laterite_ags4_validator::fixes::compute_fixes_directed(&parsed, &found, dict, dates);
     if rewrite.is_requested() {
-        let planned = compute_recode_fix(&parsed, dict, rewrite).map_err(|e| e.to_string())?;
+        let planned = compute_recode_fix(&parsed, dict, rewrite)
+            .map_err(|e| Kind::InvalidArgument.with(e.to_string()))?;
         fixes.extend(planned.fix);
     }
     Ok(fixes)
@@ -292,14 +301,14 @@ pub fn apply_fixes(
     data: &[u8],
     encoding_label: Option<String>,
     fixes_json: JsValue,
-) -> Result<Vec<u8>, JsError> {
+) -> Result<Vec<u8>, Refusal> {
     console_error_panic_hook::set_once();
     // A fix list that will not deserialise becomes an EMPTY list, so the call
     // returns the file unchanged rather than throwing. Only the decode is
     // JS-shaped; the work is in the core below.
     let fixes: Vec<laterite_ags4_validator::fixes::Fix> =
         serde_wasm_bindgen::from_value(fixes_json).unwrap_or_default();
-    apply_fixes_core(data, encoding_label.as_deref(), &fixes).map_err(|m| JsError::new(&m))
+    apply_fixes_core(data, encoding_label.as_deref(), &fixes)
 }
 
 /// The host-testable core of [`apply_fixes`]: decode with the caller's
@@ -315,14 +324,14 @@ fn apply_fixes_core(
     data: &[u8],
     encoding_label: Option<&str>,
     fixes: &[laterite_ags4_validator::fixes::Fix],
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, Refusal> {
     let encoding = resolve_encoding(encoding_label)?;
     // Decode to text + capture the BOM the same way the engine does, so
     // apply_fixes can honour "keep the BOM" when StripBom isn't selected.
     let has_bom = data.starts_with(&[0xEF, 0xBB, 0xBF]);
     let (text, _enc, had_errors) = encoding.decode(data);
     if had_errors {
-        return Err(crate::read::refusal(
+        return Err(crate::resolve::parse_refusal(
             laterite_ags4_parse::ParseError::NotUtf8,
         ));
     }
@@ -420,6 +429,7 @@ mod tests {
             DateMismatchMode::Values,
         )
         .err()
+        .map(|r| r.message)
     }
 
     /// `compute_fixes_core` with no rewrite asked for — the two ways to
@@ -453,7 +463,7 @@ mod tests {
         \"UNIT\",\"\",\"\"\r\n\"TYPE\",\"X\",\"PA\"\r\n\
         \"DATA\",\"1\",\"Undisturbed\"\r\n\"DATA\",\"2\",\"UNDISTURBED\"\r\n";
 
-    fn rewrite(mut opts: FixOptions) -> Result<Vec<laterite_ags4_validator::fixes::Fix>, String> {
+    fn rewrite(mut opts: FixOptions) -> Result<Vec<laterite_ags4_validator::fixes::Fix>, Refusal> {
         compute_fixes_core(
             CASE_PAIR,
             Some("4.1.1"),
@@ -473,7 +483,7 @@ mod tests {
         \"GROUP\",\"UNIT\"\r\n\"HEADING\",\"UNIT_UNIT\",\"UNIT_DESC\"\r\n\
         \"UNIT\",\"\",\"\"\r\n\"TYPE\",\"X\",\"X\"\r\n\"DATA\",\"yyyy-mm-dd\",\"d\"\r\n";
 
-    fn dated(opts: &FixOptions) -> Result<Vec<laterite_ags4_validator::fixes::Fix>, String> {
+    fn dated(opts: &FixOptions) -> Result<Vec<laterite_ags4_validator::fixes::Fix>, Refusal> {
         compute_fixes_core(
             DAY_FIRST,
             None,
@@ -534,7 +544,8 @@ mod tests {
             ..Default::default()
         })
         .expect_err("refused");
-        assert!(e.contains("values, unit"), "{e}");
+        assert_eq!(e.kind, Kind::InvalidArgument);
+        assert!(e.message.contains("values, unit"), "{e}");
     }
 
     #[test]
@@ -583,7 +594,8 @@ mod tests {
             ..Default::default()
         })
         .expect_err("refused");
-        assert!(e.contains("keep, standard"), "{e}");
+        assert_eq!(e.kind, Kind::InvalidArgument);
+        assert!(e.message.contains("keep, standard"), "{e}");
         let mut recode = Recode::new();
         recode
             .entry("SPEC_REF".into())
@@ -594,7 +606,10 @@ mod tests {
             ..Default::default()
         })
         .expect_err("refused");
-        assert!(e.contains("SPEC_REF"), "{e}");
+        // A recode naming what the file does not have is the caller's
+        // argument, as the facade classes it.
+        assert_eq!(e.kind, Kind::InvalidArgument);
+        assert!(e.message.contains("SPEC_REF"), "{e}");
     }
 
     #[test]
@@ -633,10 +648,17 @@ mod tests {
             )
             .expect_err("refused")
         };
+        // Each in the facade's kind (#1298): an edition names a dictionary, an
+        // encoding label is an argument.
         let edition = refusal(Some("9.9"), None);
-        assert!(edition.contains("unknown edition \"9.9\""), "{edition}");
+        assert_eq!(edition.kind, Kind::BadDict);
+        assert!(
+            edition.message.contains("unknown edition \"9.9\""),
+            "{edition}"
+        );
         let encoding = refusal(None, Some("klingon-1"));
-        assert!(encoding.contains("unknown encoding"), "{encoding}");
+        assert_eq!(encoding.kind, Kind::InvalidArgument);
+        assert!(encoding.message.contains("unknown encoding"), "{encoding}");
 
         let tran3 = std::str::from_utf8(&lf)
             .expect("ascii")
@@ -684,7 +706,7 @@ mod tests {
         include_bytes!("../../laterite-ags4-validator/tests/fixtures/custom_dict/xtra.dict.ags");
 
     /// The lines whose duplicate row `compute_fixes` offers to remove.
-    fn rows_removed(opts: &FixOptions) -> Result<Vec<Option<u32>>, String> {
+    fn rows_removed(opts: &FixOptions) -> Result<Vec<Option<u32>>, Refusal> {
         let fixes = compute_fixes_core(
             XTRA_TWICE,
             opts.dict_version.as_deref(),
@@ -727,7 +749,8 @@ mod tests {
             ..Default::default()
         };
         let e = rows_removed(&contradicted).expect_err("refused");
-        assert!(e.contains("replace"), "{e}");
+        assert_eq!(e.kind, Kind::BadDict);
+        assert!(e.message.contains("replace"), "{e}");
     }
 
     // ---------------------------------------------------------------

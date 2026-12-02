@@ -28,6 +28,7 @@
 
 import init from "../wasm/ags4_wasm.js";
 import * as engine from "../wasm/ags4_wasm.js";
+import { errorKind } from "./workerChannel";
 import wasmUrl from "../wasm/ags4_wasm_bg.wasm?url";
 import { createEngineDispatch } from "./engineDispatch";
 import type { WorkerReq, WorkerRes } from "./engineDispatch";
@@ -93,6 +94,6 @@ self.onmessage = async (e: MessageEvent<WorkerReq>) => {
     await ready;
     await dispatch(req);
   } catch (err) {
-    reply({ id: req.id, ok: false, error: String(err) });
+    reply({ id: req.id, ok: false, error: String(err), kind: errorKind(err) });
   }
 };

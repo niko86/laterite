@@ -14,7 +14,7 @@ server to run.
 
 ## Read this first — what's different from the native surfaces
 
-WebAssembly is not just "the library, compiled". Four things change:
+WebAssembly is not just "the library, compiled". Five things change:
 
 | | native (Python / Node / CLI) | wasm |
 |---|---|---|
@@ -22,6 +22,7 @@ WebAssembly is not just "the library, compiled". Four things change:
 | Input | a file path, or bytes | **bytes only** (`Uint8Array`) — no filesystem |
 | Cross-group SQL | built in (`ags.sql(…)`) | **you** supply duckdb-wasm; laterite hands you Arrow IPC |
 | Transport (`pack` / `lock`) | ✅ | not available — zstd + age don't cross the wasm boundary |
+| Errors | an `Ags4Error` subclass per kind, caught by class | a plain `Error` with `kind` (the same token, e.g. `"not_ags4"`) and `exitCode` (`lat`'s code) set on it; route on `kind`, never on the message |
 
 Validate, read-as-typed, build and fix are all present and behave identically.
 Six more surfaces are **not in this package** — see below.
@@ -131,7 +132,7 @@ report.dict_version;       // the edition judged against, e.g. "4.1.1"
 report.finding_count;      // the TRUE total, never clipped
 report.findings;           // grouped by rule: [{ rule, total, items: [{ line, group, desc, … }] }]
 report.truncated;          // { "<rule>": { shown, total } } for each rule that is short of its total
-report.error;              // { kind, message } when the input wasn't validatable at all
+report.error;              // { kind, exit_code, message } when the input wasn't validatable at all
 ```
 
 The **findings** are the same on every surface; the **envelope** is not. This
