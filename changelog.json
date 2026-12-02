@@ -358,6 +358,10 @@
       {
         "text": "**Breaking:** the Rust crate's read refusals exit as `lat read` does. A group that repeats a heading and a DATA row with more fields than its headings were `ErrorKind::NotAgs4` in `laterite`, so `exit_code()` gave 4 where `lat read` exits 6. Both are now `ErrorKind::Other`, which gives 6, from `read`, `read_bytes`, `read_str`, `read_reader` and `Read::only`, and from `to_excel` and `to_excel_bytes`, which refuse them as `lat excel` does. Every other read failure keeps its kind. Code that matches `NotAgs4` to catch either refusal needs to match `Other` (#1344).",
         "breaking": true
+      },
+      {
+        "text": "**Breaking: the Rust crate refuses an AGS3 file as an unsupported edition when it reads one, as `validate` does.** `read`, `read_bytes`, `read_str`, `read_reader` and `Read::only`, and `to_excel` and `to_excel_bytes`, called it `ErrorKind::NotAgs4`; they now say `ErrorKind::UnsupportedEdition`, as `validate`, Python and Node do. Both exit 4. `laterite-ags4-core` gains `ags4_codec::read_refusal` and `ReadRefusal`, which say why bytes are not AGS4 to read at all, for the doors that read through its codec (#1373).",
+        "breaking": true
       }
     ],
     "security": []

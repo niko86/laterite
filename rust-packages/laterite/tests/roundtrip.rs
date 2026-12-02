@@ -585,3 +585,35 @@ fn a_row_with_more_fields_than_headings_is_refused_by_default() {
     let row = proj.row(0).unwrap();
     assert_eq!(row.cell("PROJ_NAME"), Some("Old"));
 }
+
+/// A file in AGS3's own syntax, as `validate` sees it.
+const AGS3: &str = concat!(
+    "\"**PROJ\"\r\n",
+    "\"*PROJ_ID\",\"*PROJ_NAME\"\r\n",
+    "\"<UNITS>\",\"\"\r\n",
+    "\"P1\",\"An AGS3 file\"\r\n",
+);
+
+/// #1373. The read codec reports an AGS3 file as a malformed one, so `read`
+/// called it `NotAgs4` where `validate`, Python and Node all say
+/// `UnsupportedEdition`. Every door that reads through the codec now asks.
+#[test]
+fn an_ags3_file_is_refused_as_an_unsupported_edition() {
+    for (door, err) in [
+        ("read_str", ags4::read_str(AGS3).run().unwrap_err()),
+        ("read_bytes", ags4::read_bytes(AGS3).run().unwrap_err()),
+        (
+            "only",
+            ags4::read_str(AGS3).only(["PROJ"]).run().unwrap_err(),
+        ),
+    ] {
+        assert_eq!(
+            err.kind(),
+            laterite::ErrorKind::UnsupportedEdition,
+            "{door}"
+        );
+        assert_eq!(err.exit_code(), 4, "{door}");
+    }
+    let validated = ags4::validate_str(AGS3).run().unwrap_err();
+    assert_eq!(validated.kind(), laterite::ErrorKind::UnsupportedEdition);
+}

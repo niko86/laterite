@@ -219,6 +219,15 @@ fn input_that_is_not_ags4_errors_as_such() {
     assert_eq!(err.kind(), ErrorKind::NotAgs4);
 }
 
+/// #1373: the converter reads through the same codec as `read`, so an AGS3
+/// file is the unsupported edition `read` and `validate` call it.
+#[test]
+fn an_ags3_file_is_an_unsupported_edition() {
+    let ags3 = "\"**PROJ\"\r\n\"*PROJ_ID\"\r\n\"P1\"\r\n";
+    let err = ags4::to_excel_bytes(ags3).run().unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::UnsupportedEdition);
+}
+
 #[test]
 fn a_workbook_that_is_not_xlsx_carries_the_engine_message() {
     let err = ags4::from_excel_bytes("not a workbook").run().unwrap_err();

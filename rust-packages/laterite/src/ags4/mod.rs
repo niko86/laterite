@@ -121,6 +121,33 @@ pub(crate) fn read_refusal_kind(e: &CliError) -> ErrorKind {
     }
 }
 
+/// The kind a read through the codec takes when `bytes` are not AGS4 to read
+/// at all, or `None` when they are and the codec's own error stands.
+///
+/// The codec's `Schema` names an AGS3 file and a malformed one alike, so it
+/// reads as `NotAgs4` above; asked of the bytes, an AGS3 file is
+/// `UnsupportedEdition`, as `validate` and every other surface call it (#1373).
+pub(crate) fn unreadable_kind(
+    bytes: &[u8],
+) -> Option<(ErrorKind, laterite_ags4_core::ags4_codec::ReadRefusal)> {
+    use laterite_ags4_core::ags4_codec::ReadRefusal;
+    let refusal = laterite_ags4_core::ags4_codec::read_refusal(bytes)?;
+    let kind = match refusal {
+        ReadRefusal::UnsupportedEdition { .. } => ErrorKind::UnsupportedEdition,
+        // No GROUP row, or bytes that do not decode: not AGS4, as `validate`
+        // refuses both.
+        _ => ErrorKind::NotAgs4,
+    };
+    Some((kind, refusal))
+}
+
+/// The kind a read the codec refused takes: what the bytes are where that
+/// decides it, else the codec's own variant. Every door that reads through
+/// the codec numbers its refusals here, so none can number them differently.
+pub(crate) fn read_failure_kind(bytes: &[u8], e: &CliError) -> ErrorKind {
+    unreadable_kind(bytes).map_or_else(|| read_refusal_kind(e), |(kind, _)| kind)
+}
+
 /// Findings from the engine, flattened into our own shape.
 ///
 /// The engine keys them by rule label in a `BTreeMap`, which is what keeps two
@@ -454,7 +481,9 @@ impl Read {
                 }
                 doc
             })
-            .map_err(|e| Error::with_source(read_refusal_kind(&e), "cannot read as AGS4", e))
+            .map_err(|e| {
+                Error::with_source(read_failure_kind(&bytes, &e), "cannot read as AGS4", e)
+            })
     }
 }
 

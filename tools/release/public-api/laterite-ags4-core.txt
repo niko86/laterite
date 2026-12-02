@@ -43,6 +43,32 @@ impl core::marker::Unpin for laterite_ags4_core::ags4_codec::ExcessFields
 impl core::marker::UnsafeUnpin for laterite_ags4_core::ags4_codec::ExcessFields
 impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::ags4_codec::ExcessFields
 impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::ags4_codec::ExcessFields
+#[non_exhaustive] pub enum laterite_ags4_core::ags4_codec::ReadRefusal
+pub laterite_ags4_core::ags4_codec::ReadRefusal::NotAgs4(alloc::string::String)
+pub laterite_ags4_core::ags4_codec::ReadRefusal::NotUtf8
+pub laterite_ags4_core::ags4_codec::ReadRefusal::UnsupportedEdition
+pub laterite_ags4_core::ags4_codec::ReadRefusal::UnsupportedEdition::found: alloc::string::String
+impl laterite_ags4_core::ags4_codec::ReadRefusal
+pub fn laterite_ags4_core::ags4_codec::ReadRefusal::exit_code(&self) -> i32
+pub fn laterite_ags4_core::ags4_codec::ReadRefusal::kind(&self) -> &'static str
+impl core::clone::Clone for laterite_ags4_core::ags4_codec::ReadRefusal
+pub fn laterite_ags4_core::ags4_codec::ReadRefusal::clone(&self) -> Self
+impl core::cmp::Eq for laterite_ags4_core::ags4_codec::ReadRefusal
+impl core::cmp::PartialEq for laterite_ags4_core::ags4_codec::ReadRefusal
+pub fn laterite_ags4_core::ags4_codec::ReadRefusal::eq(&self, &Self) -> bool
+impl core::error::Error for laterite_ags4_core::ags4_codec::ReadRefusal
+impl core::fmt::Debug for laterite_ags4_core::ags4_codec::ReadRefusal
+pub fn laterite_ags4_core::ags4_codec::ReadRefusal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for laterite_ags4_core::ags4_codec::ReadRefusal
+pub fn laterite_ags4_core::ags4_codec::ReadRefusal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite_ags4_core::ags4_codec::ReadRefusal
+impl core::marker::Freeze for laterite_ags4_core::ags4_codec::ReadRefusal
+impl core::marker::Send for laterite_ags4_core::ags4_codec::ReadRefusal
+impl core::marker::Sync for laterite_ags4_core::ags4_codec::ReadRefusal
+impl core::marker::Unpin for laterite_ags4_core::ags4_codec::ReadRefusal
+impl core::marker::UnsafeUnpin for laterite_ags4_core::ags4_codec::ReadRefusal
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::ags4_codec::ReadRefusal
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::ags4_codec::ReadRefusal
 pub struct laterite_ags4_core::ags4_codec::AgsGroup
 impl laterite_ags4_core::ags4_codec::AgsGroup
 pub fn laterite_ags4_core::ags4_codec::AgsGroup::cell(&self, usize, usize) -> core::option::Option<&str>
@@ -133,6 +159,7 @@ pub fn laterite_ags4_core::ags4_codec::read_ags4_bytes_partial(&[u8], laterite_a
 pub fn laterite_ags4_core::ags4_codec::read_ags4_bytes_with(&[u8], laterite_ags4_core::ags4_codec::ReadOptions) -> core::result::Result<laterite_ags4_core::ags4_codec::ParsedAgs4, laterite_ags4_core::error::CliError>
 pub fn laterite_ags4_core::ags4_codec::read_ags4_partial(&std::path::Path, laterite_ags4_core::ags4_codec::ReadOptions) -> core::result::Result<laterite_ags4_core::ags4_codec::PartialAgs4, laterite_ags4_core::error::CliError>
 pub fn laterite_ags4_core::ags4_codec::read_ags4_with(&std::path::Path, laterite_ags4_core::ags4_codec::ReadOptions) -> core::result::Result<laterite_ags4_core::ags4_codec::ParsedAgs4, laterite_ags4_core::error::CliError>
+pub fn laterite_ags4_core::ags4_codec::read_refusal(&[u8]) -> core::option::Option<laterite_ags4_core::ags4_codec::ReadRefusal>
 pub fn laterite_ags4_core::ags4_codec::repeated_heading<S: core::convert::AsRef<str>>(&[S]) -> core::option::Option<&str>
 pub mod laterite_ags4_core::effective_dict
 pub use laterite_ags4_core::effective_dict::<<laterite_ags4_reference::effective_dict::*>>

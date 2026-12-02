@@ -429,13 +429,19 @@ pub fn read_ags4_bytes(bytes: &[u8]) -> Result<ParsedAgs4, CliError> {
     read_ags4_bytes_with(bytes, ReadOptions::default())
 }
 
-/// [`read_ags4_bytes`] with explicit [`ReadOptions`].
-pub fn read_ags4_bytes_with(bytes: &[u8], read_opts: ReadOptions) -> Result<ParsedAgs4, CliError> {
-    let opts = ParseOptions {
+/// The leaf profile every read here parses with: lean (invalid UTF-8 refused),
+/// strict structure. One copy, so [`read_refusal`] judges the bytes exactly as
+/// the read it explains did.
+fn read_profile() -> ParseOptions {
+    ParseOptions {
         strict_structure: true,
         ..ParseOptions::lean()
-    };
-    match parse_bytes_opts(bytes, opts) {
+    }
+}
+
+/// [`read_ags4_bytes`] with explicit [`ReadOptions`].
+pub fn read_ags4_bytes_with(bytes: &[u8], read_opts: ReadOptions) -> Result<ParsedAgs4, CliError> {
+    match parse_bytes_opts(bytes, read_profile()) {
         Ok(parsed) => from_shared(parsed, read_opts),
         Err(ParseError::NotAgs4(_)) => Ok(ParsedAgs4 {
             groups: HashMap::new(),
@@ -539,11 +545,7 @@ pub fn read_ags4_bytes_partial(
     bytes: &[u8],
     read_opts: ReadOptions,
 ) -> Result<PartialAgs4, CliError> {
-    let opts = ParseOptions {
-        strict_structure: true,
-        ..ParseOptions::lean()
-    };
-    match parse_bytes_opts(bytes, opts) {
+    match parse_bytes_opts(bytes, read_profile()) {
         Ok(parsed) => project(parsed, read_opts, true),
         Err(ParseError::NotAgs4(_)) => Ok(PartialAgs4 {
             sound: ParsedAgs4 {
@@ -554,6 +556,74 @@ pub fn read_ags4_bytes_partial(
             refused: Vec::new(),
         }),
         Err(e) => Err(map_parse_err(e)),
+    }
+}
+
+/// Why bytes are not AGS4 to read at all, as distinct from a file that reads
+/// and holds a group that cannot be a table.
+///
+/// A read refuses each of these as `validate` does: not AGS4, exit 4. The
+/// codec's own error cannot say which it was: [`CliError::Schema`] stands for
+/// all three and for a structural break besides, and a file with no GROUP row
+/// reads as no groups at all, which the XLSX exporter relies on. Widening
+/// [`CliError`] would break every crate that names it, so a door that reads
+/// through this codec asks [`read_refusal`] once the codec has failed or found
+/// nothing (#1373, #1374, #1376).
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ReadRefusal {
+    /// No GROUP row, so nothing to read as AGS4. An empty file is the
+    /// commonest.
+    #[error("not a parseable AGS4 file: {0}")]
+    NotAgs4(String),
+    /// A file in AGS3's own syntax: a known edition this build refuses rather
+    /// than reads as AGS4 (O-30).
+    #[error("unsupported AGS edition {found:?}")]
+    UnsupportedEdition { found: String },
+    /// Bytes that do not decode: reading on would hand back text the file
+    /// does not hold.
+    #[error("input is not valid UTF-8")]
+    NotUtf8,
+}
+
+impl ReadRefusal {
+    /// The token the surfaces' error vocabularies name this refusal by, as
+    /// the validator's `kind()` names the same refusal from `validate`.
+    #[must_use]
+    pub fn kind(&self) -> &'static str {
+        match self {
+            ReadRefusal::NotAgs4(_) => "not_ags4",
+            ReadRefusal::UnsupportedEdition { .. } => "unsupported_edition",
+            ReadRefusal::NotUtf8 => "not_utf8",
+        }
+    }
+
+    /// The `lat` exit code: 4, "not AGS4", for every variant.
+    #[must_use]
+    pub fn exit_code(&self) -> i32 {
+        4
+    }
+}
+
+/// Why `bytes` cannot be read as AGS4 at all, or `None` when they can.
+///
+/// `None` promises nothing about the read: a group can still be refused. Asked
+/// only once a read has failed or come back with no groups, so the happy path
+/// never pays for it; the walk is the read's own, without the rows, so the
+/// answer explains the failure the read actually hit.
+#[must_use]
+pub fn read_refusal(bytes: &[u8]) -> Option<ReadRefusal> {
+    let opts = ParseOptions {
+        locate_only: true,
+        ..read_profile()
+    };
+    match parse_bytes_opts(bytes, opts) {
+        Err(ParseError::NotAgs4(why)) => Some(ReadRefusal::NotAgs4(why)),
+        Err(ParseError::UnsupportedEdition { found }) => {
+            Some(ReadRefusal::UnsupportedEdition { found })
+        }
+        Err(ParseError::NotUtf8) => Some(ReadRefusal::NotUtf8),
+        Ok(_) | Err(ParseError::Structure(_) | ParseError::TooLarge) => None,
     }
 }
 
@@ -1260,5 +1330,34 @@ mod tests {
         assert_eq!(g.cell(0, 1), Some(""));
         assert_eq!(g.cell(1, 1), Some("TP"));
         assert_eq!(g.cell(1, 2), None);
+    }
+
+    /// The three things a read refuses as not AGS4, each named apart, and the
+    /// failures that are the read's own left to it (#1373, #1374, #1376).
+    #[test]
+    fn read_refusal_names_what_is_not_ags4_and_nothing_else() {
+        let empty = read_refusal(b"").expect("an empty file is refused");
+        assert_eq!((empty.kind(), empty.exit_code()), ("not_ags4", 4));
+        assert!(empty.to_string().contains("no GROUP rows"), "{empty}");
+        // The codec itself reads it as no groups, which is why it is asked.
+        assert!(read_ags4_bytes(b"").unwrap().order().is_empty());
+
+        let ags3 =
+            read_refusal(b"\"**PROJ\"\r\n\"*PROJ_ID\"\r\n\"P1\"\r\n").expect("AGS3 is refused");
+        assert!(matches!(ags3, ReadRefusal::UnsupportedEdition { .. }));
+        assert_eq!((ags3.kind(), ags3.exit_code()), ("unsupported_edition", 4));
+
+        let bad =
+            read_refusal(b"\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\"\r\n\"DATA\",\"\xff\"\r\n")
+                .expect("bytes that are not UTF-8 are refused");
+        assert_eq!(bad, ReadRefusal::NotUtf8);
+        assert_eq!((bad.kind(), bad.exit_code()), ("not_utf8", 4));
+
+        // A file that reads, and one the codec refuses for its structure, are
+        // not this question's to answer.
+        assert_eq!(read_refusal(FIXTURE.as_bytes()), None);
+        let orphan = b"\"DATA\",\"x\"\r\n";
+        assert!(read_ags4_bytes(orphan).is_err());
+        assert_eq!(read_refusal(orphan), None);
     }
 }
