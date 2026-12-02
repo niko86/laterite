@@ -143,8 +143,15 @@ def _emit_native_class(name: str, cls: type) -> str:
     """Stub a native (non-group) class — e.g. the ``Sidecar`` certificate. getset
     descriptors become ``Any`` attributes; a method whose signature has no leading
     ``self`` (a PyO3 ``#[staticmethod]``, called on the type) gets ``@staticmethod``."""
-    parts = [f"class {name}:"]
-    members = [m for m in sorted(dir(cls)) if not m.startswith("__")]
+    # An exception the module raises (`BadDictionary`) keeps its base, or a type
+    # checker rejects `except _native.BadDictionary`.
+    base = f"({cls.__bases__[0].__name__})" if issubclass(cls, BaseException) else ""
+    parts = [f"class {name}{base}:"]
+    members = [
+        m
+        for m in sorted(dir(cls))
+        if not m.startswith("__") and not hasattr(cls.__bases__[0], m)
+    ]
     if not members:
         parts.append("    ...")
     for mname in members:

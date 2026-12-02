@@ -1862,8 +1862,11 @@ impl PySidecar {
         // The cert records WHICH custom dictionary judged the file (laterite-dev#568, O-48): a mint
         // against a `--dict` overlay stamps its {name, hash}, and a later read that names a
         // different dict revalidates rather than inheriting a stale verdict.
+        // A dictionary the call cannot use is `BadDictionary`, not the bare `ValueError`
+        // of a file the mint refuses: the Python layer maps it to `BadDictError` (exit 5),
+        // as every other door does, so `lat certify` answers a bad `--dict` as `lat validate` does.
         let custom_dict = build_custom_dict(dict_path, dict_bytes, dict_replace, over, enc)
-            .map_err(|(_, _, m)| pyo3::exceptions::PyValueError::new_err(m))?;
+            .map_err(|(_, _, m)| BadDictionary::new_err(m))?;
         let mut opts = CheckOptions::default();
         opts.dict_version = over;
         opts.custom_dict = custom_dict;
@@ -1891,7 +1894,12 @@ impl PySidecar {
             }
             minted
         };
-        let inner = minted.map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        let inner = minted.map_err(|e| match &e {
+            laterite_ags4_trust::MintError::Validate(v) if v.kind() == "bad_dict" => {
+                BadDictionary::new_err(e.to_string())
+            }
+            _ => pyo3::exceptions::PyValueError::new_err(e.to_string()),
+        })?;
         Ok(Self { inner })
     }
 
@@ -2334,8 +2342,16 @@ fn engine_fingerprint() -> &'static str {
     laterite_ags4_validator::ENGINE_FINGERPRINT
 }
 
+pyo3::create_exception!(
+    _laterite_native,
+    BadDictionary,
+    pyo3::exceptions::PyValueError,
+    "A custom dictionary or edition the mint cannot use (a `ValueError`, so nothing that caught one stops)."
+);
+
 #[pymodule]
 fn _laterite_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("BadDictionary", m.py().get_type::<BadDictionary>())?;
     // The bench tools refuse to time a debug build, and only the compiler knows
     // which this is: the module's size, the old tell, moves with every
     // dependency bump. Underscored, so it stays out of the stub and the API.

@@ -15,7 +15,7 @@ import {
   quoteId,
   type Row,
 } from "./duckdb";
-import { Ags4Error, raiseFor } from "./errors";
+import { Ags4Error, fromNativeError, raiseFor } from "./errors";
 // The chained verbs (`fix`/`diff`/`toExcel`) reuse the free functions with this
 // handle's retained source, so the ONE engine call + error mapping lives in one
 // place. (`validate` calls the native door directly — it has a certificate to hand
@@ -685,16 +685,23 @@ export class Ags4File {
     const dictPath = typeof dict === "string" ? dict : undefined;
     const dictBytes =
       typeof dict === "string" || dict == null ? undefined : dict;
-    return Sidecar.mint(
-      this.#sourceBytes(),
-      new Date().toISOString(),
-      dictVersion ?? this.#lastDictVersion,
-      this.#src?.encoding,
-      undefined,
-      dictPath,
-      dictBytes,
-      replace,
-    );
+    try {
+      return Sidecar.mint(
+        this.#sourceBytes(),
+        new Date().toISOString(),
+        dictVersion ?? this.#lastDictVersion,
+        this.#src?.encoding,
+        undefined,
+        dictPath,
+        dictBytes,
+        replace,
+      );
+    } catch (e) {
+      // A dictionary the mint cannot use arrives in the native `kind␟code␟message` shape,
+      // so it becomes `BadDictError` (exit 5), as on every other door. The mint's own
+      // "cannot certify" has no such shape and passes through as a plain `Ags4Error`.
+      throw fromNativeError(e);
+    }
   }
 
   // --- optional DuckDB engine (sql / at / connection) ----------------------

@@ -177,6 +177,12 @@ function nodeRefusal(mod, aCase, repoRoot) {
     } else if (aCase.op === "refuse_diff") {
       const [a, b] = inp.files.map((p) => join(repoRoot, p));
       mod.diff(a, b, opts);
+    } else if (aCase.op === "refuse_certify") {
+      const f = mod.read(
+        join(repoRoot, inp.fixture),
+        opts.encoding != null ? { encoding: opts.encoding } : undefined,
+      );
+      f.certifyBytes(opts);
     } else {
       throw new Error(`emit_js: no node door for op ${aCase.op}`);
     }
@@ -213,6 +219,14 @@ function wasmRefusal(glue, aCase, repoRoot) {
       if (opts.encoding != null) o.encoding = opts.encoding;
       const [a, b] = inp.files.map(bytes);
       glue.diff(a, b, o);
+    } else if (aCase.op === "refuse_certify") {
+      // The browser mints from bytes and takes its clock from the caller.
+      const o = { checkedAt: new Date().toISOString() };
+      if (opts.dict_version != null) o.dictVersion = opts.dict_version;
+      if (opts.encoding != null) o.encoding = opts.encoding;
+      if (opts.dictionary != null) o.dictionary = bytes(opts.dictionary);
+      if (opts.dict_replace) o.dictReplace = true;
+      glue.certify(bytes(inp.fixture), o);
     } else if (aCase.op === "refuse_validate") {
       const o = {};
       if (opts.encoding != null) o.encoding = opts.encoding;

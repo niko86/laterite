@@ -1513,13 +1513,22 @@ impl Sidecar {
             forced,
             enc,
         )
-        .map_err(|(_, _, msg)| Error::from_reason(msg))?;
+        .map_err(|(code, kind, msg)| Error::from_reason(format!("{kind}{SEP}{code}{SEP}{msg}")))?;
         let mut opts = CheckOptions::default();
         opts.dict_version = forced;
         opts.encoding = enc;
         opts.custom_dict = custom_dict;
-        let inner = laterite_ags4_trust::mint(data.as_ref(), &opts, checked_at, compat)
-            .map_err(|e| Error::from_reason(e.to_string()))?;
+        let inner =
+            laterite_ags4_trust::mint(data.as_ref(), &opts, checked_at, compat).map_err(|e| {
+                match &e {
+                    // The same `kind␟code␟message` shape every other dictionary refusal throws,
+                    // so the TS layer raises `BadDictError` (exit 5) rather than a bare error.
+                    laterite_ags4_trust::MintError::Validate(v) if v.kind() == "bad_dict" => {
+                        Error::from_reason(format!("bad_dict{SEP}5{SEP}{e}"))
+                    }
+                    _ => Error::from_reason(e.to_string()),
+                }
+            })?;
         Ok(Sidecar { inner })
     }
 

@@ -164,6 +164,50 @@ fn bad_dictionary_an_edition_that_does_not_exist() {
     );
 }
 
+/// A dictionary the call cannot use is the caller's argument, so `certify` answers
+/// it as `validate` does (5), not as a file the mint declines to certify (1) —
+/// the wheel's and the Node `lat` gave 1 and 6 until #1389.
+#[test]
+fn bad_dictionary_a_dictionary_certify_cannot_use() {
+    let dir = scratch();
+    let clean = write(&dir, "clean.ags", CLEAN);
+    let unparseable = write(&dir, "bad.json", "this is not a dictionary\n");
+    let not_utf8 = dir.join("not_utf8.ags");
+    std::fs::write(
+        &not_utf8,
+        b"\"GROUP\",\"DICT\"\r\n\"HEADING\",\"DICT_DESC\"\r\n\"DATA\",\"\xB0\"\r\n",
+    )
+    .unwrap();
+    // Valid AGS4, but no DICT group.
+    let not_a_dictionary = clean.clone();
+    for (what, dict) in [
+        ("unparseable", &unparseable),
+        ("not UTF-8", &not_utf8),
+        ("not a dictionary", &not_a_dictionary),
+    ] {
+        let out = dir.join("o.ags.idx");
+        agree(
+            &format!("a dictionary that is {what}, certified"),
+            ErrorKind::BadDictionary,
+            ags4::read(&clean)
+                .run()
+                .expect("reads")
+                .certify()
+                .dictionary(dict)
+                .to_bytes(),
+            lat([
+                "certify".as_ref(),
+                clean.as_os_str(),
+                "--dict".as_ref(),
+                dict.as_os_str(),
+                "--out".as_ref(),
+                out.as_os_str(),
+            ]),
+        );
+        assert!(!out.exists(), "{what}: a refused certify wrote {out:?}");
+    }
+}
+
 /// AGS3 is a known edition this build refuses, not a request for one that does
 /// not exist, and `lat` tells the two apart: 4 here, 5 for `9.9` above. It was
 /// folded into `BadDictionary` until #1304, so it could only ever match one.

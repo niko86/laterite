@@ -275,6 +275,10 @@
       {
         "text": "**Breaking: the browser's `ags4_to_xlsx` takes an options object, with `read`'s `encoding`.** `lat excel --encoding` reads a windows-1252 file; the browser had no way to name one. `ags4_to_xlsx(data, { recoverDuplicateHeadings, truncateExcessFields, encoding })` replaces the two positional booleans, so `ags4_to_xlsx(data, false, true)` is now `ags4_to_xlsx(data, { truncateExcessFields: true })`. `encoding` is `\"utf-8\"` (default) or `\"windows-1252\"`; a byte it does not decode is refused, never replaced, `utf-8` named or not. A file `read` refuses (empty, AGS3, not UTF-8) is refused in `read`'s words, and a row wider than its headings in `read`'s sentence. `ags4_to_xlsx` is in the full engine only, not the npm package (#1385).",
         "breaking": true
+      },
+      {
+        "text": "**Breaking: `certify` with a dictionary it cannot use exits 5 on every `lat`.** `lat certify clean.ags --dict <bad dictionary>` exited 5 from the Rust binary, 1 from the wheel's `lat` and 6 from the Node `lat`, for a dictionary that is unparseable, is not UTF-8, or is a data file with no DICT group. All three now exit 5, as `lat validate` does for the same dictionary; a file the mint declines to certify still exits 1. In the libraries, `certify()` and `certify_bytes()` on a bad dictionary raise `BadDictError` in Python and Node, as `validate` does, where Python raised the base `Ags4Error` and Node a bare error. If you branch on the exit code or the class of a failed certify, a bad dictionary now takes the bad-dictionary branch.",
+        "breaking": true
       }
     ],
     "deprecated": [],
