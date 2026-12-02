@@ -487,6 +487,101 @@
         "exit_code": 4
       },
       "spec_ref": "An AGS4-shaped file with bytes in one cell that are not UTF-8. `read` refuses it, because reading on would hand back text the file does not hold, as the newer delivery; `merge` is held to the same refusal, because it would otherwise write U+FFFD into the merged file (#1382)."
+    },
+    {
+      "id": "refuse.validate.dictionary_not_utf8",
+      "op": "refuse_validate",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-validator/tests/fixtures/clean_minimal.ags",
+        "opts": {
+          "dictionary": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_dict_cp1252.ags"
+        }
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "expect": {
+        "refused": true,
+        "kind": "bad_dict",
+        "exit_code": 5
+      },
+      "spec_ref": "A custom AGS4 dictionary with one byte in a description that is not UTF-8 (a degree sign in windows-1252). Read lossily, the byte became U+FFFD in the dictionary every finding was judged against (#1385)."
+    },
+    {
+      "id": "refuse.validate.dictionary_not_utf8_utf8_named",
+      "op": "refuse_validate",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-validator/tests/fixtures/clean_minimal.ags",
+        "opts": {
+          "dictionary": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_dict_cp1252.ags",
+          "encoding": "utf-8"
+        }
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "expect": {
+        "refused": true,
+        "kind": "bad_dict",
+        "exit_code": 5
+      },
+      "spec_ref": "A custom AGS4 dictionary with one byte in a description that is not UTF-8 (a degree sign in windows-1252). Naming UTF-8 chooses the decoding; it does not license replacing a byte UTF-8 does not decode."
+    },
+    {
+      "id": "refuse.validate.dictionary_cp1252_named",
+      "op": "refuse_validate",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-validator/tests/fixtures/clean_minimal.ags",
+        "opts": {
+          "dictionary": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_dict_cp1252.ags",
+          "encoding": "windows-1252"
+        }
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "expect": {
+        "refused": false,
+        "kind": null,
+        "exit_code": null
+      },
+      "spec_ref": "A custom AGS4 dictionary with one byte in a description that is not UTF-8 (a degree sign in windows-1252). The call's encoding is the dictionary's too on every surface, so naming windows-1252 reads the byte as the character it is."
+    },
+    {
+      "id": "refuse.fix.unknown_edition",
+      "op": "refuse_fix",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-validator/tests/fixtures/clean_minimal.ags",
+        "opts": {
+          "dict_version": "9.9"
+        }
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "kind_unknown": {
+        "wasm-engine": "#1298: the browser engine's fix (`compute_fixes`) throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
+      },
+      "expect": {
+        "refused": true,
+        "kind": "bad_dict",
+        "exit_code": 5
+      },
+      "spec_ref": "An edition no surface bundles, asked of `fix`. The browser's `compute_fixes` answered it with no fixes, which reads as nothing to fix (#1385)."
+    },
+    {
+      "id": "refuse.fix.tran_ags3",
+      "op": "refuse_fix",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_tran_ags3.ags"
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "kind_unknown": {
+        "wasm-engine": "#1298: the browser engine's fix (`compute_fixes`) throws a plain Error, which carries no kind to compare. Strict once #1298 lands."
+      },
+      "expect": {
+        "refused": true,
+        "kind": "unsupported_edition",
+        "exit_code": 4
+      },
+      "spec_ref": "An AGS4-shaped file whose TRAN_AGS names AGS 3.1: it reads, but an unsupported edition (O-30) cannot be judged, so `fix` refuses it. The browser's `compute_fixes` answered it with no fixes (#1385)."
     }
   ]
 }

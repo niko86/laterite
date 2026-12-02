@@ -754,6 +754,52 @@ mod tests {
         assert!(matches!(err, DictError::MalformedJson { .. }), "{err:?}");
     }
 
+    /// `ADDITIVE_AGS` with `TEST_VAL`'s unit written `°` in windows-1252 (one
+    /// byte, 0xB0), which is not UTF-8.
+    fn cp1252_dict() -> Vec<u8> {
+        let text = std::str::from_utf8(ADDITIVE_AGS).expect("ascii");
+        let (head, tail) = text.split_once("\"mm\"").expect("TEST_VAL's unit");
+        [head.as_bytes(), b"\"\xB0\"", tail.as_bytes()].concat()
+    }
+
+    #[test]
+    fn a_byte_the_encoding_does_not_decode_is_refused_not_replaced() {
+        // #1385: it was read as U+FFFD, a unit the dictionary never declared,
+        // and every finding was judged against it. Naming UTF-8 refuses it too.
+        let err =
+            parse_dict(&cp1252_dict(), DictFormat::Ags, UTF_8, BaseSpec::Auto, "x").unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "could not parse dictionary: a byte is not valid UTF-8"
+        );
+        // Named, the byte reads as the character it is.
+        let d = parse_dict(
+            &cp1252_dict(),
+            DictFormat::Auto,
+            encoding_rs::WINDOWS_1252,
+            BaseSpec::Auto,
+            "x",
+        )
+        .expect("windows-1252 decodes 0xB0");
+        let delta = d.build_delta().expect("delta");
+        let unit = delta
+            .heading(&heading_key("TEST", "TEST_VAL"))
+            .expect("TEST_VAL")
+            .unit;
+        assert_eq!(unit, "\u{B0}");
+    }
+
+    #[test]
+    fn a_json_dictionary_that_is_not_utf8_is_refused() {
+        // JSON is UTF-8 by definition, and serde refuses a string that is not;
+        // held here so the JSON half cannot start replacing what the `.ags`
+        // half refuses.
+        let bad = b"{\"groups\":{\"TEST\":{\"parent\":\"SAMP\",\"headings\":[\
+            {\"name\":\"TEST_X\",\"type\":\"X\",\"status\":\"KEY\",\"unit\":\"\xB0\"}]}}}";
+        let err = parse_dict(bad, DictFormat::Auto, UTF_8, BaseSpec::Auto, "x").unwrap_err();
+        assert!(matches!(err, DictError::MalformedJson { .. }), "{err:?}");
+    }
+
     #[test]
     fn unknown_type_is_rejected() {
         let bad = br#"{"groups":{"TEST":{"parent":"SAMP","headings":[

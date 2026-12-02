@@ -361,6 +361,8 @@ export function censorFile(
     token: string;
     dropCustom: boolean;
     includeFreetext: boolean;
+    /** The app's encoding setting: a byte it does not decode is refused. */
+    encoding: EncodingOpt;
   },
 ): Promise<CensorResult> {
   return new Promise((resolve, reject) => {
@@ -373,6 +375,7 @@ export function censorFile(
         token: opts.token,
         dropCustom: opts.dropCustom,
         includeFreetext: opts.includeFreetext,
+        encoding: opts.encoding,
       },
       bytes,
       { kind: "censor", resolve, reject },
@@ -381,14 +384,18 @@ export function censorFile(
 }
 
 /** AGS4 bytes → an `.xlsx` workbook (Tools → Excel, export). One sheet per
- *  group, python-ags4's layout. Rejects if the file has no valid AGS4 groups. */
-export function excelExport(bytes: Uint8Array): Promise<ExcelConversion> {
+ *  group, python-ags4's layout. Rejects if the file has no valid AGS4 groups,
+ *  or holds a byte `encoding` does not decode (#1385). */
+export function excelExport(
+  bytes: Uint8Array,
+  encoding: EncodingOpt,
+): Promise<ExcelConversion> {
   return new Promise((resolve, reject) => {
-    tier2.post({ kind: "excelExport", bytes: new ArrayBuffer(0) }, bytes, {
-      kind: "excel",
-      resolve,
-      reject,
-    });
+    tier2.post(
+      { kind: "excelExport", bytes: new ArrayBuffer(0), encoding },
+      bytes,
+      { kind: "excel", resolve, reject },
+    );
   });
 }
 

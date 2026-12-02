@@ -202,4 +202,19 @@ mod tests {
             "no bytes means no overlay, not an empty one"
         );
     }
+
+    /// Every browser door that takes a `dictionary` loads it here. A byte the
+    /// encoding does not decode was read as U+FFFD (#1385): refused now, utf-8
+    /// named or not, and read once the encoding that decodes it is named.
+    #[test]
+    fn a_dictionary_that_is_not_utf8_is_refused_unless_its_encoding_is_named() {
+        let dict: &[u8] =
+            include_bytes!("../../laterite-ags4-xcheck/cases/inputs/refuse_dict_cp1252.ags");
+        let msg =
+            build_custom_dict(Some(dict), false, None, encoding_rs::UTF_8).expect_err("refused");
+        assert!(msg.contains("not valid UTF-8"), "{msg}");
+        let named = build_custom_dict(Some(dict), false, None, encoding_rs::WINDOWS_1252)
+            .expect("windows-1252 decodes 0xB0");
+        assert!(named.is_some());
+    }
 }

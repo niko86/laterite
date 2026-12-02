@@ -105,3 +105,14 @@ the row in any group, as `lat` does.
 extra values: `--truncate-excess-fields`, Python `truncate_excess_fields=True`,
 and `{ truncateExcessFields: true }` in Node and as the browser `read()`'s
 options.
+
+### Converting a file that is not UTF-8 to Excel
+
+`lat excel --encoding` and the browser's `ags4_to_xlsx()` take the file's
+encoding. The free `to_excel` (Python) and `toExcel` (Node) do not, so a
+`windows-1252` file is refused there as not UTF-8.
+
+**Do this instead:** read the file in its encoding and convert the file you
+read: `laterite.read("delivery.ags", encoding="windows-1252").to_excel("out.xlsx")`
+in Python, and `read("delivery.ags", { encoding: "windows-1252" }).toExcel("out.xlsx")`
+in Node.

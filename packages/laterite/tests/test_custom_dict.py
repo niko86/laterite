@@ -85,6 +85,50 @@ def test_bad_dictionary_raises_bad_dict():
         laterite.validate(str(_DELIVERY), dictionary=str(_CUSTOM / "nope.json"))
 
 
+#: `xtra.dict.ags` with a degree sign in one description, written in
+#: windows-1252: one byte that is not UTF-8. The xcheck refusal cases' fixture.
+_DICT_CP1252 = (
+    Path(__file__).resolve().parents[3]
+    / "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_dict_cp1252.ags"
+)
+
+
+@pytest.mark.parametrize("encoding", [None, "utf-8"])
+def test_a_dictionary_that_is_not_utf8_is_refused(encoding):
+    """It was read as U+FFFD, and the file judged against a definition the
+    dictionary never held (#1385). Naming utf-8 refuses it too."""
+    enc = {} if encoding is None else {"encoding": encoding}
+    for call in (
+        lambda: laterite.validate(str(_DELIVERY), dictionary=str(_DICT_CP1252), **enc),
+        lambda: laterite.fix(str(_DELIVERY), dictionary=str(_DICT_CP1252), **enc),
+        lambda: laterite.diff(
+            str(_REV_A), str(_REV_B), dictionary=str(_DICT_CP1252), **enc
+        ),
+        lambda: laterite.merge(
+            str(_REV_A), str(_REV_B), dictionary=str(_DICT_CP1252), **enc
+        ),
+    ):
+        with pytest.raises(laterite.BadDictError, match="not valid UTF-8"):
+            call()
+
+
+def test_a_dictionary_is_read_in_the_encoding_the_call_names():
+    """There is no separate option: the call's encoding is the dictionary's."""
+    r = laterite.validate(
+        str(_DELIVERY), dictionary=str(_DICT_CP1252), encoding="windows-1252"
+    )
+    assert _xtra_findings(r) == 0
+
+
+def test_cli_a_dictionary_that_is_not_utf8_is_exit_5(capsys):
+    args = ["validate", str(_DELIVERY), "--dict", str(_DICT_CP1252)]
+    assert _cli.main(args) == 5
+    assert "not valid UTF-8" in capsys.readouterr().err
+    assert _cli.main([*args, "--encoding", "utf-8"]) == 5
+    capsys.readouterr()
+    assert _cli.main([*args, "--encoding", "windows-1252"]) in (0, 1)
+
+
 # --- Report.revalidate_reason: the cert records which dictionary judged ------
 # (O-48 record-not-contract — a dict mismatch REVALIDATES, it never hard-fails.)
 

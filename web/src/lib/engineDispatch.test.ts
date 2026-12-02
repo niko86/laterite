@@ -240,7 +240,12 @@ describe("an engine build without arrow or excel", () => {
     const dispatch = createEngineDispatch(tier1Engine(), () => {});
 
     await expect(
-      dispatch({ id: 1, kind: "excelExport", bytes: new ArrayBuffer(0) }),
+      dispatch({
+        id: 1,
+        kind: "excelExport",
+        bytes: new ArrayBuffer(0),
+        encoding: "utf-8",
+      }),
     ).rejects.toThrow(/no ags4_to_xlsx\(\).*tier 1/);
     await expect(
       dispatch({
@@ -331,7 +336,12 @@ describe("wasm handle lifecycle", () => {
       () => {},
     );
 
-    await dispatch({ id: 1, kind: "excelExport", bytes: new ArrayBuffer(0) });
+    await dispatch({
+      id: 1,
+      kind: "excelExport",
+      bytes: new ArrayBuffer(0),
+      encoding: "utf-8",
+    });
     await dispatch({
       id: 2,
       kind: "excelImport",
@@ -618,15 +628,40 @@ describe("the request → engine argument contract", () => {
       token: "***",
       dropCustom: true,
       includeFreetext: false,
+      encoding: "windows-1252",
     });
 
+    // The encoding is the app's setting, as Validate and Fix pass it: without
+    // it a windows-1252 file is refused (#1385).
     expect(censor).toHaveBeenCalledWith(expect.any(Uint8Array), "{}", {
       selectedCodes: ["LOCA"],
       token: "***",
       dropCustom: true,
       includeFreetext: false,
+      encoding: "windows-1252",
     });
     expect(at(0).msg).toMatchObject({ kind: "censor", text: "scrubbed" });
+  });
+
+  it("hands the Excel export the app's encoding setting (#1385)", async () => {
+    const ags4_to_xlsx = vi.fn(() => fakeExcelResult());
+    const dispatch = createEngineDispatch(
+      fakeEngine({
+        ags4_to_xlsx: ags4_to_xlsx as unknown as EngineApi["ags4_to_xlsx"],
+      }),
+      () => {},
+    );
+
+    await dispatch({
+      id: 1,
+      kind: "excelExport",
+      bytes: new ArrayBuffer(0),
+      encoding: "windows-1252",
+    });
+
+    expect(ags4_to_xlsx).toHaveBeenCalledWith(expect.any(Uint8Array), {
+      encoding: "windows-1252",
+    });
   });
 
   it("substitutes an empty schema for a group the engine has no meta for", async () => {
@@ -687,7 +722,15 @@ describe("byte-returning ops transfer their buffer", () => {
         tran: null,
       },
     ],
-    ["excel", { id: 3, kind: "excelExport", bytes: new ArrayBuffer(0) }],
+    [
+      "excel",
+      {
+        id: 3,
+        kind: "excelExport",
+        bytes: new ArrayBuffer(0),
+        encoding: "utf-8",
+      },
+    ],
   ];
 
   it.each(byteOps)(

@@ -56,7 +56,9 @@ file. Stdin has no folder and no name, so a verb that needs one is refused
                          With --dict, selects the overlay base.
     --dict <path>        custom dictionary (.ags or JSON) layered over a base
                          edition detected from the dictionary itself; overrides
-                         of standard definitions are honoured with a warning
+                         of standard definitions are honoured with a warning.
+                         A .ags one is read in --encoding; a byte that does not
+                         decode is refused (exit 5), never replaced
     --dict-replace       (with --dict) treat it as a FULL REPLACEMENT — no base
                          edition contributes (cannot combine with --dict-version)
     --encoding <name>    source encoding: utf-8 (default) | cp1252 | latin1 |

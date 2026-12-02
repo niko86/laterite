@@ -166,7 +166,9 @@ describe.each(BUILDS)(
         );
         expect(shown).not.toContain("compute_fixes");
         // The recovery read is this surface's own, and still there.
-        const recovered = glue.ags4_to_xlsx(BYTES, true);
+        const recovered = glue.ags4_to_xlsx(BYTES, {
+          recoverDuplicateHeadings: true,
+        });
         expect(recovered.sheets).toBe(2);
         recovered.free();
       });

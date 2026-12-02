@@ -240,6 +240,8 @@ mod tests {
         assert_keys_match::<DiffOptions>();
         #[cfg(feature = "censor")]
         assert_keys_match::<CensorOptions>();
+        #[cfg(feature = "excel")]
+        assert_keys_match::<crate::excel::Ags4ToXlsxOptions>();
     }
 
     /// A misspelled key is REFUSED, by name, with a suggestion.

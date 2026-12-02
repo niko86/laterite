@@ -470,6 +470,59 @@ fn not_ags4_bytes_that_are_not_utf8_read() {
     );
 }
 
+/// A custom dictionary holding a byte that is not UTF-8 was read as U+FFFD,
+/// and the file judged against a definition it never held (#1385). `--dict`
+/// refuses it as a bad dictionary, exit 5, `--encoding utf-8` or not, and the
+/// call's `--encoding` reads it once it names the encoding that decodes it.
+#[test]
+fn a_dictionary_that_is_not_utf8_is_refused_unless_its_encoding_is_named() {
+    let dir = scratch();
+    let clean = write(&dir, "clean.ags", CLEAN);
+    let dict = dir.join("cp1252.dict.ags");
+    std::fs::write(
+        &dict,
+        b"\"GROUP\",\"DICT\"\r\n\
+\"HEADING\",\"DICT_TYPE\",\"DICT_GRP\",\"DICT_HDNG\",\"DICT_STAT\",\"DICT_DTYP\",\"DICT_UNIT\",\"DICT_DESC\",\"DICT_PGRP\"\r\n\
+\"UNIT\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"\r\n\
+\"TYPE\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\"\r\n\
+\"DATA\",\"GROUP\",\"XTRA\",\"\",\"\",\"\",\"\",\"Bespoke\",\"PROJ\"\r\n\
+\"DATA\",\"HEADING\",\"XTRA\",\"PROJ_ID\",\"KEY\",\"ID\",\"\",\"\",\"\"\r\n\
+\"DATA\",\"HEADING\",\"XTRA\",\"XTRA_VAL\",\"OTHER\",\"X\",\"\",\"Angle (\xB0)\",\"\"\r\n",
+    )
+    .unwrap();
+    for flags in [&[][..], &["--encoding", "utf-8"][..]] {
+        let mut argv = vec!["validate".as_ref(), clean.as_os_str(), "--dict".as_ref()];
+        argv.push(dict.as_os_str());
+        argv.extend(flags.iter().map(std::ffi::OsStr::new));
+        let mut facade = ags4::validate(&clean).dictionary(&dict);
+        if !flags.is_empty() {
+            facade = facade.encoding("utf-8");
+        }
+        agree(
+            &format!("a dictionary that is not UTF-8, {flags:?}"),
+            ErrorKind::BadDictionary,
+            facade.run(),
+            lat(argv),
+        );
+    }
+    let named = ags4::validate(&clean)
+        .dictionary(&dict)
+        .encoding("windows-1252")
+        .run();
+    assert!(named.is_ok(), "{named:?}");
+    assert_eq!(
+        lat([
+            "validate".as_ref(),
+            clean.as_os_str(),
+            "--dict".as_ref(),
+            dict.as_os_str(),
+            "--encoding".as_ref(),
+            "windows-1252".as_ref(),
+        ]),
+        Some(0)
+    );
+}
+
 /// `lat fix`, `lat diff` and `lat merge` read bytes that are not UTF-8 as
 /// U+FFFD and wrote it into their output (#1382). Each exits 4 as `lat read`
 /// does, `--encoding utf-8` or not, stdin included, and nothing is written.

@@ -130,6 +130,15 @@ per-surface bindings that each build a `CustomDict` once and hand it to
 `CheckOptions::custom_dict` — no per-surface reimplementation of base
 detection or delta construction.
 
+A `.ags` dictionary is decoded with the call's own `encoding` (there is no
+separate dictionary-encoding option on any surface), and decoded as a read
+is: a byte that encoding does not decode is refused as a bad dictionary,
+exit 5, rather than read as U+FFFD into a heading's definition (#1385).
+Naming UTF-8 refuses it too; naming the encoding the dictionary is in reads
+it. A JSON dictionary is UTF-8 by definition and serde already refused one
+that is not. One consequence: a delivery and its dictionary in two different
+encodings cannot both be read in one call.
+
 `diff` and `merge` take a `Dictionary` rather than `CheckOptions`, so their
 surfaces build the delta from the same `CustomDict` and hand the engine
 `Dictionary::layered` (`diff_parsed`, `merge_parsed_in`). There the custom

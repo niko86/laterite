@@ -86,10 +86,21 @@ export type Fix = import("../../src/wasm/ags4_wasm").Fix;
  *  every consumer (the budget count, the fix button, the manual badge) reads
  *  this one seam, so filtering here is what keeps the three telling one
  *  story: a risky fix does not exist as far as this page is concerned, and
- *  its finding reads as manual. */
+ *  its finding reads as manual.
+ *
+ *  A text the engine refuses to fix (a TRAN_AGS naming AGS3, say) has no
+ *  fixes to offer, and `compute_fixes` throws for it as `lat fix` refuses it
+ *  (#1385). The store asks for the fixes beside `validateText`, whose report
+ *  carries that refusal in its own words, so a throw here would take the
+ *  report down with it. */
 export async function computeFixesText(text: string): Promise<Fix[]> {
   const m = await engine();
-  const all: Fix[] = m.compute_fixes(encoder.encode(text));
+  let all: Fix[];
+  try {
+    all = m.compute_fixes(encoder.encode(text));
+  } catch {
+    return [];
+  }
   return all.filter((f) => f.risk === "safe");
 }
 

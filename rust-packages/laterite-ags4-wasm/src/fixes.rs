@@ -66,9 +66,11 @@ impl FixOptions {
 const TS_FIX_OPTIONS: &'static str = r#"
 /** Named options for `compute_fixes`. */
 export interface FixOptions {
-  /** Force the edition (`"4.0.3"`…`"4.2"`) instead of reading `TRAN_AGS`. */
+  /** Force the edition (`"4.0.3"`…`"4.2"`) instead of reading `TRAN_AGS`.
+   *  One it does not know throws. */
   dictVersion?: string;
-  /** The source's text encoding (a WHATWG label); UTF-8 when absent. */
+  /** The source's text encoding (a WHATWG label); UTF-8 when absent. One it
+   *  does not know throws. */
   encoding?: string;
   /* `onCodeCase` and `recode` ask for an ABBR code rewrite. The engine never
    * chooses one: without them no code is rewritten. */
@@ -111,7 +113,9 @@ extern "C" {
 /// Throws for a file `read` refuses, in `read`'s words (#1382): one with no
 /// GROUP row (an empty file among them), one in AGS3's syntax, and bytes the
 /// encoding does not decode, which a fix would otherwise write back as U+FFFD.
-/// `lat fix` and the Python and Node `fix` refuse the same files.
+/// `lat fix` and the Python and Node `fix` refuse the same files. So does a
+/// file whose `TRAN_AGS` names an edition `validate` refuses, AGS3's among
+/// them, in `validate`'s words (#1385).
 ///
 /// * `opts` — a `FixOptions` object; every field optional, so
 ///   `compute_fixes(data)` is a complete call. An unrecognised key is refused
@@ -119,10 +123,10 @@ extern "C" {
 ///
 /// `onCodeCase` / `recode` ask for an ABBR code rewrite (#1024): it comes back
 /// as one `recode_abbreviation` fix, safe, under Rule 16. A set whose rewrite
-/// would give two rows one KEY is left out of it. Throws only on the caller's
-/// own mistake — an unknown option or mode, a `recode` the file cannot
-/// honour, or a `dictionary` that will not load — since those are arguments to
-/// correct, not a file to give up on.
+/// would give two rows one KEY is left out of it. Also throws on the caller's
+/// own mistake — an unknown option, mode, `dictVersion` or `encoding`, a
+/// `recode` the file cannot honour, or a `dictionary` that will not load —
+/// where an empty list would read as "nothing to fix" (#1385).
 ///
 /// `dictionary` / `dictReplace` (#1306) are `validate`'s: the fixes are
 /// computed against that dictionary, as the report was.
@@ -207,16 +211,15 @@ impl<'a> FixDto<'a> {
 
 /// The host-testable core of [`compute_fixes`].
 ///
-/// An unknown edition or encoding label yields an EMPTY fix list: the
-/// alternative is fixes computed against the wrong decoding or the wrong
-/// dictionary, a button that silently corrupts the user's file. So does a
-/// file that reads but whose check fails, as one declaring an AGS3 edition.
+/// Nothing here answers with an empty list for a question it could not ask:
+/// an empty list reads as "nothing to fix" in a file that was never judged.
 ///
-/// A file `read` refuses is an `Err`, as it is from `read` and from every
+/// An unknown edition or encoding label is an `Err`, as `lat fix` refuses it
+/// (#1385). So is a file `read` refuses, as it is from `read` and from every
 /// other surface's `fix` (#1382): no GROUP row, AGS3's syntax, or a byte the
-/// encoding does not decode. An empty list would read as "nothing to fix" in
-/// a file that was never judged, and fixes computed over U+FFFD would write
-/// it into the file.
+/// encoding does not decode, which fixes would write into the file as U+FFFD.
+/// So is a file whose `TRAN_AGS` names an edition the check refuses, AGS3's
+/// among them, in `validate`'s words for it (#1385).
 ///
 /// A requested rewrite the file cannot honour is an `Err`: it is the caller's
 /// argument, and an empty list would read as "nothing to rewrite". So is a
@@ -231,15 +234,8 @@ fn compute_fixes_core(
     rewrite: &CodeRewrite,
     dates: DateMismatchMode,
 ) -> Result<Vec<laterite_ags4_validator::fixes::Fix>, String> {
-    let Ok(dict_over) = resolve_dict_override(dict_version) else {
-        return Ok(Vec::new());
-    };
-    // An unknown label yields no fixes rather than fixes computed against the
-    // wrong decoding — silently "fixing" text we mis-decoded is the worst
-    // option on the table.
-    let Ok(encoding) = resolve_encoding(encoding_label) else {
-        return Ok(Vec::new());
-    };
+    let dict_over = resolve_dict_override(dict_version)?;
+    let encoding = resolve_encoding(encoding_label)?;
     let custom = build_custom_dict(dictionary, dict_replace, dict_over, encoding)?;
     // The fixes read KEYs from the dictionary as well as the findings do, so they
     // need the same layered view the check builds from it.
@@ -256,19 +252,15 @@ fn compute_fixes_core(
     opts.custom_dict = custom;
     // Through the door, so the fixes offered in the browser are computed against the
     // same dictionary `lat fix` would use on the same bytes (the O-42 guard included).
-    // A file that reads but cannot be judged (a `TRAN_AGS` naming AGS3) still
-    // yields no fixes: `read` does not refuse it, and the landing demo asks for
-    // fixes beside a `validate` that reports the refusal itself.
-    let Ok((
+    // A file that reads but cannot be judged (a `TRAN_AGS` naming AGS3) is
+    // refused in `validate`'s words, as `lat fix` refuses it (#1385).
+    let (
         laterite_ags4_validator::findings::Collected {
             findings: found, ..
         },
         dv,
         _kind,
-    )) = check_parsed_with_dict(&parsed, &opts, &WorldScope::None)
-    else {
-        return Ok(Vec::new());
-    };
+    ) = check_parsed_with_dict(&parsed, &opts, &WorldScope::None).map_err(|e| e.to_string())?;
     let dict = delta.as_ref().map_or_else(
         || laterite_ags4_validator::dict::Dictionary::bundled(dv),
         laterite_ags4_validator::dict::Dictionary::layered,
@@ -618,22 +610,43 @@ mod tests {
         );
     }
 
+    /// An edition or encoding the door does not know, and a `TRAN_AGS` naming
+    /// an edition the check refuses, are refused as `lat fix` refuses them,
+    /// where they used to yield no fixes, which read as "nothing to fix"
+    /// (#1385). The fixture is fixable, so an empty list would be a lie.
     #[test]
-    fn an_unknown_edition_yields_no_fixes() {
-        assert!(core(CLEAN, Some("4.9"), None).is_empty());
-    }
-
-    #[test]
-    fn an_unknown_encoding_yields_no_fixes() {
-        // The important one. This door has no error channel, so the alternative
-        // to "no fixes" is fixes computed against text we mis-decoded — a button
-        // that silently corrupts the user's file.
+    fn what_lat_fix_refuses_is_refused_not_answered_with_no_fixes() {
         let lf: Vec<u8> = CLEAN.iter().copied().filter(|&b| b != b'\r').collect();
         assert!(
             !core(&lf, None, None).is_empty(),
-            "the fixture must be fixable, or the next assertion proves nothing"
+            "the fixture must be fixable, or the refusals below prove nothing"
         );
-        assert!(core(&lf, None, Some("klingon-1")).is_empty());
+        let refusal = |dict_version, encoding_label| {
+            compute_fixes_core(
+                &lf,
+                dict_version,
+                encoding_label,
+                None,
+                false,
+                &CodeRewrite::default(),
+                DateMismatchMode::Values,
+            )
+            .expect_err("refused")
+        };
+        let edition = refusal(Some("9.9"), None);
+        assert!(edition.contains("unknown edition \"9.9\""), "{edition}");
+        let encoding = refusal(None, Some("klingon-1"));
+        assert!(encoding.contains("unknown encoding"), "{encoding}");
+
+        let tran3 = std::str::from_utf8(&lf)
+            .expect("ascii")
+            .replace("\"4.2\"", "\"3.1\"");
+        assert_ne!(tran3.as_bytes(), &lf[..], "CLEAN declares TRAN_AGS 4.2");
+        let why = refused(tran3.as_bytes(), None).expect("an AGS3 TRAN_AGS is refused");
+        assert!(
+            why.contains("AGS edition \"3.1\" is not supported"),
+            "{why}"
+        );
     }
 
     /// A file `read` refuses is refused here, in `read`'s words, where it used

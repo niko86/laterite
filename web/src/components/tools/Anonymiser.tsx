@@ -9,6 +9,7 @@ import {
 } from "solid-js";
 import { splitAgsFields } from "../../lib/agsline";
 import { fileStore } from "../../lib/fileStore";
+import { encoding } from "../../lib/settings";
 import { downloadBlob, baseName } from "../../lib/download";
 import { Button, Checkbox, Input, Select } from "@shared/components";
 import { censorFile, type CensorResult } from "../../lib/validatorClient";
@@ -37,8 +38,9 @@ interface FileGroup {
   headings: string[];
 }
 
+// In the app's encoding setting, as the engine reads the file (#1385).
 const decode = (b: Uint8Array) =>
-  new TextDecoder("utf-8", { fatal: false }).decode(b);
+  new TextDecoder(encoding(), { fatal: false }).decode(b);
 
 const fieldValue = (
   cps: string[],
@@ -178,6 +180,9 @@ export const Anonymiser: Component = () => {
       token: token(),
       dropCustom: dropCustom(),
       includeFreetext: false,
+      // The setting Validate and Fix read the file with (#1385): without it a
+      // windows-1252 file is refused, as `read` refuses it.
+      encoding: encoding(),
     });
   };
 
