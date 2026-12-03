@@ -244,7 +244,7 @@
         "breaking": true
       },
       {
-        "text": "**The compiled dependency set moves forward.** `arrow` 60.2 hands tables to Python, `rust_xlsxwriter` 0.104 writes the XLSX export, `zstd` 0.14.5 brings the zstd 1.6.0 library to `pack` and `lock`, and `napi` 3.16.3 binds the npm addon. `uuid`, `toml`, `rpassword`, `walkdir` and `anyhow` take patch releases. The web app moves to `solid-js` 1.9.20, `proj4` 2.23.0 and `@tanstack/solid-virtual` 3.13.55."
+        "text": "**The compiled dependency set moves forward.** `arrow` 60.2 hands tables to Python, `rust_xlsxwriter` 0.104 writes the XLSX export, `zstd` 0.14.5 brings the zstd 1.6.0 library to `pack` and `lock`, and `napi` 3.16.3 binds the npm addon. `uuid`, `toml`, `rpassword`, `walkdir` and `anyhow` take patch releases, `toml` reaching 1.2.3. The web app moves to `solid-js` 1.9.20, `proj4` 2.23.0 and `@tanstack/solid-virtual` 3.13.55, and its icons to `lucide-static` 1.80.0."
       },
       {
         "text": "**Breaking: `lat read` and the Rust crate refuse a file with no GROUP row, an empty file among them, as not AGS4.** `lat read` printed `no groups in the file` and exited 0 on all three launchers, and the Rust crate's `read`, `read_bytes`, `read_str`, `read_reader` and `Read::only` returned a document with no groups. They now refuse it as `validate` does, with exit 4 and `ErrorKind::NotAgs4`, as Python, Node and the browser already did on `read` (#1376).",
