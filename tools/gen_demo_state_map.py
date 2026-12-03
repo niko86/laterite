@@ -290,11 +290,14 @@ def emit_states(out_dir: Path) -> dict:
 
 
 def dual_validate(out_dir: Path) -> dict:
-    binary = shutil.which(CHECKER) or str(
-        ROOT / "rust-packages" / "target" / "release" / CHECKER
+    # Cargo honours CARGO_TARGET_DIR, so the build lives wherever that points: a
+    # git worktree sharing the main checkout's target has no target of its own.
+    target = Path(
+        os.environ.get("CARGO_TARGET_DIR") or ROOT / "rust-packages" / "target"
     )
+    binary = shutil.which(CHECKER) or str(target / "release" / CHECKER)
     if not Path(binary).exists():
-        binary = str(ROOT / "rust-packages" / "target" / "debug" / CHECKER)
+        binary = str(target / "debug" / CHECKER)
     if not Path(binary).exists():
         raise SystemExit(
             f"gen_demo_state_map: no {CHECKER} binary. Its `check` is what runs "
