@@ -2229,7 +2229,7 @@ dependencies = [
 
 [[package]]
 name = "laterite-ags4-emit"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "arrow",
  "criterion",
@@ -2244,7 +2244,7 @@ dependencies = [
 
 [[package]]
 name = "laterite-ags4-excel"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "calamine",
  "laterite-ags4-core",
@@ -2258,7 +2258,7 @@ dependencies = [
 
 [[package]]
 name = "laterite-ags4-hostopts"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "encoding_rs",
  "laterite-ags4-emit",
@@ -2267,7 +2267,7 @@ dependencies = [
 
 [[package]]
 name = "laterite-ags4-merge"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "laterite-ags4-emit",
  "laterite-ags4-parse",
@@ -2316,7 +2316,7 @@ dependencies = [
 
 [[package]]
 name = "laterite-ags4-reference"
-version = "0.18.0"
+version = "0.18.1"
 dependencies = [
  "criterion",
  "encoding_rs",
@@ -2369,7 +2369,7 @@ dependencies = [
 
 [[package]]
 name = "laterite-ags4-validator"
-version = "0.24.0"
+version = "0.24.1"
 dependencies = [
  "chrono",
  "criterion",
