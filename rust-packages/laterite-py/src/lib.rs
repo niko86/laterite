@@ -2395,6 +2395,7 @@ fn _laterite_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
         emit_typed::emit_ags4_from_arrow_unchecked,
         m
     )?)?;
+    m.add_function(wrap_pyfunction!(emit_typed::with_group, m)?)?;
     m.add_function(wrap_pyfunction!(emit_typed::emit_ags4_compat, m)?)?;
     m.add_function(wrap_pyfunction!(emit_typed::emit_ags4_compat_to_path, m)?)?;
     m.add_class::<PySidecar>()?;

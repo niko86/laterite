@@ -1873,6 +1873,99 @@ class Ags4File:
         repaired._fix_report = report
         return repaired
 
+    def with_group(
+        self,
+        code: str,
+        frame: Any,
+        *,
+        units: Literal["dictionary"] | Mapping[str, str] | None = None,
+        types: Literal["dictionary"] | Mapping[str, str] | None = None,
+    ) -> Ags4File:
+        """Replace group ``code`` with ``frame`` and return a new
+        [`Ags4File`][laterite.Ags4File]: the whole file, with every other
+        group as it was. For the edit [`fix`][laterite.Ags4File.fix] will not
+        guess at, made with ordinary polars or pandas::
+
+            ags = laterite.read(path)
+            abbr = ags["ABBR"].unique(
+                ["ABBR_HDNG", "ABBR_CODE"], keep="first", maintain_order=True
+            )
+            ags.with_group("ABBR", abbr).validate().save(out)
+
+        **The other groups** are copied from this handle's source byte for
+        byte: their headings, UNIT and TYPE rows and values exactly as the
+        file has them.
+
+        **The edited group** is written as [`build_ags4`][laterite.build_ags4]
+        writes a group: its standard headings in dictionary order, then the
+        headings the file's ``DICT`` declares for it in ``DICT`` order, each
+        value formatted to its TYPE. ``frame`` may drop columns or add them;
+        its column names are the headings. A value the read could not hold (a
+        non-numeric cell in a numeric column reads as null) is written blank.
+
+        Its UNIT and TYPE rows are the file's own by default, a blank kept
+        blank. ``units=`` and ``types=`` change that:
+
+        * ``"dictionary"`` fills each blank as ``build_ags4`` fills it, from
+          the dictionary edition the file's ``TRAN_AGS`` names, then the
+          file's ``DICT``;
+        * a mapping of heading to value sets those headings by hand (a blank
+          value stays blank); the rest stay the file's own.
+
+        A column the source group did not have is filled as ``"dictionary"``
+        fills a blank, whichever you choose: the file declares nothing for it.
+
+        Nothing is validated: call [`validate`][laterite.Ags4File.validate] on
+        the result as on any handle. The new handle reads in this one's
+        encoding, backend and read options; a file read in ``cp1252`` stays
+        ``cp1252``.
+
+        Raises:
+            ValueError: ``code`` is not one of [`groups`][laterite.Ags4File.groups]
+                (``with_group`` replaces a group, it does not add one); a
+                ``units=`` / ``types=`` mapping names a heading ``frame``
+                lacks, or is neither ``"dictionary"`` nor a mapping; a value
+                cannot be written in the file's encoding, or holds a line
+                break."""
+        if code not in self.groups:
+            raise ValueError(
+                f"with_group: the file has no group {code!r}; with_group replaces "
+                "a group the file has and does not add one"
+            )
+        for name, arg in (("units", units), ("types", types)):
+            if arg is not None and arg != "dictionary" and not isinstance(arg, Mapping):
+                raise ValueError(
+                    f"with_group {name}=: expected 'dictionary' or a mapping of "
+                    f"heading to value, got {arg!r}"
+                )
+        # `_bridge` must outlive the native call, as in build_ags4.
+        tables, _bridge = _frames_to_tables(
+            [(code, frame)], None, None, caller="with_group"
+        )
+        try:
+            data = _native.with_group(
+                self._source_bytes(),
+                code,
+                tables[0][1],
+                self._encoding,
+                units if units is None or isinstance(units, str) else dict(units),
+                types if types is None or isinstance(types, str) else dict(types),
+            )
+        except RuntimeError as e:
+            raise Ags4Error(str(e)) from None
+        return read(
+            data=data,
+            encoding=self._encoding,
+            backend=self._backend,
+            xn=self._xn,
+            u=self._u,
+            keys=self._keys,
+            content_hash=self._content_hash,
+            groups=self.groups,
+            recover_duplicate_headings=self._recover,
+            truncate_excess_fields=self._truncate,
+        )
+
     def diff(
         self,
         other: Any,

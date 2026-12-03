@@ -27,7 +27,7 @@ This register is the **I/O-form** axis of cross-surface parity — does a capabi
 
 - **🔴 P1** (0): —
 - **🟠 P2** (1): build/browser (in.text)
-- **🟡 P3** (4): validate/rust (in.file-like); transport-pack/browser (in.bytes); read_typed/node (out.handle); read-output-view/python (out.table)
+- **🟡 P3** (5): validate/rust (in.file-like); edit-group/browser (in.handle); transport-pack/browser (in.bytes); read_typed/node (out.handle); read-output-view/python (out.table)
 - **⚪ by-design** (17): intentional absences, rationale in each cell below.
 
 ## Excluded axes
@@ -215,6 +215,44 @@ _Notes:_
 - _rust_: Adopted deliberately 2026-09-04 (the owner verdict this cell's previous note deferred to; the floor-clearing PR after dec-facade-parity phase 7). Same contract as the siblings: byte-identical to `build(..).mode(Report)` with metadata synthesis off — pinned by test — with the verdict skipped. The judge-coupled knobs are ABSENT FROM THE TYPE, not refused at runtime (stronger than node's runtime refusal): no `mode`, no `synthesise_metadata`/`transmission`; `edition` and `GroupData`'s units/types stay. `run()` returns plain `Vec<u8>`, deliberately not a `Written` — empty findings would read as "judged clean". `to_path` is the same staged temp-file + rename as build's, minus the verdict gate, and returns the path.
 - _duckdb_: **by-design.** Same as build: the extension is a read-only reader (its canonical manifest declares read_only: true), and this capability writes.
 - _cli_: **by-design.** Same as build: "construct from caller-supplied data" has no shell shape — and a shell caller who wants a no-verdict write has nothing to feed it anyway; the CLI's doors start from files.
+
+### edit-group — Replace one group of a file that was read and get the whole file back, every other group copied byte for byte (#1244).
+
+*Offered anywhere — in: handle, value · out: handle*
+
+*Below the facade floor — the Rust crate does not yet offer in: handle, value · out: handle, which python and node both do. A minimum to clear, not a gate*
+
+**Input**
+
+| surface (spelling) | handle | value |
+|---|---|---|
+| python (chained) | ✓ | ✓ |
+| node (chained) | ✓ | ✓ |
+| rust (absent) |   |   |
+| browser (absent) | — | — |
+| duckdb (n/a) |   |   |
+| cli (absent) |   |   |
+
+**Output**
+
+| surface (spelling) | handle |
+|---|---|
+| python (chained) | ✓ |
+| node (chained) | ✓ |
+| rust (absent) |   |
+| browser (absent) | — |
+| duckdb (n/a) |   |
+| cli (absent) |   |
+
+_Findings:_
+- 🟡 P3 · **browser** in.handle — No wasm export yet. The engine door is shared, but an export needs decisions this surface owns: its group input (the build exports take JSON text or Arrow IPC), which retained source it splices into, and whether it ships in the slim npm build, whose size gate has little headroom.
+
+_Notes:_
+- _python_: A handle method over the handle's retained source bytes, returning a new handle read in the same encoding and read options. The edited group is written by the build door's cell formatting and dictionary heading order, against the file's own UNIT/TYPE rows unless units=/types= say "dictionary" or give a mapping. Nothing is validated. A group the file lacks is refused (ValueError).
+- _node_: Landed with Python's in #1244 over the same engine door. Takes an arrow-js Table or row objects, as buildAgs4 does; refusals are Ags4Error.
+- _rust_: **by-design (owner verdict 2026-12-02, on #1244).** The door is the engine, and it is REAL: `laterite_ags4_emit::with_group` is published (`laterite-ags4-emit` is publish = true, behind its `arrow` feature), and it is the one door Python's `with_group` and Node's `withGroup` both call. Its edited group arrives as Arrow (`GroupEdit`'s schema and record batches), which the facade's no-third-party-type rule cannot name, as on read-output-arrow: a feature-gated arrow-rs surface would let that crate's majors force facade majors. A Cell-based facade door would also need its own decisions (`Document` keeps no source bytes, and `GroupData`'s units/types fill from the dictionary by default), so none is built.
+- _duckdb_: **by-design.** Same as build: the extension is a read-only reader (its canonical manifest declares read_only: true), and this capability writes.
+- _cli_: **by-design.** Same as build: the new rows are caller-supplied data, which has no shell shape; the CLI's doors start from files.
 
 ### diff — Compare two AGS4 revisions.
 

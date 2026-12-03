@@ -9,7 +9,7 @@ show: the PEP 723 header that makes the file self-installing.
 """
 
 # --8<-- [start:code]
-# what this shows: change one group with polars and write the whole file back, keeping the file's own UNIT and TYPE rows.
+# what this shows: change one group with polars and get the whole file back, every other group exactly as it was.
 import laterite
 
 # A small file with two defects. The last ISPT row is short (Rule 4): .fix()
@@ -76,68 +76,56 @@ ags = laterite.read(text=source).fix()  # the mechanical repairs first
 print("fixed:", [a["kind"] for a in ags.fix_report.applied])
 print("still to do:", sorted({f["rule"] for f in ags.fix_report.findings}))
 
-# Carry every group across: its frame, and its own UNIT and TYPE rows.
-frames = {g: ags[g] for g in ags.groups}
-units = {g: dict(zip(ags.headings(g), ags.units(g), strict=True)) for g in ags.groups}
-types = {g: dict(zip(ags.headings(g), ags.types(g), strict=True)) for g in ags.groups}
-
 # The one edit: keep the first description given for each code.
-frames["ABBR"] = frames["ABBR"].unique(
+abbr = ags["ABBR"].unique(
     subset=["ABBR_HDNG", "ABBR_CODE"], keep="first", maintain_order=True
 )
+edited = ags.with_group("ABBR", abbr)
+print("ABBR rows:", ags["ABBR"].height, "->", edited["ABBR"].height)
+print("after the edit:", sorted(edited.validate().report.by_rule()))
 
-res = laterite.build_ags4(frames, units=units, types=types, mode="report")
-clean = laterite.read(data=res.bytes)
 
-print("ABBR rows:", ags["ABBR"].height, "->", clean["ABBR"].height)
-print("LOCA headings:", clean.headings("LOCA"))
-print("LOCA types:", clean.types("LOCA"))
-print("ISPT units:", clean.units("ISPT"))
-for finding in res.findings:
-    print("after rebuild:", finding["rule"], "|", finding["desc"])
+def section(text: str, group: str) -> str:
+    """One group's lines of the written file, up to the next group."""
+    start = text.index(f'"GROUP","{group}"')
+    end = text.find('"GROUP"', start + 1)
+    return text[start : None if end < 0 else end]
 
-# Every other group came back with the same values under the same headings,
-# with the TYPE each heading had in the source, and with every UNIT the source
-# stated.
+
+# Every group you did not pass is the source's own text, byte for byte. LOCA
+# still has LOCA_GL second, which is the Rule 7 finding that is left.
 for g in ags.groups:
     if g != "ABBR":
-        assert clean[g].select(ags.headings(g)).equals(ags[g])
-        assert dict(zip(clean.headings(g), clean.types(g), strict=True)) == types[g]
-        unit_now = dict(zip(clean.headings(g), clean.units(g), strict=True))
-        assert all(unit_now[h] == unit for h, unit in units[g].items() if unit)
-assert clean["ABBR"]["ABBR_DESC"].to_list() == [
+        assert section(edited.text, g) == section(ags.text, g)
+assert edited["ABBR"]["ABBR_DESC"].to_list() == [
     "Cable percussion boring",
     "Rotary cored borehole",
 ]
+assert sorted(edited.report.by_rule()) == ["AGS Format Rule 7"]
 
-# Headings are written in dictionary order, so LOCA_GL moved to the end. That
-# is also what cleared the Rule 7 finding. ISPT was in order already.
-assert ags.headings("LOCA")[1] == "LOCA_GL"
-assert clean.headings("LOCA")[-1] == "LOCA_GL"
-assert clean.headings("ISPT") == ags.headings("ISPT")
-assert "AGS Format Rule 7" in {f["rule"] for f in ags.fix_report.findings}
+# Pass LOCA back as it is and it is written in dictionary order, keeping the
+# file's own UNIT and TYPE rows: LOCA_GL moves to the end and stays 1DP.
+edited = edited.with_group("LOCA", edited["LOCA"])
+print("LOCA headings:", edited.headings("LOCA"))
+print("LOCA types:", edited.types("LOCA"))
+print("findings now:", edited.validate().report.count)
 
-# Trap 2: a blank UNIT is filled from the dictionary even when you pass it.
-# ISPT_NPEN went in blank and came back as "mm", which this file's UNIT group
-# does not define, so the rebuilt file has a Rule 15 finding the source did not.
-assert units["ISPT"]["ISPT_NPEN"] == ""
-assert clean.units("ISPT") == ["", "m", "mm", ""]
-assert [f["rule"] for f in res.findings] == ["AGS Format Rule 15"]
+assert edited.headings("LOCA")[-1] == "LOCA_GL"
+assert edited.types("LOCA") == ["ID", "PA", "1DP", "1DP", "1DP"]
+assert '"DATA","BH01","CP","451105.8","161993.3","23.7"' in edited.text
+assert edited.report.is_valid and edited.report.count == 0
 
-# Trap 1: leave out units= and types= and both rows come from the dictionary.
-# LOCA is now declared 2DP, and its values are rewritten to match.
-plain = laterite.build_ags4(frames, mode="report")
-bh01 = '"DATA","BH01","CP"'  # the first LOCA row, as written to the file
-print("with types=:", next(ln for ln in res.text.splitlines() if ln.startswith(bh01)))
-print("without:", next(ln for ln in plain.text.splitlines() if ln.startswith(bh01)))
+# A blank UNIT stays blank: ISPT_NPEN had none in the source, and has none now.
+# units="dictionary" fills each blank from the dictionary; a mapping sets them
+# by hand.
+print("ISPT units:", edited.units("ISPT"))
+filled = edited.with_group("ISPT", edited["ISPT"], units="dictionary")
+print("with units='dictionary':", filled.units("ISPT"))
+print("then:", sorted(filled.validate().report.by_rule()))
 
-assert laterite.read(data=plain.bytes).types("LOCA") == [
-    "ID",
-    "PA",
-    "2DP",
-    "2DP",
-    "2DP",
-]
-assert '"DATA","BH01","CP","451105.8","161993.3","23.7"' in res.text
-assert '"DATA","BH01","CP","451105.80","161993.30","23.70"' in plain.text
+assert edited.units("ISPT") == ["", "m", "", ""]
+assert filled.units("ISPT") == ["", "m", "mm", ""]
+assert sorted(filled.report.by_rule()) == ["AGS Format Rule 15"]  # no "mm" in UNIT
+by_hand = edited.with_group("ISPT", edited["ISPT"], units={"ISPT_NPEN": ""})
+assert by_hand.text == edited.text  # the same blank, set by hand
 # --8<-- [end:code]

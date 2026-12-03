@@ -2034,6 +2034,52 @@ pub fn emit_ags4_from_ipc_unchecked(
     Ok(bytes.into())
 }
 
+/// `source` (in `encoding`) with group `code` replaced by `ipc`'s rows — the
+/// engine's `with_group` (#1244), behind `Ags4File.withGroup`. `units_mode` /
+/// `types_mode` take only `"dictionary"`; a `*_map` sets headings by hand;
+/// neither keeps the file's own row. A caller's mistake is `InvalidArg`.
+#[napi]
+#[allow(clippy::needless_pass_by_value)]
+#[allow(clippy::implicit_hasher)]
+#[allow(clippy::too_many_arguments)]
+pub fn with_group_ipc(
+    source: Uint8Array,
+    code: String,
+    ipc: Buffer,
+    encoding: Option<String>,
+    units_mode: Option<String>,
+    units_map: Option<std::collections::HashMap<String, String>>,
+    types_mode: Option<String>,
+    types_map: Option<std::collections::HashMap<String, String>>,
+) -> Result<Buffer> {
+    let invalid = |m: String| napi::Error::new(napi::Status::InvalidArg, m);
+    let enc = resolve_encoding(encoding.as_deref()).map_err(invalid)?;
+    let declarations = |mode: Option<String>,
+                        map: Option<std::collections::HashMap<String, String>>,
+                        name: &str|
+     -> Result<laterite_ags4_emit::Declarations> {
+        match (mode.as_deref(), map) {
+            (None, None) => Ok(laterite_ags4_emit::Declarations::Source),
+            (None, Some(map)) => Ok(laterite_ags4_emit::Declarations::Set(map)),
+            (Some("dictionary"), None) => Ok(laterite_ags4_emit::Declarations::Dictionary),
+            (Some(m), _) => Err(invalid(format!(
+                "withGroup {name}: expected \"dictionary\" or an object of heading to value, got {m:?}"
+            ))),
+        }
+    };
+    let g = group_from_ipc(code, &ipc, None, None)?;
+    let edit = laterite_ags4_emit::GroupEdit {
+        code: g.code,
+        schema: g.schema,
+        batches: g.batches,
+        units: declarations(units_mode, units_map, "units")?,
+        types: declarations(types_mode, types_map, "types")?,
+    };
+    let bytes = laterite_ags4_emit::with_group(&source, enc, edit)
+        .map_err(|e| invalid(e.to_string().replacen("with_group", "withGroup", 1)))?;
+    Ok(bytes.into())
+}
+
 /// The two IPC doors' shared input marshalling (#881): per-group units/types
 /// alignment + IPC decode in ONE place, so the judged and unchecked doors
 /// cannot drift at the input — the same split the TS layer's `marshalGroups`

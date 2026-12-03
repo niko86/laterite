@@ -109,6 +109,7 @@ chained verbs return something you keep working on.
 | -------------------- | ------------------------ | ---------------------------------------------------------- |
 | `validate(opts?)`    | `this`                   | run the engine; verdict on `.report`                       |
 | `fix(opts?)`         | `Ags4File`               | a **new** repaired file; log on `.fixReport`               |
+| `withGroup(code, data, { units?, types? })` | `Ags4File` | a **new** file with one group replaced, every other group copied as it was; see [Edit one group](../cookbook/edit-one-group.md) |
 | `diff(other, opts?)` | `RevisionDelta`          | cell/row/group changes vs another file                     |
 | `certify(path?)`     | `string`                 | mint the `.ags.idx` certificate (after a clean `validate`) |
 | `certifyBytes(opts?)` | `Buffer`                | the certificate's bytes in memory: `certify`'s filesystem-free twin |

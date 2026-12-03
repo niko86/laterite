@@ -15,6 +15,8 @@ pub mod catalog;
 mod emit;
 mod error;
 mod row_order;
+#[cfg(feature = "arrow")]
+mod with_group;
 mod writer;
 
 #[cfg(feature = "arrow")]
@@ -28,6 +30,8 @@ pub use emit::{
 };
 pub use error::EmitError;
 pub use row_order::{RowOrder, is_numeric_key_type, numeric_key_value};
+#[cfg(feature = "arrow")]
+pub use with_group::{Declarations, GroupEdit, WithGroupError, with_group};
 pub use writer::{EmitGroup, MatrixStream, canonical_matrix_blocks, write_ags4, write_ags4_matrix};
 
 // Re-export the edition enum so callers configure emit without taking a

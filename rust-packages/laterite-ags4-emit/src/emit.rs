@@ -949,6 +949,14 @@ impl<'a> EmitStream<'a> {
         self.write_group_folded(&og)
     }
 
+    /// Write a blank TYPE cell blank, as [`KeptCells::keep_blank_unit_type`]
+    /// does, for a door that hands every group over with its UNIT and TYPE
+    /// rows already decided.
+    #[cfg(feature = "arrow")]
+    pub(crate) fn keep_blank_types(&mut self) {
+        self.keep_blank_type = true;
+    }
+
     /// Record a DICT group's declarations before any group is written.
     /// Called for every DICT up front, or for none.
     pub(crate) fn look_ahead(&mut self, dict_group: &OwnedGroup) {

@@ -145,3 +145,20 @@ there.
 **Do this instead:** import with `laterite.from_excel(xlsx, out)` when the file
 has to validate, or put the sheet's columns in order before converting it with
 the drop-in.
+
+### Replacing one group of a file you read
+
+Python's `Ags4File.with_group` and Node's `Ags4File.withGroup` replace one group
+and copy every other group byte for byte. The browser package has no such call
+yet, and `lat` has no verb for it. The `laterite` Rust crate has none by design:
+the call takes Arrow data, which that crate does not expose, so Rust callers use
+`laterite_ags4_emit::with_group` from the `laterite-ags4-emit` crate with its
+`arrow` feature.
+
+Example: `ags.with_group("ABBR", abbr)` in Python returns the whole file with
+only `ABBR` rewritten.
+
+**Do this instead:** in the browser, rebuild the file with `build_ags4`,
+passing every group's own `UNIT` and `TYPE` rows. Every group is then written
+afresh, so compare by value, not byte for byte. See
+[Edit one group and write the file back](../cookbook/edit-one-group.md).

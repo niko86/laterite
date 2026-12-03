@@ -35,6 +35,7 @@ export {
   renderReadJson,
   emitAgs4FromIpc,
   emitAgs4FromIpcUnchecked,
+  withGroupIpc,
   Reading,
   Sidecar,
   canonicalType,

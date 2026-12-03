@@ -813,6 +813,14 @@ export interface ValidationReport {
 export declare function version(): string
 
 /**
+ * `source` (in `encoding`) with group `code` replaced by `ipc`'s rows — the
+ * engine's `with_group` (#1244), behind `Ags4File.withGroup`. `units_mode` /
+ * `types_mode` take only `"dictionary"`; a `*_map` sets headings by hand;
+ * neither keeps the file's own row. A caller's mistake is `InvalidArg`.
+ */
+export declare function withGroupIpc(source: Uint8Array, code: string, ipc: Buffer, encoding?: string | undefined | null, unitsMode?: string | undefined | null, unitsMap?: Record<string, string> | undefined | null, typesMode?: string | undefined | null, typesMap?: Record<string, string> | undefined | null): Buffer
+
+/**
  * `.xlsx` workbook bytes → AGS4 bytes. `formatNumericColumns` (default true)
  * re-applies AGS4 numeric formatting to numeric-looking columns. The bytes twin
  * of `excelToAgs4`.
