@@ -8,7 +8,7 @@
 #     "altair>=5.4",
 #     "folium>=0.17",
 #     "pyproj>=3.6",
-#     "laterite==0.17.1",
+#     "laterite==0.18.0",
 # ]
 # ///
 """laterite — an interactive tour (a marimo notebook).

@@ -13,45 +13,45 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 
 | version | change |
 |---|---|
-| [Unreleased](#unreleased) | `.at()` matches a date or time key as a date or time. |
-| [Unreleased](#unreleased) | plain `fix` no longer rewrites a lone odd date. |
-| [Unreleased](#unreleased) | `nan`, `inf` and `infinity` now fail validation in a `TYPE U` column. |
-| [Unreleased](#unreleased) | Python refuses a group that names one heading twice, the same way from every accessor. |
-| [Unreleased](#unreleased) | Node refuses a group that names one heading twice, as Python does. |
-| [Unreleased](#unreleased) | the browser build refuses a group that names one heading twice, as Python and Node do. |
-| [Unreleased](#unreleased) | Excel export refuses a file with a repeated heading in the same words as the table accessors. |
-| [Unreleased](#unreleased) | `merge` with `on_type_clash="promote"` stops when it cannot promote. |
-| [Unreleased](#unreleased) | `merge` with `on_type_clash="widen"` keeps number columns as numbers. |
-| [Unreleased](#unreleased) | `on_type_clash` has five values, and the Rust engine's types say so. |
-| [Unreleased](#unreleased) | `merge` writes every value as its file had it. |
-| [Unreleased](#unreleased) | `merge` writes a value it could not pad exactly as written. |
-| [Unreleased](#unreleased) | `lat pack` and `lat lock` refuse a `--level` zstd does not have. |
-| [Unreleased](#unreleased) | the library refuses a zstd level zstd does not have. |
-| [Unreleased](#unreleased) | `.at()` matches a value to a cell only when the two are equal. |
-| [Unreleased](#unreleased) | an empty flag value is refused by every `lat`. |
-| [Unreleased](#unreleased) | Excel export and import raise the file-not-found error for a path that cannot be opened. |
-| [Unreleased](#unreleased) | a flag given twice is refused by every `lat`. |
-| [Unreleased](#unreleased) | two flags that cannot be used together are refused by every `lat`, in the same words. |
-| [Unreleased](#unreleased) | `laterite.compat` raises `FileNotFoundError` for an Excel conversion whose input is missing. |
-| [Unreleased](#unreleased) | the Rust crate's exit codes are `lat`'s. |
-| [Unreleased](#unreleased) | `merge` writes a `UNIT` or `TYPE` cell that every file left blank as blank. |
-| [Unreleased](#unreleased) | `merge` matches a KEY by its value when every file declares that column a number type (`nDP`, `nSF`, `nSCI` or `U`). |
-| [Unreleased](#unreleased) | Python, Node and the browser refuse a DATA row with more fields than its group has headings, as `lat read` does. |
-| [Unreleased](#unreleased) | `diff` pairs a KEY by its value when both files declare that column a number type (`nDP`, `nSF`, `nSCI` or `U`), as `me… |
-| [Unreleased](#unreleased) | `lat read` and the Rust crate refuse a file with no GROUP row, an empty file among them, as not AGS4. |
-| [Unreleased](#unreleased) | `lat read` and `lat excel` exit 4 for a file that is not AGS4 to read at all, as `lat validate` does. |
-| [Unreleased](#unreleased) | `read` refuses bytes it cannot decode on every surface, rather than reading them as U+FFFD. |
-| [Unreleased](#unreleased) | `laterite.transport` raises `laterite.FileNotFoundError` for a missing input, as every other door of the wheel does. |
-| [Unreleased](#unreleased) | `fix`, `diff` and `merge` refuse bytes they cannot decode, as `read` does. |
-| [Unreleased](#unreleased) | the browser's `compute_fixes`, `apply_fixes` and `censor` refuse what `read` refuses. |
-| [Unreleased](#unreleased) | the browser's `compute_fixes` refuses what `lat fix` refuses. |
-| [Unreleased](#unreleased) | a custom dictionary holding a byte its encoding does not decode is refused. |
-| [Unreleased](#unreleased) | the browser's `ags4_to_xlsx` takes an options object, with `read`'s `encoding`. |
-| [Unreleased](#unreleased) | `certify` with a dictionary it cannot use exits 5 on every `lat`. |
-| [Unreleased](#unreleased) | `certify` of a file whose `TRAN_AGS` names AGS3 raises `UnsupportedEditionError`. |
-| [Unreleased](#unreleased) | the browser's `validate` reports a bad option as `invalid_argument`. |
-| [Unreleased](#unreleased) | the Rust crate's read refusals exit as `lat read` does. |
-| [Unreleased](#unreleased) | the Rust crate refuses an AGS3 file as an unsupported edition when it reads one, as `validate` does. |
+| [0.18.0](#0180--2026-12-03) | `.at()` matches a date or time key as a date or time. |
+| [0.18.0](#0180--2026-12-03) | plain `fix` no longer rewrites a lone odd date. |
+| [0.18.0](#0180--2026-12-03) | `nan`, `inf` and `infinity` now fail validation in a `TYPE U` column. |
+| [0.18.0](#0180--2026-12-03) | Python refuses a group that names one heading twice, the same way from every accessor. |
+| [0.18.0](#0180--2026-12-03) | Node refuses a group that names one heading twice, as Python does. |
+| [0.18.0](#0180--2026-12-03) | the browser build refuses a group that names one heading twice, as Python and Node do. |
+| [0.18.0](#0180--2026-12-03) | Excel export refuses a file with a repeated heading in the same words as the table accessors. |
+| [0.18.0](#0180--2026-12-03) | `merge` with `on_type_clash="promote"` stops when it cannot promote. |
+| [0.18.0](#0180--2026-12-03) | `merge` with `on_type_clash="widen"` keeps number columns as numbers. |
+| [0.18.0](#0180--2026-12-03) | `on_type_clash` has five values, and the Rust engine's types say so. |
+| [0.18.0](#0180--2026-12-03) | `merge` writes every value as its file had it. |
+| [0.18.0](#0180--2026-12-03) | `merge` writes a value it could not pad exactly as written. |
+| [0.18.0](#0180--2026-12-03) | `lat pack` and `lat lock` refuse a `--level` zstd does not have. |
+| [0.18.0](#0180--2026-12-03) | the library refuses a zstd level zstd does not have. |
+| [0.18.0](#0180--2026-12-03) | `.at()` matches a value to a cell only when the two are equal. |
+| [0.18.0](#0180--2026-12-03) | an empty flag value is refused by every `lat`. |
+| [0.18.0](#0180--2026-12-03) | Excel export and import raise the file-not-found error for a path that cannot be opened. |
+| [0.18.0](#0180--2026-12-03) | a flag given twice is refused by every `lat`. |
+| [0.18.0](#0180--2026-12-03) | two flags that cannot be used together are refused by every `lat`, in the same words. |
+| [0.18.0](#0180--2026-12-03) | `laterite.compat` raises `FileNotFoundError` for an Excel conversion whose input is missing. |
+| [0.18.0](#0180--2026-12-03) | the Rust crate's exit codes are `lat`'s. |
+| [0.18.0](#0180--2026-12-03) | `merge` writes a `UNIT` or `TYPE` cell that every file left blank as blank. |
+| [0.18.0](#0180--2026-12-03) | `merge` matches a KEY by its value when every file declares that column a number type (`nDP`, `nSF`, `nSCI` or `U`). |
+| [0.18.0](#0180--2026-12-03) | Python, Node and the browser refuse a DATA row with more fields than its group has headings, as `lat read` does. |
+| [0.18.0](#0180--2026-12-03) | `diff` pairs a KEY by its value when both files declare that column a number type (`nDP`, `nSF`, `nSCI` or `U`), as `me… |
+| [0.18.0](#0180--2026-12-03) | `lat read` and the Rust crate refuse a file with no GROUP row, an empty file among them, as not AGS4. |
+| [0.18.0](#0180--2026-12-03) | `lat read` and `lat excel` exit 4 for a file that is not AGS4 to read at all, as `lat validate` does. |
+| [0.18.0](#0180--2026-12-03) | `read` refuses bytes it cannot decode on every surface, rather than reading them as U+FFFD. |
+| [0.18.0](#0180--2026-12-03) | `laterite.transport` raises `laterite.FileNotFoundError` for a missing input, as every other door of the wheel does. |
+| [0.18.0](#0180--2026-12-03) | `fix`, `diff` and `merge` refuse bytes they cannot decode, as `read` does. |
+| [0.18.0](#0180--2026-12-03) | the browser's `compute_fixes`, `apply_fixes` and `censor` refuse what `read` refuses. |
+| [0.18.0](#0180--2026-12-03) | the browser's `compute_fixes` refuses what `lat fix` refuses. |
+| [0.18.0](#0180--2026-12-03) | a custom dictionary holding a byte its encoding does not decode is refused. |
+| [0.18.0](#0180--2026-12-03) | the browser's `ags4_to_xlsx` takes an options object, with `read`'s `encoding`. |
+| [0.18.0](#0180--2026-12-03) | `certify` with a dictionary it cannot use exits 5 on every `lat`. |
+| [0.18.0](#0180--2026-12-03) | `certify` of a file whose `TRAN_AGS` names AGS3 raises `UnsupportedEditionError`. |
+| [0.18.0](#0180--2026-12-03) | the browser's `validate` reports a bad option as `invalid_argument`. |
+| [0.18.0](#0180--2026-12-03) | the Rust crate's read refusals exit as `lat read` does. |
+| [0.18.0](#0180--2026-12-03) | the Rust crate refuses an AGS3 file as an unsupported edition when it reads one, as `validate` does. |
 | [0.17.0](#0170--2026-11-16) | the `arrow` feature moves to arrow 60. |
 | [0.16.0](#0160--2026-10-23) | `laterite-ags4-validator` 0.21 caps findings in the engine (#1089). |
 | [0.16.0](#0160--2026-10-23) | the browser package's `maxPerRule` option is gone (#1089). |
@@ -73,6 +73,8 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 | [0.6.0](#060--2026-07-04) | The 174 typed-graph classes moved to the `laterite.groups` submodule. |
 
 ## [Unreleased]
+
+## [0.18.0] — 2026-12-03
 
 ### Added
 
@@ -825,7 +827,8 @@ A round of cross-surface I/O-form additions from the modality audit — every ca
 - **`fix()`'s residual findings report at the same errors+warnings tier on every surface.** The re-validation that produces a fix's residual had drifted (Python errors+FYI, Node errors-only, CLI errors+warnings); all three now match each surface's `validate()` default, so a warning a fix leaves behind is reported consistently. ([#294](https://github.com/niko86/laterite/pull/294))
 - **`laterite.compat` raised `SyntaxError` on Python 3.12 / 3.13.** Three `except` clauses used the unparenthesized multi-exception form that only became valid in 3.14; now parenthesized — behaviour unchanged on every version. ([#303](https://github.com/niko86/laterite/pull/303))
 
-[Unreleased]: https://github.com/niko86/laterite/compare/v0.17.1...HEAD
+[Unreleased]: https://github.com/niko86/laterite/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/niko86/laterite/releases/tag/v0.18.0
 [0.17.1]: https://github.com/niko86/laterite/releases/tag/v0.17.1
 [0.17.0]: https://github.com/niko86/laterite/releases/tag/v0.17.0
 [0.16.0]: https://github.com/niko86/laterite/releases/tag/v0.16.0
