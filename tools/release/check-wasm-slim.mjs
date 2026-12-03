@@ -114,8 +114,16 @@ const EXPECTED_CLASSES = {
 // above was sized to clear one change, so the next ordinary change was always a
 // few KiB from the line. This step buys breathing room
 // instead. It is still well short of what any heavy dependency weighs.
-const MAX_GZIP_BYTES = 910 * 1024;
-const MAX_RAW_BYTES = 2280 * 1024;
+//
+// Raised again, both axes, in #1243 (an owner decision, not a leak): the
+// concatenator hint on Rule 16 and the risky fix that declares the TRAN
+// defaults are engine code on the ungated validate and fix paths. A `twiggy`
+// diff of named builds against main put the growth in `compute_fixes_directed`
+// and `AbbrLookup::default_split`, not in a dependency. The 2026-10 room had
+// run out, so the step is the same size as that one: sized for headroom again,
+// not just to clear this change.
+const MAX_GZIP_BYTES = 950 * 1024;
+const MAX_RAW_BYTES = 2380 * 1024;
 
 checkWasmArtifact({
   label: "wasm-slim",
