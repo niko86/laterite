@@ -7,7 +7,7 @@ import { type Table, tableFromArrays, tableToIPC } from "apache-arrow";
 import { Ags4File } from "./ags4-file";
 import { BuildResult, BuildSaved } from "./build-result";
 import { loadCert } from "./cert";
-import { type DuckdbStats, stripSynthKeys } from "./duckdb";
+import { type DuckdbStats, dropInternalColumns } from "./duckdb";
 import {
   Ags4Error,
   FileNotFoundError,
@@ -502,8 +502,9 @@ function marshalGroups(
   const ipcGroups: GroupIpc[] = [];
   const columns = new Map<string, Set<string>>();
   for (const [code, data] of items) {
-    // Never emit a read(...).table(code, { keys: true }) _id/_parent_id.
-    const table = stripSynthKeys(
+    // Never emit an internal `_`-prefixed column a read handle's frame carries
+    // (`_id`/`_parent_id` from { keys: true }, `_content_hash` from contentHash).
+    const table = dropInternalColumns(
       Array.isArray(data) ? rowsToTable(data) : data,
     );
     columns.set(code, new Set(table.schema.fields.map((f) => f.name)));

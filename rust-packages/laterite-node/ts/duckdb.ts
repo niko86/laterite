@@ -113,6 +113,18 @@ export function stripSynthKeys(table: Table): Table {
   return dataCols.length === table.numCols ? table : table.select(dataCols);
 }
 
+/** Drop EVERY `_`-prefixed internal column (`_id`, `_parent_id`, `_content_hash`)
+ * from an arrow-js `Table` for EMIT. Unlike {@link stripSynthKeys} (a frame
+ * view that keeps the opt-in `_content_hash`), a file must never carry any
+ * internal column as a heading. Matches Python `_drop_synth_keys` and the
+ * wasm `build_ags4_ipc` rule: AGS headings never start with `_`. */
+export function dropInternalColumns(table: Table): Table {
+  const dataCols = table.schema.fields
+    .filter((f) => !f.name.startsWith("_"))
+    .map((f) => f.name);
+  return dataCols.length === table.numCols ? table : table.select(dataCols);
+}
+
 // Resolved lazily, once, on first sql()/at(). The string-variable import keeps
 // TS from statically resolving (and thus requiring) the optional peer's types.
 const DUCK_PACKAGE = "@duckdb/node-api";
