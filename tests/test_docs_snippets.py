@@ -63,8 +63,14 @@ FIXTURE = REPO / "examples" / "sample_site.ags"
 #: Pages whose code is a claim about laterite. `docs/parity-coverage-map.md` and
 #: `CHANGELOG.md` are excluded for the reason `test_self_named_gates.py` excludes
 #: them: they tabulate and narrate, they do not instruct.
+#: The blog's posts (#1240) are here too. A post is dated and never
+#: single-sourced from `examples/`, because an include would rewrite what the
+#: post said on its date whenever the example moved. Its fences are still code a
+#: reader copies, so they are executed like any other literal fence.
+BLOG = REPO / "web" / "blog" / "docs"
 PAGES = [
     *sorted(DOCS.rglob("*.md")),
+    *sorted(BLOG.rglob("*.md")),
     REPO / "README.md",
     REPO / "packages" / "laterite" / "README.md",
     REPO / "COMPAT.md",

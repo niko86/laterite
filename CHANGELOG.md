@@ -74,6 +74,10 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 
 ## [Unreleased]
 
+### Added
+
+- **laterite has a blog, at blog.laterite.dev.** The beta announcement is its first post, and `laterite.dev/beta/` now redirects there permanently. The laterite.dev masthead links to it (#1240).
+
 ### Security
 
 - **`calamine` moves to 0.39, clearing RUSTSEC-2026-0628** (`laterite-ags4-excel` 0.17.2). Its `.xls`, `.xlsb` and `.ods` readers trusted offsets and lengths read from the file, so a crafted workbook could panic or exhaust memory. This reaches laterite: the Excel import detects the workbook format from its bytes, so a crafted file of any of those formats handed to `lat excel`, Python `from_excel`, Node `fromExcel` or the browser Excel tool reached the affected readers.

@@ -114,6 +114,17 @@ def test_the_reader_keys_are_the_ones_that_render(gate):
     assert gate.MKDOCS.is_file()
 
 
+def test_the_blog_is_read_by_the_source_half(gate):
+    """The blog (#1240) is a second MkDocs project held to the same policy. A
+    tree dropped from SOURCES, or one whose paths moved, would make the source
+    half report clean over pages it never opened."""
+    trees = {docs.relative_to(gate.ROOT).as_posix() for docs, _ in gate.SOURCES}
+    assert "web/blog/docs" in trees
+    for docs, mkdocs in gate.SOURCES:
+        assert docs.is_dir(), docs
+        assert mkdocs.is_file(), mkdocs
+
+
 def test_the_footer_is_built_from_the_config_not_a_second_copy(hook):
     """The defect this test exists for. A literal base in the hook is a second
     copy of `mkdocs.yml`'s `copyright` that WINS at build time, so the config's

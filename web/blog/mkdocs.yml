@@ -1,0 +1,91 @@
+# laterite blog (#1240), published at blog.laterite.dev by its own Worker
+# (wrangler.jsonc beside this file). A SEPARATE MkDocs project from the docs
+# site rather than a section of it: a dated post is a record of what was true on
+# its date, while every docs page is regenerated and gated against HEAD, and one
+# build cannot hold both contracts without one of them bending.
+#
+# Material's built-in blog plugin does the indexing: one Markdown file per post
+# under docs/posts/, newest first on the index. A post with no `date` in its
+# front matter fails the build (the plugin requires `date.created`), so
+# ordering can never fall back to something silent like file order.
+#
+# THE THEME IS THE DOCS SITE'S, reused rather than copied wherever MkDocs can
+# reach it by path. The override templates come through `custom_dir`; the mark
+# through the docs site's own gen_brand.py; the stylesheets and fonts through
+# scripts/gen_theme.py, because `extra_css` only resolves inside this project's
+# docs_dir. The palette block below is the one piece MkDocs offers no way to
+# share (INHERIT would drag in the docs site's plugins and nav too), so it is
+# the docs site's, repeated.
+#
+# The docs site's gates apply here. `strict: true` below, built by the `docs`
+# job in ci.yml; the em-dash check reads this project's source and its built
+# site; and a post's Python fences are executed by tests/test_docs_snippets.py.
+
+site_name: laterite
+site_description: >-
+  News and longer pieces about laterite, open-source tooling for the AGS4
+  geotechnical data format.
+site_url: https://blog.laterite.dev/
+repo_url: https://github.com/niko86/laterite
+repo_name: niko86/laterite
+copyright: laterite, MIT-licensed AGS4 tooling
+
+docs_dir: docs
+site_dir: ../blog-dist
+strict: true
+
+theme:
+  name: material
+  custom_dir: ../docs-site/overrides
+  font: false
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle: { icon: material/weather-night, name: Switch to dark mode }
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle: { icon: material/weather-sunny, name: Switch to light mode }
+  features:
+    - navigation.top
+    - content.code.copy
+  logo: assets/laterite.svg
+  favicon: assets/laterite-icon-128.png
+  icon:
+    repo: fontawesome/brands/github
+
+extra:
+  # The masthead lockup's middle word ("laterite | blog"); the shared header
+  # override reads it and falls back to "docs" for the docs site.
+  section: blog
+
+plugins:
+  - search
+  - blog:
+      # The blog IS the site, so its index is docs/index.md rather than a
+      # blog/ subdirectory of a larger site.
+      blog_dir: .
+  - gen-files:
+      scripts:
+        - ../docs-site/scripts/gen_brand.py
+        - scripts/gen_theme.py
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+  - pymdownx.inlinehilite
+
+extra_css:
+  - stylesheets/tokens.css
+  - stylesheets/laterite.css

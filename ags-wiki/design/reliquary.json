@@ -380,6 +380,14 @@
       "status": "removed",
       "removed_in": "feat/emit-arrow-door-790 (#790 PR2)",
       "evidence": "Demoted to pub(crate), not deleted: it is still the ONE type→cell mapping both doors share — `owned_group_from_arrow` streams through it per cell. What was retired is the public export nothing outside the crate called."
+    },
+    {
+      "symbol": "`MastheadShell` `anchorBase` prop",
+      "verify": "`web/landing/components/MastheadShell.tsx::anchorBase?: string`",
+      "axis": "code",
+      "status": "spotted",
+      "removed_in": "the PR that next touches the landing masthead",
+      "evidence": "Stranded by #1240. It existed so the hand-built /beta/ page could point the masthead's #file and #install anchors back at the landing page; that page is now the blog's first post and /beta/ is a redirect, so no caller passes it and it is always empty. The shell/`Masthead` split itself (a verdict slot so a second page could wear the chrome without the demo's store) has the same origin and one caller left. Not removed in #1240 to keep that PR to the move; neither is wrong, both are unused generality."
     }
   ]
 }

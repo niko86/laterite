@@ -5,7 +5,11 @@
   "semver": true,
   "unreleased": {
     "summary": "",
-    "added": [],
+    "added": [
+      {
+        "text": "**laterite has a blog, at blog.laterite.dev.** The beta announcement is its first post, and `laterite.dev/beta/` now redirects there permanently. The laterite.dev masthead links to it (#1240)."
+      }
+    ],
     "changed": [],
     "deprecated": [],
     "removed": [],

@@ -83,6 +83,16 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "web" / "docs-site" / "docs"
 MKDOCS = ROOT / "web" / "docs-site" / "mkdocs.yml"
 
+#: Every MkDocs project the policy covers, as (docs_dir, mkdocs.yml). The blog
+#: (#1240) is its own project on its own host and is held to the docs site's
+#: gates, so the source half reads both trees. Its BUILT half is a second
+#: `--built web/blog-dist` run in the same CI job, since `--built` takes any
+#: site directory.
+SOURCES = (
+    (DOCS, MKDOCS),
+    (ROOT / "web" / "blog" / "docs", ROOT / "web" / "blog" / "mkdocs.yml"),
+)
+
 #: The `mkdocs.yml` keys whose values a reader actually sees. `site_description`
 #: is the `<meta name="description">`, so it is the search snippet and the link
 #: preview; `copyright` renders in every page footer. Both are read here for a
@@ -401,58 +411,65 @@ def main() -> int:
             return 1
         return check_built(args.built, args.skipped)
 
-    if not DOCS.is_dir():
-        print(f"check_docs_em_dash: {DOCS} is not a directory", file=sys.stderr)
-        return 1
+    for docs, _ in SOURCES:
+        if not docs.is_dir():
+            print(f"check_docs_em_dash: {docs} is not a directory", file=sys.stderr)
+            return 1
 
     failures: list[str] = []
-    pages = files_with_prose = skipped_in_code = 0
+    pages = files_with_prose = skipped_in_code = non_md = 0
     skipped_detail: list[str] = []
 
-    for n, key, value in scan_config(MKDOCS.read_text(encoding="utf-8")):
-        where = (
-            'the <meta name="description">, so it is the search snippet and the '
-            "link preview"
-            if key == "site_description"
-            else "in the page footer"
-        )
-        failures.append(
-            f"  {MKDOCS.name}:{n}  {key}: {value[:100]}"
-            f"\n      ^ renders on EVERY built page ({where})"
-        )
-
-    for path in sorted(DOCS.rglob("*.md")):
-        pages += 1
-        rel = path.relative_to(DOCS).as_posix()
-        hits, skipped = scan(path.read_text(encoding="utf-8"))
-        skipped_in_code += skipped
-        if skipped and args.skipped:
-            skipped_detail.append(f"{rel}: {skipped} inside code")
-        if not hits:
-            continue
-        files_with_prose += 1
-        note = GENERATED.get(rel)
-        for n, line in hits:
+    for docs, mkdocs in SOURCES:
+        # The docs site keeps its bare relative paths, which GENERATED is keyed
+        # on; any other tree's paths carry its project so a hit names the file.
+        prefix = "" if docs == DOCS else f"{docs.parent.relative_to(ROOT)}/"
+        for n, key, value in scan_config(mkdocs.read_text(encoding="utf-8")):
+            where = (
+                'the <meta name="description">, so it is the search snippet and '
+                "the link preview"
+                if key == "site_description"
+                else "in the page footer"
+            )
             failures.append(
-                f"  {rel}:{n}  {line[:110]}"
-                + (f"\n      ^ {note}" if note and n == hits[0][0] else "")
+                f"  {prefix}{mkdocs.name}:{n}  {key}: {value[:100]}"
+                f"\n      ^ renders on EVERY built page ({where})"
             )
 
-    # Out of scope by decision, counted so the number is a fact rather than an
-    # assumption. #588: "Code blocks, quoted output captures … and the wiki".
-    non_md = sum(
-        p.read_text(encoding="utf-8", errors="ignore").count(EM_DASH)
-        for p in sorted(DOCS.rglob("*"))
-        if p.is_file() and p.suffix in {".css", ".js"}
-    )
+        for path in sorted(docs.rglob("*.md")):
+            pages += 1
+            rel = path.relative_to(docs).as_posix()
+            hits, skipped = scan(path.read_text(encoding="utf-8"))
+            skipped_in_code += skipped
+            if skipped and args.skipped:
+                skipped_detail.append(f"{prefix}{rel}: {skipped} inside code")
+            if not hits:
+                continue
+            files_with_prose += 1
+            note = GENERATED.get(rel) if docs == DOCS else None
+            for n, line in hits:
+                failures.append(
+                    f"  {prefix}{rel}:{n}  {line[:110]}"
+                    + (f"\n      ^ {note}" if note and n == hits[0][0] else "")
+                )
 
+        # Out of scope by decision, counted so the number is a fact rather than
+        # an assumption. #588: "Code blocks, quoted output captures … and the
+        # wiki".
+        non_md += sum(
+            p.read_text(encoding="utf-8", errors="ignore").count(EM_DASH)
+            for p in sorted(docs.rglob("*"))
+            if p.is_file() and p.suffix in {".css", ".js"}
+        )
+
+    trees = " and ".join(str(d.relative_to(ROOT)) for d, _ in SOURCES)
     print(
         f"check_docs_em_dash: scanned {pages} Markdown page(s) under "
-        f"{DOCS.relative_to(ROOT)}; skipped {skipped_in_code} occurrence(s) "
+        f"{trees}; skipped {skipped_in_code} occurrence(s) "
         f"inside code fences, inline code or HTML comments, none of which a "
         f"reader sees (--skipped lists them), and {non_md} in the "
         f"stylesheets and scripts, which are not reader-facing copy. Also read: "
-        f"{MKDOCS.name}'s {', '.join(MKDOCS_READER_KEYS)}, which render on every "
+        f"each {MKDOCS.name}'s {', '.join(MKDOCS_READER_KEYS)}, which render on every "
         f"built page. NOT read: the built site, and therefore none of the pages "
         f"that exist only in it (reference/groups/, reference/types/ and "
         f"reference/cli/ are emitted by web/docs-site/scripts/ and have no `.md` "

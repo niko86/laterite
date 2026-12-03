@@ -79,16 +79,8 @@ export default defineConfig({
       "@shared": resolve(import.meta.dirname, "../src/shared"),
     },
   },
-  build: {
-    rolldownOptions: {
-      // Two pages, one build: the landing page and the beta announcement at
-      // /beta/. Vite takes a lone index.html by default, so a second page has
-      // to be named or it is silently left out of dist.
-      input: {
-        main: resolve(import.meta.dirname, "index.html"),
-        beta: resolve(import.meta.dirname, "beta/index.html"),
-      },
-    },
-  },
+  // One page. The beta announcement that was a second input here is the
+  // blog's first post now (#1240); /beta/ answers with the permanent redirect
+  // in public/_redirects, which Vite copies into dist untouched.
   plugins: [solid(), tailwindcss(), noAppOnlyDependencies()],
 });
