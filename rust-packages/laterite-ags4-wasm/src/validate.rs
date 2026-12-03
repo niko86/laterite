@@ -1030,6 +1030,36 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_undeclared_concatenator_gets_its_fyi_beside_the_rule_16_error() {
+        let r = run(
+            crate::fixes::tests::NO_CONCATENATOR,
+            &ValidateOptions {
+                fyi: Some(true),
+                ..Default::default()
+            },
+        );
+        let descs = |rule: &str| -> Vec<&str> {
+            r.findings
+                .iter()
+                .filter(|g| g.rule == rule)
+                .flat_map(|g| &g.items)
+                .map(|f| f.desc.as_str())
+                .collect()
+        };
+        assert_eq!(
+            descs("AGS Format Rule 16"),
+            ["Abbreviation \"CP+RC\" under LOCA_TYPE is not defined in the ABBR group."]
+        );
+        assert!(
+            descs("FYI (Related to Rule 16)")
+                .iter()
+                .any(|d| d.contains("would be defined as \"CP\" and \"RC\"")),
+            "{:?}",
+            descs("FYI (Related to Rule 16)")
+        );
+    }
+
     /// A SELF-CONTAINED dictionary — every group roots itself. A replacement has
     /// no bundled edition behind it, so anything it references it must define.
     const STANDALONE_DICT: &[u8] = br#"{

@@ -365,7 +365,7 @@
     {
       "rule": "16",
       "title": "Abbreviation Definitions",
-      "checks": "Checks that when PA (abbreviation) fields are used, every abbreviation is defined in the ABBR group (and a DICT group exists where needed). Fields holding multiple abbreviations are split on the concatenator declared in TRAN_RCON and each part must be defined separately; with no TRAN_RCON declared the field is not split at all. A finding means an abbreviation is used but not defined in ABBR. To fix: add the missing abbreviation(s) to the ABBR group. One case is fixed automatically: when every undefined part of a value is a defined code with whitespace around it (\" D\" where \"D\" is defined, or \"B + D\" split on +), the padding is trimmed and the parts are rejoined with the bare concatenator (\"D\", \"B+D\"), in every group that repeats the value. A value with any part that stays undefined after trimming is left untouched, and so is a value that already passes, or one whose trim would give two rows the same KEY values. Two more repairs run only when you ask for them, with the same options as merge: recode names code rewrites ({\"TRIG_COND\": {\"Undisturbed\": \"UNDISTURBED\"}}), and on_code_case=\"standard\" rewrites codes that differ only by letter case to the edition's standard spelling. Both rewrite the ABBR rows and every PA cell under the heading. A set whose rewrite would give two rows the same KEY values is left as written and reported as skipped.",
+      "checks": "Checks that when PA (abbreviation) fields are used, every abbreviation is defined in the ABBR group (and a DICT group exists where needed). Fields holding multiple abbreviations are split on the concatenator declared in TRAN_RCON and each part must be defined separately; with no TRAN_RCON declared the field is not split at all. A finding means an abbreviation is used but not defined in ABBR. To fix: add the missing abbreviation(s) to the ABBR group. One case is fixed automatically: when every undefined part of a value is a defined code with whitespace around it (\" D\" where \"D\" is defined, or \"B + D\" split on +), the padding is trimmed and the parts are rejoined with the bare concatenator (\"D\", \"B+D\"), in every group that repeats the value. A value with any part that stays undefined after trimming is left untouched, and so is a value that already passes, or one whose trim would give two rows the same KEY values. Two more repairs run only when you ask for them, with the same options as merge: recode names code rewrites ({\"TRIG_COND\": {\"Undisturbed\": \"UNDISTURBED\"}}), and on_code_case=\"standard\" rewrites codes that differ only by letter case to the edition's standard spelling. Both rewrite the ABBR rows and every PA cell under the heading. A set whose rewrite would give two rows the same KEY values is left as written and reported as skipped. One repair is risky: when the TRAN group lacks TRAN_DLIM or TRAN_RCON and a value would pass split on the default +, the missing columns are added, and an empty one filled, with the defaults | and +. Nothing is added to a file with no TRAN group.",
       "severity": "mixed",
       "fixable": true,
       "observations": [
@@ -375,7 +375,7 @@
         },
         {
           "id": "O-54",
-          "note": "If your file concatenates abbreviations in one field (a PA cell such as \"CP+RC\") and has no TRAN_RCON heading, the cell is checked whole instead of being split — you get one finding naming an abbreviation your file never used, and nothing reports the missing TRAN_RCON itself. The specification names \"+\" as the default separator when TRAN_RCON is absent; neither this validator nor python-ags4 applies it. Declare your separator in TRAN_RCON and each part is checked on its own."
+          "note": "If your file concatenates abbreviations in one field (a PA cell such as \"CP+RC\") and has no TRAN_RCON heading, the cell is checked whole instead of being split — you get one finding naming an abbreviation your file never used, and no rule reports the missing TRAN_RCON itself (with FYIs on, the O-64 note explains it). The specification names \"+\" as the default separator when TRAN_RCON is absent; neither this validator nor python-ags4 applies it. Declare your separator in TRAN_RCON and each part is checked on its own."
         },
         {
           "id": "O-57",
@@ -388,6 +388,10 @@
         {
           "id": "O-61",
           "note": "When a PA value is not defined but is close to a code your ABBR group declares or the dictionary lists (\"UNDISTURBD\" for \"UNDISTURBED\"), laterite adds an FYI naming up to three likely codes, your own first. It is a suggestion only: nothing is rewritten. python-ags4 has no equivalent check."
+        },
+        {
+          "id": "O-64",
+          "note": "When a PA value such as \"CP+RC\" fails only because your file declares no concatenator (no TRAN_RCON column, or an empty one) and each part split on + is a code your ABBR group defines, laterite adds an FYI naming the parts; the Rule 16 finding itself is unchanged. The risky fixes declare TRAN_DLIM and TRAN_RCON with their defaults. python-ags4 has no equivalent check."
         }
       ]
     },

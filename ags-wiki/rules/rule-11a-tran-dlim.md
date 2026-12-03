@@ -14,7 +14,7 @@ repo_refs:
   fixtures: ""
   regression: ""
   spec: "spec:AGS4-4.2-2025.pdf §4.1.1 Rule 11a"
-related: [rule-families, traceability-chain, parity-model]
+related: [rule-families, traceability-chain, parity-model, O-23, O-64]
 sources: [spec-4.2]
 ---
 # Rule 11a — tran dlim
@@ -32,6 +32,8 @@ Rule **normative content is unchanged across AGS 4.0.3 → 4.2** — verified by
 > [!quote] Implemented in `repo:rust-packages/laterite-ags4-validator/src/rules/relational.rs`
 
 GROUP/KEY separated by TRAN_DLIM (default '|').
+
+`fix` fills an empty `TRAN_DLIM` or `TRAN_RCON` cell with its default in the safe tier. Those fills answer a Rule 11a/11b finding, so they cannot reach a file missing either column, which raises none ([[O-23]]). When such a file also has a `PA` value that fails Rule 16 only for want of a concatenator, the risky tier declares both columns with their defaults ([[O-64]]).
 
 *Clean-room: rule logic derived from the spec; python-ags4 (LGPL) read only for behavioural parity, never copied (see the module header).*
 
@@ -62,4 +64,4 @@ timeline
 - Divergence (Rust↔python): wired in Phase B/C — `[[O-NN]]` or _none_.
 
 ## Related
-[[rule-families]] · [[traceability-chain]] · [[parity-model]] · [[ags-4.2]]
+[[rule-families]] · [[traceability-chain]] · [[parity-model]] · [[ags-4.2]] · [[O-23]] · [[O-64]]

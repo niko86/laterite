@@ -430,6 +430,92 @@ fn into_bytes_and_into_text_hand_over_the_same_content() {
     );
 }
 
+/// The #1243 file: a `TRAN` group without `TRAN_DLIM` or `TRAN_RCON`, ABBR
+/// defining `CP` and `RC`, and a `PA` cell holding `CP+RC`, which is checked
+/// whole and fails Rule 16 (O-54). Invented values throughout.
+const UNDECLARED_CONCATENATOR: &str = concat!(
+    "\"GROUP\",\"TRAN\"\r\n",
+    "\"HEADING\",\"TRAN_ISNO\",\"TRAN_AGS\"\r\n",
+    "\"UNIT\",\"\",\"\"\r\n",
+    "\"TYPE\",\"X\",\"X\"\r\n",
+    "\"DATA\",\"1\",\"4.1\"\r\n",
+    "\r\n",
+    "\"GROUP\",\"ABBR\"\r\n",
+    "\"HEADING\",\"ABBR_HDNG\",\"ABBR_CODE\",\"ABBR_DESC\"\r\n",
+    "\"UNIT\",\"\",\"\",\"\"\r\n",
+    "\"TYPE\",\"X\",\"X\",\"X\"\r\n",
+    "\"DATA\",\"LOCA_TYPE\",\"CP\",\"Cable percussion\"\r\n",
+    "\"DATA\",\"LOCA_TYPE\",\"RC\",\"Rotary cored\"\r\n",
+    "\r\n",
+    "\"GROUP\",\"LOCA\"\r\n",
+    "\"HEADING\",\"LOCA_ID\",\"LOCA_TYPE\"\r\n",
+    "\"UNIT\",\"\",\"\"\r\n",
+    "\"TYPE\",\"ID\",\"PA\"\r\n",
+    "\"DATA\",\"BH1\",\"CP+RC\"\r\n",
+);
+
+/// The FYI names the cause, the safe tier leaves `TRAN` alone, and the risky
+/// tier declares both columns so the value splits (O-64).
+#[test]
+fn an_undeclared_concatenator_is_hinted_and_declared_only_by_the_risky_tier() {
+    let rules = |r: &ags4::Report| -> Vec<(String, String)> {
+        r.findings()
+            .iter()
+            .filter(|f| f.rule().contains("Rule 16"))
+            .map(|f| (f.rule().to_string(), f.description().to_string()))
+            .collect()
+    };
+    let report = ags4::validate_str(UNDECLARED_CONCATENATOR)
+        .fyi(true)
+        .run()
+        .unwrap();
+    let r16 = rules(&report);
+    assert!(
+        r16.iter().any(|(rule, _)| rule == "AGS Format Rule 16"),
+        "{r16:?}"
+    );
+    assert!(
+        r16.iter()
+            .any(|(rule, d)| rule == "FYI (Related to Rule 16)"
+                && d.contains("would be defined as \"CP\" and \"RC\"")),
+        "{r16:?}"
+    );
+
+    let safe = ags4::fix_str(UNDECLARED_CONCATENATOR).run().unwrap();
+    assert!(!safe.text().contains("TRAN_RCON"), "{}", safe.text());
+    assert_eq!(safe.risky_available(), 1);
+
+    let risky = ags4::fix_str(UNDECLARED_CONCATENATOR)
+        .risky(true)
+        .run()
+        .unwrap();
+    let repair = &risky.applied()[0];
+    assert_eq!(
+        (repair.kind(), repair.rule(), repair.is_risky()),
+        ("insert_tran_rcon", "AGS Format Rule 16", true)
+    );
+    assert!(
+        risky
+            .text()
+            .contains("\"HEADING\",\"TRAN_ISNO\",\"TRAN_AGS\",\"TRAN_DLIM\",\"TRAN_RCON\""),
+        "{}",
+        risky.text()
+    );
+    assert!(
+        risky.text().contains("\"DATA\",\"1\",\"4.1\",\"|\",\"+\""),
+        "{}",
+        risky.text()
+    );
+    assert!(
+        !risky
+            .findings()
+            .iter()
+            .any(|f| f.rule() == "AGS Format Rule 16"),
+        "{:?}",
+        risky.findings()
+    );
+}
+
 /// `Debug` shows the settings, never the file — the same rule the read handles
 /// follow.
 #[test]

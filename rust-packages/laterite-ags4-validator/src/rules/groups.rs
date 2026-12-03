@@ -98,6 +98,13 @@ const RULE_18_FYI: &str = "FYI (Related to Rule 18)";
 
 const KNOWN_TRAN_AGS: &[&str] = &["4.0", "4.0.3", "4.0.4", "4.1", "4.1.1", "4.2"];
 
+/// The record-link delimiter and concatenator the spec names as defaults
+/// (Rules 11a, 11b and 16a; O-54). The engine never applies either while
+/// judging a file. They are what the fixes write into `TRAN`, and what the
+/// O-64 hint tries a value against.
+pub(crate) const DEFAULT_DLIM: &str = "|";
+pub(crate) const DEFAULT_RCON: &str = "+";
+
 pub fn check(parsed: &ParsedFile, dict: &Dictionary, opts: &CheckOptions, found: &mut impl Sink) {
     single_row_group(parsed, "PROJ", RULE_13, found);
     single_row_group(parsed, "TRAN", RULE_14, found);
@@ -268,12 +275,17 @@ fn rule_16_fyi_nonstandard_abbr(parsed: &ParsedFile, dict: &Dictionary, found: &
 
 /// `"A"`, `"A" or "B"`, `"A", "B" or "C"`; `None` for no codes.
 fn or_list(codes: &[&str]) -> Option<String> {
+    quoted_list(codes, "or")
+}
+
+/// [`or_list`] joined by `conj` in place of "or".
+fn quoted_list(codes: &[&str], conj: &str) -> Option<String> {
     let quoted: Vec<String> = codes.iter().map(|c| format!("{c:?}")).collect();
     let (last, rest) = quoted.split_last()?;
     Some(if rest.is_empty() {
         last.clone()
     } else {
-        format!("{} or {last}", rest.join(", "))
+        format!("{} {conj} {last}", rest.join(", "))
     })
 }
 
@@ -566,6 +578,21 @@ impl<'a> AbbrLookup<'a> {
         (self.fails(hd, p) && !t.is_empty() && self.defined.contains(&(hd, t))).then_some(t)
     }
 
+    /// The parts `v` would split into on the default concatenator, when the
+    /// file declares none and that split alone would make `v` pass under `hd`
+    /// (O-64). "Would pass" is Rule 16's own test applied to each part: every
+    /// part is a code ABBR defines under `hd`, or empty (`"A++B"`), which the
+    /// rule never counts as an abbreviation. At least one part must be a
+    /// code, so `"+"` alone is not rescued. `None` whenever the file declares
+    /// a concatenator, `v` passes as it stands, or any part stays undefined.
+    pub(crate) fn default_split<'v>(&self, hd: &str, v: &'v str) -> Option<Vec<&'v str>> {
+        if self.concat.is_some() || !self.fails(hd, v) || !v.contains(DEFAULT_RCON) {
+            return None;
+        }
+        let parts: Vec<&str> = v.split(DEFAULT_RCON).filter(|p| !p.is_empty()).collect();
+        (!parts.is_empty() && parts.iter().all(|p| !self.fails(hd, p))).then_some(parts)
+    }
+
     /// The repaired value for a cell whose every failing part is rescued by
     /// trimming, or `None` when the cell passes or any failing part stays
     /// undefined. Only the failing parts are trimmed: a part that passes as it
@@ -590,9 +617,11 @@ impl<'a> AbbrLookup<'a> {
 /// Rule 16/16a — every abbreviation in a `PA`-typed FIELD (split on the
 /// `TRAN_RCON` concatenator) must be defined in ABBR for that heading.
 ///
-/// With `include_fyi`, a failing part that only its surrounding whitespace
-/// keeps from matching a defined code also gets a `FYI (Related to Rule 16)`
-/// saying so (O-57). Any other failing part gets one naming the codes close to
+/// With `include_fyi`, a value the file declares no concatenator for, and
+/// which would pass split on the default one, gets a `FYI (Related to Rule
+/// 16)` naming its parts (O-64). A failing part that only its surrounding
+/// whitespace keeps from matching a defined code gets one saying so (O-57).
+/// Any other failing part gets one naming the codes close to
 /// it, when there are any (O-61): the file's own ABBR codes for that heading
 /// first, then the edition's standard ones. Each is a separate finding rather
 /// than more words on the error, so the error reads the same in every mode.
@@ -621,6 +650,12 @@ fn rule_16(parsed: &ParsedFile, dict: &Dictionary, include_fyi: bool, found: &mu
         return; // malformed ABBR — Rule 10a/4 reports it
     };
     let case_hint = abbr_list_is_case_insensitive(dict.version());
+    // Only the O-64 FYI's wording reads this: an absent column and an empty
+    // one both leave the file without a concatenator.
+    let rcon_heading = parsed
+        .groups
+        .get("TRAN")
+        .is_some_and(|t| col(t, "TRAN_RCON").is_some());
 
     for code in &parsed.group_order {
         let g = &parsed.groups[code];
@@ -643,7 +678,21 @@ fn rule_16(parsed: &ParsedFile, dict: &Dictionary, include_fyi: bool, found: &mu
                     if !include_fyi {
                         continue;
                     }
-                    let desc = if let Some(t) = lookup.trimmed_match(hd, p) {
+                    let desc = if let Some(named) = lookup
+                        .default_split(hd, p)
+                        .and_then(|parts| quoted_list(&parts, "and"))
+                    {
+                        format!(
+                            "{p:?} under {hd} would be defined as {named} if TRAN_RCON declared \
+                             the default concatenator {DEFAULT_RCON:?}; {}, so the value is \
+                             checked whole.",
+                            if rcon_heading {
+                                "TRAN_RCON is empty"
+                            } else {
+                                "the file has no TRAN_RCON column"
+                            }
+                        )
+                    } else if let Some(t) = lookup.trimmed_match(hd, p) {
                         format!(
                             "{hd}: abbreviation {p:?} is not defined in the ABBR group, \
                              but {t:?} is; they differ only by surrounding whitespace."
@@ -2299,5 +2348,96 @@ mod tests {
         assert!(same_status("KEY+REQUIRED", "required + key"));
         assert!(!same_status("KEY", "KEY+REQUIRED"));
         assert!(!same_status("", "OTHER"));
+    }
+
+    /// The O-64 FYIs only: the bucket is shared with the other Rule 16 FYIs.
+    fn concatenator_fyis(f: &Findings) -> Vec<String> {
+        f.get(RULE_16_FYI)
+            .map(|v| {
+                v.iter()
+                    .filter(|x| x.desc.contains("default concatenator"))
+                    .map(|x| x.desc.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// [`padded_fixture`] whose `TRAN` declares `TRAN_ISNO` and no
+    /// `TRAN_RCON` column: the state the hint exists for.
+    fn no_rcon_column(value: &str) -> String {
+        let tran = "\"GROUP\",\"TRAN\"\r\n\"HEADING\",\"TRAN_ISNO\"\r\n\
+                    \"UNIT\",\"\"\r\n\"TYPE\",\"X\"\r\n\"DATA\",\"1\"\r\n\r\n";
+        format!("{tran}{}", padded_fixture(None, value))
+    }
+
+    #[test]
+    fn rule_16_fyi_names_the_parts_a_default_split_would_define() {
+        let f = run_fyi(&no_rcon_column("B+D"));
+        let r16: Vec<&str> = f[RULE_16].iter().map(|x| x.desc.as_str()).collect();
+        assert_eq!(
+            r16,
+            vec!["Abbreviation \"B+D\" under SAMP_TYPE is not defined in the ABBR group."],
+            "the verdict and its wording stay as they are (O-54, O-57)"
+        );
+        assert_eq!(
+            concatenator_fyis(&f),
+            vec![
+                "\"B+D\" under SAMP_TYPE would be defined as \"B\" and \"D\" if TRAN_RCON \
+                 declared the default concatenator \"+\"; the file has no TRAN_RCON column, \
+                 so the value is checked whole."
+            ]
+        );
+    }
+
+    #[test]
+    fn rule_16_concatenator_fyi_says_when_tran_rcon_is_empty() {
+        let f = run_fyi(&padded_fixture(Some(""), "B+D+B"));
+        assert_eq!(
+            concatenator_fyis(&f),
+            vec![
+                "\"B+D+B\" under SAMP_TYPE would be defined as \"B\", \"D\" and \"B\" if \
+                 TRAN_RCON declared the default concatenator \"+\"; TRAN_RCON is empty, so the \
+                 value is checked whole."
+            ]
+        );
+    }
+
+    #[test]
+    fn rule_16_concatenator_fyi_fires_without_a_tran_group() {
+        // Rule 14 reports the missing group; the hint still explains Rule 16.
+        let f = run_fyi(&padded_fixture(None, "B+D"));
+        assert_eq!(concatenator_fyis(&f).len(), 1, "{f:?}");
+    }
+
+    #[test]
+    fn rule_16_concatenator_fyi_stays_quiet_unless_every_part_is_defined() {
+        // A part ABBR lacks, a value with no "+", and a value that is all
+        // concatenator: none would pass split on "+".
+        for v in ["B+X", "BD", "+", " B+D"] {
+            let f = run_fyi(&no_rcon_column(v));
+            assert!(concatenator_fyis(&f).is_empty(), "{v:?}: {f:?}");
+        }
+        // An empty part is no abbreviation to Rule 16, as with a declared one.
+        assert_eq!(
+            concatenator_fyis(&run_fyi(&no_rcon_column("B++D"))).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn rule_16_concatenator_fyi_stays_quiet_when_a_concatenator_is_declared() {
+        // TRAN_RCON "/" is declared: "B+D" is one undefined code, and the
+        // default is not the file's to have.
+        let f = run_fyi(&padded_fixture(Some("/"), "B+D"));
+        assert!(f.contains_key(RULE_16));
+        assert!(concatenator_fyis(&f).is_empty(), "{f:?}");
+        assert!(!run_fyi(&padded_fixture(Some("+"), "B+D")).contains_key(RULE_16));
+    }
+
+    #[test]
+    fn rule_16_concatenator_fyi_is_off_without_include_fyi() {
+        let f = run(&no_rcon_column("B+D"));
+        assert!(f.contains_key(RULE_16));
+        assert!(!f.contains_key(RULE_16_FYI), "{f:?}");
     }
 }

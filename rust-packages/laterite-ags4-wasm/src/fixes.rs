@@ -396,7 +396,7 @@ export interface Fix {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::testdata::{CLEAN, err};
 
@@ -825,6 +825,43 @@ mod tests {
             && e.replacement.is_empty()
             && e.end > 0
             && e.end as usize == e.expected.chars().count()
+    }
+
+    /// The #1243 file: TRAN without TRAN_DLIM / TRAN_RCON, ABBR defining `CP`
+    /// and `RC`, and a PA cell `CP+RC`.
+    pub(crate) const NO_CONCATENATOR: &[u8] = b"\"GROUP\",\"TRAN\"\r\n\
+        \"HEADING\",\"TRAN_ISNO\",\"TRAN_AGS\"\r\n\"UNIT\",\"\",\"\"\r\n\
+        \"TYPE\",\"X\",\"X\"\r\n\"DATA\",\"1\",\"4.1\"\r\n\r\n\
+        \"GROUP\",\"ABBR\"\r\n\"HEADING\",\"ABBR_HDNG\",\"ABBR_CODE\",\"ABBR_DESC\"\r\n\
+        \"UNIT\",\"\",\"\",\"\"\r\n\"TYPE\",\"X\",\"X\",\"X\"\r\n\
+        \"DATA\",\"LOCA_TYPE\",\"CP\",\"Cable percussion\"\r\n\
+        \"DATA\",\"LOCA_TYPE\",\"RC\",\"Rotary cored\"\r\n\r\n\
+        \"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\"LOCA_TYPE\"\r\n\
+        \"UNIT\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"PA\"\r\n\"DATA\",\"BH1\",\"CP+RC\"\r\n";
+
+    #[test]
+    fn an_undeclared_concatenator_is_offered_as_one_risky_fix() {
+        use laterite_ags4_validator::FixKind;
+        use laterite_ags4_validator::fixes::FixRisk;
+        let fixes = core(NO_CONCATENATOR, None, None);
+        let concat: Vec<_> = fixes
+            .iter()
+            .filter(|f| f.kind == FixKind::InsertTranRcon)
+            .collect();
+        assert_eq!(concat.len(), 1, "{fixes:?}");
+        assert_eq!(
+            (concat[0].risk, concat[0].rule.as_str()),
+            (FixRisk::Risky, "AGS Format Rule 16")
+        );
+        let text = String::from_utf8(
+            apply_fixes_core(NO_CONCATENATOR, None, &[concat[0].clone()]).expect("applies"),
+        )
+        .expect("utf-8");
+        assert!(
+            text.contains("\"HEADING\",\"TRAN_ISNO\",\"TRAN_AGS\",\"TRAN_DLIM\",\"TRAN_RCON\"\r\n")
+                && text.contains("\"DATA\",\"1\",\"4.1\",\"|\",\"+\"\r\n"),
+            "{text}"
+        );
     }
 
     /// For a fix of every kind, `removes_line` on the wire equals the app's old

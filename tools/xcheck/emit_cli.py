@@ -220,14 +220,19 @@ def fix_json(argv0: list[str], case: dict, repo_root: Path) -> dict:
     a sibling, never a resolved absolute) are launcher-independent — each leg gets its own
     temp dir, so an absolute path would false-split. Raw stdout + exit is the value: a
     launcher whose report structure, key order, or formatting diverges shows as a split,
-    and the exit code is part of the contract (0 clean · 1 residual)."""
+    and the exit code is part of the contract (0 clean · 1 residual).
+
+    `input.flags` appends verb flags verbatim, as `validate_json`'s does: `--risky` is
+    wired by hand on each launcher, and a launcher that ignored it would report the
+    safe tier's ledger while the other two reported the risky one."""
     fixture = (repo_root / case["input"]["fixture"]).resolve()
     name = case["input"]["as"]
+    flags = case["input"].get("flags", [])
     with tempfile.TemporaryDirectory() as tmp:
         d = Path(tmp)
         shutil.copyfile(fixture, d / name)
         r = subprocess.run(
-            [*argv0, "fix", name, "--json"],
+            [*argv0, "fix", name, "--json", *flags],
             cwd=d,
             capture_output=True,
             text=True,
