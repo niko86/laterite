@@ -135,6 +135,13 @@ agreement without it):
                           first the #786 way: a planted `_matches`
                           inversion on `.rs` paths produced 14400
                           mismatches. `dot: true`, as above.
+  #1240 (blog)          2042 paths x 65 patterns = 132730 pairs, exact agreement
+                        — `web/blog/**` joined the `docs` filter: the blog's
+                          strict build and its em-dash check run in the
+                          `docs` job, and it wears the docs site's theme.
+                          Falsified first the #786 way: a planted `_matches`
+                          inversion on `.rs` paths produced 14690
+                          mismatches. `dot: true`, as above.
 
 Only the PATTERN COUNT in the newest entry is gated, by
 `test_cross_check_series_is_current`. The path count and the pair total are

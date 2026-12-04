@@ -1,10 +1,11 @@
 # Build the client-side AGS4 validator site (Rust wasm + SolidJS/Vite) and the
-# docs, and publish them to FOUR places in one run — because they are one build
+# docs, and publish them to FIVE places in one run — because they are one build
 # whose outputs land in different stores:
 #
 #   laterite.dev       Worker (web/landing/wrangler.jsonc)    the landing page
 #   app.laterite.dev   Worker (web/wrangler.jsonc)            the browser app
 #   docs.laterite.dev  Worker (web/docs-site/wrangler.jsonc)  the mkdocs site
+#   blog.laterite.dev  Worker (web/blog/wrangler.jsonc)       the mkdocs blog
 #   cdn.laterite.dev   R2 bucket laterite-cdn                 the DuckDB engine
 #   niko86.github.io   GitHub Pages                           redirect shim only
 #
@@ -250,6 +251,14 @@ jobs:
           (cd packages/laterite && uv run --no-sync maturin develop --uv)
           cd web/docs-site && uv run --no-sync mkdocs build
 
+      # The blog (#1240): its own mkdocs project, built into web/blog-dist with
+      # the dependency set the step above synced. It needs no laterite, but it
+      # rides here because it shares that set and the docs site's theme. Non-strict
+      # for the docs build's reason; the `docs` job in ci.yml builds it strictly.
+      - name: Build blog
+        working-directory: web/blog
+        run: uv run --no-sync mkdocs build
+
       # The DuckDB bundles, to R2. Their filenames are content-hashed by Vite,
       # so an unchanged engine keeps the same key and re-uploading is a no-op
       # in effect — but 73 MiB per deploy is worth skipping, hence the `get`
@@ -354,9 +363,9 @@ jobs:
           fi
           echo "CORS is applied: 206, origin allowed, content-range exposed."
 
-      # Two Workers, one per host. Each config carries its own `custom_domain`
+      # One Worker per host. Each config carries its own `custom_domain`
       # route, so Cloudflare creates the DNS record and issues the certificate
-      # on deploy — nothing pre-creates the app./docs. records, and pre-creating
+      # on deploy — nothing pre-creates the app./docs./blog. records, and pre-creating
       # one would actively BREAK the deploy (Cloudflare refuses a custom domain
       # on a hostname that already has a CNAME).
       - name: Deploy the app Worker (app.laterite.dev)
@@ -373,6 +382,17 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: web/docs-site
+          command: deploy
+
+      # Before the apex on purpose: the apex's `_redirects` sends /beta/ to a
+      # post here, and shipping the redirect first would point it at a host
+      # that does not answer yet.
+      - name: Deploy the blog Worker (blog.laterite.dev)
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: web/blog
           command: deploy
 
       # The apex. Built two steps up, from web/landing/dist — it rides this

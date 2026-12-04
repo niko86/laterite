@@ -42,7 +42,9 @@
       <a class="md-header__lockup" href="{{ config.extra.homepage | d(nav.homepage.url, true) | url }}">
         <span class="md-header__product">{{ config.site_name }}</span>
         <span class="md-header__sep" aria-hidden="true">|</span>
-        <span class="md-header__section">docs</span>
+        {#- The blog (web/blog) wears this same header and names itself
+            through extra.section; the docs site sets nothing and says "docs". -#}
+        <span class="md-header__section">{{ config.extra.section | d("docs") }}</span>
         {% if config.extra.version %}
           <span class="md-header__version">v{{ config.extra.version }}</span>
         {% endif %}

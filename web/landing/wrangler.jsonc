@@ -1,5 +1,6 @@
-// The apex, laterite.dev — static assets on a Worker with no code. Third of
-// three: `laterite-app` (app.), `laterite-docs` (docs.), this one (bare).
+// The apex, laterite.dev — static assets on a Worker with no code. One of
+// four: `laterite-app` (app.), `laterite-docs` (docs.), `laterite-blog`
+// (blog.), this one (bare).
 //
 // It exists because the apex was ANSWERING NOTHING while being advertised: the
 // GitHub Pages redirect shim names laterite.dev in its canonical tag and its
@@ -15,7 +16,12 @@
 //
 // No `not_found_handling`: the default is an honest 404. The app's
 // single-page-application setting would answer every mistyped path with the
-// landing page, which is wrong for a site of a few real pages.
+// landing page, which is wrong for a site that is one real page.
+//
+// /beta/ is not a page any more: the beta announcement became the blog's first
+// post (#1240), and `_redirects` in the build output (landing/public/, copied
+// by Vite) answers the old URL with a 301 there. The static-assets layer reads
+// that file and never serves it, so a Worker with no code can still redirect.
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "laterite-site",

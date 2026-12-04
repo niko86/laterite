@@ -263,6 +263,9 @@ jobs:
               # the mkdocstrings API reference introspects it: a docstring edit
               # that renames/removes a cross-ref target must re-run --strict.
               - 'web/docs-site/**'
+              # The blog (#1240) is built strictly in the same job and wears the
+              # docs site's overrides and stylesheets, so either tree re-runs it.
+              - 'web/blog/**'
               - 'packages/laterite/python/**'
               # The docs DEPENDENCY set: the `docs` group here and the resolved
               # lock. A dep/lock change silently alters what `mkdocs build` runs
@@ -2123,6 +2126,14 @@ jobs:
       # buildless source half, which is a fast pre-check, not this.
       - name: no em dash reaches a docs-site reader
         run: uv run --no-sync python tools/check_docs_em_dash.py --built web/docs-dist
+      # The blog (#1240): its own mkdocs project, held to the docs site's gates.
+      # Here because this job already holds the docs dependency set, and a
+      # broken post must fail a PR rather than the non-strict deploy.
+      - name: mkdocs build --strict (blog)
+        working-directory: web/blog
+        run: uv run --no-sync mkdocs build --strict
+      - name: no em dash reaches a blog reader
+        run: uv run --no-sync python tools/check_docs_em_dash.py --built web/blog-dist
       # A docs PAGE edit fires this job and not `python`: the pages are kept
       # out of the `code` filter on purpose, so that prose does not buy a
       # cargo build. That left the inline Python a page carries unexecuted on

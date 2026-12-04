@@ -37,6 +37,9 @@ const nav = (base: string) => [
   { href: `${base}#file`, label: "Demo" },
   { href: `${base}#install`, label: "Install" },
   { href: "https://docs.laterite.dev/", label: "Docs" },
+  // Desktop text nav only, like Docs: the phone's two icon slots are
+  // spoken for, and the blog is not where a first visit needs to go.
+  { href: "https://blog.laterite.dev/", label: "Blog" },
   { href: "https://github.com/niko86/laterite", label: "Source" },
 ];
 

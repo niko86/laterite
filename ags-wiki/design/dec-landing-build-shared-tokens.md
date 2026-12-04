@@ -6,7 +6,7 @@ tags: [design, decision, web, site, tokens]
 decided: "2026-08-18"
 supersedes: []
 from_gap: []
-related: [validator-site, tech-stack-wasm]
+related: [validator-site, tech-stack-wasm, docs-site]
 sources: []
 ---
 
@@ -262,6 +262,14 @@ deploy that skips the build ships nothing rather than something stale. The
 honest 404 on unknown paths is unchanged: still no `not_found_handling`, because
 the app's single-page-application setting would answer every mistyped path with
 the landing page.
+
+**Later: a fourth host, and one redirect (#1240).** The beta announcement was a
+second Rollup input of this build at `/beta/` for a week. It moved to the blog,
+its own MkDocs project and Worker on `blog.laterite.dev` (see [[docs-site]]), and
+this build is one page again. The old URL is answered by
+`repo:web/landing/public/_redirects`, a 301 the static-assets layer applies
+without the Worker needing code; `repo:web/landing/redirects.test.ts` holds its
+target to the post's date and slug, since nothing else connects the two.
 
 **The app's build is untouched.** It gained one `resolve.alias` entry and
 nothing else — the PWA layer, the 404 fallback and the wasm relocation behave

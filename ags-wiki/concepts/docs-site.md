@@ -26,6 +26,9 @@ repo_refs:
   released_legs: "repo:.github/workflows/nightly.yml"
   released_crates: "repo:tools/check_released_crate_readmes.py"
   released_crates_gate: "repo:tests/test_released_crate_readmes.py"
+  blog: "repo:web/blog/mkdocs.yml"
+  blog_worker: "repo:web/blog/wrangler.jsonc"
+  blog_theme: "repo:web/blog/scripts/gen_theme.py"
 related: [validator-site, playwright-e2e, dec-landing-build-shared-tokens, dec-example-header-environment]
 sources: []
 ---
@@ -446,6 +449,22 @@ Key facts:
   Worker (`docs.laterite.dev`). The build is deliberately **non-strict** — a
   docs link nit must never block the app deploy; the strict gate is the PR-time
   `docs` job above.
+- **The blog is a sibling project, not a section** (#1240). `repo:web/blog/mkdocs.yml`
+  is its own MkDocs build (Material's blog plugin, one dated Markdown file per
+  post, newest first) served on `blog.laterite.dev` by its own Worker
+  (`repo:web/blog/wrangler.jsonc`). Separate because a dated post records what
+  was true on its date, while every page here is regenerated against HEAD. It
+  wears this site's theme by path: `custom_dir` is this site's overrides (the
+  lockup reads `extra.section`), the mark comes from this site's
+  `gen_brand.py`, and `repo:web/blog/scripts/gen_theme.py` copies the
+  stylesheets and fonts in at build time. It is held to this site's gates: the
+  `docs` job builds it `--strict` and runs the em-dash `--built` half over
+  `web/blog-dist`, the source half reads its tree, and
+  `repo:tests/test_docs_snippets.py` executes a post's Python fences. A post is
+  **not** single-sourced from `examples/`: an include would rewrite a dated post
+  whenever the example moved. A post with no `date` fails the build (the plugin
+  requires it). The beta announcement is its first post; `laterite.dev/beta/`
+  answers with a 301 from `repo:web/landing/public/_redirects`.
 - **Structure** (`mkdocs.yml` `nav`): Home · **Learn** (ordered tutorial) ·
   **Cookbook** (task-indexed recipes, grouped Reading/Validating/Querying/
   Producing/Repairing/Sharing) · **Chaining** showcase · **Concepts** ·
