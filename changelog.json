@@ -15,13 +15,17 @@
     ],
     "changed": [
       {
-        "text": "**Breaking: Python `read(xn=\"numeric\")` converts only the columns the file's TYPE row declares `XN`.** It also converted a heading the bundled dictionary types `XN` whatever the file declared, so a column the file called `X` could come back as numbers. The file's TYPE row now decides alone, as it already did for `u=\"numeric\"`, and a blank TYPE cell reads as text. The conversion moved from a SQL cast into the shared Rust typing Node and the browser package use, so frames come straight from Arrow under either option, and `sql_types()` now says `DOUBLE` for a converted column, as its table does. `arrow()` still keeps the text, as before (#1255, part a).",
+        "text": "**Breaking: Python `read(xn=\"numeric\")` converts only the columns the file's TYPE row declares `XN`.** It also converted a heading the bundled dictionary types `XN` whatever the file declared, so a column the file called `X` could come back as numbers. The file's TYPE row now decides alone, as it already did for `u=\"numeric\"`, and a blank TYPE cell reads as text. The conversion moved from a SQL cast into the shared Rust typing Node and the browser package use, so frames come straight from Arrow under either option, and `sql_types()` now says `DOUBLE` for a converted column, as its table does. Under either option, a value written with digit separators (`1_000`) or a doubled sign (`+-5`) now reads as null, as it already did in a `2DP` column. `arrow()` still keeps the text, as before (#1255, part a).",
         "breaking": true
       }
     ],
     "deprecated": [],
     "removed": [],
-    "fixed": [],
+    "fixed": [
+      {
+        "text": "**Python frames read with `xn=\"numeric\"` or `u=\"numeric\"` give every other column the type a default read gives.** Those frames used to pass through DuckDB on the way out, so columns the option never touched could come back with different types from the same file read without it. They now come straight from Arrow, as a default read does (#1255, part a)."
+      }
+    ],
     "security": [
       {
         "text": "**`calamine` moves to 0.39, clearing RUSTSEC-2026-0628** (`laterite-ags4-excel` 0.17.2). Its `.xls`, `.xlsb` and `.ods` readers trusted offsets and lengths read from the file, so a crafted workbook could panic or exhaust memory. This reaches laterite: the Excel import detects the workbook format from its bytes, so a crafted file of any of those formats handed to `lat excel`, Python `from_excel`, Node `fromExcel` or the browser Excel tool reached the affected readers."

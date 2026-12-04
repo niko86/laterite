@@ -82,7 +82,11 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 
 ### Changed
 
-- **Breaking: Python `read(xn="numeric")` converts only the columns the file's TYPE row declares `XN`.** It also converted a heading the bundled dictionary types `XN` whatever the file declared, so a column the file called `X` could come back as numbers. The file's TYPE row now decides alone, as it already did for `u="numeric"`, and a blank TYPE cell reads as text. The conversion moved from a SQL cast into the shared Rust typing Node and the browser package use, so frames come straight from Arrow under either option, and `sql_types()` now says `DOUBLE` for a converted column, as its table does. `arrow()` still keeps the text, as before (#1255, part a).
+- **Breaking: Python `read(xn="numeric")` converts only the columns the file's TYPE row declares `XN`.** It also converted a heading the bundled dictionary types `XN` whatever the file declared, so a column the file called `X` could come back as numbers. The file's TYPE row now decides alone, as it already did for `u="numeric"`, and a blank TYPE cell reads as text. The conversion moved from a SQL cast into the shared Rust typing Node and the browser package use, so frames come straight from Arrow under either option, and `sql_types()` now says `DOUBLE` for a converted column, as its table does. Under either option, a value written with digit separators (`1_000`) or a doubled sign (`+-5`) now reads as null, as it already did in a `2DP` column. `arrow()` still keeps the text, as before (#1255, part a).
+
+### Fixed
+
+- **Python frames read with `xn="numeric"` or `u="numeric"` give every other column the type a default read gives.** Those frames used to pass through DuckDB on the way out, so columns the option never touched could come back with different types from the same file read without it. They now come straight from Arrow, as a default read does (#1255, part a).
 
 ### Security
 

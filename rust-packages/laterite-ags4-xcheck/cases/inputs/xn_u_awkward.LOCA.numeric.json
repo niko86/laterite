@@ -53,5 +53,25 @@
     "LOCA_ID": "R11",
     "LOCA_XNV": null,
     "LOCA_UV": null
+  },
+  {
+    "LOCA_ID": "R12",
+    "LOCA_XNV": null,
+    "LOCA_UV": null
+  },
+  {
+    "LOCA_ID": "R13",
+    "LOCA_XNV": null,
+    "LOCA_UV": null
+  },
+  {
+    "LOCA_ID": "R14",
+    "LOCA_XNV": null,
+    "LOCA_UV": null
+  },
+  {
+    "LOCA_ID": "R15",
+    "LOCA_XNV": null,
+    "LOCA_UV": null
   }
 ]

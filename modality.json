@@ -3381,8 +3381,8 @@
           "verbs": [],
           "input": {},
           "output": {},
-          "note": "Absent from the facade, which has no typed read for the option to shape: its rows are the file's strings. Below the floor since #1255 gave Node the option. #1255 part (c) plans a typed read on the Rust crate, which is where `xn` / `u` would land; the conversion every binding uses is already public in `laterite-ags4-types` (`ReadTyping`, `arrow_cols::build_record_batch_with`). Recorded `planned`, not `by-design`: that verdict is the owner's to give.",
-          "facade_verdict": "planned"
+          "note": "**by-design (owner verdict 2026-12-04, on #1255).** The door is the engine, and it is REAL: `laterite_ags4_types::ReadTyping`, published with `laterite-ags4-types` 0.17.0 at the next release, is the one conversion Python's `read(xn=, u=)`, Node's and the browser build's `read(…, { xn, u })` all call. The facade itself has no typed read for the option to shape (its rows are the file's strings); typed reads on the facade are #1255 part (c).",
+          "facade_verdict": "by-design"
         },
         {
           "surface": "duckdb",
