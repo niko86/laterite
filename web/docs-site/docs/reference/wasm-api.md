@@ -184,6 +184,16 @@ does that for you where `Symbol.dispose` is supported.
 the same cast the Python wheel and the DuckDB extension apply: a `2DP` heading
 is a JSON number, a `DT` a `"yyyy-mm-dd hh:mm:ss"` string, a blank cell `null`.
 
+`XN` and `U` columns arrive as text by default. Pass `read()` the options `xn`
+and `u`, each `"string"` or `"numeric"`, to read them as numbers:
+`read(data, null, { xn: "numeric", u: "numeric" })`. A column converts when the
+file's `TYPE` row declares it `XN` (or `U`); a value that is not a finite
+number (`NP`, `<5`, `nan`, `inf`) becomes `null`. Both row doors honour the
+options on every build, and `meta().sql_types` says `DOUBLE` for a converted
+column. The cast is the one Python and Node use, so the three read the same
+cells as the same numbers. `text()` still writes each cell as the file had it.
+See [Read XN and U columns as numeric](../cookbook/read-xn-numeric.md).
+
 A group whose `HEADING` row names one heading twice cannot be a table: two
 columns would share one name. `rows_json()` throws for that group, naming it and
 the heading, as `arrow_ipc()` does and as the Python and Node tables do.

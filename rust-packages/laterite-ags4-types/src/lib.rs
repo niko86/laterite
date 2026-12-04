@@ -144,6 +144,145 @@ pub fn sql_type_for_unit(ags_type: &str, unit: &str) -> &'static str {
     sql_type(ags_type)
 }
 
+/// How a read types a column whose TYPE is `XN` or `U`: as the text written
+/// (the default) or as a number. One of the two answers a reader may choose
+/// per type in [`ReadTyping`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ReadMode {
+    /// The cell's text, trimmed. `XN` may carry a qualifier (`NP`, `<5`) a
+    /// number cannot hold, and a `U` value's written form is the statement of
+    /// its accuracy (`12.50` is not `12.5`), so text is what loses nothing.
+    #[default]
+    String,
+    /// A finite `f64`, exactly as a `2DP` cell reads: anything else, `nan` and
+    /// `inf` included, is null.
+    Numeric,
+}
+
+impl ReadMode {
+    /// The mode a host option names: `"string"` or `"numeric"`, else `None`.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "string" => Some(Self::String),
+            "numeric" => Some(Self::Numeric),
+            _ => None,
+        }
+    }
+
+    /// The name [`ReadMode::from_name`] reads back.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::String => "string",
+            Self::Numeric => "numeric",
+        }
+    }
+}
+
+/// The read options that change what a column types as: `xn` for columns the
+/// file declares `XN`, `u` for those it declares `U`. The default reads both
+/// as text, which is the typing every other function in this crate gives.
+///
+/// The file's TYPE row alone decides which columns these reach, never the
+/// dictionary: a column converts when its TYPE cell, trimmed, is exactly `XN`
+/// (or `U`). A blank TYPE cell reads as text. Every host asks this one value,
+/// so a converted column is the same number on every surface (#1255).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ReadTyping {
+    pub xn: ReadMode,
+    pub u: ReadMode,
+}
+
+impl ReadTyping {
+    /// The typing two host options name (`None` = the default, `"string"`),
+    /// or the message to refuse a name that is neither mode with. One parser
+    /// and one message for every host that takes the options as text.
+    pub fn from_names(xn: Option<&str>, u: Option<&str>) -> Result<Self, String> {
+        let mode = |option: &str, name: Option<&str>| match name {
+            None => Ok(ReadMode::String),
+            Some(n) => ReadMode::from_name(n)
+                .ok_or_else(|| format!("{option} must be \"string\" or \"numeric\" (got {n:?})")),
+        };
+        Ok(Self {
+            xn: mode("xn", xn)?,
+            u: mode("u", u)?,
+        })
+    }
+
+    /// Whether a column declaring `ags_type` reads as a number under this
+    /// typing rather than as the type it would otherwise have.
+    #[must_use]
+    pub fn reads_as_number(self, ags_type: &str) -> bool {
+        match ags_type.trim() {
+            "XN" => self.xn == ReadMode::Numeric,
+            "U" => self.u == ReadMode::Numeric,
+            _ => false,
+        }
+    }
+
+    /// [`canonical_type`] under this typing: `Decimal` for a converted
+    /// column, the code's own category otherwise.
+    #[must_use]
+    pub fn canonical_type(self, ags_type: &str) -> Option<CanonicalType> {
+        if self.reads_as_number(ags_type) {
+            return Some(CanonicalType::Decimal);
+        }
+        canonical_type(ags_type)
+    }
+
+    /// [`sql_type_for_unit`] under this typing: a converted column is
+    /// `DOUBLE`, as its typed column is.
+    #[must_use]
+    pub fn sql_type_for_unit(self, ags_type: &str, unit: &str) -> &'static str {
+        if self.reads_as_number(ags_type) {
+            return CanonicalType::Decimal.sql_type();
+        }
+        sql_type_for_unit(ags_type, unit)
+    }
+
+    /// [`parse_value`] under this typing: a converted column's cell is read
+    /// as a `Decimal` one is.
+    pub fn parse_value(self, raw: Option<&str>, ags_type: &str) -> Value {
+        let s = match raw {
+            Some(s) => s.trim(),
+            None => return Value::Null,
+        };
+        if s.is_empty() {
+            return Value::Null;
+        }
+        let Some(ct) = self.canonical_type(ags_type) else {
+            return Value::String(s.to_string());
+        };
+        match ct {
+            CanonicalType::String | CanonicalType::Enum => Value::String(s.to_string()),
+            // One integer parser (range-guarded, laterite-dev#611) for the leaf and laterite-py.
+            CanonicalType::Integer => parse_ags_integer(s).map_or(Value::Null, Value::from),
+            CanonicalType::Decimal => parse_ags_decimal(s)
+                .and_then(Number::from_f64)
+                .map_or(Value::Null, Value::Number),
+            // Datetime / Date / Time / Bool route through the shared typed
+            // parsers below, so there is ONE set of format tables and one parse
+            // per category (the PyO3 wrapper in laterite-py calls the same four).
+            // `parse_datetime` owns the date-only-promoted-to-midnight rule (a
+            // `DT` cell legally carries just `2020-08-18` under a `yyyy-mm-dd`
+            // UNIT); on export the midnight value renders back to date-only form.
+            // `%.f` writes nothing for a whole second, so only a value that HAS a
+            // fraction gains one — which it used to lose here.
+            CanonicalType::Datetime => parse_datetime(s).map_or(Value::Null, |dt| {
+                Value::String(dt.format("%Y-%m-%d %H:%M:%S%.f").to_string())
+            }),
+            CanonicalType::Date => parse_date(s).map_or(Value::Null, |d| {
+                Value::String(d.format("%Y-%m-%d").to_string())
+            }),
+            CanonicalType::Time => parse_time(s).map_or(Value::Null, |t| {
+                Value::String(t.format("%H:%M:%S").to_string())
+            }),
+            CanonicalType::Bool => parse_bool(s).map_or(Value::Null, Value::Bool),
+        }
+    }
+}
+
 /// One emit-side cell value, before AGS4 formatting.
 ///
 /// Deliberately NOT `serde_json::Value`, which this replaced (#790). A cell is
@@ -865,43 +1004,11 @@ const BOOL_FALSE: &[&str] = &["N", "NO", "FALSE", "0"];
 /// Two input shapes are accepted:
 ///   * `Some(s)` — the raw AGS4 string from a v6 file's `data` JSON;
 ///   * `None`    — explicit null / missing column.
+///
+/// `XN` and `U` read as text here; [`ReadTyping::parse_value`] is the same
+/// parse with either read as a number.
 pub fn parse_value(raw: Option<&str>, ags_type: &str) -> Value {
-    let s = match raw {
-        Some(s) => s.trim(),
-        None => return Value::Null,
-    };
-    if s.is_empty() {
-        return Value::Null;
-    }
-    let Some(ct) = canonical_type(ags_type) else {
-        return Value::String(s.to_string());
-    };
-    match ct {
-        CanonicalType::String | CanonicalType::Enum => Value::String(s.to_string()),
-        // One integer parser (range-guarded, laterite-dev#611) for the leaf and laterite-py.
-        CanonicalType::Integer => parse_ags_integer(s).map_or(Value::Null, Value::from),
-        CanonicalType::Decimal => parse_ags_decimal(s)
-            .and_then(Number::from_f64)
-            .map_or(Value::Null, Value::Number),
-        // Datetime / Date / Time / Bool route through the shared typed
-        // parsers below, so there is ONE set of format tables and one parse
-        // per category (the PyO3 wrapper in laterite-py calls the same four).
-        // `parse_datetime` owns the date-only-promoted-to-midnight rule (a
-        // `DT` cell legally carries just `2020-08-18` under a `yyyy-mm-dd`
-        // UNIT); on export the midnight value renders back to date-only form.
-        // `%.f` writes nothing for a whole second, so only a value that HAS a
-        // fraction gains one — which it used to lose here.
-        CanonicalType::Datetime => parse_datetime(s).map_or(Value::Null, |dt| {
-            Value::String(dt.format("%Y-%m-%d %H:%M:%S%.f").to_string())
-        }),
-        CanonicalType::Date => parse_date(s).map_or(Value::Null, |d| {
-            Value::String(d.format("%Y-%m-%d").to_string())
-        }),
-        CanonicalType::Time => parse_time(s).map_or(Value::Null, |t| {
-            Value::String(t.format("%H:%M:%S").to_string())
-        }),
-        CanonicalType::Bool => parse_bool(s).map_or(Value::Null, Value::Bool),
-    }
+    ReadTyping::default().parse_value(raw, ags_type)
 }
 
 /// Parse an AGS4 DATETIME cell into a `NaiveDateTime`, trying the same
@@ -1078,6 +1185,49 @@ pub fn parse_ags_decimal(s: &str) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_typing_parses_host_names_and_refuses_anything_else() {
+        assert_eq!(
+            ReadTyping::from_names(None, None),
+            Ok(ReadTyping::default())
+        );
+        assert_eq!(
+            ReadTyping::from_names(Some("numeric"), Some("string")),
+            Ok(ReadTyping {
+                xn: ReadMode::Numeric,
+                u: ReadMode::String,
+            })
+        );
+        let err = ReadTyping::from_names(None, Some("Numeric")).unwrap_err();
+        assert!(err.starts_with("u must be"), "{err}");
+        assert!(ReadTyping::from_names(Some("float"), None).is_err());
+    }
+
+    #[test]
+    fn read_typing_types_a_numeric_xn_or_u_column_as_decimal_everywhere() {
+        let numeric = ReadTyping {
+            xn: ReadMode::Numeric,
+            u: ReadMode::Numeric,
+        };
+        for t in ["XN", "U"] {
+            assert_eq!(numeric.canonical_type(t), Some(CanonicalType::Decimal));
+            assert_eq!(numeric.sql_type_for_unit(t, ""), "DOUBLE");
+            assert_eq!(ReadTyping::default().sql_type_for_unit(t, ""), "VARCHAR");
+            assert_eq!(numeric.parse_value(Some(" +5 "), t), serde_json::json!(5.0));
+            for qualifier in ["NP", "<5", "nan", "inf", ""] {
+                assert_eq!(numeric.parse_value(Some(qualifier), t), Value::Null);
+            }
+            // The default typing is the free `parse_value`: the text, trimmed.
+            assert_eq!(
+                ReadTyping::default().parse_value(Some(" <5 "), t),
+                parse_value(Some(" <5 "), t)
+            );
+        }
+        // Every other code is untouched by the options.
+        assert_eq!(numeric.sql_type_for_unit("DT", "hh:mm"), "TIME");
+        assert_eq!(numeric.canonical_type("X"), Some(CanonicalType::String));
+    }
 
     #[test]
     fn decimal_places_matches_only_the_ndp_family() {

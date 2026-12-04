@@ -1,18 +1,35 @@
 # Read XN and U columns as numeric
 
-**Available in:** Python (the `xn=` and `u=` knobs are frame-materialisation
-options; on other surfaces `XN` and `U` columns read as text and cast in SQL)
+**Available in:** Python · Node · [Browser](../surfaces/browser.md)
 
 AGS `XN` headings are _numeric-or-text_ on disk; laterite reads them as
 `String` by default. Pass `xn="numeric"` to coerce them to `Float64` at the door.
 
-```python
---8<-- "python/ex13_registry_xn.py:code"
-```
+=== "Python"
 
-```text
---8<-- "python/ex13_registry_xn.out"
-```
+    ```python
+    --8<-- "python/ex13_registry_xn.py:code"
+    ```
+
+    ```text
+    --8<-- "python/ex13_registry_xn.out"
+    ```
+
+=== "Node"
+
+    ```js
+    --8<-- "node/ex25_read_xn_u_numeric.mjs"
+    ```
+
+    ```text
+    --8<-- "node/ex25_read_xn_u_numeric.out"
+    ```
+
+In Node the options are `read(source, { xn: "numeric", u: "numeric" })`. In the
+browser package they are `read(data, null, { xn: "numeric", u: "numeric" })`,
+and both `rows_json()` and `arrow_ipc()` honour them (see the
+[browser API](../reference/wasm-api.md)). Every surface uses the same
+conversion, so a cell reads as the same number, or the same null, on each.
 
 `XN` is the AGS type for a column that _usually_ holds a number but is allowed to
 carry a non-numeric token (e.g. a free-text remark or a `<` censored value), so
@@ -27,6 +44,11 @@ null, with no error or warning, so the qualifier is gone. Keep the default
 `String` read for files where those tokens matter.
 
 `nan` and `inf` count as text here too, and read as a null.
+
+The file's own `TYPE` row decides which columns convert. A column converts when
+its `TYPE` cell is `XN`; the dictionary is not consulted, so a heading the
+dictionary types `XN` but the file declares `X` stays text, and a blank `TYPE`
+cell reads as text.
 
 ## U columns: `u="numeric"`
 
@@ -48,8 +70,10 @@ Pass `u="numeric"` when you want the number:
 
 The option casts every column the file's own `TYPE` row declares `U`, so it
 reaches a heading the dictionary types differently and a group the dictionary
-does not list. It applies across the whole handle: `ags[code]`, `.sql()`,
-`.query()`, `.at()`, `.to_duckdb()` and the handle `.fix()` returns.
+does not list. `xn` reaches columns the same way. In Python it applies across
+the whole handle: `ags[code]`, `.sql()`, `.query()`, `.at()`, `.to_duckdb()`
+and the handle `.fix()` returns. `.arrow()` is the exception: it is the table
+`build_ags4` writes from, so it keeps the text.
 
 A valid `U` cell is always a number, so unlike `XN` this loses no qualifier. A
 cell that does not parse becomes a null, with no error or warning, and

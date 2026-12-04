@@ -12,7 +12,7 @@
 use crate::boundary::{Kind, Refusal, WasmOptions, decode_opts};
 use crate::resolve::{parse_refusal, resolve_encoding};
 use laterite_ags4_parse::{ParsedFile, ParsedGroup, parse_bytes_lossless};
-use laterite_ags4_types::sql_type_for_unit;
+use laterite_ags4_types::ReadTyping;
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
@@ -41,6 +41,10 @@ pub struct ParsedDataset {
     /// is what `text` writes: a recovered name is a reading of the file, not a
     /// heading of it, as Python's and Node's `.text` hold.
     own_headings: Vec<(String, Vec<String>)>,
+    /// How `read(…, { xn, u })` types the columns the TYPE row declares `XN`
+    /// and `U`: the one shared typing Python and Node ask too (#1255). Both
+    /// row doors and `meta` answer it, in every build.
+    typing: ReadTyping,
 }
 
 ts_section! {
@@ -394,10 +398,11 @@ impl ParsedDataset {
         // Unit-aware, like the IPC this meta describes: a `DT` column declared
         // `hh:mm` is TIME, and labelling it TIMESTAMP would render its times
         // of day as 1970-01-01 instants in the grid (#999).
+        // And typing-aware: a column read numeric under `xn` / `u` is DOUBLE.
         let sql_types = types
             .iter()
             .zip(&units)
-            .map(|(t, u)| sql_type_for_unit(t, u).to_string())
+            .map(|(t, u)| self.typing.sql_type_for_unit(t, u).to_string())
             .collect();
         Some(GroupMeta {
             headings: group.headings.clone(),
@@ -427,8 +432,9 @@ impl ParsedDataset {
                             // `cell` yields None past the end of a short row,
                             // and parse_value maps None -> Null: the padding
                             // falls out of the shared cast rather than being a
-                            // second rule written here.
-                            laterite_ags4_types::parse_value(group.cell(col, row), ags_type)
+                            // second rule written here. Under the same typing
+                            // the Arrow door builds with, so the two agree.
+                            self.typing.parse_value(group.cell(col, row), ags_type)
                         })
                         .collect(),
                 )
@@ -463,7 +469,7 @@ impl ParsedDataset {
         let hashes = content_hash.then(|| Self::content_hashes(code, group));
         // The UNIT row travels too: a `DT` column declared `hh:mm` or
         // `yyyy-mm` can only be typed against it (#999).
-        let buf = laterite_ags4_types::ipc::build_group_ipc_synth_with_units(
+        let buf = laterite_ags4_types::ipc::build_group_ipc_with(
             &laterite_ags4_types::arrow_cols::SynthColumns {
                 ids: ids.as_deref(),
                 hashes: hashes.as_deref(),
@@ -471,6 +477,7 @@ impl ParsedDataset {
             &group.headings,
             &group.types,
             &group.units,
+            self.typing,
             group.rows.len(),
             |col, row| group.cell(col, row),
         )
@@ -532,7 +539,8 @@ fn suffix_taken_refusal(code: &str, heading: &str) -> String {
 /// `truncateExcessFields` reads a DATA row with more fields than its group has
 /// headings without the extra values, as `lat read --truncate-excess-fields`
 /// does. Without them both row doors refuse such a group; `meta` still
-/// describes it.
+/// describes it. `xn` / `u` (`"string"` default, or `"numeric"`) read the
+/// columns the TYPE row declares `XN` / `U` as numbers, in both row doors.
 #[wasm_bindgen]
 pub fn read(
     data: &[u8],
@@ -541,32 +549,53 @@ pub fn read(
 ) -> Result<ParsedDataset, Refusal> {
     console_error_panic_hook::set_once();
     let o: ReadOptions = decode_opts(opts.map(JsValue::from))?;
-    read_core_with(
+    // Refused before the parse, so a mistyped mode costs no read.
+    let typing = o.typing()?;
+    let mut ds = read_core_with(
         data,
         encoding_label.as_deref(),
         o.recover_duplicate_headings,
         o.truncate_excess_fields,
-    )
+    )?;
+    ds.typing = typing;
+    Ok(ds)
 }
 
-/// `read`'s named options: the two read recoveries `lat read` has, both off.
+/// `read`'s named options: the two read recoveries `lat read` has, both off,
+/// and the two read modes, both `"string"`.
 #[cfg_attr(test, derive(serde::Serialize))]
 #[derive(serde::Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub(crate) struct ReadOptions {
     recover_duplicate_headings: bool,
     truncate_excess_fields: bool,
+    xn: Option<String>,
+    u: Option<String>,
+}
+
+impl ReadOptions {
+    /// The shared typing `xn` / `u` name, refused in the shared words.
+    fn typing(&self) -> Result<ReadTyping, Refusal> {
+        ReadTyping::from_names(self.xn.as_deref(), self.u.as_deref())
+            .map_err(|e| Kind::InvalidArgument.with(format!("{}: {e}", Self::WHAT)))
+    }
 }
 
 impl WasmOptions for ReadOptions {
-    const KEYS: &'static [&'static str] = &["recoverDuplicateHeadings", "truncateExcessFields"];
+    const KEYS: &'static [&'static str] = &[
+        "recoverDuplicateHeadings",
+        "truncateExcessFields",
+        "xn",
+        "u",
+    ];
     const WHAT: &'static str = "read options";
 }
 
 #[wasm_bindgen(typescript_custom_section)]
 const TS_READ_OPTIONS: &'static str = r#"
-/** Named options for `read`. Both are off by default, and each is for reading
- *  the data out of a broken file, as `lat read`'s flag of the same name does. */
+/** Named options for `read`, every one optional. The two recoveries are off by
+ *  default, and each is for reading the data out of a broken file, as `lat
+ *  read`'s flag of the same name does. */
 export interface ReadOptions {
   /** Read a group whose HEADING row names one heading twice, with the second
    *  and later uses renamed `NAME__2`, `NAME__3`, … (not AGS4 headings).
@@ -576,6 +605,15 @@ export interface ReadOptions {
    *  extra values. Without it both row doors refuse that group, naming the
    *  line. */
   truncateExcessFields?: boolean;
+  /** How columns the file's TYPE row declares `XN` read, in both row doors:
+   *  `"string"` (default) keeps the text, `"numeric"` reads them as numbers
+   *  (`DOUBLE`), a value that is not a finite number (`NP`, `<5`, `nan`,
+   *  `inf`) becoming null. A blank TYPE cell reads as text. `text` still
+   *  writes each cell as the source had it. */
+  xn?: "string" | "numeric";
+  /** `xn` for columns the TYPE row declares `U`. A `U` value's written form
+   *  states its accuracy (`12.50` is not `12.5`), so the default keeps it. */
+  u?: "string" | "numeric";
 }
 "#;
 
@@ -638,6 +676,7 @@ fn read_core_with(
         recovered: recover_duplicate_headings,
         truncated: truncate_excess_fields,
         own_headings,
+        typing: ReadTyping::default(),
     })
 }
 
@@ -832,6 +871,7 @@ mod tests {
             recovered: false,
             truncated: false,
             own_headings: Vec::new(),
+            typing: ReadTyping::default(),
         };
         assert_eq!(ds.meta_core("PROJ").unwrap().sql_types, ["VARCHAR", "TIME"]);
         let ipc = ds.arrow_ipc_core("PROJ", false, false).unwrap();
@@ -861,6 +901,7 @@ mod tests {
             recovered: false,
             truncated: false,
             own_headings: Vec::new(),
+            typing: ReadTyping::default(),
         };
 
         // First-row string cell of `col` in an IPC stream, or None (missing col / null).
@@ -1583,6 +1624,136 @@ mod tests {
         assert_eq!(err(ds.keys_json_core("LOCA")), refusal);
         assert_eq!(err(ds.content_hash_json_core("LOCA")), refusal);
         assert!(err(ds.keys_json_core("ZZZZ")).contains("ZZZZ"));
+    }
+
+    /// `read(…, { xn, u })` (#1255): XN and U columns read as numbers, through
+    /// the shared typing. Ungated: the JSON door is the only door in a slim
+    /// build, so the option has to hold there and not only on Arrow.
+    const XN_U: &[u8] = b"\"GROUP\",\"LOCA\"\r\n\
+\"HEADING\",\"LOCA_ID\",\"LOCA_FDEP\",\"LOCA_XN\",\"LOCA_REM\"\r\n\
+\"UNIT\",\"\",\"m\",\"\",\"\"\r\n\
+\"TYPE\",\"ID\",\"U\",\"XN\",\"\"\r\n\
+\"DATA\",\"BH01\",\"12.50\",\"NP\",\"7\"\r\n\
+\"DATA\",\"BH02\",\"inf\",\" +5 \",\"8\"\r\n";
+
+    fn numeric(xn: &str, u: &str) -> ParsedDataset {
+        let mut ds = read_core(XN_U, None).expect("reads");
+        ds.typing = ReadTyping::from_names(Some(xn), Some(u)).expect("modes");
+        ds
+    }
+
+    #[test]
+    fn xn_and_u_read_as_numbers_in_the_json_rows_and_the_meta() {
+        let rows = |ds: &ParsedDataset| -> serde_json::Value {
+            serde_json::from_str(&ds.rows_json_core("LOCA").unwrap()).unwrap()
+        };
+        let plain = read_core(XN_U, None).unwrap();
+        assert_eq!(
+            rows(&plain),
+            serde_json::json!([["BH01", "12.50", "NP", "7"], ["BH02", "inf", "+5", "8"]])
+        );
+        let both = numeric("numeric", "numeric");
+        // `inf` is not a finite number, and a blank TYPE cell stays text.
+        assert_eq!(
+            rows(&both),
+            serde_json::json!([["BH01", 12.5, null, "7"], ["BH02", null, 5.0, "8"]])
+        );
+        assert_eq!(
+            both.meta_core("LOCA").unwrap().sql_types,
+            ["VARCHAR", "DOUBLE", "DOUBLE", "VARCHAR"]
+        );
+        let only_u = numeric("string", "numeric");
+        assert_eq!(
+            only_u.meta_core("LOCA").unwrap().sql_types,
+            ["VARCHAR", "DOUBLE", "VARCHAR", "VARCHAR"]
+        );
+        // Written back, every cell is the source's text.
+        assert_eq!(both.text_core().unwrap(), plain.text_core().unwrap());
+    }
+
+    /// The agreement case: the fixture and held answer Python and Node are
+    /// held to as well (#1255).
+    const XN_U_AWKWARD: &[u8] =
+        include_bytes!("../../laterite-ags4-xcheck/cases/inputs/xn_u_awkward.ags");
+    const XN_U_HELD: &str =
+        include_str!("../../laterite-ags4-xcheck/cases/inputs/xn_u_awkward.LOCA.numeric.json");
+
+    #[test]
+    fn the_awkward_xn_and_u_cells_read_as_every_surface_is_held_to() {
+        let mut ds = read_core(XN_U_AWKWARD, None).expect("reads");
+        ds.typing = ReadTyping::from_names(Some("numeric"), Some("numeric")).unwrap();
+        let headings = ds.meta_core("LOCA").unwrap().headings;
+        let rows: Vec<Vec<serde_json::Value>> =
+            serde_json::from_str(&ds.rows_json_core("LOCA").unwrap()).unwrap();
+        let objects: Vec<serde_json::Map<String, serde_json::Value>> = rows
+            .into_iter()
+            .map(|row| headings.iter().cloned().zip(row).collect())
+            .collect();
+        let held: Vec<serde_json::Map<String, serde_json::Value>> =
+            serde_json::from_str(XN_U_HELD).unwrap();
+        assert_eq!(objects, held);
+        // serde_json's number equality is `==`, blind to the sign of zero.
+        let sign = |rows: &[serde_json::Map<String, serde_json::Value>]| -> Vec<bool> {
+            rows.iter()
+                .filter_map(|r| r["LOCA_XNV"].as_f64())
+                .map(f64::is_sign_negative)
+                .collect()
+        };
+        assert_eq!(sign(&objects), sign(&held));
+        // `text` writes the source back byte for byte.
+        assert_eq!(ds.text_core().unwrap().as_bytes(), XN_U_AWKWARD);
+    }
+
+    #[cfg(feature = "arrow")]
+    #[test]
+    fn the_arrow_door_holds_the_same_awkward_answer() {
+        let mut ds = read_core(XN_U_AWKWARD, None).expect("reads");
+        ds.typing = ReadTyping::from_names(Some("numeric"), Some("numeric")).unwrap();
+        let ipc = ds.arrow_ipc_core("LOCA", false, false).unwrap();
+        let mut r =
+            arrow::ipc::reader::StreamReader::try_new(std::io::Cursor::new(ipc), None).unwrap();
+        let batch = r.next().unwrap().unwrap();
+        let held: Vec<serde_json::Map<String, serde_json::Value>> =
+            serde_json::from_str(XN_U_HELD).unwrap();
+        for name in ["LOCA_XNV", "LOCA_UV"] {
+            let col = batch.column(batch.schema().index_of(name).unwrap()).clone();
+            let col = col.as_any().downcast_ref::<Float64Array>().unwrap();
+            let got: Vec<Option<u64>> = (0..col.len())
+                .map(|i| col.is_valid(i).then(|| col.value(i).to_bits()))
+                .collect();
+            let want: Vec<Option<u64>> = held
+                .iter()
+                .map(|r| r[name].as_f64().map(f64::to_bits))
+                .collect();
+            assert_eq!(got, want, "{name}");
+        }
+    }
+
+    #[test]
+    fn read_options_refuse_a_mode_they_do_not_know() {
+        let o = ReadOptions {
+            xn: Some("float".into()),
+            ..ReadOptions::default()
+        };
+        let msg = err(o.typing());
+        assert!(msg.contains("xn must be"), "{msg}");
+    }
+
+    #[cfg(feature = "arrow")]
+    #[test]
+    fn xn_and_u_read_as_float64_in_the_arrow_door() {
+        let ds = numeric("numeric", "numeric");
+        let ipc = ds.arrow_ipc_core("LOCA", false, false).unwrap();
+        let mut r =
+            arrow::ipc::reader::StreamReader::try_new(std::io::Cursor::new(ipc), None).unwrap();
+        let batch = r.next().unwrap().unwrap();
+        let col = |name: &str| batch.column(batch.schema().index_of(name).unwrap()).clone();
+        let xn = col("LOCA_XN");
+        let xn = xn.as_any().downcast_ref::<Float64Array>().unwrap();
+        assert!(xn.is_null(0));
+        assert!((xn.value(1) - 5.0).abs() < f64::EPSILON);
+        assert_eq!(col("LOCA_FDEP").data_type(), &DataType::Float64);
+        assert_eq!(col("LOCA_REM").data_type(), &DataType::Utf8);
     }
 
     #[cfg(feature = "arrow")]

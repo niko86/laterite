@@ -201,6 +201,14 @@ opens the file and `meta` still describes the group. Pass the option
 })`) to read the row without its extra values, as `lat read
 --truncate-excess-fields` does.
 
+`XN` and `U` columns read as text by default. The options `xn` and `u`, each
+`"string"` or `"numeric"` (`read(bytes, undefined, { xn: "numeric", u:
+"numeric" })`), read the columns the file's `TYPE` row declares `XN` or `U` as
+numbers in both row doors, a value that is not a finite number becoming `null`,
+and `meta().sql_types` says `DOUBLE` for them. Python and Node use the same
+conversion, so the three agree. `text` still writes each cell as the file had
+it.
+
 ### Writing it back, and keys without Arrow
 
 ```ts

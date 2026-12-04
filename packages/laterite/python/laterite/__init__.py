@@ -116,8 +116,8 @@ _BACKENDS = ("polars", "pandas")
 
 # XN read modes for `read(..., xn=)`. AGS XN ("numeric, may carry a non-numeric
 # qualifier like NP / <5 / >100") is parsed byte-faithfully as a string by
-# default; "numeric" gives a Float64 read-side view (qualifiers → null). A fuller
-# bidirectional/typed XN treatment is future work (see issue tracker).
+# default; "numeric" gives a Float64 read-side view (qualifiers → null). The
+# conversion itself is the shared Rust `ReadTyping` every surface uses (#1255).
 _XN_MODES = ("string", "numeric")
 
 # U read modes for `read(..., u=)`. AGS U ("value with a variable format") is
@@ -144,22 +144,6 @@ def _any_of(tests: list[str]) -> str:
         return tests[0] if tests else "FALSE"
     half = len(tests) // 2
     return f"({_any_of(tests[:half])} OR {_any_of(tests[half:])})"
-
-
-def _finite_double_select(cols: list[str]) -> str:
-    """``* REPLACE (...)`` casting each of ``cols`` to DOUBLE, or ``*`` when
-    there are none. A float cast reads ``nan`` and ``inf`` as numbers and rounds
-    an over-large literal to infinity; neither XN nor U calls those a number, so
-    they give null, as any other cell that is not a number does.
-    ``isfinite(NULL)`` is NULL, so the CASE falls through for those too."""
-    if not cols:
-        return "*"
-    replace = ", ".join(
-        f'CASE WHEN isfinite(TRY_CAST("{c}" AS DOUBLE)) '
-        f'THEN TRY_CAST("{c}" AS DOUBLE) END AS "{c}"'
-        for c in cols
-    )
-    return f"* REPLACE ({replace})"
 
 
 # Text that reads as a plain decimal number, with or without an exponent, and
@@ -740,9 +724,8 @@ class Ags4File:
 
     - ``ags["LOCA"]`` → one group materialised to the handle's backend
       (**polars** by default, **pandas** if ``read(..., backend="pandas")``);
-      both pyarrow-free, built straight from Arrow (the engine only steps in
-      under ``xn="numeric"`` / ``u="numeric"``). Groups load into the engine on
-      first query.
+      both pyarrow-free, built straight from Arrow. Groups load into the
+      engine on first query.
     - ``ags.sql("SELECT … WHERE …")`` → a **DuckDB relation** — cross-group
       joins + filter pushdown; finish with ``.df()`` / ``pl.DataFrame(rel)``.
     - ``ags.connection`` → the raw duckdb connection (every engine feature).
@@ -811,13 +794,14 @@ class Ags4File:
         self._p = parsed
         self._backend: Backend = backend
         # XN-column read mode: "string" (byte-faithful, default) or "numeric"
-        # (XN-typed columns cast to Float64 in the engine; non-numeric tokens →
-        # null). Read-side only — write-back stays byte-faithful from the parse.
+        # (columns the TYPE row declares XN built as Float64 by the shared Rust
+        # typing; non-numeric tokens → null). Read-side only — write-back stays
+        # byte-faithful from the parse.
         self._xn: XnMode = xn
         # U-column read mode, on the same terms: "string" (default) keeps the
-        # written form, "numeric" casts U-typed columns to Float64 in the engine
-        # (a value that does not parse → null). Read-side only — write-back
-        # still comes from the parse, so `12.50` is emitted as `12.50`.
+        # written form, "numeric" builds U-typed columns as Float64 (a value
+        # that does not parse → null). Read-side only — write-back still comes
+        # from the parse, so `12.50` is emitted as `12.50`.
         self._u: UMode = u
         # Whether the frame accessor (`ags[code]` / `.table()`) INCLUDES the two
         # content-addressed key columns `_id`/`_parent_id`. Default False → they're
@@ -925,9 +909,11 @@ class Ags4File:
         (``"DOUBLE"``, ``"BIGINT"``, ``"TIMESTAMP"``, ``"TIME"``, ``"VARCHAR"``, …),
         one entry per heading (raises ``KeyError`` if the group is not in the
         file). Read from the TYPE and UNIT rows, so a ``DT`` column with a
-        time-of-day UNIT is ``"TIME"``. Pure metadata: no engine spin-up."""
+        time-of-day UNIT is ``"TIME"``, and from the handle's ``xn`` / ``u``,
+        so an ``XN`` column read numeric is ``"DOUBLE"``. Pure metadata: no
+        engine spin-up."""
         self._g(code)  # the KeyError for a group not in the file
-        return self._p["_handle"].sql_types(code)
+        return self._p["_handle"].sql_types(code, self._xn, self._u)
 
     def line_numbers(self, code: str) -> list[int]:
         """The source line number of each DATA row of group ``code`` — what validator
@@ -939,17 +925,23 @@ class Ags4File:
     def __contains__(self, code: str) -> bool:
         return code in self._p["groups"]
 
-    def _arrow_table(self, code: str, content_hash: bool, with_keys: bool) -> Any:
+    def _arrow_table(
+        self, code: str, content_hash: bool, with_keys: bool, *, raw: bool = False
+    ) -> Any:
         """Group ``code``'s typed Arrow table: the one door every accessor reads a
         group's rows through, so it is where a group that cannot be a table is
         refused. A HEADING row naming one heading twice (AGS4 Rule 7) gives two
         columns one name: polars refused that in its own words, and the engine
         took it by renaming the second column to a name the file never wrote.
-        The file still opens, and its other groups read."""
+        The file still opens, and its other groups read. The handle's ``xn`` /
+        ``u`` are applied here, in the Rust build, so every accessor reading
+        through it sees the same columns; ``raw`` builds without them, for
+        ``arrow()``."""
         refusal = self._refusal(code)
         if refusal is not None:
             raise refusal
-        return self._p["_handle"].table_for(code, content_hash, with_keys)
+        xn, u = ("string", "string") if raw else (self._xn, self._u)
+        return self._p["_handle"].table_for(code, content_hash, with_keys, xn, u)
 
     def _refusal(
         self, code: str, recover: bool | None = None, truncate: bool | None = None
@@ -1045,77 +1037,18 @@ class Ags4File:
 
     def _create_table(self, con: duckdb.DuckDBPyConnection, code: str) -> None:
         """CTAS group ``code`` into ``con`` as a native table from its keyed Arrow
-        table, with the ``xn`` / ``u`` projections applied. The Arrow table lives
+        table (``xn`` / ``u`` already applied by the build). The Arrow table lives
         only for this call, so a caller looping over groups holds one at a time."""
         table = self._arrow_table(code, self._content_hash, True)
         tmp = f"__arrow_{code}"
         con.register(tmp, table)  # the arro3 table's Arrow capsule (pyarrow-free)
         try:
-            select = "*" if self._xn == "string" else self._xn_select(con, tmp, code)
-            source = f'"{tmp}"'
-            if self._u == "numeric":
-                # Layered over the XN projection rather than merged into it: the
-                # two options are independent, and a subquery lets each keep its
-                # own `* REPLACE` whichever of them is on.
-                source = f"(SELECT {select} FROM {source})"
-                select = self._u_select(code)
             # Drained, not left pending: duckdb 2.0 refuses any further work on a
             # connection while an execute() result is unread (#1139). fetchall()
             # is the spelling both 1.x and 2.0 accept; 2.0's complete() isn't in 1.x.
-            con.execute(
-                f'CREATE TABLE "{code}" AS SELECT {select} FROM {source}'
-            ).fetchall()
+            con.execute(f'CREATE TABLE "{code}" AS SELECT * FROM "{tmp}"').fetchall()
         finally:
             con.unregister(tmp)
-
-    def _xn_select(self, con: duckdb.DuckDBPyConnection, tmp: str, code: str) -> str:
-        """The projection for ``xn="numeric"``: ``* REPLACE (...)`` casting this
-        group's XN-typed columns to DOUBLE — non-numeric AGS qualifiers (NP, <5,
-        >100, …) become null, and so does ``nan`` or ``inf``. Two sources name a column, and
-        either is enough: the file's own TYPE row declaring it ``XN`` (which
-        reaches a heading the dictionary types differently and a group the
-        dictionary has never heard of, as ``_u_select`` does), and the bundled
-        dictionary typing a present heading ``XN`` whatever the file declares.
-        A no-op (``*``) when neither names one."""
-        fg = self._g(code)
-        cols = [
-            heading
-            for heading, ags_type in zip(fg["headings"], fg["types"], strict=False)
-            if ags_type.strip() == "XN"
-        ]
-        g = _GROUPS.get(code)
-        xn_headings = (
-            {h.name for h in g.headings if h.type == "XN"} if g is not None else set()
-        )
-        if xn_headings:
-            # The dictionary path is kept beside the TYPE-row one, not replaced
-            # by it: it is what casts a dictionary-XN heading the file declares
-            # as something else, and whether that should go is not settled.
-            present = {
-                row[0]
-                for row in con.execute(f'DESCRIBE SELECT * FROM "{tmp}"').fetchall()
-            }
-            cols += sorted(c for c in present & xn_headings if c not in cols)
-        # `nan` and `inf` in an XN cell are text, like any other qualifier,
-        # though a float cast reads them as numbers: null, as `_u_select` gives.
-        return _finite_double_select(cols)
-
-    def _u_select(self, code: str) -> str:
-        """The projection for ``u="numeric"``: ``* REPLACE (...)`` casting this
-        group's U-typed columns to DOUBLE — a value that does not parse, or
-        parses to NaN or an infinity, becomes null. Driven by the file's own
-        TYPE row, not the dictionary: that row is what made the column text in
-        the first place (a file may declare ``U`` where the dictionary says ``2DP``), and it
-        covers a group or heading the dictionary has never heard of. A no-op
-        (``*``) for a group that declares no ``U`` column."""
-        g = self._g(code)
-        cols = [
-            heading
-            for heading, ags_type in zip(g["headings"], g["types"], strict=False)
-            if ags_type.strip() == "U"
-        ]
-        # Rule 8 calls neither `nan`, `inf` nor an over-large literal a U value.
-        return _finite_double_select(cols)
 
     def _register_all(self) -> None:
         for code in self._p["group_order"]:
@@ -1207,23 +1140,16 @@ class Ags4File:
         ``lat read`` does, and ``read(..., truncate_excess_fields=True)`` reads
         the row without them."""
         want = self._keys if keys is None else keys
-        # Fast frame path: a frame in the default xn="string" / u="string" mode
-        # needs no SQL engine. Build the typed Arrow — keyed only when the frame
-        # shows the keys
-        # (`with_keys=False` skips the dominant `group_row_ids` keying) — and go
-        # straight Arrow → frame, skipping the per-group DuckDB CTAS, which would
-        # otherwise hold a copy of every group fetched for the handle's life
-        # (#1091). The shared SQL `_con` is deliberately NOT touched here, so a
-        # later `.sql()` still registers correctly-keyed tables — no un-keyed
-        # table can leak into a JOIN. xn="numeric" / u="numeric" (rare,
-        # non-default) need the engine's TRY_CAST, so they fall through to the
-        # engine path below.
-        if self._xn == "string" and self._u == "string":
-            table = self._arrow_table(code, self._content_hash, want)
-            return materialize(frame_from_arrow(table), self._backend)
-        self._register(code)
-        select = "*" if want else self._frame_select(code)
-        return self._materialize(self._engine().sql(f'SELECT {select} FROM "{code}"'))
+        # A frame needs no SQL engine, whatever `xn` / `u` say: the build types
+        # the columns. Build the typed Arrow — keyed only when the frame shows
+        # the keys (`with_keys=False` skips the dominant `group_row_ids` keying)
+        # — and go straight Arrow → frame, skipping the per-group DuckDB CTAS,
+        # which would otherwise hold a copy of every group fetched for the
+        # handle's life (#1091). The shared SQL `_con` is deliberately NOT
+        # touched here, so a later `.sql()` still registers correctly-keyed
+        # tables — no un-keyed table can leak into a JOIN.
+        table = self._arrow_table(code, self._content_hash, want)
+        return materialize(frame_from_arrow(table), self._backend)
 
     def __getitem__(self, code: str) -> Any:
         """One group, materialised to the handle's backend (born-typed) — the
@@ -1236,7 +1162,8 @@ class Ags4File:
         ``build_ags4`` consumes — so a read → write round trip over the
         handle's own tables pays no frame materialisation (#860; the write
         half landed with #852). Typing comes from the file's TYPE row, like
-        every other accessor; unlike ``.table()`` nothing is materialised to
+        every other accessor, but ``xn`` / ``u`` do not reach it, so an ``XN``
+        or ``U`` column stays the text a build writes back; unlike ``.table()`` nothing is materialised to
         polars/pandas and the SQL engine is never touched. ``keys=`` is the
         same tri-state as ``.table()``'s: the handle default, overridable per
         call — with keys the table carries the synthetic ``_id``/``_parent_id``
@@ -1244,7 +1171,9 @@ class Ags4File:
         result to anything speaking the Arrow PyCapsule interface (DuckDB,
         polars, pyarrow, ``build_ags4``)."""
         want = self._keys if keys is None else keys
-        return self._arrow_table(code, self._content_hash, want)
+        # Without `xn` / `u`: this is the door `build_ags4` consumes, so a read
+        # → build round trip keeps an XN or U cell's text.
+        return self._arrow_table(code, self._content_hash, want, raw=True)
 
     @property
     def connection(self) -> duckdb.DuckDBPyConnection:
@@ -2260,17 +2189,10 @@ class AgsQuery:
         # Built without the row identities and without the engine: keying is the
         # dominant cost of a group's table and this check never reads an id, and
         # a table registered here would stay for the handle's life (#1091).
-        p = self._parent
-        if p._xn == "string" and p._u == "string":
-            table = p._arrow_table(code, False, False)
-            return frame_from_arrow(table).get_column(heading)
-        # xn="numeric" / u="numeric" cast columns in the engine, and the filter
-        # runs on the cast column: a key declared `U` holds 12.5 there, not the
-        # written "12.50". So read the engine's column, which those modes
-        # register for any frame of this group anyway.
-        p._register(code)
-        rel = p._engine().sql(f'SELECT DISTINCT "{heading}" FROM "{code}"')
-        return frame_from_arrow(rel).get_column(heading)
+        # The build applies `xn` / `u`, so a key declared `U` read numeric holds
+        # 12.5 here, as the filter's table does, not the written "12.50".
+        table = self._parent._arrow_table(code, False, False)
+        return frame_from_arrow(table).get_column(heading)
 
     def _identity_cells(self, code: str, column: str) -> pl.Series | None:
         # Through the engine, unlike a heading: the ids exist only on the keyed
@@ -2790,18 +2712,20 @@ def read(
 
     ``xn`` controls AGS ``XN``-typed columns (numeric values that may carry a
     non-numeric qualifier — ``NP`` / ``<5`` / ``>100``). ``"string"`` (default)
-    keeps them byte-faithful as text; ``"numeric"`` casts every column the
-    file's TYPE row declares ``XN``, and every heading the dictionary types
-    ``XN``, to ``Float64`` across the whole handle (``ags[code]`` / ``sql`` /
-    ``at``), with non-numeric tokens becoming null. This is read-side only — [`Ags4File.save`][laterite.Ags4File.save] and the
+    keeps them byte-faithful as text; ``"numeric"`` reads every column the
+    file's TYPE row declares ``XN`` as ``Float64`` across the whole handle
+    (``ags[code]`` / ``sql`` / ``at``), with non-numeric tokens,
+    ``nan`` and ``inf`` becoming null. The TYPE row alone decides: the
+    dictionary is not consulted, and a blank TYPE cell reads as text. Node and
+    the browser package read ``XN`` the same way, through the same conversion.
+    This is read-side only — [`Ags4File.save`][laterite.Ags4File.save] and the
     ``.text`` / ``.bytes`` doors stay byte-faithful regardless of the setting.
-    (A fuller bidirectional XN treatment is future work.)
 
     ``u`` does the same for AGS ``U``-typed columns (a value with a variable
     format). A ``U`` value is always a number, but how it is written states its
     accuracy — ``12.50`` and ``12.5`` are different readings that a float cannot
-    tell apart — so ``"string"`` (default) keeps the text. ``"numeric"`` casts
-    every column the file's TYPE row declares ``U`` to ``Float64`` across the
+    tell apart — so ``"string"`` (default) keeps the text. ``"numeric"`` reads
+    every column the file's TYPE row declares ``U`` as ``Float64`` across the
     whole handle, a value that does not parse becoming null. It is independent
     of ``xn``, and read-side only on the same terms: [`Ags4File.save`][laterite.Ags4File.save]
     still writes each cell as the source had it.
@@ -2873,10 +2797,10 @@ def read(
         backend: Default frame type for ``ags[code]`` — ``"polars"`` (default)
             or ``"pandas"`` (keyword-only); both pyarrow-free.
         xn: Read-side handling of ``XN`` columns — ``"string"`` (default,
-            byte-faithful) or ``"numeric"`` (cast to ``Float64``, non-numeric
+            byte-faithful) or ``"numeric"`` (read as ``Float64``, non-numeric
             tokens to null) (keyword-only).
         u: Read-side handling of ``U`` columns — ``"string"`` (default, the
-            written form kept) or ``"numeric"`` (cast to ``Float64``, a value
+            written form kept) or ``"numeric"`` (read as ``Float64``, a value
             that does not parse to null) (keyword-only).
         keys: Whether ``ags[code]`` / ``ags.table(code)`` frames INCLUDE the two
             synthetic content-addressed key columns ``_id`` / ``_parent_id``

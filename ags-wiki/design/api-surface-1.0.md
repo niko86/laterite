@@ -142,6 +142,9 @@ feeds it as IPC.
   treatment — Rust-level born-typed XN on the Arrow boundary preserving the original
   qualifier token for dual (numeric + faithful) access, bidirectional so a numeric edit
   re-emits valid AGS4, opt-in across read/typed-graph/node/wasm — is future work (#178).
+  The read-side view itself moved into Rust under #1255: `xn` and `u` are now the shared
+  `laterite-ags4-types` `ReadTyping` on Python, Node and the browser build, keyed on the
+  file's TYPE row alone.
 - **Experimental AGS5 is decoupled, not converging here.** The `.ags5db`/`.agsx` surface
   moved to a dormant holding folder outside this tree (#177) — it no longer
   ships with `laterite`. A future AGS5 strand re-links it against the shared libs and

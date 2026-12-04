@@ -35,6 +35,13 @@ export declare class Reading {
    * `Reading::excess_fields`.
    */
   excessFields(code: string): string | null
+  /**
+   * The `xn` mode this handle reads with (`"string"` or `"numeric"`), so a
+   * handle made from this one (`withGroup`, `fix`) reads the same way.
+   */
+  get xn(): string
+  /** The `u` mode this handle reads with; see [`Reading::xn`]. */
+  get u(): string
   /** The file's `TRAN_AGS` edition string, if present. */
   get tranAgs(): string | null
   /**
@@ -475,8 +482,10 @@ export interface PackStats {
  * `recoverDuplicateHeadings` reads a group that repeats a heading under the
  * names `lat read --recover-duplicate-headings` gives it; `groups` keeps only
  * the groups named. Both shape what the handle shows, never the parse it holds.
+ * `xn` / `u` (`"string"` default, or `"numeric"`) read the columns the TYPE
+ * row declares `XN` / `U` as numbers; any other name is refused.
  */
-export declare function parseArrow(path?: string | undefined | null, text?: string | undefined | null, data?: Uint8Array | undefined | null, encoding?: string | undefined | null, recoverDuplicateHeadings?: boolean | undefined | null, groups?: Array<string> | undefined | null): Reading
+export declare function parseArrow(path?: string | undefined | null, text?: string | undefined | null, data?: Uint8Array | undefined | null, encoding?: string | undefined | null, recoverDuplicateHeadings?: boolean | undefined | null, groups?: Array<string> | undefined | null, xn?: string | undefined | null, u?: string | undefined | null): Reading
 
 /**
  * Parse an AGS4-shaped raw string into its canonical value — the same engine

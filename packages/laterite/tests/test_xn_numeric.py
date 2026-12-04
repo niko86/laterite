@@ -1,14 +1,18 @@
 """`read(..., xn="numeric")` — a read-side Float64 view of AGS `XN`-typed columns.
 
 AGS `XN` ("numeric, may carry a non-numeric qualifier") is parsed byte-faithfully
-as text by default. `xn="numeric"` casts every XN-typed column to Float64 across
-the whole handle (`ags[code]` / `sql` / `at`); non-numeric tokens (NP, <5, >100,
-blank) become null via DuckDB `TRY_CAST`. It is read-side only — write-back stays
-byte-faithful from the retained parse. (A fuller bidirectional XN treatment is
-future work.)
+as text by default. `xn="numeric"` reads every column the file's TYPE row declares
+XN as Float64 across the whole handle (`ags[code]` / `sql` / `at`);
+non-numeric tokens (NP, <5, >100, blank) become null. The conversion is the shared
+Rust typing Node and the browser package use too (#1255). It is read-side only —
+write-back stays byte-faithful from the retained parse.
 """
 
 from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
 
 import laterite as lat
 import polars as pl
@@ -102,18 +106,35 @@ def test_numeric_reaches_a_user_defined_heading_in_a_standard_group():
     assert frame["FRAC_XVAL"].to_list() == [3.0, None]
 
 
-def test_numeric_still_casts_a_dictionary_xn_heading_the_file_declares_otherwise():
-    # The dictionary path is kept: FRAC_FI is `XN` there, so it is cast though
-    # this file declares it `X`. A file declaring it `2DP` is already a float.
+def test_numeric_leaves_a_dictionary_xn_heading_the_file_declares_otherwise():
+    # The file's TYPE row alone decides (#1255): FRAC_FI is `XN` in the
+    # dictionary, but this file declares it `X`, so it stays text. A blank
+    # TYPE cell reads as text too. A file declaring `2DP` is already a float.
     as_text = AGS.replace('"TYPE","ID","XN","XN"', '"TYPE","ID","X","2DP"').replace(
         '"DATA","BH02","NP","7.25"\n"DATA","BH03","<0.1","NP"\n',
         '"DATA","BH02","NP","7.25"\n',
     )
     frame = lat.read(text=as_text, xn="numeric")["FRAC"]
-    assert frame["FRAC_FI"].dtype == pl.Float64
-    assert frame["FRAC_FI"].to_list() == [12.5, None]
+    assert frame["FRAC_FI"].dtype == pl.String
+    assert frame["FRAC_FI"].to_list() == ["12.5", "NP"]
     assert frame["FRAC_IMAX"].dtype == pl.Float64
     assert frame["FRAC_IMAX"].to_list() == [3.0, 7.25]
+    blank = AGS.replace('"TYPE","ID","XN","XN"', '"TYPE","ID","","XN"')
+    frame = lat.read(text=blank, xn="numeric")["FRAC"]
+    assert frame.dtypes == [pl.String, pl.String, pl.Float64]
+
+
+def test_numeric_reaches_the_sql_types_and_the_engine_but_not_arrow():
+    # The Rust build applies the option, so the declared SQL types agree with
+    # the frame and the engine. `.arrow()` is the door `build_ags4` consumes,
+    # which the option does not reach, so a read → build round trip keeps text.
+    ags = lat.read(text=AGS, xn="numeric")
+    arrow = pl.DataFrame(ags.arrow("FRAC"))
+    assert arrow["FRAC_FI"].to_list() == ["12.5", "NP", "<0.1"]
+    assert ags.sql_types("FRAC") == ["VARCHAR", "DOUBLE", "DOUBLE"]
+    assert lat.read(text=AGS).sql_types("FRAC") == ["VARCHAR", "VARCHAR", "VARCHAR"]
+    described = {row[0]: row[1] for row in ags.sql('DESCRIBE "FRAC"').fetchall()}
+    assert described["FRAC_FI"] == "DOUBLE"
 
 
 def test_xn_declared_against_the_dictionary_stays_independent_of_u():
@@ -138,6 +159,34 @@ def test_write_back_stays_byte_faithful_under_numeric():
     # `save`/`text`/`bytes` come from the retained parse, not the engine, so the
     # numeric view must not perturb round-trip fidelity.
     assert lat.read(text=AGS, xn="numeric").text == lat.read(text=AGS).text
+
+
+_INPUTS = (
+    Path(__file__).resolve().parents[3]
+    / "rust-packages"
+    / "laterite-ags4-xcheck"
+    / "cases"
+    / "inputs"
+)
+
+
+def test_awkward_xn_and_u_cells_read_as_every_surface_reads_them():
+    # The agreement case (#1255): one fixture of awkward cells and one held
+    # answer, which Node (xn-u-numeric.test.ts), the browser build's JSON and
+    # Arrow doors (laterite-ags4-wasm, web/src/lib/xn-u-numeric.test.ts) and
+    # this surface are each held to.
+    source = (_INPUTS / "xn_u_awkward.ags").read_bytes()
+    held = json.loads((_INPUTS / "xn_u_awkward.LOCA.numeric.json").read_text())
+    ags = lat.read(data=source, xn="numeric", u="numeric")
+    rows = ags["LOCA"].to_dicts()
+    assert rows == held
+    # `-0` keeps its sign, which `==` alone would not tell.
+    signs = [math.copysign(1, r["LOCA_XNV"]) for r in rows if r["LOCA_XNV"] == 0]
+    assert signs == [
+        math.copysign(1, r["LOCA_XNV"]) for r in held if r["LOCA_XNV"] == 0
+    ]
+    # Written back, the file is the source byte for byte.
+    assert ags.bytes == source
 
 
 def test_invalid_xn_mode_rejected():

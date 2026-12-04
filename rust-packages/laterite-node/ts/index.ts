@@ -88,7 +88,21 @@ export interface ReadOptions extends FileOptions {
    *  (exit code 6) naming the group and the line. `validate()` reports the
    *  row either way. Default `false`. */
   truncateExcessFields?: boolean;
+  /** How columns the file's TYPE row declares `XN` read: `"string"` (default)
+   *  keeps the text, `"numeric"` reads them as numbers (`DOUBLE`), a value
+   *  that is not a finite number (`NP`, `<5`, `nan`, `inf`) becoming null.
+   *  The TYPE row alone decides; a blank TYPE cell reads as text. Read-side
+   *  only: `text` and `save()` write each cell as the source had it. Mirrors
+   *  Python `read(xn=…)`. */
+  xn?: ReadMode;
+  /** {@link ReadOptions.xn} for columns the TYPE row declares `U`. A `U`
+   *  value's written form states its accuracy (`12.50` is not `12.5`), so
+   *  the default keeps the text. Mirrors Python `read(u=…)`. */
+  u?: ReadMode;
 }
+
+/** How {@link ReadOptions.xn} / {@link ReadOptions.u} read a column. */
+export type ReadMode = "string" | "numeric";
 
 /** Options for {@link toExcel} and {@link Ags4File.toExcel}. */
 export interface ToExcelOptions {
@@ -150,6 +164,8 @@ export function read(
         opts.encoding,
         opts.recoverDuplicateHeadings,
         opts.groups,
+        opts.xn,
+        opts.u,
       ),
       {
         path,

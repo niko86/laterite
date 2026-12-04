@@ -14,15 +14,18 @@ impl<'a> core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_types::arrow_
 impl<'a> core::panic::unwind_safe::UnwindSafe for laterite_ags4_types::arrow_cols::SynthColumns<'a>
 pub fn laterite_ags4_types::arrow_cols::build_column<'a, F>(usize, &str, F) -> (arrow_array::array::ArrayRef, arrow_schema::datatype::DataType) where F: core::ops::function::Fn(usize) -> core::option::Option<&'a str>
 pub fn laterite_ags4_types::arrow_cols::build_column_for_unit<'a, F>(usize, &str, &str, F) -> (arrow_array::array::ArrayRef, arrow_schema::datatype::DataType) where F: core::ops::function::Fn(usize) -> core::option::Option<&'a str>
+pub fn laterite_ags4_types::arrow_cols::build_column_with<'a, F>(usize, &str, &str, laterite_ags4_types::ReadTyping, F) -> (arrow_array::array::ArrayRef, arrow_schema::datatype::DataType) where F: core::ops::function::Fn(usize) -> core::option::Option<&'a str>
 pub fn laterite_ags4_types::arrow_cols::build_record_batch<'a, F>(&[alloc::string::String], &[alloc::string::String], usize, F) -> core::result::Result<arrow_array::record_batch::RecordBatch, arrow_schema::error::ArrowError> where F: core::ops::function::Fn(usize, usize) -> core::option::Option<&'a str>
 pub fn laterite_ags4_types::arrow_cols::build_record_batch_compat<'a, F>(&[alloc::string::String], &[alloc::string::String], &[alloc::string::String], usize, F) -> core::result::Result<arrow_array::record_batch::RecordBatch, arrow_schema::error::ArrowError> where F: core::ops::function::Fn(usize, usize) -> core::option::Option<&'a str>
 pub fn laterite_ags4_types::arrow_cols::build_record_batch_synth<'a, F>(&laterite_ags4_types::arrow_cols::SynthColumns<'_>, &[alloc::string::String], &[alloc::string::String], usize, F) -> core::result::Result<arrow_array::record_batch::RecordBatch, arrow_schema::error::ArrowError> where F: core::ops::function::Fn(usize, usize) -> core::option::Option<&'a str>
 pub fn laterite_ags4_types::arrow_cols::build_record_batch_synth_with_units<'a, F>(&laterite_ags4_types::arrow_cols::SynthColumns<'_>, &[alloc::string::String], &[alloc::string::String], &[alloc::string::String], usize, F) -> core::result::Result<arrow_array::record_batch::RecordBatch, arrow_schema::error::ArrowError> where F: core::ops::function::Fn(usize, usize) -> core::option::Option<&'a str>
+pub fn laterite_ags4_types::arrow_cols::build_record_batch_with<'a, F>(&laterite_ags4_types::arrow_cols::SynthColumns<'_>, &[alloc::string::String], &[alloc::string::String], &[alloc::string::String], laterite_ags4_types::ReadTyping, usize, F) -> core::result::Result<arrow_array::record_batch::RecordBatch, arrow_schema::error::ArrowError> where F: core::ops::function::Fn(usize, usize) -> core::option::Option<&'a str>
 pub fn laterite_ags4_types::arrow_cols::build_record_batch_with_ids<'a, F>(&[(alloc::string::String, core::option::Option<alloc::string::String>)], &[alloc::string::String], &[alloc::string::String], usize, F) -> core::result::Result<arrow_array::record_batch::RecordBatch, arrow_schema::error::ArrowError> where F: core::ops::function::Fn(usize, usize) -> core::option::Option<&'a str>
 pub mod laterite_ags4_types::ipc
 pub fn laterite_ags4_types::ipc::build_group_ipc<'a, F>(&[alloc::string::String], &[alloc::string::String], usize, F) -> core::result::Result<alloc::vec::Vec<u8>, arrow_schema::error::ArrowError> where F: core::ops::function::Fn(usize, usize) -> core::option::Option<&'a str>
 pub fn laterite_ags4_types::ipc::build_group_ipc_synth<'a, F>(&laterite_ags4_types::arrow_cols::SynthColumns<'_>, &[alloc::string::String], &[alloc::string::String], usize, F) -> core::result::Result<alloc::vec::Vec<u8>, arrow_schema::error::ArrowError> where F: core::ops::function::Fn(usize, usize) -> core::option::Option<&'a str>
 pub fn laterite_ags4_types::ipc::build_group_ipc_synth_with_units<'a, F>(&laterite_ags4_types::arrow_cols::SynthColumns<'_>, &[alloc::string::String], &[alloc::string::String], &[alloc::string::String], usize, F) -> core::result::Result<alloc::vec::Vec<u8>, arrow_schema::error::ArrowError> where F: core::ops::function::Fn(usize, usize) -> core::option::Option<&'a str>
+pub fn laterite_ags4_types::ipc::build_group_ipc_with<'a, F>(&laterite_ags4_types::arrow_cols::SynthColumns<'_>, &[alloc::string::String], &[alloc::string::String], &[alloc::string::String], laterite_ags4_types::ReadTyping, usize, F) -> core::result::Result<alloc::vec::Vec<u8>, arrow_schema::error::ArrowError> where F: core::ops::function::Fn(usize, usize) -> core::option::Option<&'a str>
 pub fn laterite_ags4_types::ipc::build_group_ipc_with_ids<'a, F>(&[(alloc::string::String, core::option::Option<alloc::string::String>)], &[alloc::string::String], &[alloc::string::String], usize, F) -> core::result::Result<alloc::vec::Vec<u8>, arrow_schema::error::ArrowError> where F: core::ops::function::Fn(usize, usize) -> core::option::Option<&'a str>
 pub fn laterite_ags4_types::ipc::record_batch_to_ipc(&arrow_array::record_batch::RecordBatch) -> core::result::Result<alloc::vec::Vec<u8>, arrow_schema::error::ArrowError>
 pub enum laterite_ags4_types::CanonicalType
@@ -93,6 +96,30 @@ impl core::marker::Unpin for laterite_ags4_types::Cell
 impl core::marker::UnsafeUnpin for laterite_ags4_types::Cell
 impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_types::Cell
 impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_types::Cell
+pub enum laterite_ags4_types::ReadMode
+pub laterite_ags4_types::ReadMode::Numeric
+pub laterite_ags4_types::ReadMode::String
+impl laterite_ags4_types::ReadMode
+pub fn laterite_ags4_types::ReadMode::from_name(&str) -> core::option::Option<Self>
+pub fn laterite_ags4_types::ReadMode::name(self) -> &'static str
+impl core::clone::Clone for laterite_ags4_types::ReadMode
+pub fn laterite_ags4_types::ReadMode::clone(&self) -> Self
+impl core::cmp::Eq for laterite_ags4_types::ReadMode
+impl core::cmp::PartialEq for laterite_ags4_types::ReadMode
+pub fn laterite_ags4_types::ReadMode::eq(&self, &Self) -> bool
+impl core::default::Default for laterite_ags4_types::ReadMode
+pub fn laterite_ags4_types::ReadMode::default() -> Self
+impl core::fmt::Debug for laterite_ags4_types::ReadMode
+pub fn laterite_ags4_types::ReadMode::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for laterite_ags4_types::ReadMode
+impl core::marker::StructuralPartialEq for laterite_ags4_types::ReadMode
+impl core::marker::Freeze for laterite_ags4_types::ReadMode
+impl core::marker::Send for laterite_ags4_types::ReadMode
+impl core::marker::Sync for laterite_ags4_types::ReadMode
+impl core::marker::Unpin for laterite_ags4_types::ReadMode
+impl core::marker::UnsafeUnpin for laterite_ags4_types::ReadMode
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_types::ReadMode
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_types::ReadMode
 pub struct laterite_ags4_types::ExactDecimal
 impl laterite_ags4_types::ExactDecimal
 pub fn laterite_ags4_types::ExactDecimal::parse(&str) -> core::option::Option<laterite_ags4_types::ExactDecimal>
@@ -113,6 +140,33 @@ impl core::marker::Unpin for laterite_ags4_types::ExactDecimal
 impl core::marker::UnsafeUnpin for laterite_ags4_types::ExactDecimal
 impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_types::ExactDecimal
 impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_types::ExactDecimal
+pub struct laterite_ags4_types::ReadTyping
+pub laterite_ags4_types::ReadTyping::u: laterite_ags4_types::ReadMode
+pub laterite_ags4_types::ReadTyping::xn: laterite_ags4_types::ReadMode
+impl laterite_ags4_types::ReadTyping
+pub fn laterite_ags4_types::ReadTyping::canonical_type(self, &str) -> core::option::Option<laterite_ags4_types::CanonicalType>
+pub fn laterite_ags4_types::ReadTyping::from_names(core::option::Option<&str>, core::option::Option<&str>) -> core::result::Result<Self, alloc::string::String>
+pub fn laterite_ags4_types::ReadTyping::parse_value(self, core::option::Option<&str>, &str) -> serde_json::value::Value
+pub fn laterite_ags4_types::ReadTyping::reads_as_number(self, &str) -> bool
+pub fn laterite_ags4_types::ReadTyping::sql_type_for_unit(self, &str, &str) -> &'static str
+impl core::clone::Clone for laterite_ags4_types::ReadTyping
+pub fn laterite_ags4_types::ReadTyping::clone(&self) -> Self
+impl core::cmp::Eq for laterite_ags4_types::ReadTyping
+impl core::cmp::PartialEq for laterite_ags4_types::ReadTyping
+pub fn laterite_ags4_types::ReadTyping::eq(&self, &Self) -> bool
+impl core::default::Default for laterite_ags4_types::ReadTyping
+pub fn laterite_ags4_types::ReadTyping::default() -> Self
+impl core::fmt::Debug for laterite_ags4_types::ReadTyping
+pub fn laterite_ags4_types::ReadTyping::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for laterite_ags4_types::ReadTyping
+impl core::marker::StructuralPartialEq for laterite_ags4_types::ReadTyping
+impl core::marker::Freeze for laterite_ags4_types::ReadTyping
+impl core::marker::Send for laterite_ags4_types::ReadTyping
+impl core::marker::Sync for laterite_ags4_types::ReadTyping
+impl core::marker::Unpin for laterite_ags4_types::ReadTyping
+impl core::marker::UnsafeUnpin for laterite_ags4_types::ReadTyping
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_types::ReadTyping
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_types::ReadTyping
 pub fn laterite_ags4_types::ags4_str(&laterite_ags4_types::Cell, &str) -> alloc::string::String
 pub fn laterite_ags4_types::canonical_type(&str) -> core::option::Option<laterite_ags4_types::CanonicalType>
 pub fn laterite_ags4_types::decimal_places(&str) -> core::option::Option<usize>
