@@ -3119,10 +3119,19 @@ def from_excel(
 
 def dict_for(source: Any = None, *, text: str | None = None) -> tuple[str, str]:
     """``(edition, resolution)`` the engine would validate this file against —
-    e.g. ``("4.1.1", "fallback")`` — without running rules."""
+    e.g. ``("4.1.1", "fallback")`` — without running rules.
+
+    Raises:
+        UnsupportedEditionError: The file's ``TRAN_AGS`` names AGS3 (exit code 4).
+    """
     path, txt, data = _resolve_source(source, text=text)
     p = raise_for(_native.parse_primitives(path=path, text=txt, data=data))
-    return _native.resolve_dict(p.get("tran_ags"), None)
+    try:
+        return _native.resolve_dict(p.get("tran_ags"), None)
+    except _native.UnsupportedEdition as e:
+        # The edition `read` and `validate` refuse, and Node's `dictFor` throws
+        # it as such; this was a bare `ValueError` (#1417).
+        raise UnsupportedEditionError(str(e)) from None
 
 
 def editions() -> list[str]:

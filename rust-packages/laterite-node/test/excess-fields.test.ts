@@ -242,14 +242,19 @@ describe("a row wider than its headings", () => {
     ).toBe(0);
   });
 
-  it("the launcher's diff and merge still answer as the binary does", () => {
+  it("the launcher's diff and merge refuse it as the binary does", () => {
     // The binary is the launchers' reference, and its `lat diff` / `lat merge`
-    // do not refuse the row; the library's refusal must not reach this one.
+    // refuse the row unless told to truncate it (#1423), as the library does.
     const bin = join(pkgDir, "bin.mjs");
     const run = (...args: string[]) =>
       spawnSync("node", [bin, ...args], { encoding: "utf8" });
-    expect(run("diff", EXCESS, EXCESS).status).toBe(0);
     const out = join(dir, "merged.ags");
-    expect(run("merge", EXCESS, EXCESS, "--out", out).status).toBe(0);
+    for (const argv of [
+      ["diff", EXCESS, EXCESS],
+      ["merge", EXCESS, EXCESS, "--out", out],
+    ]) {
+      expect(run(...argv).status).toBe(6);
+      expect(run(...argv, "--truncate-excess-fields").status).toBe(0);
+    }
   });
 });

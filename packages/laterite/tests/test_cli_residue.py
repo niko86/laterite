@@ -231,7 +231,7 @@ def test_certify_refuses_bytes_read_cannot_decode_over_their_findings(
     code, out, err = _run(capsys, "certify", str(src))
     assert code == 1
     assert out == ""
-    assert err.startswith("cannot certify:")
+    assert err.startswith("error: cannot certify:")
     assert not (tmp_path / "latin1.ags.idx").exists()
 
 

@@ -30,11 +30,27 @@
         "breaking": true
       },
       {
-        "text": "**Breaking: library `diff` and `merge` refuse a DATA row with more fields than its group has headings.** Python's `diff` and `merge`, Node's `diff` and `merge` and the browser package's `diff()` and `merge()` compared and merged such a row with its extra values dropped, where `read` refuses it. They now raise an error with exit code `6` naming the group and the line, as `read` does. Python `truncate_excess_fields=True`, and `{ truncateExcessFields: true }` in Node and the browser package, compare and merge the row without its extra values, as before. `lat diff` and `lat merge` are unchanged on every launcher (`laterite-ags4-parse` 0.17.0, #1416).",
+        "text": "**Breaking: library `diff` and `merge` refuse a DATA row with more fields than its group has headings.** Python's `diff` and `merge`, Node's `diff` and `merge` and the browser package's `diff()` and `merge()` compared and merged such a row with its extra values dropped, where `read` refuses it. They now raise an error with exit code `6` naming the group and the line, as `read` does. Python `truncate_excess_fields=True`, and `{ truncateExcessFields: true }` in Node and the browser package, compare and merge the row without its extra values, as before (`laterite-ags4-parse` 0.17.0, #1416).",
         "breaking": true
       },
       {
         "text": "**Breaking: Python `read_typed` refuses a group whose HEADING row names a heading twice.** The typed tree binds each cell by heading, so the repeat's values overwrote the first column's without a word. It now raises `Ags4Error` (exit code `6`) in the words `read` uses for the same group (#1416).",
+        "breaking": true
+      },
+      {
+        "text": "**Breaking: `lat diff` and `lat merge` refuse a DATA row with more fields than its group has headings.** All three launchers compared and merged such a row with its extra values dropped, where `lat read` refuses it. They now exit `6` in `lat read`'s words, naming the group and the line. `--truncate-excess-fields` compares and merges the row without its extra values, as before (#1423).",
+        "breaking": true
+      },
+      {
+        "text": "**Breaking: the Rust crate's `diff` and `merge` refuse a DATA row with more fields than its group has headings.** They compared and merged such a row with its extra values dropped, where `read` refuses it. `run()` now returns an `ErrorKind::Other` error, as `read` does, whose cause names the group and the line. `Diff::truncate_excess_fields(true)` and `Merge::truncate_excess_fields(true)` compare and merge the row without its extra values, as before (#1423).",
+        "breaking": true
+      },
+      {
+        "text": "**Breaking: the Rust crate's `certify()` refuses a file that is not UTF-8 as `ErrorKind::NotAgs4`, exit code `4`, as `lat certify` exits.** A file that validates under the encoding it names but whose bytes are not UTF-8 cannot be indexed, so it cannot be certified; the crate called that `ErrorKind::Other`, exit code `6` (#1417).",
+        "breaking": true
+      },
+      {
+        "text": "**Breaking: Python and Node refuse an empty write `mode`.** `merge(..., mode=\"\")` and `build_ags4(..., mode=\"\")` in Python, and `merge` and `buildAgs4` with `{ mode: \"\" }` in Node, read an empty mode as `autofix`, so they repaired values the caller had not asked them to. They now refuse it as an unknown mode, as every `lat` refuses an empty flag value (#1417).",
         "breaking": true
       }
     ],
@@ -61,6 +77,42 @@
       },
       {
         "text": "**The Rust crate's `write` puts a recovered group back under the file's own headings.** A group read with `recover_duplicate_headings` was written with the recovered names (`LOCA_ID__2`), where Python and Node `text` write the file's own (`LOCA_ID`) (#1416)."
+      },
+      {
+        "text": "**Node `text` writes a blank TYPE cell blank, as Python's `.text` does.** It wrote `X`, a type the file never stated, so the same file read in Node and in Python wrote back two different files, and the Node copy hid the blank cell from the check that reports it (#1423)."
+      },
+      {
+        "text": "**Python `read_typed` trims spaces around a heading, as `read` does.** A HEADING cell written `\" LOCA_GL \"` bound no dictionary heading, so every value under it read as absent (#1423)."
+      },
+      {
+        "text": "**A TYPE row shorter than its HEADING row is read blank where it stops, not as `X`.** The read codec behind `lat read`, `lat excel` and the Rust crate's `read` filled each missing TYPE cell with `X`, a type the file never stated, where the Python, Node and browser reads leave it blank. An Excel export of such a group now writes those cells blank (`laterite-ags4-core` 0.20.0, #1423)."
+      },
+      {
+        "text": "**`lat merge` refuses a partial `--tran-*` stamp with exit code `5` and one message on every launcher.** The Rust binary exited `2`, the Python launcher `1` and the Node launcher `6`, each in its own words. All three now print the binary's message, naming the missing flags, and exit `5`, the code for a bad argument (#1417)."
+      },
+      {
+        "text": "**`lat read` exits `4` for a file whose structure it cannot read.** A DATA row before the first GROUP row, or a file too large to read, exited `6` on every launcher, where the Rust crate's `read` calls it not AGS4, exit code `4` (#1417)."
+      },
+      {
+        "text": "**Python `dict_for` raises `UnsupportedEditionError` for a file whose `TRAN_AGS` names AGS3**, as `read`, `validate` and Node's `dictFor` do. It raised a bare `ValueError` (#1417)."
+      },
+      {
+        "text": "**The Python and Node `lat` accept only `--quiet` before the verb, as the Rust binary does.** A verb's own flag written before the verb, as in `lat --json validate delivery.ags`, is refused with exit code `5`, naming the verb that takes it. The Python launcher also refuses an abbreviated flag, which it read as the whole one (`--ou` as `--out`) (#1418)."
+      },
+      {
+        "text": "**The Python and Node `lat` print the Rust binary's messages.** `--dict-replace` with `--dict-version` is refused in the flags' spelling, not the library's. `lat certify` on a file with findings prints one `error:` line with its hint. The Python launcher drops the `laterite error (exit N):` label from `pack`, `unpack`, `lock`, `unlock` and `excel` failures, and quotes a missing group as `\"NOPE\"`. The Node launcher says `unpacked` and `unlocked`, and `lat merge` prints a KEY with a space after each comma. The `--index` notes for a stale and for a certified certificate are the binary's, naming who certified the file and when (#1418)."
+      },
+      {
+        "text": "**`lat read` names `--truncate-excess-fields` when it refuses a DATA row with more fields than its group has headings**, on every launcher. The refusal named a Rust API (#1418)."
+      },
+      {
+        "text": "**Python `lat validate --json-out` beside `--json` or `--out` does what the Rust binary does.** It wrote the JSON file and printed the plain report to stdout, whatever the other two flags said. It now prints the JSON with `--json`, and writes the report to the `--out` file (#1418)."
+      },
+      {
+        "text": "**`lat excel` refuses `--recover-duplicate-headings` on an import**, on every launcher, as it refuses `--groups` and `--encoding` there. The flag was dropped without a word (#1418)."
+      },
+      {
+        "text": "**Node `lat validate` refuses a bad flag value before it looks for the file**, as the Rust binary does. A bad `--max-findings-per-rule` beside a missing file exited `3` for the file, not `5` for the flag (#1418)."
       }
     ],
     "security": [

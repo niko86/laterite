@@ -117,15 +117,14 @@ Example: `delivery.ags` has an extra field in one `LOCA` row.
 The free `to_excel` (Python, from a path to a path) and `toExcel` (Node) refuse
 the row in any group, as `lat` does.
 
-`diff` and `merge` in Python, Node and the browser package refuse the row in any
-input file, and take the same option. `lat diff`, `lat merge` and the Rust
-crate's `diff` and `merge` do not refuse it: they compare and merge the row
-without its extra values.
+`diff` and `merge` refuse the row in any input file on every surface, and take
+the same option.
 
 **Do this instead:** repair the row, or pass the option to read it without the
 extra values: `--truncate-excess-fields`, Python `truncate_excess_fields=True`,
-and `{ truncateExcessFields: true }` in Node and as the browser `read()`'s,
-`diff()`'s and `merge()`'s options.
+`{ truncateExcessFields: true }` in Node and as the browser `read()`'s,
+`diff()`'s and `merge()`'s options, and the Rust crate's
+`truncate_excess_fields(true)`.
 
 ### Converting a file that is not UTF-8 to Excel
 

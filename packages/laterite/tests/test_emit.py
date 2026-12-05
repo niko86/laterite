@@ -159,6 +159,9 @@ def test_unknown_edition_and_mode_raise():
         laterite.build_ags4({"LOCA": loca}, dict_version="9.9")
     with pytest.raises(RuntimeError, match="unknown mode"):
         laterite.build_ags4({"LOCA": loca}, mode="banana")
+    # An empty mode read as `autofix` (#1417); it is refused as unknown.
+    with pytest.raises(RuntimeError, match='unknown mode ""'):
+        laterite.build_ags4({"LOCA": loca}, mode="")  # ty: ignore[invalid-argument-type]
 
 
 def test_round_trips_through_read():

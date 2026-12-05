@@ -174,6 +174,12 @@ def read_typed(
 
     file_groups: dict[str, Any] = parsed["groups"]
     order: list[str] = parsed["group_order"]
+    # Trimmed as `read` trims them, before the repeat test, so `" LOCA_NATE "`
+    # binds its dictionary heading and a padded name and a plain one are one
+    # name (#1423). The parse keeps them raw for the validator.
+    for code in order:
+        fg = file_groups[code]
+        fg["headings"] = [h.strip() for h in fg["headings"]]
     _refuse_repeated_headings(file_groups, order)
     if not truncate_excess_fields:
         _refuse_excess_fields(file_groups, order)

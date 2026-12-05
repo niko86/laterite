@@ -619,6 +619,78 @@ fn diff_unparseable_file_exits_4() {
     assert_eq!(o.status.code(), Some(4), "stderr: {}", stderr(&o));
 }
 
+/// #1417. A structure the codec cannot walk is not AGS4 to read: exit 4, as
+/// the Rust crate's `read` numbers it, where `lat read` said 6.
+#[test]
+fn read_a_data_row_before_any_group_exits_4() {
+    let f = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../laterite-ags4-xcheck/cases/inputs/data_before_group.ags");
+    for argv in [vec!["read"], vec!["read", "PROJ"]] {
+        let mut argv: Vec<&std::ffi::OsStr> = argv.iter().map(std::ffi::OsStr::new).collect();
+        argv.insert(1, f.as_os_str());
+        let o = lat(&argv);
+        assert_eq!(o.status.code(), Some(4), "{argv:?}: {}", stderr(&o));
+        assert_eq!(
+            stderr(&o),
+            "error: schema error: DATA row before any GROUP\n"
+        );
+    }
+}
+
+/// #1417. A partial `--tran-*` stamp is a bad argument: exit 5, the class the
+/// other launchers give it, where this exited 2.
+#[test]
+fn merge_a_partial_tran_stamp_exits_5() {
+    let clean = fixture("clean_minimal.ags");
+    let out = scratch().join("m.ags");
+    let o = lat([
+        "merge".as_ref(),
+        clean.as_os_str(),
+        clean.as_os_str(),
+        "--out".as_ref(),
+        out.as_os_str(),
+        "--tran-issue".as_ref(),
+        "1".as_ref(),
+        "--quiet".as_ref(),
+    ]);
+    assert_eq!(o.status.code(), Some(5), "{}", stderr(&o));
+    assert!(
+        stderr(&o)
+            .starts_with("error: incomplete TRAN: missing date, producer, recipient, status. "),
+        "{}",
+        stderr(&o)
+    );
+    assert!(!out.exists());
+}
+
+/// #1423. `diff` and `merge` refuse a row with more fields than headings, exit
+/// 6 in `read`'s sentence, rather than compare or merge it without its extra
+/// values; `--truncate-excess-fields` reads it as `read` does with the flag.
+#[test]
+fn diff_and_merge_refuse_excess_fields_unless_truncated() {
+    let excess = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../laterite-ags4-xcheck/cases/inputs/excess_fields.ags");
+    let excess = excess.to_str().unwrap();
+    let out = scratch().join("m.ags");
+    let out = out.to_str().unwrap();
+    let refusal = format!(
+        "error: {}\n",
+        laterite_ags4_parse::excess_fields_refusal("LOCA", 11, 3, 2, "--truncate-excess-fields")
+    );
+    for argv in [
+        vec!["diff", excess, excess, "--quiet"],
+        vec!["merge", excess, excess, "--out", out, "--quiet"],
+    ] {
+        let o = lat(&argv);
+        assert_eq!(o.status.code(), Some(6), "{argv:?}: {}", stderr(&o));
+        assert_eq!(stderr(&o), refusal, "{argv:?}");
+        let mut truncated = argv.clone();
+        truncated.push("--truncate-excess-fields");
+        let o = lat(&truncated);
+        assert_eq!(o.status.code(), Some(0), "{argv:?}: {}", stderr(&o));
+    }
+}
+
 // --- read -------------------------------------------------------------------
 
 #[test]
@@ -963,13 +1035,19 @@ fn the_truncated_read_is_the_one_the_libraries_are_held_to() {
         "stderr: {}",
         stderr(&refused)
     );
-    assert!(
-        stderr(&refused).starts_with(
-            "error: row at line 11 in group \"LOCA\" has 3 field(s) but \"LOCA\" declares 2 \
-             heading(s) (AGS4 Rules 4/5)"
-        ),
-        "{}",
-        stderr(&refused)
+    // The whole sentence, naming the flag rather than a Rust API (#1418).
+    assert_eq!(
+        stderr(&refused),
+        format!(
+            "error: {}\n",
+            laterite_ags4_parse::excess_fields_refusal(
+                "LOCA",
+                11,
+                3,
+                2,
+                "--truncate-excess-fields"
+            )
+        )
     );
 }
 
@@ -2658,14 +2736,21 @@ fn excel_refuses_the_export_flags_on_an_import() {
     let o = lat(["excel", src.to_str().unwrap(), xlsx.to_str().unwrap()]);
     assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
     let back = dir.join("back.ags");
-    for (flag, value) in [("--groups", "LOCA"), ("--encoding", "cp1252")] {
-        let o = lat([
+    // The recovery flag names headings a file is read under, so an import
+    // dropped it as well (#1418).
+    for (flag, value) in [
+        ("--groups", Some("LOCA")),
+        ("--encoding", Some("cp1252")),
+        ("--recover-duplicate-headings", None),
+    ] {
+        let mut argv = vec![
             "excel",
             xlsx.to_str().unwrap(),
             back.to_str().unwrap(),
             flag,
-            value,
-        ]);
+        ];
+        argv.extend(value);
+        let o = lat(&argv);
         assert_eq!(o.status.code(), Some(5), "stderr: {}", stderr(&o));
         assert_eq!(
             stderr(&o),

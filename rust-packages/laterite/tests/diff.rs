@@ -588,3 +588,34 @@ fn a_custom_dictionary_is_refused_as_every_surface_refuses_it() {
         .unwrap_err();
     assert_eq!(err.kind(), ErrorKind::BadDictionary, "{err}");
 }
+
+/// A file whose LOCA row at line 11 splits into three fields under two headings.
+const EXCESS: &[u8] = include_bytes!("../../laterite-ags4-xcheck/cases/inputs/excess_fields.ags");
+
+/// #1423. A row with more fields than headings is refused on either side, as
+/// `read` refuses it, rather than compared without its extra values; the
+/// opt-out compares it as `read` with that option reads it.
+#[test]
+fn a_row_with_more_fields_than_headings_is_refused_unless_truncated() {
+    for (a, b, side) in [
+        (EXCESS, BASELINE.as_bytes(), "baseline"),
+        (BASELINE.as_bytes(), EXCESS, "revision"),
+    ] {
+        let err = ags4::diff_bytes(a, b).run().unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::Other, "{err:#}");
+        assert_eq!(err.to_string(), format!("cannot read the {side} as AGS4"));
+        let cause = format!("{err:#}");
+        assert!(
+            cause.contains("line 11 in group \"LOCA\"")
+                && cause.ends_with(
+                    "Re-read with truncate_excess_fields(true) to discard them deliberately."
+                ),
+            "{cause}"
+        );
+    }
+    let delta = ags4::diff_bytes(EXCESS, BASELINE)
+        .truncate_excess_fields(true)
+        .run()
+        .expect("truncation was asked for");
+    assert!(!delta.is_unchanged());
+}

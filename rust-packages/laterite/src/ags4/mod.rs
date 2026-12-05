@@ -169,6 +169,22 @@ pub(crate) fn read_failure_kind(bytes: &[u8], e: &CliError) -> ErrorKind {
     unreadable_kind(bytes).map_or_else(|| read_refusal_kind(e), |(kind, _)| kind)
 }
 
+/// Refuse `pf`'s first DATA row with more fields than its group declares
+/// headings, as [`Read`] refuses it: [`ErrorKind::Other`], with the parse
+/// leaf's sentence as the cause, naming this crate's option. For `diff` and
+/// `merge`, which bind cells by heading and so would otherwise drop the extra
+/// values without a word (#1423). `what` is the terse message, built only on
+/// a refusal.
+pub(crate) fn refuse_excess_fields(
+    pf: &laterite_ags4_parse::ParsedFile,
+    what: impl FnOnce() -> String,
+) -> Result<(), Error> {
+    match laterite_ags4_parse::first_excess_fields_refusal(pf, "truncate_excess_fields(true)") {
+        Some(refusal) => Err(Error::with_source(ErrorKind::Other, what(), refusal)),
+        None => Ok(()),
+    }
+}
+
 /// Findings from the engine, flattened into our own shape.
 ///
 /// The engine keys them by rule label in a `BTreeMap`, which is what keeps two

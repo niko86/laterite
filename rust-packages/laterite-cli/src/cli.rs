@@ -458,6 +458,13 @@ pub struct DiffArgs {
     // after a space is refused as this flag's value, not as an unknown flag.
     #[arg(long, value_name = "N", allow_negative_numbers = true)]
     pub max_rows_per_group: Option<usize>,
+    /// Compare a DATA row that has more fields than its group declares
+    /// headings (AGS4 Rules 4/5) without the extra values, instead of refusing
+    /// the file. Nothing can say which heading they belonged to, so the row is
+    /// compared deliberately SHORTENED, as `lat read --truncate-excess-fields`
+    /// reads it.
+    #[arg(long)]
+    pub truncate_excess_fields: bool,
 }
 
 #[derive(Args)]
@@ -603,6 +610,13 @@ pub struct MergeArgs {
     /// provenance note rather than replacing it — both are true of the result.
     #[arg(long, value_name = "TEXT")]
     pub tran_remarks: Option<String>,
+    /// Merge a DATA row that has more fields than its group declares headings
+    /// (AGS4 Rules 4/5) without the extra values, instead of refusing the
+    /// file. Nothing can say which heading they belonged to, so the merged row
+    /// is deliberately SHORTENED, as `lat read --truncate-excess-fields` reads
+    /// it.
+    #[arg(long)]
+    pub truncate_excess_fields: bool,
     #[command(flatten)]
     pub dict: DictArgs,
     /// Machine-readable merge report (JSON).

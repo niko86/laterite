@@ -206,11 +206,15 @@ def test_a_truncated_diff_compares_the_file_as_a_truncated_read_has_it():
     assert delta["total_changed"] == 0
 
 
-def test_the_launchers_diff_and_merge_still_answer_as_the_binary_does(tmp_path):
+def test_the_launchers_diff_and_merge_refuse_it_as_the_binary_does(tmp_path):
     # The binary is the launchers' reference, and its `lat diff` / `lat merge`
-    # do not refuse the row; the library's refusal must not reach the wheel's.
+    # refuse the row unless told to truncate it (#1423), as the library does.
     from laterite import _cli
 
-    assert _cli.main(["diff", str(EXCESS), str(EXCESS)]) == 0
     out = tmp_path / "merged.ags"
-    assert _cli.main(["merge", str(EXCESS), str(EXCESS), "--out", str(out)]) == 0
+    for argv in (
+        ["diff", str(EXCESS), str(EXCESS)],
+        ["merge", str(EXCESS), str(EXCESS), "--out", str(out)],
+    ):
+        assert _cli.main(argv) == 6, argv
+        assert _cli.main([*argv, "--truncate-excess-fields"]) == 0, argv

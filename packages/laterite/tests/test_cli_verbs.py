@@ -229,6 +229,44 @@ def test_merge_tran_description_and_remarks_reach_the_merged_file(
     assert "Supersedes the first issue" in merged
 
 
+def test_merge_a_partial_tran_stamp_exits_5_in_the_binarys_words(
+    capsys: Any, tmp_path: Any
+) -> None:
+    """#1417: SystemExit's 1, in words the binary does not print. Now exit 5,
+    the binary's two lines."""
+    out = tmp_path / "m.ags"
+    code, _, err = _run(
+        capsys,
+        "merge",
+        str(_CLEAN),
+        str(_CLEAN),
+        "--out",
+        str(out),
+        "--tran-issue",
+        "1",
+    )
+    assert code == 5
+    assert err == (
+        "error: incomplete TRAN: missing date, producer, recipient, status. All "
+        "five are REQUIRED headings (TRAN_ISNO/DATE/PROD/RECV/STAT), so a partial "
+        "stamp would emit a TRAN that fails Rule 10b. Supply all five, or none to "
+        "omit TRAN and let Rule 14 report the gap.\n"
+        "       flags: --tran-issue --tran-date --tran-producer --tran-recipient "
+        "--tran-status\n"
+    )
+    assert not out.exists()
+
+
+def test_read_a_data_row_before_any_group_exits_4(capsys: Any) -> None:
+    """#1417: a structure the codec cannot walk is not AGS4 to read, exit 4, as
+    the binary and the Rust crate number it. This said 6."""
+    f = str(_FIX.parents[2] / "laterite-ags4-xcheck/cases/inputs/data_before_group.ags")
+    for argv in (["read", f], ["read", f, "PROJ"]):
+        code, out, err = _run(capsys, *argv)
+        assert (code, out) == (4, ""), argv
+        assert err == "error: schema error: DATA row before any GROUP\n"
+
+
 def test_merge_revision_audit_renders_like_the_rust_binary(
     capsys: Any, tmp_path: Any
 ) -> None:
@@ -280,6 +318,28 @@ def test_merge_missing_file_exits_3(capsys: Any, tmp_path: Any) -> None:
         str(tmp_path / "m.ags"),
     )
     assert code == 3
+
+
+def test_diff_and_merge_refuse_excess_fields_unless_truncated(
+    capsys: Any, tmp_path: Any
+) -> None:
+    """#1423: `lat diff` and `lat merge` refuse a row with more fields than
+    headings, exit 6 in `lat read`'s sentence naming the flag, as the binary
+    does; `--truncate-excess-fields` compares or merges it without them."""
+    from laterite import _laterite_native as native
+
+    excess = str(
+        _FIX.parents[2] / "laterite-ags4-xcheck/cases/inputs/excess_fields.ags"
+    )
+    refusal = native.excess_fields_refusal("LOCA", 11, 3, 2).replace(
+        "truncate_excess_fields=True", "--truncate-excess-fields"
+    )
+    out = str(tmp_path / "m.ags")
+    for argv in (["diff", excess, excess], ["merge", excess, excess, "--out", out]):
+        code, _, err = _run(capsys, *argv)
+        assert (code, err) == (6, f"error: {refusal}\n"), argv
+        assert "truncate_excess_fields" not in err
+        assert _run(capsys, *argv, "--truncate-excess-fields")[0] == 0, argv
 
 
 # --- certify --------------------------------------------------------------
@@ -1670,3 +1730,162 @@ def test_an_undeclared_concatenator_is_hinted_and_declared_only_under_risky(
     assert code == 0
     assert [(a["kind"], a["risk"]) for a in applied] == [("insert_tran_rcon", "risky")]
     assert b'"B","|","+",""\r\n' in out_path.read_bytes()
+
+
+# --- the wheel's `lat` says what the binary says (#1418) ---------------------
+
+
+@pytest.mark.parametrize(
+    ("lead", "usage"),
+    [
+        (["--json"], "lat [OPTIONS] <COMMAND>"),
+        (["--quiet", "--json"], "lat --quiet <COMMAND>"),
+    ],
+    ids=["alone", "after-quiet"],
+)
+def test_a_verbs_flag_before_the_verb_is_refused(
+    capsys: Any, lead: list[str], usage: str
+) -> None:
+    """Only the global `--quiet` goes before a written verb, as on the binary;
+    a verb's own flag there is refused, naming the verb that takes it."""
+    code, out, err = _run(capsys, *lead, "validate", str(_CLEAN))
+    assert (code, out) == (5, "")
+    assert err == (
+        "error: unexpected argument '--json' found\n\n"
+        "  tip: 'validate --json' exists\n\n"
+        f"Usage: {usage}{_TIP}"
+    )
+    assert _run(capsys, "--quiet", "validate", str(_CLEAN))[0] == 0
+
+
+def test_an_abbreviated_flag_is_refused(capsys: Any, tmp_path: Any) -> None:
+    """clap takes no prefix of a long flag; argparse took `--ou` for `--out`."""
+    out_path = tmp_path / "x.txt"
+    code, _, err = _run(capsys, "validate", str(_CLEAN), "--ou", str(out_path))
+    assert code == 5
+    assert err.startswith("error: unexpected argument '--ou'")
+    assert not out_path.exists()
+
+
+@pytest.mark.parametrize("verb", ["validate", "merge"])
+def test_dict_replace_with_a_forced_base_is_refused_in_the_flags_spelling(
+    capsys: Any, tmp_path: Any, verb: str
+) -> None:
+    operands = [str(_CLEAN)]
+    if verb == "merge":
+        operands += [str(_CLEAN), "--out", str(tmp_path / "m.ags")]
+    dictionary = str(_FIX / "custom_dict" / "xtra.dict.json")
+    code, _, err = _run(
+        capsys, verb, *operands, "--dict", dictionary, "--dict-replace",
+        "--dict-version", "4.1",
+    )  # fmt: skip
+    assert (code, err) == (
+        5,
+        "error: --dict-replace cannot be combined with --dict-version "
+        "(a forced base contradicts a full replacement)\n",
+    )
+
+
+def test_a_transport_failure_carries_no_exit_label(capsys: Any, tmp_path: Any) -> None:
+    """The library labels the failure for a Python caller; the binary prints
+    the sentence alone."""
+    code, _, err = _run(
+        capsys, "excel", str(_CLEAN), str(tmp_path / "o.ags"), "--import"
+    )
+    assert code == 6
+    assert err.startswith("error: ")
+    assert "laterite error" not in err
+    code, _, err = _run(capsys, "unpack", str(_CLEAN), str(tmp_path / "o.ags"))
+    assert code == 6
+    assert err.startswith("error: ")
+    assert "laterite error" not in err
+
+
+def test_cannot_certify_is_one_error_line_with_the_hint(
+    capsys: Any, tmp_path: Any
+) -> None:
+    src = tmp_path / "dirty.ags"
+    shutil.copyfile(_DIRTY, src)
+    code, _, err = _run(capsys, "certify", str(src))
+    assert code == 1
+    assert err.startswith("error: cannot certify")
+    assert err.endswith(" (run `lat validate dirty.ags` to see them)\n")
+    assert err.count("\n") == 1
+
+
+def test_json_out_beside_json_or_out_goes_where_the_binary_sends_it(
+    capsys: Any, tmp_path: Any
+) -> None:
+    tee, out_path = tmp_path / "o.json", tmp_path / "o.txt"
+    code, out, err = _run(
+        capsys, "validate", str(_CLEAN), "--json-out", str(tee), "--json"
+    )
+    assert code == 0
+    assert json.loads(out) == json.loads(tee.read_text())
+    assert err == f"note: JSON written to {tee}\n"
+    code, out, err = _run(
+        capsys, "validate", str(_CLEAN), "--json-out", str(tee), "--out", str(out_path)
+    )
+    assert code == 0
+    assert out == f"wrote 0 finding(s) to {out_path}\n"
+    assert err == f"note: JSON written to {tee}\n"
+    assert out_path.read_text().startswith(f"{_CLEAN}: clean (0 findings)")
+    assert json.loads(tee.read_text())["findings"] == {}
+
+
+def test_reads_excess_field_refusal_names_the_flag(capsys: Any, tmp_path: Any) -> None:
+    f = tmp_path / "excess.ags"
+    f.write_bytes(_EXCESS.encode())
+    code, _, err = _run(capsys, "read", str(f), "LOCA")
+    assert code == 6
+    assert "--truncate-excess-fields" in err
+    assert "ExcessFields" not in err
+
+
+def test_excel_import_refuses_the_recovery_flag(capsys: Any, tmp_path: Any) -> None:
+    out_path = tmp_path / "o.ags"
+    code, _, err = _run(
+        capsys, "excel", str(_CLEAN), str(out_path), "--recover-duplicate-headings"
+    )
+    assert (code, err) == (
+        5,
+        "error: --recover-duplicate-headings applies only to an export (→ .xlsx), "
+        "and this is an import (→ .ags)\n",
+    )
+    assert not out_path.exists()
+
+
+def test_a_missing_group_is_double_quoted(capsys: Any) -> None:
+    code, _, err = _run(capsys, "read", str(_CLEAN), "NOPE")
+    assert code == 4
+    assert err.startswith('error: group "NOPE" not found in ')
+
+
+def test_the_certificate_notes_are_the_binarys(capsys: Any, tmp_path: Any) -> None:
+    """Who minted the certificate and when, and the binary's stale sentence."""
+    src = tmp_path / "c.ags"
+    shutil.copyfile(_CLEAN, src)
+    cert = tmp_path / "c.ags.idx"
+    assert _run(capsys, "certify", str(src), "--out", str(cert))[0] == 0
+    v = json.loads(cert.read_text())["validation"]
+    code, _, err = _run(capsys, "validate", str(src), "--index", str(cert))
+    assert code == 0
+    assert err == (
+        f"note: certified clean by {v['validator']} at {v['checked_at']} "
+        "— rule engine skipped\n"
+    )
+    code, _, err = _run(
+        capsys, "validate", str(src), "--index", str(cert), "--check-files"
+    )
+    assert err.endswith(
+        "rule engine skipped (the on-disk FILE/ check still ran — a certificate "
+        "cannot vouch for it)\n"
+    )
+    with src.open("ab") as f:
+        f.write(b"\r\n")
+    code, _, err = _run(capsys, "validate", str(src), "--index", str(cert))
+    assert code == 0
+    assert err == (
+        "note: --index not used (the certificate is stale — the file changed "
+        "since it was minted); running the full check\n"
+    )

@@ -38,7 +38,7 @@ fn parse_edition(s: Option<&str>) -> PyResult<DictVersion> {
 }
 
 fn parse_mode(s: Option<&str>) -> PyResult<EmitMode> {
-    laterite_ags4_hostopts::write_mode(s).map_err(|e| PyRuntimeError::new_err(e.message))
+    crate::library_write_mode(s).map_err(PyRuntimeError::new_err)
 }
 
 /// Build valid AGS4 from per-group Arrow tables.

@@ -10,6 +10,7 @@ import {
   type MergeConflictKind,
   MergeConflictError,
   UnsupportedEditionError,
+  buildAgs4,
   dictFor,
   diff,
   editions,
@@ -167,6 +168,16 @@ describe("merge mode", () => {
     expect(() =>
       merge([a, b], { mode: "bogus" as unknown as "report" }),
     ).toThrow(/unknown mode/);
+  });
+
+  // An empty mode read as `autofix`, so merge and buildAgs4 repaired values
+  // the caller never asked them to; the launchers refuse an empty `--mode=`
+  // (#1417).
+  it("refuses an empty mode, on merge and on buildAgs4", () => {
+    const empty = "" as unknown as "report";
+    expect(() => merge([a, b], { mode: empty })).toThrow(/unknown mode ""/);
+    const frames = new Map([["LOCA", read(a).table("LOCA")]]);
+    expect(() => buildAgs4(frames, { mode: empty })).toThrow(/unknown mode ""/);
   });
 });
 

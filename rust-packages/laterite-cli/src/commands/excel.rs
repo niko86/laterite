@@ -50,12 +50,17 @@ pub fn run(args: &ExcelArgs) -> ! {
         );
         exit(5);
     };
-    // A workbook has no encoding and is imported whole, so on an import these
-    // two would be dropped without a word.
+    // A workbook has no encoding and is imported whole, and the recovery names
+    // headings a file is read under, so on an import these would be dropped
+    // without a word (the last was, until #1418).
     if !export {
         for (flag, given) in [
             ("--groups", args.groups.is_some()),
             ("--encoding", args.encoding.is_some()),
+            (
+                "--recover-duplicate-headings",
+                args.recover_duplicate_headings,
+            ),
         ] {
             if given {
                 eprintln!("error: {}", export_only_refusal(flag));

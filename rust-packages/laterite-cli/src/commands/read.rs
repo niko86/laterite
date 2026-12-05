@@ -56,9 +56,35 @@ pub fn run(args: &ReadArgs, json: bool) -> ! {
     }
     let read = match read {
         Ok(p) => p,
+        // The codec's sentence names its own Rust option; a reader of this
+        // line can only type the flag (#1418).
+        Err(CliError::ExcessFields {
+            group,
+            line,
+            found,
+            declared,
+        }) => {
+            eprintln!(
+                "error: {}",
+                laterite_ags4_parse::excess_fields_refusal(
+                    &group,
+                    line,
+                    found,
+                    declared,
+                    "--truncate-excess-fields"
+                )
+            );
+            exit(6);
+        }
         Err(e) => {
             eprintln!("error: {e}");
-            exit(e.exit_code());
+            // What is left of `Schema` here (a structure the codec cannot
+            // walk, a file too large to address) is not AGS4 to read: 4, as
+            // the Rust crate's `read` numbers it, not the codec's 6 (#1417).
+            exit(match e {
+                CliError::Schema(_) => 4,
+                _ => e.exit_code(),
+            });
         }
     };
 

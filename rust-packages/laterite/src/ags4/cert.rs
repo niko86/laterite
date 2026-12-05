@@ -134,10 +134,13 @@ impl Certify<'_> {
             // so it takes the validator's kind, as it does on every other door:
             // folding it into `Other` gave an AGS3 file a different kind, and a
             // different exit code, here than from `validate` or `lat certify`.
+            //
+            // Bytes the index cannot address (not UTF-8) are `NotAgs4`, exit 4,
+            // as `lat certify` exits for them (#1417).
             let kind = match &e {
                 laterite_ags4_trust::MintError::NotCertifiable { .. } => ErrorKind::InvalidArgument,
                 laterite_ags4_trust::MintError::Validate(v) => validator_kind(v.kind()),
-                laterite_ags4_trust::MintError::NotIndexable(_) => ErrorKind::Other,
+                laterite_ags4_trust::MintError::NotIndexable(_) => ErrorKind::NotAgs4,
             };
             Error::with_source(kind, "cannot certify", e)
         })
@@ -152,7 +155,8 @@ impl Certify<'_> {
     /// [`ErrorKind::InvalidArgument`] if the file has error-severity findings and
     /// so cannot be certified at all; the kind [`Validate::run`](super::Validate::run)
     /// gives for a file that cannot be validated, such as
-    /// [`ErrorKind::UnsupportedEdition`]; [`ErrorKind::Other`] if indexing fails.
+    /// [`ErrorKind::UnsupportedEdition`]; [`ErrorKind::NotAgs4`] if the byte
+    /// index cannot be built, as for source bytes that are not UTF-8.
     pub fn to_bytes(self) -> Result<Vec<u8>, Error> {
         self.mint()?
             .to_json()
