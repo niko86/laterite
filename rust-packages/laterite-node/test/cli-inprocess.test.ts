@@ -1576,6 +1576,32 @@ describe("cli (in-process): diff", () => {
     expect(stderr).toContain("4.2");
     expect(stdout).toBe("");
   });
+
+  it("diff and merge refuse excess fields, exit 6 naming the flag, unless truncated (#1423)", () => {
+    const excess = resolve(
+      pkgDir,
+      "..",
+      "laterite-ags4-xcheck",
+      "cases",
+      "inputs",
+      "excess_fields.ags",
+    );
+    const out = join(tmp(), "m.ags");
+    for (const argv of [
+      ["diff", excess, excess],
+      ["merge", excess, excess, "--out", out],
+    ]) {
+      const { code, stderr } = runCli(argv);
+      expect(code).toBe(6);
+      expect(stderr).toMatch(
+        /^error: row at line 11 in group "LOCA" has 3 field\(s\) but "LOCA" declares 2 heading\(s\)/,
+      );
+      expect(stderr).toContain(
+        "Re-read with --truncate-excess-fields to discard them deliberately.\n",
+      );
+      expect(runCli([...argv, "--truncate-excess-fields"]).code).toBe(0);
+    }
+  });
 });
 
 // ---- merge -----------------------------------------------------------------

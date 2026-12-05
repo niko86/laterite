@@ -231,7 +231,12 @@ const SPECS: Record<string, Spec> = {
   },
   diff: {
     run: (p, json) => runDiff(p, json),
-    flags: [...DICT_FLAGS, "json", "max-rows-per-group"],
+    flags: [
+      ...DICT_FLAGS,
+      "json",
+      "max-rows-per-group",
+      "truncate-excess-fields",
+    ],
     valued: ["dict", "dict-version", "encoding", "max-rows-per-group"],
     positionals: ["<file>", "<other>"],
   },
@@ -254,6 +259,7 @@ const SPECS: Record<string, Spec> = {
       "tran-recipient",
       "tran-remarks",
       "tran-status",
+      "truncate-excess-fields",
     ],
     valued: [
       "dict",
@@ -1305,6 +1311,16 @@ function runFix(p: Parsed, json: boolean): number {
 }
 
 // ---- diff ------------------------------------------------------------
+/** A library refusal of a row with more fields than headings, naming the flag
+ *  a launcher user types rather than the option the library takes: the
+ *  sentence is the parse leaf's, and only that remedy differs (#1423). */
+function flagRemedy(message: string): string {
+  return message.replace(
+    "{ truncateExcessFields: true }",
+    "--truncate-excess-fields",
+  );
+}
+
 function runDiff(p: Parsed, json: boolean): number {
   const [a, b] = p.positionals;
   if (!a || !b) fail("diff needs two files", 5);
@@ -1320,12 +1336,10 @@ function runDiff(p: Parsed, json: boolean): number {
       dictionary: str(p.flags["dict"]),
       dictReplace: !!p.flags["dict-replace"],
       maxRowsPerGroup,
-      // The binary's `lat diff` drops a row's excess fields, and the binary
-      // is the reference for every launcher; the library refuses them (#1416).
-      truncateExcessFields: true,
+      truncateExcessFields: Boolean(p.flags["truncate-excess-fields"]),
     });
   } catch (e) {
-    fail((e as Error).message, exitCodeFor(e));
+    fail(flagRemedy((e as Error).message), exitCodeFor(e));
   }
   if (json) {
     // The engine's own render, verbatim — the same bytes the other two
@@ -1441,11 +1455,10 @@ function runMerge(p: Parsed, json: boolean): number {
       dictionary: str(p.flags["dict"]),
       dictReplace: !!p.flags["dict-replace"],
       tran: tranFromFlags(p.flags),
-      // As `diff`: the binary's `lat merge` drops excess fields.
-      truncateExcessFields: true,
+      truncateExcessFields: Boolean(p.flags["truncate-excess-fields"]),
     });
   } catch (e) {
-    fail((e as Error).message, exitCodeFor(e));
+    fail(flagRemedy((e as Error).message), exitCodeFor(e));
   }
 
   try {

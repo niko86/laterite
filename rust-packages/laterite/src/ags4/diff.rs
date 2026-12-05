@@ -294,6 +294,7 @@ pub struct Diff<'a> {
     max_rows_per_group: Option<usize>,
     dictionary: Option<DictSource>,
     dictionary_replace: bool,
+    truncate_excess_fields: bool,
 }
 
 fn pending<'a>(baseline: Side<'a>, revision: Side<'a>) -> Diff<'a> {
@@ -305,6 +306,7 @@ fn pending<'a>(baseline: Side<'a>, revision: Side<'a>) -> Diff<'a> {
         max_rows_per_group: None,
         dictionary: None,
         dictionary_replace: false,
+        truncate_excess_fields: false,
     }
 }
 
@@ -412,6 +414,19 @@ impl<'a> Diff<'a> {
         self
     }
 
+    /// Compare a DATA row that split into more fields than its group declares
+    /// headings without the extra values, instead of refusing the comparison.
+    ///
+    /// Off by default, as on [`Read::truncate_excess_fields`](super::Read::truncate_excess_fields):
+    /// rows are compared cell by heading, so the extra values would otherwise
+    /// be left out of the comparison without a word. The refusal is
+    /// [`ErrorKind::Other`], as `read` gives it.
+    #[must_use]
+    pub fn truncate_excess_fields(mut self, yes: bool) -> Diff<'a> {
+        self.truncate_excess_fields = yes;
+        self
+    }
+
     /// Do it.
     pub fn run(self) -> Result<Delta, Error> {
         let a = self.baseline.bytes()?;
@@ -434,6 +449,10 @@ impl<'a> Diff<'a> {
         };
         let parsed_a = parse(&a, "baseline")?;
         let parsed_b = parse(&b, "revision")?;
+        if !self.truncate_excess_fields {
+            super::refuse_excess_fields(&parsed_a, || "cannot read the baseline as AGS4".into())?;
+            super::refuse_excess_fields(&parsed_b, || "cannot read the revision as AGS4".into())?;
+        }
 
         // The edition comes from the REVISION's TRAN_AGS, not the baseline's:
         // the KEY headings that decide which rows are the same row should be the
@@ -531,6 +550,7 @@ impl std::fmt::Debug for Diff<'_> {
                 &self.dictionary.as_ref().map(DictSource::describe),
             )
             .field("dictionary_replace", &self.dictionary_replace)
+            .field("truncate_excess_fields", &self.truncate_excess_fields)
             .finish()
     }
 }

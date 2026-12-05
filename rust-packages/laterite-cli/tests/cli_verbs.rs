@@ -619,6 +619,34 @@ fn diff_unparseable_file_exits_4() {
     assert_eq!(o.status.code(), Some(4), "stderr: {}", stderr(&o));
 }
 
+/// #1423. `diff` and `merge` refuse a row with more fields than headings, exit
+/// 6 in `read`'s sentence, rather than compare or merge it without its extra
+/// values; `--truncate-excess-fields` reads it as `read` does with the flag.
+#[test]
+fn diff_and_merge_refuse_excess_fields_unless_truncated() {
+    let excess = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../laterite-ags4-xcheck/cases/inputs/excess_fields.ags");
+    let excess = excess.to_str().unwrap();
+    let out = scratch().join("m.ags");
+    let out = out.to_str().unwrap();
+    let refusal = format!(
+        "error: {}\n",
+        laterite_ags4_parse::excess_fields_refusal("LOCA", 11, 3, 2, "--truncate-excess-fields")
+    );
+    for argv in [
+        vec!["diff", excess, excess, "--quiet"],
+        vec!["merge", excess, excess, "--out", out, "--quiet"],
+    ] {
+        let o = lat(&argv);
+        assert_eq!(o.status.code(), Some(6), "{argv:?}: {}", stderr(&o));
+        assert_eq!(stderr(&o), refusal, "{argv:?}");
+        let mut truncated = argv.clone();
+        truncated.push("--truncate-excess-fields");
+        let o = lat(&truncated);
+        assert_eq!(o.status.code(), Some(0), "{argv:?}: {}", stderr(&o));
+    }
+}
+
 // --- read -------------------------------------------------------------------
 
 #[test]

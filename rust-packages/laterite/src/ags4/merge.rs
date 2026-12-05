@@ -277,6 +277,7 @@ pub struct Merge<'a> {
     row_order: RowOrder,
     on_code_case: CodeCase,
     recode: laterite_ags4_merge::Recode,
+    truncate_excess_fields: bool,
 }
 
 fn pending(sources: Vec<Source<'_>>) -> Merge<'_> {
@@ -297,6 +298,7 @@ fn pending(sources: Vec<Source<'_>>) -> Merge<'_> {
         row_order: RowOrder::default(),
         on_code_case: CodeCase::default(),
         recode: laterite_ags4_merge::Recode::new(),
+        truncate_excess_fields: false,
     }
 }
 
@@ -423,6 +425,19 @@ impl<'a> Merge<'a> {
         self
     }
 
+    /// Merge a DATA row that split into more fields than its group declares
+    /// headings without the extra values, instead of refusing the merge.
+    ///
+    /// Off by default, as on [`Read::truncate_excess_fields`](super::Read::truncate_excess_fields):
+    /// merge binds cells by heading, so the extra values would otherwise be
+    /// dropped from the merged file without a word. The refusal is
+    /// [`ErrorKind::Other`], as `read` gives it.
+    #[must_use]
+    pub fn truncate_excess_fields(mut self, yes: bool) -> Merge<'a> {
+        self.truncate_excess_fields = yes;
+        self
+    }
+
     /// What to do about the validity of the merged output — see [`WriteMode`].
     ///
     /// The default here is [`WriteMode::Report`], not `AutoFix` (#1302): a
@@ -544,6 +559,11 @@ impl<'a> Merge<'a> {
                         )
                     })?,
             );
+        }
+        if !self.truncate_excess_fields {
+            for (i, pf) in parsed.iter().enumerate() {
+                super::refuse_excess_fields(pf, || format!("cannot read source {i} as AGS4"))?;
+            }
         }
 
         let forced = self
@@ -675,6 +695,7 @@ impl std::fmt::Debug for Merge<'_> {
             .field("row_order", &self.row_order)
             .field("on_code_case", &self.on_code_case)
             .field("recode", &self.recode)
+            .field("truncate_excess_fields", &self.truncate_excess_fields)
             .finish()
     }
 }

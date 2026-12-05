@@ -175,6 +175,11 @@ file. Stdin has no folder and no name, so a verb that needs one is refused
                          list at most N added, removed or changed rows per group
                          in --json; the counts still cover every row. 0 lists
                          none
+    --truncate-excess-fields
+                         compare a DATA row with more fields than its group
+                         has headings without the extra values, as `read`
+                         does with the flag. Without it such a row is refused
+                         (exit 6), as `read` refuses it
 
 ## merge <files...>
 
@@ -268,6 +273,10 @@ file. Stdin has no folder and no name, so a verb that needs one is refused
     --tran-description <TEXT> TRAN_DESC — what was transferred (optional)
     --tran-remarks <TEXT>     TRAN_REM — appended to the provenance note, not
                               substituted for it (optional)
+    --truncate-excess-fields  merge a DATA row with more fields than its group
+                              has headings without the extra values, as `read`
+                              does with the flag. Without it such a row is
+                              refused (exit 6), as `read` refuses it
 
 ## certify <file>
 

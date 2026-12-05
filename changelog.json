@@ -30,11 +30,19 @@
         "breaking": true
       },
       {
-        "text": "**Breaking: library `diff` and `merge` refuse a DATA row with more fields than its group has headings.** Python's `diff` and `merge`, Node's `diff` and `merge` and the browser package's `diff()` and `merge()` compared and merged such a row with its extra values dropped, where `read` refuses it. They now raise an error with exit code `6` naming the group and the line, as `read` does. Python `truncate_excess_fields=True`, and `{ truncateExcessFields: true }` in Node and the browser package, compare and merge the row without its extra values, as before. `lat diff` and `lat merge` are unchanged on every launcher (`laterite-ags4-parse` 0.17.0, #1416).",
+        "text": "**Breaking: library `diff` and `merge` refuse a DATA row with more fields than its group has headings.** Python's `diff` and `merge`, Node's `diff` and `merge` and the browser package's `diff()` and `merge()` compared and merged such a row with its extra values dropped, where `read` refuses it. They now raise an error with exit code `6` naming the group and the line, as `read` does. Python `truncate_excess_fields=True`, and `{ truncateExcessFields: true }` in Node and the browser package, compare and merge the row without its extra values, as before (`laterite-ags4-parse` 0.17.0, #1416).",
         "breaking": true
       },
       {
         "text": "**Breaking: Python `read_typed` refuses a group whose HEADING row names a heading twice.** The typed tree binds each cell by heading, so the repeat's values overwrote the first column's without a word. It now raises `Ags4Error` (exit code `6`) in the words `read` uses for the same group (#1416).",
+        "breaking": true
+      },
+      {
+        "text": "**Breaking: `lat diff` and `lat merge` refuse a DATA row with more fields than its group has headings.** All three launchers compared and merged such a row with its extra values dropped, where `lat read` refuses it. They now exit `6` in `lat read`'s words, naming the group and the line. `--truncate-excess-fields` compares and merges the row without its extra values, as before (#1423).",
+        "breaking": true
+      },
+      {
+        "text": "**Breaking: the Rust crate's `diff` and `merge` refuse a DATA row with more fields than its group has headings.** They compared and merged such a row with its extra values dropped, where `read` refuses it. `run()` now returns an `ErrorKind::Other` error, as `read` does, whose cause names the group and the line. `Diff::truncate_excess_fields(true)` and `Merge::truncate_excess_fields(true)` compare and merge the row without its extra values, as before (#1423).",
         "breaking": true
       }
     ],
@@ -61,6 +69,15 @@
       },
       {
         "text": "**The Rust crate's `write` puts a recovered group back under the file's own headings.** A group read with `recover_duplicate_headings` was written with the recovered names (`LOCA_ID__2`), where Python and Node `text` write the file's own (`LOCA_ID`) (#1416)."
+      },
+      {
+        "text": "**Node `text` writes a blank TYPE cell blank, as Python's `.text` does.** It wrote `X`, a type the file never stated, so the same file read in Node and in Python wrote back two different files, and the Node copy hid the blank cell from the check that reports it (#1423)."
+      },
+      {
+        "text": "**Python `read_typed` trims spaces around a heading, as `read` does.** A HEADING cell written `\" LOCA_GL \"` bound no dictionary heading, so every value under it read as absent (#1423)."
+      },
+      {
+        "text": "**A TYPE row shorter than its HEADING row is read blank where it stops, not as `X`.** The read codec behind `lat read`, `lat excel` and the Rust crate's `read` filled each missing TYPE cell with `X`, a type the file never stated, where the Python, Node and browser reads leave it blank. An Excel export of such a group now writes those cells blank (`laterite-ags4-core` 0.20.0, #1423)."
       }
     ],
     "security": [

@@ -832,3 +832,33 @@ fn a_custom_dictionary_keys_the_rows_of_a_group_only_it_defines() {
     assert_eq!(xtra_rows(&with), 1, "{}", with.text());
     assert!(with.revisions().iter().any(|r| r.group() == "XTRA"));
 }
+
+/// #1423. A row with more fields than headings is refused in any source, as
+/// `read` refuses it, rather than merged without its extra values; the opt-out
+/// merges it as `read` with that option reads it.
+#[test]
+fn a_row_with_more_fields_than_headings_is_refused_unless_truncated() {
+    let excess: &[u8] = include_bytes!("../../laterite-ags4-xcheck/cases/inputs/excess_fields.ags");
+    let err = ags4::merge_bytes([FIRST.as_bytes(), excess])
+        .run()
+        .unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::Other, "{err:#}");
+    assert_eq!(err.to_string(), "cannot read source 1 as AGS4");
+    let cause = format!("{err:#}");
+    assert!(
+        cause.contains("line 11 in group \"LOCA\"")
+            && cause.ends_with(
+                "Re-read with truncate_excess_fields(true) to discard them deliberately."
+            ),
+        "{cause}"
+    );
+    let merged = ags4::merge_bytes([excess, excess])
+        .truncate_excess_fields(true)
+        .run()
+        .expect("truncation was asked for");
+    assert!(
+        merged.text().contains("\"BH01\",\"Acme\"\r\n"),
+        "{}",
+        merged.text()
+    );
+}

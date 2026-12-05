@@ -501,6 +501,19 @@ CHECKS: list[tuple[str, str, list[str]]] = [
     # the listing as for the group. The wheel said 4.
     ("refusal.read_excess_fields", "refusal", ["read", _EXCESS]),
     ("refusal.read_excess_fields_group", "refusal", ["read", _EXCESS, "PROJ"]),
+    # diff and merge refuse the same row in the same words, naming the flag
+    # that reads it shortened (#1423); with the flag, the delta is compared.
+    ("refusal.diff_excess_fields", "refusal", ["diff", _EXCESS, _EXCESS]),
+    (
+        "refusal.merge_excess_fields",
+        "refusal",
+        ["merge", _EXCESS, _EXCESS, "--out", "never.ags"],
+    ),
+    (
+        "diff.truncate_excess_fields",
+        "diff",
+        ["diff", _EXCESS, _EXCESS, "--truncate-excess-fields"],
+    ),
     # Under the recovery flag the refusal must not offer the recovery flag.
     (
         "refusal.read_suffix_taken",

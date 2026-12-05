@@ -467,45 +467,18 @@ impl Reading {
     /// values, unchanged). = laterite-py's `Reading::emit`.
     #[napi]
     pub fn emit(&self) -> Result<String> {
-        // EmitGroup borrows `&str`, so build an owned mirror first. Pad each
-        // DATA row to the heading count (a ragged row fills its tail with "").
-        struct Owned {
-            code: String,
-            headings: Vec<String>,
-            units: Vec<String>,
-            types: Vec<String>,
-            rows: Vec<Vec<String>>,
-        }
+        // Python's writer, not `write_ags4`: that one fills a blank TYPE cell
+        // with `X`, declaring a type the file never stated, so the two `.text`s
+        // differed on exactly the cell Rule 2b's check reports (#1423).
+        let mut blocks = laterite_ags4_emit::canonical_matrix_blocks(&self.parsed);
         // Only the groups `read(…, { groups })` kept, under the file's own
         // headings: a recovered name is a reading of the file, not a heading
         // to write.
-        let owned: Vec<Owned> = self
-            .group_codes()
-            .iter()
-            .filter_map(|code| {
-                let g = self.parsed.groups.get(code)?;
-                let n = g.headings.len();
-                Some(Owned {
-                    code: code.clone(),
-                    headings: g.headings.clone(),
-                    units: g.units.clone(),
-                    types: g.types.clone(),
-                    rows: g.rows.iter().map(|r| g.padded_row_strings(r, n)).collect(),
-                })
-            })
-            .collect();
-        let groups: Vec<laterite_ags4_emit::EmitGroup<'_>> = owned
-            .iter()
-            .map(|o| laterite_ags4_emit::EmitGroup {
-                code: &o.code,
-                headings: o.headings.iter().map(String::as_str).collect(),
-                units: o.units.iter().map(String::as_str).collect(),
-                types: o.types.iter().map(String::as_str).collect(),
-                rows: &o.rows,
-            })
-            .collect();
+        if let Some(only) = &self.only {
+            blocks.retain(|(code, _)| only.contains(code));
+        }
         let mut buf = Vec::new();
-        laterite_ags4_emit::write_ags4(&mut buf, &groups)
+        laterite_ags4_emit::write_ags4_matrix(&mut buf, &blocks, false)
             .map_err(|e| Error::from_reason(e.to_string()))?;
         String::from_utf8(buf).map_err(|e| Error::from_reason(format!("emit utf8: {e}")))
     }

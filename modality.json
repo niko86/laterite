@@ -1797,7 +1797,7 @@
               "reason": "the CLI is a file tool: lat diff takes an input path and writes its delta to stdout; there is no in-memory bytes door on the CLI, matching lat's other file-in/file-out verbs (see transport-lock/cli, the same posture)."
             }
           ],
-          "note": "both sides are paths and the delta goes to stdout — there is no file output form here, unlike the other four CLI verbs in this table."
+          "note": "both sides are paths and the delta goes to stdout — there is no file output form here, unlike the other four CLI verbs in this table. A DATA row with more fields than headings is refused (exit 6) in `lat read`'s words unless `--truncate-excess-fields`, as the libraries refuse it unless told to truncate (#1423)."
         },
         {
           "surface": "duckdb",
@@ -1946,6 +1946,7 @@
             "file": "present",
             "stdout": "present"
           },
+          "note": "A DATA row with more fields than headings is refused (exit 6) in `lat read`'s words unless `--truncate-excess-fields`, as the libraries refuse it unless told to truncate (#1423).",
           "gaps": []
         },
         {

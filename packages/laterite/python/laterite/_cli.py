@@ -1036,6 +1036,15 @@ def _list_rules(as_json: bool) -> int:
     return 0
 
 
+def _flag_remedy(message: str | None) -> str | None:
+    """A library refusal of a row with more fields than headings, naming the
+    flag a launcher user types rather than the keyword the library takes: the
+    sentence is the parse leaf's, and only that remedy differs (#1423)."""
+    if message is None:
+        return None
+    return message.replace("truncate_excess_fields=True", "--truncate-excess-fields")
+
+
 def _run_diff(args: argparse.Namespace) -> int:
     """`lat diff <a> <b>`: the KEY-aware/type-aware revision delta. Faithful to
     the Rust `diff`: a per-group summary (or the full delta with `--json`)."""
@@ -1056,12 +1065,10 @@ def _run_diff(args: argparse.Namespace) -> int:
         dict_path=args.dict,
         dict_replace=args.dict_replace,
         max_rows_per_group=args.max_rows_per_group,
-        # The binary's `lat diff` drops a row's excess fields, and the binary is
-        # the reference for every launcher; the library refuses them (#1416).
-        truncate_excess_fields=True,
+        truncate_excess_fields=args.truncate_excess_fields,
     )
     if not r.get("ok"):
-        print(f"error: {r.get('error')}", file=sys.stderr)
+        print(f"error: {_flag_remedy(r.get('error'))}", file=sys.stderr)
         return int(r.get("exit_code", 5))
     if args.json:
         # Verbatim: delta_json IS the shared engine render (pretty, non-ASCII
@@ -1170,8 +1177,7 @@ def _run_merge(args: argparse.Namespace) -> int:
             recode=recode,
             dictionary=args.dict,
             dict_replace=args.dict_replace,
-            # As `_run_diff`: the binary's `lat merge` drops excess fields.
-            truncate_excess_fields=True,
+            truncate_excess_fields=args.truncate_excess_fields,
         )
     except laterite.MergeConflictError as e:
         # The library message already carries the full guidance (which modes settle
@@ -1193,6 +1199,13 @@ def _run_merge(args: argparse.Namespace) -> int:
         # read: the caller's argument, so the usage-class code the binary gives it.
         print(f"error: {e}", file=sys.stderr)
         return 5
+    except laterite.Ags4Error as e:
+        if e.exit_code != 6:
+            print(f"error: {e}", file=sys.stderr)
+            return 4
+        # A row with more fields than headings: the class `lat read` gives it.
+        print(f"error: {_flag_remedy(str(e))}", file=sys.stderr)
+        return 6
     except Exception as e:
         print(f"error: {e}", file=sys.stderr)
         return 4
@@ -1855,6 +1868,7 @@ def _build_parser() -> argparse.ArgumentParser:
     pdf.add_argument("--json", action="store_true")
     # Rows listed per group in `--json`; the counts still cover them all.
     pdf.add_argument("--max-rows-per-group", action=_Int, held=_USIZE, metavar="N")
+    pdf.add_argument("--truncate-excess-fields", action="store_true")
 
     pm = sub.add_parser("merge", add_help=False, parents=[gp, dp])
     pm.add_argument("files", nargs="+")
@@ -1903,6 +1917,7 @@ def _build_parser() -> argparse.ArgumentParser:
     pm.add_argument("--tran-status", dest="tran_status", metavar="STATUS")
     pm.add_argument("--tran-description", dest="tran_description", metavar="TEXT")
     pm.add_argument("--tran-remarks", dest="tran_remarks", metavar="TEXT")
+    pm.add_argument("--truncate-excess-fields", action="store_true")
 
     pc = sub.add_parser("certify", add_help=False, parents=[gp, dp])
     pc.add_argument("file")

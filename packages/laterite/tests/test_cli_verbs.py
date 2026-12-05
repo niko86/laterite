@@ -282,6 +282,28 @@ def test_merge_missing_file_exits_3(capsys: Any, tmp_path: Any) -> None:
     assert code == 3
 
 
+def test_diff_and_merge_refuse_excess_fields_unless_truncated(
+    capsys: Any, tmp_path: Any
+) -> None:
+    """#1423: `lat diff` and `lat merge` refuse a row with more fields than
+    headings, exit 6 in `lat read`'s sentence naming the flag, as the binary
+    does; `--truncate-excess-fields` compares or merges it without them."""
+    from laterite import _laterite_native as native
+
+    excess = str(
+        _FIX.parents[2] / "laterite-ags4-xcheck/cases/inputs/excess_fields.ags"
+    )
+    refusal = native.excess_fields_refusal("LOCA", 11, 3, 2).replace(
+        "truncate_excess_fields=True", "--truncate-excess-fields"
+    )
+    out = str(tmp_path / "m.ags")
+    for argv in (["diff", excess, excess], ["merge", excess, excess, "--out", out]):
+        code, _, err = _run(capsys, *argv)
+        assert (code, err) == (6, f"error: {refusal}\n"), argv
+        assert "truncate_excess_fields" not in err
+        assert _run(capsys, *argv, "--truncate-excess-fields")[0] == 0, argv
+
+
 # --- certify --------------------------------------------------------------
 
 

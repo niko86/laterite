@@ -286,7 +286,7 @@ _Findings:_
 
 _Notes:_
 - _rust_: Added 2026-08-06 (phase 4d of dec-facade-parity). The value form is a typed `Delta` of first-party handles, not the engine's `Serialize` structs — the same rule that made `Cell` its own enum. NOTE the handle door compares each document AS IT STANDS, edits included, by re-emitting it: python's handle form resolves to `Ags4File.bytes` (the re-emit) for the same reason, and diffing the file on disk instead would silently ignore an edit. One asymmetry worth knowing about the shared engine: a group present on only one side is reported whole via `groups_added`/`groups_removed` and its rows do NOT reach the totals, so summing them is the wrong way to ask whether anything changed.
-- _cli_: both sides are paths and the delta goes to stdout — there is no file output form here, unlike the other four CLI verbs in this table.
+- _cli_: both sides are paths and the delta goes to stdout — there is no file output form here, unlike the other four CLI verbs in this table. A DATA row with more fields than headings is refused (exit 6) in `lat read`'s words unless `--truncate-excess-fields`, as the libraries refuse it unless told to truncate (#1423).
 - _duckdb_: **by-design — output shape, not `read_only`.** `RevisionDelta` is three levels deep (groups → rows → cells) with group-level totals and heading changes, while every existing extension function returns a flat table of one subject; a SQL `ags_diff()` would be a new relational projection, not a port. The read-only manifest is NOT the reason — `ags_rules`, `ags_dictionary` and `ags_relationships` already read no user file.
 
 ### merge — Reconcile N AGS4 deliveries of one project into one file.
@@ -321,6 +321,7 @@ _Findings:_
 
 _Notes:_
 - _rust_: Added 2026-08-06 (phase 4d). Wraps `merge_parsed`'s `&[ParsedFile]` door — the shape dec-ags4-merge-semantics and laterite#162 endorse — so no provenance typestate reaches the facade. `Merged::save` writes, but the door's own out-form is the value: node offers no file form, so the floor does not ask for one. Two new `ErrorKind` variants (`TypeConflict`, `UnitConflict`) carry the siblings' exact wire tokens rather than collapsing onto `Other`, because the engine draws that distinction deliberately — widen/promote settles the first and nothing settles the second.
+- _cli_: A DATA row with more fields than headings is refused (exit 6) in `lat read`'s words unless `--truncate-excess-fields`, as the libraries refuse it unless told to truncate (#1423).
 - _duckdb_: **by-design.** The extension is a read-only reader: its canonical manifest (`../laterite-duckdb/functions.json`, gated against the `register_table()` calls by that repo's `tests/functions_manifest.rs`) declares `read_only: true`, and this capability writes.
 
 ### censor — Anonymise an AGS4 file — scrub the classified sensitive cells (pseudonymise IDs, hash PROJ_ID, blank coordinates, tokenise names, strip free-text [units]) before sharing. Browser-only among shipped surfaces: the SAME laterite-ags4-censor engine backs the private laterite-ags4-corpus-qa `censor` dev tool, which is not a shipped py/node/cli API, so its cross-surface EXISTENCE is a surface-census matter, not a modality one.

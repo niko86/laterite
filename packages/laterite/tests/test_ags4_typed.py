@@ -184,3 +184,18 @@ def test_read_typed_refuses_a_repeated_heading() -> None:
     with pytest.raises(laterite.Ags4Error) as by_read:
         laterite.read(text=src).table("LOCA")
     assert str(by_read.value).startswith(str(refused.value)[:-1])
+
+
+def test_read_typed_trims_a_padded_heading() -> None:
+    """#1423: `read` trims the whitespace around a heading, and `read_typed`
+    did not, so `" LOCA_GL "` bound no dictionary heading and every level read
+    as absent. Trimmed before the repeat test, as `read` trims it."""
+    import laterite
+    from laterite.ags4 import read_typed
+
+    padded = _TINY_AGS.replace('"LOCA_GL"', '" LOCA_GL "')
+    locas = sorted(read_typed(text=padded).locas, key=lambda loc: loc.loca_id)
+    assert [loc.loca_gl for loc in locas] == [12.50, 8.75]
+    repeat = _TINY_AGS.replace('"LOCA_TYPE","LOCA_GL"', '"LOCA_GL"," LOCA_GL"')
+    with pytest.raises(laterite.Ags4Error, match="repeats the heading 'LOCA_GL'"):
+        read_typed(text=repeat)

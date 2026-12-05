@@ -11,7 +11,7 @@ use laterite_ags4_validator::{CheckOptions, ValidatorError, resolve_dict_version
 use laterite_cliutil::Spinner;
 
 use crate::cli::MergeArgs;
-use crate::commands::common::{apply_dict_args, custom_delta, read_recode};
+use crate::commands::common::{apply_dict_args, custom_delta, read_recode, refuse_excess_fields};
 
 /// Merge `args.files` in order (last wins a KEY conflict) → `args.out`. The
 /// dictionary is the `--dict` overlay when one is given, else the edition picked
@@ -45,6 +45,10 @@ pub fn run(args: &MergeArgs, json: bool, quiet: bool) -> ! {
         })
         .collect();
     drop(spinner);
+    refuse_excess_fields(
+        &parsed.iter().collect::<Vec<_>>(),
+        args.truncate_excess_fields,
+    );
 
     // Edition from the LAST (newest) file's TRAN_AGS, forced by --dict-version —
     // unless --dict is given, whose overlay fixes its own base, as on `validate`.

@@ -455,6 +455,7 @@ pub fn laterite::ags4::Diff<'a>::edition(self, impl core::convert::Into<alloc::s
 pub fn laterite::ags4::Diff<'a>::encoding(self, impl core::convert::Into<alloc::string::String>) -> laterite::ags4::Diff<'a>
 pub fn laterite::ags4::Diff<'a>::max_rows_per_group(self, usize) -> laterite::ags4::Diff<'a>
 pub fn laterite::ags4::Diff<'a>::run(self) -> core::result::Result<laterite::ags4::Delta, laterite::Error>
+pub fn laterite::ags4::Diff<'a>::truncate_excess_fields(self, bool) -> laterite::ags4::Diff<'a>
 impl core::fmt::Debug for laterite::ags4::Diff<'_>
 pub fn laterite::ags4::Diff<'_>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<'a> core::marker::Freeze for laterite::ags4::Diff<'a>
@@ -628,6 +629,7 @@ pub fn laterite::ags4::Merge<'a>::recode(self, impl core::convert::Into<alloc::s
 pub fn laterite::ags4::Merge<'a>::row_order(self, laterite::ags4::RowOrder) -> laterite::ags4::Merge<'a>
 pub fn laterite::ags4::Merge<'a>::run(self) -> core::result::Result<laterite::ags4::Merged, laterite::Error>
 pub fn laterite::ags4::Merge<'a>::transmission(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> laterite::ags4::Merge<'a>
+pub fn laterite::ags4::Merge<'a>::truncate_excess_fields(self, bool) -> laterite::ags4::Merge<'a>
 impl core::fmt::Debug for laterite::ags4::Merge<'_>
 pub fn laterite::ags4::Merge<'_>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<'a> core::marker::Freeze for laterite::ags4::Merge<'a>

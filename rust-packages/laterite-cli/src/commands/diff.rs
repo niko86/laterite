@@ -10,7 +10,7 @@ use laterite_ags4_validator::{CheckOptions, ValidatorError, resolve_dict_version
 use laterite_cliutil::Spinner;
 
 use crate::cli::DiffArgs;
-use crate::commands::common::{apply_dict_args, custom_delta};
+use crate::commands::common::{apply_dict_args, custom_delta, refuse_excess_fields};
 
 /// `a` (baseline) vs `b` (revision). `json` emits the full `RevisionDelta`;
 /// otherwise a per-group summary. KEY headings come from the dictionary: the
@@ -41,6 +41,7 @@ pub fn run(args: &DiffArgs, json: bool, quiet: bool) -> ! {
     let pa = parse(&raw_a, a);
     let pb = parse(&raw_b, b);
     drop(spinner);
+    refuse_excess_fields(&[&pa, &pb], args.truncate_excess_fields);
 
     // A custom dictionary fixes its own base (`--dict-version` chose it, if
     // anything did), so `TRAN_AGS` is not consulted — as `validate --dict`.

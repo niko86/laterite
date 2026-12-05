@@ -174,6 +174,23 @@ pub fn custom_delta(opts: &CheckOptions) -> Option<laterite_ags4_validator::over
     }
 }
 
+/// Refuse the first DATA row, across `files`, with more fields than its group
+/// declares headings, exit 6 in `lat read`'s sentence, unless
+/// `--truncate-excess-fields`. `diff` and `merge` bind cells by heading as
+/// `read` does, so without this they compared or merged such a row without its
+/// extra values and said nothing (#1423).
+pub fn refuse_excess_fields(files: &[&laterite_ags4_parse::ParsedFile], truncate: bool) {
+    if truncate {
+        return;
+    }
+    if let Some(refusal) = files.iter().find_map(|pf| {
+        laterite_ags4_parse::first_excess_fields_refusal(pf, "--truncate-excess-fields")
+    }) {
+        eprintln!("error: {refusal}");
+        exit(6);
+    }
+}
+
 /// `<source>.ags.idx` — append `.idx` to the full filename, so
 /// `delivery.ags` → `delivery.ags.idx` (matching Python `.certify()`).
 pub fn default_index_path(path: &Path) -> PathBuf {

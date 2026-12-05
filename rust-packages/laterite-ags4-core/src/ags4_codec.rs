@@ -742,8 +742,10 @@ fn project(pf: ParsedFile, read_opts: ReadOptions, partial: bool) -> Result<Part
             .into_iter()
             .map(trim_owned)
             .collect();
+        // Padded blank, as UNIT is: `X` declared a type the file never stated,
+        // so `lat read`'s TYPE row disagreed with the libraries' (#1423).
         if pg.type_line.is_some() {
-            types.resize(headings.len(), "X".to_string());
+            types.resize(headings.len(), String::new());
         }
         // The eager arity walk (#776): a value bound to no heading cannot be
         // represented, so the default read still refuses it HERE — in group
@@ -899,6 +901,17 @@ mod tests {
         // a present TYPE row IS padded/aligned to the heading count
         assert_eq!(proj.types, vec!["ID", "X"]);
         assert_eq!(proj.cell_named(0, "PROJ_ID"), Some("P1"));
+    }
+
+    #[test]
+    fn a_short_type_row_is_padded_blank_not_x() {
+        // #1423. `X` declared a type the file never stated; the libraries read
+        // the missing cell blank, as the UNIT row's is.
+        let f = "\"GROUP\",\"PROJ\"\n\"HEADING\",\"PROJ_ID\",\"PROJ_NAME\"\n\"UNIT\",\"\"\n\"TYPE\",\"ID\"\n\"DATA\",\"P1\",\"n\"\n";
+        let parsed = read_ags4_bytes(f.as_bytes()).unwrap();
+        let proj = parsed.get("PROJ").unwrap();
+        assert_eq!(proj.types, vec!["ID", ""]);
+        assert_eq!(proj.units, vec!["", ""]);
     }
 
     #[test]
