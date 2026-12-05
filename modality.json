@@ -2697,7 +2697,7 @@
               "reason": "the CLI is a file tool: lat excel takes an input path and writes an output file; there is no in-memory bytes door on the CLI, matching lat's other file-in/file-out verbs (see transport-lock/cli, the same posture)."
             }
           ],
-          "note": "one subcommand carries both directions: the direction is inferred from the OUTPUT extension (`.xlsx` ⇒ export), overridable with `--export`. So this cell and from_excel/cli describe the same `lat excel` verb read two ways, not two subcommands."
+          "note": "one subcommand carries both directions: the direction is inferred from the OUTPUT extension (`.xlsx` ⇒ export), overridable with `--export`. So this cell and from_excel/cli describe the same `lat excel` verb read two ways, not two subcommands. A DATA row with more fields than headings is refused (exit 6) in `lat read`'s words unless `--truncate-excess-fields`, as `to_excel` refuses it unless told to truncate (#1417)."
         },
         {
           "surface": "duckdb",

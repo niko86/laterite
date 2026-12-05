@@ -27,7 +27,9 @@ and the workbook `excel --recover-duplicate-headings` writes. It reads what
 piped to stdin as `-`, and each refusal of `-`. And it reads the
 line `excel` and `validate --out` / `--json-out` and `read --out` confirm what
 they wrote with, and the `merge --json` report under a custom `--dict`, the one
-merge fact a dropped dictionary changes. Other machine forms (`--json`/`--ndjson`/`--csv`) are the
+merge fact a dropped dictionary changes. It reads the workbook `excel
+--truncate-excess-fields` writes and the line a transport verb fails with
+(#1417). Other machine forms (`--json`/`--ndjson`/`--csv`) are the
 byte-exact tier, held by `emit_cli.py` + `xcheck`. Not read: what `pack`,
 `unpack`, `lock` and `unlock` say on success (the binary's line carries the
 time it took, which no two runs share), and the other verbs' human facts,
@@ -72,6 +74,11 @@ _TAKEN = "rust-packages/laterite-ags4-xcheck/cases/inputs/suffix_taken.ags"
 _EXCESS = "rust-packages/laterite-ags4-validator/tests/fixtures/rule4_field_count.ags"
 #: A DATA row before the first GROUP row, with a GROUP after it (#1417).
 _STRUCTURE = "rust-packages/laterite-ags4-xcheck/cases/inputs/data_before_group.ags"
+#: A certificate of `_CLEAN` whose engine fingerprint no build has: it loads,
+#: matches the bytes, and cannot answer, on every engine to come (#1417).
+_OTHER_ENGINE = (
+    "rust-packages/laterite-ags4-xcheck/cases/inputs/clean_minimal.other_engine.ags.idx"
+)
 #: Two revisions of one bespoke `XTRA` test, and the custom dictionary that is
 #: the only thing giving XTRA a KEY (#1305): under it the revised row is one
 #: changed row, without it a removal and an addition.
@@ -526,6 +533,39 @@ CHECKS: list[tuple[str, str, list[str]]] = [
         "refusal",
         ["merge", _CLEAN, _CLEAN, "--out", "never.ags", "--tran-issue", "1"],
     ),
+    # The last launcher gaps (#1417). `lat excel` refuses a row with more
+    # fields than headings naming its own flag, writes it shortened with the
+    # flag, and refuses the flag on an import.
+    ("refusal.excel_excess_fields", "refusal", ["excel", _EXCESS, "never.xlsx"]),
+    (
+        "excel.truncate_excess_fields",
+        "workbook",
+        ["excel", "rule4_field_count.ags", "out.xlsx", "--truncate-excess-fields"],
+    ),
+    (
+        "refusal.excel_truncate_on_import",
+        "refusal",
+        ["excel", _CLEAN, "never.ags", "--truncate-excess-fields"],
+    ),
+    # A certificate that loads and cannot answer for a reason other than
+    # staleness is noted; the wheel and Node noted only staleness.
+    (
+        "note.index_other_engine",
+        "refusal",
+        ["validate", _CLEAN, "--index", _OTHER_ENGINE],
+    ),
+    # A full replacement with nothing to replace with, in the flags' spelling.
+    ("refusal.dict_replace_no_dict", "refusal", ["validate", _CLEAN, "--dict-replace"]),
+    # A transport failure: the binary's `schema error:` label and its code.
+    ("refusal.unpack_not_zstd", "refusal", ["unpack", _CLEAN, "never.ags"]),
+    # A valued flag ahead of a written verb takes the next token as the first
+    # operand, so the verb is the file and the real file one operand too many.
+    (
+        "refusal.flag_value_before_verb",
+        "refusal",
+        ["--out", "never.txt", "validate", _CLEAN],
+    ),
+    ("refusal.extra_operand", "refusal", ["validate", _CLEAN, _CLEAN]),
     # The launchers matching the binary (#1418). Before a written verb only the
     # global flag is accepted; a verb's own flag there is refused, with the
     # verb it belongs to named.
@@ -823,6 +863,7 @@ CHECKS: list[tuple[str, str, list[str]]] = [
 TEMPDIR_FIXTURES = {
     "fix.result_line": [_DIRTY],
     "excel.recover_duplicate_headings": [_REPEAT],
+    "excel.truncate_excess_fields": [_EXCESS],
     "refusal.conflict_fix_destination": [_CLEAN],
     "refusal.conflict_excel_direction": [_CLEAN],
     "excel.export_line": [_CLEAN],
@@ -910,6 +951,7 @@ def main() -> None:
         f"write with, the flags #1310 added (`read --encoding`, `excel --groups` "
         f"/ `--encoding`, `fix --only` / `--exclude`, `diff --max-rows-per-group`), "
         f"`fix --risky` on a month-first date column, a `merge` revision line, "
+        f"`excel --truncate-excess-fields`, a transport failure, "
         f"{len(STDIN_FIXTURES)} check(s) piped a file to stdin as `-`, "
         f"across {len(present)} leg(s); "
         "other machine forms, what the four transport verbs say on success "

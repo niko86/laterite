@@ -61,6 +61,7 @@ pub fn run(args: &ExcelArgs) -> ! {
                 "--recover-duplicate-headings",
                 args.recover_duplicate_headings,
             ),
+            ("--truncate-excess-fields", args.truncate_excess_fields),
         ] {
             if given {
                 eprintln!("error: {}", export_only_refusal(flag));
@@ -70,7 +71,8 @@ pub fn run(args: &ExcelArgs) -> ! {
     }
 
     let result = if export {
-        let read_opts = ReadOptions::from_flags(args.recover_duplicate_headings, false);
+        let read_opts =
+            ReadOptions::from_flags(args.recover_duplicate_headings, args.truncate_excess_fields);
         match encoding {
             None => laterite_ags4_excel::ags4_to_excel_with(
                 &args.input,
@@ -126,6 +128,26 @@ pub fn run(args: &ExcelArgs) -> ! {
                 } else {
                     repeated_heading_refusal(&group, &heading)
                 }
+            );
+            exit(6);
+        }
+        // The codec's sentence names its own Rust option; a reader of this
+        // line can only type the flag, as `lat read` words it (#1417).
+        Err(CliError::ExcessFields {
+            group,
+            line,
+            found,
+            declared,
+        }) => {
+            eprintln!(
+                "error: {}",
+                laterite_ags4_parse::excess_fields_refusal(
+                    &group,
+                    line,
+                    found,
+                    declared,
+                    "--truncate-excess-fields"
+                )
             );
             exit(6);
         }
@@ -193,6 +215,7 @@ mod tests {
             import,
             no_format_numeric: false,
             recover_duplicate_headings: false,
+            truncate_excess_fields: false,
             groups: None,
             encoding: None,
         }

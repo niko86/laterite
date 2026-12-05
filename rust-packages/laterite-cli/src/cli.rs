@@ -222,6 +222,13 @@ pub struct ExcelArgs {
     /// data, it does not repair the file. To repair it, use `lat fix --risky`.
     #[arg(long)]
     pub recover_duplicate_headings: bool,
+    /// (export only) write a DATA row that has more fields than its group
+    /// declares headings (AGS4 Rules 4/5) without the extra values, instead of
+    /// refusing the file, as `lat read`'s flag of the same name reads it.
+    /// Nothing can say which heading they belonged to, so the row is written
+    /// deliberately SHORTENED. This salvages data; it does not repair the file.
+    #[arg(long)]
+    pub truncate_excess_fields: bool,
     /// (export only) write only these groups, one worksheet each, in this
     /// order: a comma-separated list of group codes, e.g. `LOCA,SAMP`. A group
     /// the file does not have is skipped with a warning.

@@ -303,6 +303,9 @@ fn strict_refuses_data_that_would_be_invalid() {
         .run()
         .unwrap_err();
     assert_eq!(err.kind(), ErrorKind::Emit);
+    // The token Python and Node raise for a failed write, so a caller routing
+    // on the string reads one value from every surface (#1417).
+    assert_eq!(err.kind_str(), "emit_error");
 }
 
 /// LOCA rather than PROJ alone, because a UNIT catalogue is only synthesised

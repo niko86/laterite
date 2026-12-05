@@ -136,6 +136,7 @@
           "--import": false,
           "--no-format-numeric": false,
           "--recover-duplicate-headings": false,
+          "--truncate-excess-fields": false,
           "<input>": true,
           "<output>": true
         }
@@ -274,6 +275,7 @@
           "--import": false,
           "--no-format-numeric": false,
           "--recover-duplicate-headings": false,
+          "--truncate-excess-fields": false,
           "<input>": true,
           "<output>": true
         },
@@ -502,6 +504,7 @@
           "--import": false,
           "--no-format-numeric": false,
           "--recover-duplicate-headings": false,
+          "--truncate-excess-fields": false,
           "<input>": true,
           "<output>": true
         },

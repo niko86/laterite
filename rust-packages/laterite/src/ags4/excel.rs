@@ -144,7 +144,7 @@ impl ToExcel {
             Error::with_source(
                 super::read_failure_kind(&bytes, &e),
                 format!("cannot convert {} to XLSX", self.input.describe()),
-                e,
+                super::read_cause(&e),
             )
         })?;
         Ok(Workbook {

@@ -493,7 +493,7 @@ _Notes:_
 - _python_: to_excel(output=None) (#391) returns the .xlsx bytes in memory — the FS-free door the browser's ags4_to_xlsx already offered.
 - _node_: #391 added bytes-in/bytes-out (omit xlsxPath → Buffer) + the Ags4File.toExcel() handle method — mirrors Python's to_excel.
 - _rust_: Landed 2026-09-04 (dec-facade-parity phase 7) behind the optional `excel` feature, exactly as the 2026-08-04 reversal planned: `to_excel(path)` / `to_excel_bytes` → `ToExcel::to_path` (file) or `ToExcel::run` → `Workbook` bytes. An optional dep is not compiled, downloaded or locked by anyone who leaves the feature off, so the calamine + rust_xlsxwriter weight the crate map extracted stays off every consumer that does not ask for it.
-- _cli_: one subcommand carries both directions: the direction is inferred from the OUTPUT extension (`.xlsx` ⇒ export), overridable with `--export`. So this cell and from_excel/cli describe the same `lat excel` verb read two ways, not two subcommands.
+- _cli_: one subcommand carries both directions: the direction is inferred from the OUTPUT extension (`.xlsx` ⇒ export), overridable with `--export`. So this cell and from_excel/cli describe the same `lat excel` verb read two ways, not two subcommands. A DATA row with more fields than headings is refused (exit 6) in `lat read`'s words unless `--truncate-excess-fields`, as `to_excel` refuses it unless told to truncate (#1417).
 - _duckdb_: **by-design.** The Excel crate is deliberately extracted so its `calamine`/`rust_xlsxwriter` deps do not ride into every consumer. A SQL reader of AGS4 is not the place to reverse that.
 
 ### from_excel — Convert an AGS4-shaped .xlsx back to AGS4.

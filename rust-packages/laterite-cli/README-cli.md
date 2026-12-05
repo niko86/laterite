@@ -327,12 +327,18 @@ file. Stdin has no folder and no name, so a verb that needs one is refused
                          `__3`, …, as `lat read` reads it. Without it such a
                          file is refused (exit 6). This recovers the data; it
                          does not repair the file (`lat fix --risky` does)
+    --truncate-excess-fields
+                         (export) write a DATA row with more fields than its
+                         group has headings, dropping the extra values, as
+                         `lat read` reads it. Without it such a row is refused
+                         (exit 6). The row is written shortened: this salvages
+                         data, it does not repair the file
     --groups <CODES>     (export) write only these groups, one sheet each, in
                          this order: a comma-separated list (e.g. LOCA,SAMP). A
                          group the file lacks is skipped with a warning; a group
                          that repeats a heading is refused only when named here
     --encoding <name>    (export) source encoding, as for validate
-                         --groups and --encoding are refused (exit 5) on an import
+                         each (export) flag is refused (exit 5) on an import
 
 ## Dictionary auto-selection
 

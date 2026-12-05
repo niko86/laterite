@@ -2584,6 +2584,31 @@ fn excel_refuses_a_repeated_heading_and_the_flag_it_names_writes_the_workbook() 
 }
 
 #[test]
+fn excel_names_its_own_flag_for_a_row_with_more_fields_and_takes_it() {
+    // The codec's sentence named its Rust option, `ExcessFields::Truncate`,
+    // and the verb had no flag to type instead (#1417).
+    let xlsx = scratch().join("out.xlsx");
+    let src = fixture("rule4_field_count.ags");
+    let o = lat(["excel", src.to_str().unwrap(), xlsx.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(6), "stderr: {}", stderr(&o));
+    assert!(
+        stderr(&o)
+            .ends_with("Re-read with --truncate-excess-fields to discard them deliberately.\n"),
+        "{}",
+        stderr(&o)
+    );
+    assert!(!xlsx.exists(), "a refused export wrote a workbook");
+    let o = lat([
+        "excel",
+        src.to_str().unwrap(),
+        xlsx.to_str().unwrap(),
+        "--truncate-excess-fields",
+    ]);
+    assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
+    assert!(xlsx.exists());
+}
+
+#[test]
 fn excel_missing_input_exits_3_in_both_directions() {
     // A missing file is exit 3 on every verb. This one let the converter open
     // it and reported the failure as a schema error, exit 6.
@@ -2742,6 +2767,7 @@ fn excel_refuses_the_export_flags_on_an_import() {
         ("--groups", Some("LOCA")),
         ("--encoding", Some("cp1252")),
         ("--recover-duplicate-headings", None),
+        ("--truncate-excess-fields", None),
     ] {
         let mut argv = vec![
             "excel",

@@ -213,6 +213,20 @@ missing group, `lat read`'s excess-field refusal and the two `--index` notes
 case except the abbreviation, whose unknown-flag wording is still unconverged,
 and the certificate notes, whose mint time a per-leg certificate cannot share.
 
+**The last gaps (#1417).** A certificate that loads and cannot answer for any
+reason but staleness (another engine, validator, edition, encoding) is noted in
+the binary's words on all three; a committed certificate whose engine no build
+has gives the gate a case that never goes stale. `--dict-replace` without
+`--dict` is refused in the flags' spelling. The wheel exits a transport or
+workbook failure with the code its engine label carries, and Node puts the
+binary's `schema error:` label on a transport failure. `lat excel` takes
+`--truncate-excess-fields`, so its excess-field refusal names a flag it has.
+And every launcher pre-scans a leading flag as one without a value, as the
+binary does: `lat --out x validate f` reads `x` as the first operand, so it is
+validate with `validate` as the file, and `f` is refused as one operand too
+many. That needed Node to refuse an operand past the ones a verb takes, which
+it had dropped without a word.
+
 ## Related
 
 [[agent-first-cli-contract]] · [[surface-census]] · [[laterite-ags4-xcheck]] ·

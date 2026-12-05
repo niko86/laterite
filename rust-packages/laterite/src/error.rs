@@ -115,7 +115,9 @@ impl ErrorKind {
             ErrorKind::Io => "io",
             ErrorKind::NotAgs4 => "not_ags4",
             ErrorKind::BadDictionary => "bad_dict",
-            ErrorKind::Emit => "emit",
+            // `emit_error`, as Python and Node raise it: this crate said `emit`,
+            // so one failed write routed two ways (#1417).
+            ErrorKind::Emit => "emit_error",
             ErrorKind::InvalidArgument => "invalid_argument",
             ErrorKind::TypeConflict => "type_conflict",
             ErrorKind::UnitConflict => "unit_conflict",

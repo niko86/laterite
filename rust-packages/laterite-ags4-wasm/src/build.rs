@@ -721,7 +721,8 @@ mod tests {
 
     /// Each way the write doors refuse, in the facade writer's kind (#1298):
     /// an edition names a dictionary, a mode or a malformed input is the
-    /// caller's argument, and bytes the emitter will not write are `emit`.
+    /// caller's argument, and bytes the emitter will not write are
+    /// `emit_error`, as Python and Node call them (#1417).
     #[test]
     fn each_build_refusal_carries_the_facades_kind() {
         use crate::testdata::refused;
@@ -750,7 +751,7 @@ mod tests {
         // AGS4 has no in-field escape for a line break, so the writer refuses
         // a cell holding one.
         let newline = r#"[{"code":"PROJ","headings":["PROJ_ID"],"rows":[["P\n1"]]}]"#;
-        assert_eq!(refused(build(newline, None, None)), ("emit", 6));
+        assert_eq!(refused(build(newline, None, None)), ("emit_error", 6));
     }
 
     #[test]

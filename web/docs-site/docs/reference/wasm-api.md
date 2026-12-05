@@ -133,7 +133,7 @@ for people and can change.
 | `bad_dict` | 5 | An edition no build carries, or a custom dictionary that will not load. |
 | `invalid_argument` | 5 | An unknown option or encoding, a group the file does not hold, or a malformed input. |
 | `type_conflict`, `unit_conflict`, `missing_tran`, `key_collision` | 6 | The four ways `merge` refuses, each needing a different fix. |
-| `emit` | 6 | The data could not be written as AGS4, such as a line break inside a cell. |
+| `emit_error` | 6 | The data could not be written as AGS4, such as a line break inside a cell. |
 | `error` | 6 | A refusal no other token names, such as a group whose rows cannot be read as a table. |
 
 `io` and `world_check_requires_source` complete the union but are never thrown

@@ -22,6 +22,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 | [Unreleased](#unreleased) | the Rust crate's `diff` and `merge` refuse a DATA row with more fields than its group has headings. |
 | [Unreleased](#unreleased) | the Rust crate's `certify()` refuses a file that is not UTF-8 as `ErrorKind::NotAgs4`, exit code `4`, as `lat certify` exits. |
 | [Unreleased](#unreleased) | Python and Node refuse an empty write `mode`. |
+| [Unreleased](#unreleased) | the Rust crate and the browser package call a failed write `emit_error`, as Python and Node do. |
 | [0.18.0](#0180--2026-12-03) | `.at()` matches a date or time key as a date or time. |
 | [0.18.0](#0180--2026-12-03) | plain `fix` no longer rewrites a lone odd date. |
 | [0.18.0](#0180--2026-12-03) | `nan`, `inf` and `infinity` now fail validation in a `TYPE U` column. |
@@ -100,6 +101,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **Breaking: the Rust crate's `diff` and `merge` refuse a DATA row with more fields than its group has headings.** They compared and merged such a row with its extra values dropped, where `read` refuses it. `run()` now returns an `ErrorKind::Other` error, as `read` does, whose cause names the group and the line. `Diff::truncate_excess_fields(true)` and `Merge::truncate_excess_fields(true)` compare and merge the row without its extra values, as before (#1423).
 - **Breaking: the Rust crate's `certify()` refuses a file that is not UTF-8 as `ErrorKind::NotAgs4`, exit code `4`, as `lat certify` exits.** A file that validates under the encoding it names but whose bytes are not UTF-8 cannot be indexed, so it cannot be certified; the crate called that `ErrorKind::Other`, exit code `6` (#1417).
 - **Breaking: Python and Node refuse an empty write `mode`.** `merge(..., mode="")` and `build_ags4(..., mode="")` in Python, and `merge` and `buildAgs4` with `{ mode: "" }` in Node, read an empty mode as `autofix`, so they repaired values the caller had not asked them to. They now refuse it as an unknown mode, as every `lat` refuses an empty flag value (#1417).
+- **Breaking: the Rust crate and the browser package call a failed write `emit_error`, as Python and Node do.** The Rust crate's `ErrorKind::Emit` gave the token `emit` from `as_str()` and `kind_str()`, and the browser package threw `kind: "emit"`, so one failed write was routed under two tokens. Both now say `emit_error`, and the browser package's `ErrorKind` type names it. The exit code is still `6` (#1417).
 
 ### Fixed
 
@@ -122,6 +124,10 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **Python `lat validate --json-out` beside `--json` or `--out` does what the Rust binary does.** It wrote the JSON file and printed the plain report to stdout, whatever the other two flags said. It now prints the JSON with `--json`, and writes the report to the `--out` file (#1418).
 - **`lat excel` refuses `--recover-duplicate-headings` on an import**, on every launcher, as it refuses `--groups` and `--encoding` there. The flag was dropped without a word (#1418).
 - **Node `lat validate` refuses a bad flag value before it looks for the file**, as the Rust binary does. A bad `--max-findings-per-rule` beside a missing file exited `3` for the file, not `5` for the flag (#1418).
+- **`lat excel` takes `--truncate-excess-fields`, and names it when it refuses a DATA row with more fields than its group has headings.** The refusal named a Rust API and the verb had no flag to give instead. With the flag, the export writes the row without its extra values, as `lat read --truncate-excess-fields` reads it; an import refuses the flag (exit `5`), as it refuses the other export flags. On every launcher (#1417).
+- **The Rust crate's `read` and `to_excel` name `truncate_excess_fields(true)` when they refuse a DATA row with more fields than headings.** The error's cause named the read codec's `ExcessFields::Truncate`, which no caller of the crate can type; `diff` and `merge` already named the crate's own option (#1417).
+- **The Python and Node `lat` say what the Rust binary says in four more places.** `lat validate --index` notes why a certificate that loads could not answer (another engine, validator, edition, encoding or tier), where the two noted only a stale one. `--dict-replace` without `--dict` is refused in the flags' spelling. The Python launcher exits a transport or workbook failure with the code the binary gives it, not `6` for all, and the Node launcher prints a transport failure after the binary's `schema error:` label (#1417).
+- **The Python and Node `lat` read a flag ahead of the verb as the Rust binary does.** The binary takes the token after a leading flag as the first operand, so `lat --out x validate delivery.ags` is `validate` of a file named `validate`, with `delivery.ags` refused as an operand too many (exit `5`). The Node launcher refused `--out` instead, and the Python launcher said it in other words. The Node launcher also refuses an operand past the ones a verb takes, as the other two do; `lat validate a.ags b.ags` checked `a.ags` alone (#1417).
 
 ### Security
 
