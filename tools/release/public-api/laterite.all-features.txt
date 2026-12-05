@@ -558,6 +558,7 @@ pub fn laterite::ags4::Fixed::into_bytes(self) -> alloc::vec::Vec<u8>
 pub fn laterite::ags4::Fixed::into_text(self) -> alloc::string::String
 pub fn laterite::ags4::Fixed::risky_available(&self) -> usize
 pub fn laterite::ags4::Fixed::save(&self, impl core::convert::AsRef<std::path::Path>) -> core::result::Result<(), laterite::Error>
+pub fn laterite::ags4::Fixed::skipped(&self) -> &[laterite::ags4::SkippedRewrite]
 pub fn laterite::ags4::Fixed::text(&self) -> &str
 impl core::fmt::Debug for laterite::ags4::Fixed
 pub fn laterite::ags4::Fixed::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -873,6 +874,22 @@ impl core::marker::Unpin for laterite::ags4::RuleObservation
 impl core::marker::UnsafeUnpin for laterite::ags4::RuleObservation
 impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::RuleObservation
 impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::RuleObservation
+pub struct laterite::ags4::SkippedRewrite
+impl laterite::ags4::SkippedRewrite
+pub fn laterite::ags4::SkippedRewrite::codes(&self) -> &[alloc::string::String]
+pub fn laterite::ags4::SkippedRewrite::group(&self) -> &str
+pub fn laterite::ags4::SkippedRewrite::heading(&self) -> &str
+pub fn laterite::ags4::SkippedRewrite::key(&self) -> &[alloc::string::String]
+pub fn laterite::ags4::SkippedRewrite::target(&self) -> &str
+impl core::fmt::Debug for laterite::ags4::SkippedRewrite
+pub fn laterite::ags4::SkippedRewrite::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for laterite::ags4::SkippedRewrite
+impl core::marker::Send for laterite::ags4::SkippedRewrite
+impl core::marker::Sync for laterite::ags4::SkippedRewrite
+impl core::marker::Unpin for laterite::ags4::SkippedRewrite
+impl core::marker::UnsafeUnpin for laterite::ags4::SkippedRewrite
+impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::SkippedRewrite
+impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::SkippedRewrite
 pub struct laterite::ags4::ToExcel
 impl laterite::ags4::ToExcel
 pub fn laterite::ags4::ToExcel::encoding(self, impl core::convert::Into<alloc::string::String>) -> laterite::ags4::ToExcel

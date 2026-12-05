@@ -356,6 +356,12 @@ number, given as an array of byte arrays in order: a later file wins a KEY
 conflict, and the edition comes from the last one. It takes the same options
 and returns the same result, and needs at least two files.
 
+Both take `mode`, as Python's and Node's `merge` do. `"report"`, the default,
+writes every value as merge left it. `"autofix"` also applies the safe repairs,
+which the result does not list; `compute_fixes` on the merged file does.
+`"strict"` throws, with `kind` `emit_error`, rather than return a merged file
+with an error.
+
 ## Keep it off the main thread
 
 The engine is synchronous and uninterruptible once entered. A pathologically

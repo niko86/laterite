@@ -68,6 +68,23 @@ pub enum EmitMode {
     AutoFix,
 }
 
+impl EmitMode {
+    /// The wire name: the token every surface's `mode` takes.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            EmitMode::Strict => "strict",
+            EmitMode::Report => "report",
+            EmitMode::AutoFix => "autofix",
+        }
+    }
+
+    /// Every accepted token, the default first. The one list `lat merge
+    /// --mode`'s value parser and the launchers' value sets derive from, as
+    /// `DictRows::ALL` is for `--dict-rows` (#1419).
+    pub const ALL: [EmitMode; 3] = [EmitMode::AutoFix, EmitMode::Report, EmitMode::Strict];
+}
+
 /// The transmission a file represents — the caller's half of a synthesised TRAN.
 ///
 /// Lives here, the lowest crate that needs it, so `laterite-ags4-merge` and the

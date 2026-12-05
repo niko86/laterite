@@ -2509,6 +2509,18 @@ pub fn date_mismatch_modes() -> Vec<String> {
         .collect()
 }
 
+/// The write `mode` values build and merge accept, default first —
+/// `["autofix", "report", "strict"]` (#1419). Generated from `EmitMode::ALL`,
+/// as `dateMismatchModes` is, so `lat merge --mode` checks the binary's set.
+#[napi]
+#[must_use]
+pub fn write_modes() -> Vec<String> {
+    laterite_ags4_emit::EmitMode::ALL
+        .iter()
+        .map(|m| m.as_str().to_string())
+        .collect()
+}
+
 /// The edition `auto` falls back to when a file's `TRAN_AGS` is missing or
 /// unrecognised (the union's `fallback_edition`, generated).
 #[napi]

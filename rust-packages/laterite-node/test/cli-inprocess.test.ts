@@ -898,6 +898,7 @@ describe("cli (in-process): a refused flag value, in the binary's words", () => 
     "--log-n": "N",
     "--max-findings-per-rule": "N",
     "--max-rows-per-group": "N",
+    "--mode": "MODE",
     "--only": "RULES",
     "--on-code-case": "MODE",
     "--on-date-mismatch": "SIDE",
@@ -984,6 +985,7 @@ describe("cli (in-process): a refused flag value, in the binary's words", () => 
     ["fix", "--on-date-mismatch", "values, unit"],
     ["fix", "--only", FIXABLE],
     ["merge", "--dict-rows", "keep, prune"],
+    ["merge", "--mode", "autofix, report, strict"],
     ["merge", "--on-code-case", "keep, standard"],
     ["merge", "--on-missing-tran", "reconcile, error"],
     ["merge", "--on-type-clash", "error, promote, coerce, widen, round"],
@@ -1206,6 +1208,7 @@ describe("cli (in-process): a repeated flag and a refused pair, in the binary's 
     "--log-n": "N",
     "--max-findings-per-rule": "N",
     "--max-rows-per-group": "N",
+    "--mode": "MODE",
     "--only": "RULES",
     "--on-code-case": "MODE",
     "--on-date-mismatch": "SIDE",
@@ -2746,6 +2749,41 @@ describe("cli (in-process): the binary's words, the last gaps", () => {
     expect(r.stderr).toMatch(
       /^error: unexpected argument '.*rule2_no_data_rows\.ags' found\n\nUsage: lat validate \[OPTIONS\] <FILE>\n/,
     );
+  });
+});
+
+// ---- merge --mode (#1419) --------------------------------------------------
+describe("cli (in-process): merge --mode", () => {
+  const INPUTS = resolve(
+    pkgDir,
+    "..",
+    "laterite-ags4-xcheck",
+    "cases",
+    "inputs",
+  );
+  const A = join(INPUTS, "merge_mode_a.ags");
+  const B = join(INPUTS, "merge_mode_b.ags");
+
+  it("is the library's mode, with its default", () => {
+    const dir = tmp();
+    const written = (...mode: string[]): string => {
+      const out = join(dir, `${mode.join("-") || "default"}.ags`);
+      const r = runCli(["merge", A, B, "--out", out, ...mode]);
+      // The stderr rides along so a refusal shows its words in the diff.
+      expect({ code: r.code, stderr: r.stderr }).toMatchObject({ code: 0 });
+      return readFileSync(out, "utf8");
+    };
+    const report = written("--mode", "report");
+    expect(report).toContain('"BH03","300.0"\r\n');
+    expect(written()).toBe(report);
+    expect(written("--mode", "autofix")).toContain('"BH03","300.00"\r\n');
+    const out = join(dir, "strict.ags");
+    const r = runCli(["merge", A, B, "--out", out, "--mode", "strict"]);
+    expect(r.code).toBe(6);
+    expect(r.stderr).toMatch(
+      /^error: emitting merged file: ags4 emit: strict mode rejected output/,
+    );
+    expect(existsSync(out)).toBe(false);
   });
 });
 

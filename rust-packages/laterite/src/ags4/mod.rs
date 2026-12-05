@@ -42,7 +42,9 @@ pub use document::{Document, Group, Row, Rows};
 pub use excel::{
     Converted, FromExcel, ToExcel, Workbook, from_excel, from_excel_bytes, to_excel, to_excel_bytes,
 };
-pub use fix::{DateMismatch, Fix, Fixed, Repair, fix, fix_bytes, fix_str, fixable_rules};
+pub use fix::{
+    DateMismatch, Fix, Fixed, Repair, SkippedRewrite, fix, fix_bytes, fix_str, fixable_rules,
+};
 pub use merge::{
     Merge, Merged, MissingTran, Note, Revision, TypeClash, merge, merge_bytes, merge_documents,
 };

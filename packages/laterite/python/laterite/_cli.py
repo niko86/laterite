@@ -63,6 +63,8 @@ _ROW_ORDER_CHOICES = tuple(_native.registry_row_order_modes())
 _CODE_CASE_CHOICES = tuple(_native.registry_code_case_modes())
 #: The `--on-date-mismatch` modes, from `DateMismatchMode::ALL` in laterite-ags4-validator (#1241).
 _DATE_MISMATCH_CHOICES = tuple(_native.registry_date_mismatch_modes())
+#: The `merge --mode` values, from `EmitMode::ALL` in laterite-ags4-emit (#1419).
+_WRITE_MODE_CHOICES = tuple(_native.registry_write_modes())
 #: The rule labels `fix --only` / `--exclude` take: the catalogue's fixable rules,
 #: which the engine gates against its own `FIXABLE_RULE_LABELS`, in its order.
 _FIXABLE_RULES = tuple(
@@ -1264,8 +1266,15 @@ def _run_merge(args: argparse.Namespace) -> int:
             dictionary=args.dict,
             dict_replace=args.dict_replace,
             truncate_excess_fields=args.truncate_excess_fields,
+            mode=args.mode,
         )
     except laterite.MergeConflictError as e:
+        if e.kind == "emit_error":
+            # A merged file the write refused, which `--mode strict` asks for:
+            # the binary's words around the emitter's sentence (#1419).
+            why = str(e).removeprefix("emit failed: ")
+            print(f"error: emitting merged file: {why}", file=sys.stderr)
+            return 6
         # The library message already carries the full guidance (which modes settle
         # this clash, and — for a UNIT clash — that none of them do, laterite-dev#501), so we do
         # NOT append CLI hints on top: that doubled the advice.
@@ -2073,6 +2082,10 @@ def _build_parser() -> argparse.ArgumentParser:
     pm.add_argument("--tran-description", dest="tran_description", metavar="TEXT")
     pm.add_argument("--tran-remarks", dest="tran_remarks", metavar="TEXT")
     pm.add_argument("--truncate-excess-fields", action="store_true")
+    # The library's `mode`, with its default (#1419).
+    pm.add_argument(
+        "--mode", choices=_WRITE_MODE_CHOICES, default="report", metavar="MODE"
+    )
 
     pc = sub.add_parser("certify", add_help=False, parents=[gp, dp])
     pc.add_argument("file")

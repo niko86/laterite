@@ -29,7 +29,7 @@ line `excel` and `validate --out` / `--json-out` and `read --out` confirm what
 they wrote with, and the `merge --json` report under a custom `--dict`, the one
 merge fact a dropped dictionary changes. It reads the workbook `excel
 --truncate-excess-fields` writes and the line a transport verb fails with
-(#1417). Other machine forms (`--json`/`--ndjson`/`--csv`) are the
+(#1417), and what `merge --mode` prints (#1419). Other machine forms (`--json`/`--ndjson`/`--csv`) are the
 byte-exact tier, held by `emit_cli.py` + `xcheck`. Not read: what `pack`,
 `unpack`, `lock` and `unlock` say on success (the binary's line carries the
 time it took, which no two runs share), and the other verbs' human facts,
@@ -74,6 +74,11 @@ _TAKEN = "rust-packages/laterite-ags4-xcheck/cases/inputs/suffix_taken.ags"
 _EXCESS = "rust-packages/laterite-ags4-validator/tests/fixtures/rule4_field_count.ags"
 #: A DATA row before the first GROUP row, with a GROUP after it (#1417).
 _STRUCTURE = "rust-packages/laterite-ags4-xcheck/cases/inputs/data_before_group.ags"
+#: Two revisions of one LOCA group, the newer with a `2DP` value written
+#: `300.0`: `merge --mode autofix` pads it, `report` keeps it, and `strict`
+#: refuses the merged file, which has errors (#1419).
+_MODE = "rust-packages/laterite-ags4-xcheck/cases/inputs/merge_mode_"
+_MODE_A, _MODE_B = _MODE + "a.ags", _MODE + "b.ags"
 #: A certificate of `_CLEAN` whose engine fingerprint no build has: it loads,
 #: matches the bytes, and cannot answer, on every engine to come (#1417).
 _OTHER_ENGINE = (
@@ -566,6 +571,33 @@ CHECKS: list[tuple[str, str, list[str]]] = [
         ["--out", "never.txt", "validate", _CLEAN],
     ),
     ("refusal.extra_operand", "refusal", ["validate", _CLEAN, _CLEAN]),
+    # `merge --mode`, as the libraries' `mode` (#1419): the report under
+    # `autofix`, whose byte count is the padded value's, and the refusal
+    # under `strict`.
+    (
+        "merge.mode_autofix_json",
+        "printed",
+        [
+            "merge",
+            "merge_mode_a.ags",
+            "merge_mode_b.ags",
+            "--out",
+            "m.ags",
+            "--mode",
+            "autofix",
+            "--json",
+        ],
+    ),
+    (
+        "refusal.merge_mode_strict",
+        "refusal",
+        ["merge", _MODE_A, _MODE_B, "--out", "never.ags", "--mode", "strict"],
+    ),
+    (
+        "refusal.merge_mode_outside_the_set",
+        "refusal",
+        ["merge", _MODE_A, _MODE_B, "--out", "never.ags", "--mode=reprot"],
+    ),
     # The launchers matching the binary (#1418). Before a written verb only the
     # global flag is accepted; a verb's own flag there is refused, with the
     # verb it belongs to named.
@@ -864,6 +896,7 @@ TEMPDIR_FIXTURES = {
     "fix.result_line": [_DIRTY],
     "excel.recover_duplicate_headings": [_REPEAT],
     "excel.truncate_excess_fields": [_EXCESS],
+    "merge.mode_autofix_json": [_MODE_A, _MODE_B],
     "refusal.conflict_fix_destination": [_CLEAN],
     "refusal.conflict_excel_direction": [_CLEAN],
     "excel.export_line": [_CLEAN],
@@ -951,7 +984,7 @@ def main() -> None:
         f"write with, the flags #1310 added (`read --encoding`, `excel --groups` "
         f"/ `--encoding`, `fix --only` / `--exclude`, `diff --max-rows-per-group`), "
         f"`fix --risky` on a month-first date column, a `merge` revision line, "
-        f"`excel --truncate-excess-fields`, a transport failure, "
+        f"`excel --truncate-excess-fields`, a transport failure, `merge --mode`, "
         f"{len(STDIN_FIXTURES)} check(s) piped a file to stdin as `-`, "
         f"across {len(present)} leg(s); "
         "other machine forms, what the four transport verbs say on success "

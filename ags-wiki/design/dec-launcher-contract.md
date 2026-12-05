@@ -227,6 +227,12 @@ validate with `validate` as the file, and `f` is refused as one operand too
 many. That needed Node to refuse an operand past the ones a verb takes, which
 it had dropped without a word.
 
+**`lat merge --mode` (#1419).** The flag is the libraries' `merge(mode=)` keyword,
+spelled as every other `lat` flag spells its keyword, with their values and
+default (`report`). All three launchers take the set from the emit crate's
+`EmitMode::ALL`, as they take every other closed set, and a strict merge that
+refuses its output is refused in the binary's `emitting merged file:` words.
+
 ## Related
 
 [[agent-first-cli-contract]] · [[surface-census]] · [[laterite-ags4-xcheck]] ·

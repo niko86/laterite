@@ -85,6 +85,10 @@ pub(crate) struct MergeOptions {
     /// Merge a row's excess fields away rather than refuse it, as `read`'s
     /// option of the same name (#1416).
     truncate_excess_fields: Option<bool>,
+    /// `"report"` (default) | `"autofix"` | `"strict"` — what the write that
+    /// ends the merge does about findings, as Python's and Node's `mode`
+    /// (#1419).
+    mode: Option<String>,
 }
 
 #[cfg(feature = "merge")]
@@ -102,6 +106,7 @@ impl WasmOptions for MergeOptions {
         "dictionary",
         "dictReplace",
         "truncateExcessFields",
+        "mode",
     ];
     const WHAT: &'static str = "merge options";
 }
@@ -185,6 +190,14 @@ export interface MergeOptions {
    *  the extra values, as `read`'s option of the same name reads it, instead
    *  of throwing as `read` does (default `false`). */
   truncateExcessFields?: boolean;
+  /** What the write that ends the merge does about findings on the merged
+   *  file, as Python's and Node's `mode`. `"report"` (default) writes every
+   *  value as merge left it. `"autofix"` also applies the validator's safe
+   *  repairs, and nothing in `warnings_json` or `revisions_json` lists what
+   *  they changed; `compute_fixes` on the merged file does. `"strict"` throws
+   *  (`kind` `"emit_error"`) rather than return a merged file with an
+   *  error-severity finding. An empty string is refused. */
+  mode?: "autofix" | "report" | "strict";
 }
 "#;
 
@@ -272,8 +285,8 @@ pub fn merge_all(
 #[cfg(feature = "merge")]
 fn merge_files_core(files: &[&[u8]], o: MergeOptions) -> Result<MergeResult, Refusal> {
     use laterite_ags4_merge::{
-        CodeCaseMode, DictRows, MergeError, MergeOpts, MissingTranMode, RowOrder, TypeClashMode,
-        merge_parsed_in,
+        CodeCaseMode, DictRows, EmitMode, MergeError, MergeOpts, MissingTranMode, RowOrder,
+        TypeClashMode, merge_parsed_in,
     };
 
     // Python's and Node's words for the same mistake.
@@ -350,6 +363,18 @@ fn merge_files_core(files: &[&[u8]], o: MergeOptions) -> Result<MergeResult, Ref
         .unwrap_or("keep")
         .parse()
         .map_err(bad)?;
+    // Merge's default, as Python's and Node's (#1419). An empty mode is
+    // refused, as theirs is: the shared parse reads it as `autofix`, a repair
+    // the caller did not ask for.
+    let emit_mode = match o.mode.as_deref() {
+        None => EmitMode::Report,
+        Some(m) if m.trim().is_empty() => {
+            return Err(bad(format!(
+                "unknown mode {m:?}; expected autofix|report|strict"
+            )));
+        }
+        Some(m) => laterite_ags4_hostopts::write_mode(Some(m)).map_err(|e| bad(e.message))?,
+    };
 
     let opts = MergeOpts {
         on_type_clash: clash,
@@ -360,7 +385,7 @@ fn merge_files_core(files: &[&[u8]], o: MergeOptions) -> Result<MergeResult, Ref
         row_order,
         on_code_case,
         recode: o.recode.unwrap_or_default(),
-        ..Default::default()
+        emit_mode,
     };
 
     // The facade's kind for each refusal, by variant: merge publishes no
@@ -420,6 +445,38 @@ mod tests {
     // ---------------------------------------------------------------
     // merge_core
     // ---------------------------------------------------------------
+
+    /// The write mode Python's and Node's `merge` take, with their default
+    /// (#1419): `report` writes `300.0` under `2DP` as given, `autofix` pads
+    /// it, `strict` refuses a merged file with errors, and an empty mode is
+    /// refused rather than read as `autofix`.
+    #[cfg(feature = "merge")]
+    #[test]
+    fn mode_is_the_write_merge_ends_in() {
+        use crate::testdata::refused;
+        let short = String::from_utf8(LOCA_B.to_vec())
+            .unwrap()
+            .replace("\"300.00\"", "\"300.0\"");
+        let run = |mode: Option<&str>| {
+            merge_core(
+                LOCA_A,
+                short.as_bytes(),
+                MergeOptions {
+                    mode: mode.map(str::to_string),
+                    ..Default::default()
+                },
+            )
+        };
+        let text = |r: Result<MergeResult, Refusal>| String::from_utf8(r.unwrap().bytes).unwrap();
+        let report = text(run(Some("report")));
+        assert!(report.contains("\"BH03\",\"300.0\"\r\n"), "{report}");
+        assert_eq!(text(run(None)), report, "report is the default");
+        let fixed = text(run(Some("autofix")));
+        assert!(fixed.contains("\"BH03\",\"300.00\"\r\n"), "{fixed}");
+        assert_eq!(refused(run(Some("strict"))), ("emit_error", 6));
+        assert_eq!(refused(run(Some(""))), ("invalid_argument", 5));
+        assert_eq!(refused(run(Some("sideways"))), ("invalid_argument", 5));
+    }
 
     #[cfg(feature = "merge")]
     #[test]

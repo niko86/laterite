@@ -884,4 +884,5 @@ module.exports.transportUnpackBytes = nativeBinding.transportUnpackBytes
 module.exports.typeClashModes = nativeBinding.typeClashModes
 module.exports.version = nativeBinding.version
 module.exports.withGroupIpc = nativeBinding.withGroupIpc
+module.exports.writeModes = nativeBinding.writeModes
 module.exports.xlsxBytesToAgs4 = nativeBinding.xlsxBytesToAgs4

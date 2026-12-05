@@ -830,6 +830,13 @@ export declare function version(): string
 export declare function withGroupIpc(source: Uint8Array, code: string, ipc: Buffer, encoding?: string | undefined | null, unitsMode?: string | undefined | null, unitsMap?: Record<string, string> | undefined | null, typesMode?: string | undefined | null, typesMap?: Record<string, string> | undefined | null): Buffer
 
 /**
+ * The write `mode` values build and merge accept, default first —
+ * `["autofix", "report", "strict"]` (#1419). Generated from `EmitMode::ALL`,
+ * as `dateMismatchModes` is, so `lat merge --mode` checks the binary's set.
+ */
+export declare function writeModes(): Array<string>
+
+/**
  * `.xlsx` workbook bytes → AGS4 bytes. `formatNumericColumns` (default true)
  * re-applies AGS4 numeric formatting to numeric-looking columns. The bytes twin
  * of `excelToAgs4`.

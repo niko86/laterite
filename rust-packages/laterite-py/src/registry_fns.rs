@@ -226,6 +226,17 @@ fn registry_date_mismatch_modes() -> Vec<String> {
         .collect()
 }
 
+/// The write `mode` values build and merge accept, default first —
+/// `["autofix", "report", "strict"]` (#1419), from `EmitMode::ALL` for the
+/// same reason, so `lat merge --mode` checks the set the binary does.
+#[pyfunction]
+fn registry_write_modes() -> Vec<String> {
+    laterite_ags4_emit::EmitMode::ALL
+        .iter()
+        .map(|m| m.as_str().into())
+        .collect()
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(registry_groups_json, m)?)?;
     m.add_function(wrap_pyfunction!(registry_ancestor_chain, m)?)?;
@@ -242,5 +253,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(registry_row_order_modes, m)?)?;
     m.add_function(wrap_pyfunction!(registry_code_case_modes, m)?)?;
     m.add_function(wrap_pyfunction!(registry_date_mismatch_modes, m)?)?;
+    m.add_function(wrap_pyfunction!(registry_write_modes, m)?)?;
     Ok(())
 }

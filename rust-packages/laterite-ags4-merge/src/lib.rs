@@ -81,8 +81,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use laterite_ags4_emit::Cell;
 use laterite_ags4_emit::{
-    EmitMode, EmitOpts, GroupInput, KeptCells, emit_ags4_keeping_in, is_numeric_key_type,
-    numeric_key_value,
+    EmitOpts, GroupInput, KeptCells, emit_ags4_keeping_in, is_numeric_key_type, numeric_key_value,
 };
 use laterite_ags4_parse::{ParsedFile, ParsedGroup};
 use laterite_ags4_reference::dict::{DictVersion, Dictionary};
@@ -314,6 +313,11 @@ pub use laterite_ags4_emit::DictRows;
 /// Re-exported from [`laterite_ags4_emit`], where the sort happens: build and
 /// merge order rows by one rule.
 pub use laterite_ags4_emit::RowOrder;
+
+/// Re-exported from [`laterite_ags4_emit`], the write merge ends in: the type
+/// of [`MergeOpts::emit_mode`], so a caller can set it without naming the
+/// emit crate, as `lat merge --mode` does (#1419).
+pub use laterite_ags4_emit::EmitMode;
 
 impl Default for MergeOpts {
     fn default() -> Self {

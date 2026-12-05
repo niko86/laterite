@@ -14,6 +14,12 @@
       },
       {
         "text": "**The browser package says how many rows a truncating read cut down, and the web app's Explore tab says so too.** `meta(code)` gains `excessRowsTruncated`: the number of the group's DATA rows that `read(data, null, { truncateExcessFields: true })` read without their extra values, `0` when none did or when the option was off. Explore reads every file that way, and showed such a row as if it were whole; it now shows a notice above the tables naming the group and how many of its rows lost values (#1416)."
+      },
+      {
+        "text": "**`lat merge --mode` and the browser package's merge `mode` option choose the write that ends a merge, as Python's and Node's `merge(mode=)` do.** `report` (the default) writes every value as merge left it, `autofix` also applies the validator's safe repairs, and `strict` refuses a merged file with an error-severity finding, writing nothing (exit `6` on `lat`). The values and the default are the libraries'. The merge crate re-exports `EmitMode`, so a caller can set `MergeOpts::emit_mode` without depending on the emit crate (#1419)."
+      },
+      {
+        "text": "**The Rust crate's `Fixed::skipped()` lists the ABBR code rewrites a fix left undone because they would have given two rows of one group the same KEY, as Python's `FixResult.skipped` does.** Each `SkippedRewrite` names the heading, the spellings left as written, the code they would have become, and the group and KEY they would have collided on. Before, the crate dropped the list and a caller saw only that the codes were unchanged (#1419)."
       }
     ],
     "changed": [

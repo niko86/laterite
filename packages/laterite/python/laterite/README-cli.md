@@ -283,6 +283,17 @@ file. Stdin has no folder and no name, so a verb that needs one is refused
                               has headings without the extra values, as `read`
                               does with the flag. Without it such a row is
                               refused (exit 6), as `read` refuses it
+    --mode <MODE>         what the write that ends the merge does about
+                          findings on the merged file, as the libraries'
+                          merge(mode=):
+                          report   write every value as merge left it
+                                   (default)
+                          autofix  also apply the validator's safe repairs;
+                                   the merge report does not list them (`lat
+                                   fix` on the merged file does)
+                          strict   refuse a merged file with an
+                                   error-severity finding (exit 6), writing
+                                   nothing
 
 ## certify <file>
 

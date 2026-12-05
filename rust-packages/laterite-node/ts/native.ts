@@ -21,6 +21,7 @@ export {
   rowOrderModes,
   codeCaseModes,
   dateMismatchModes,
+  writeModes,
   fallbackEdition,
   resolveEncodingLabel,
   cliEncodingRefusal,

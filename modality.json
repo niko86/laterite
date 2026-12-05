@@ -1946,7 +1946,7 @@
             "file": "present",
             "stdout": "present"
           },
-          "note": "A DATA row with more fields than headings is refused (exit 6) in `lat read`'s words unless `--truncate-excess-fields`, as the libraries refuse it unless told to truncate (#1423).",
+          "note": "A DATA row with more fields than headings is refused (exit 6) in `lat read`'s words unless `--truncate-excess-fields`, as the libraries refuse it unless told to truncate (#1423). `--mode` chooses the write that ends the merge (report, autofix or strict), with the libraries' `merge(mode=)` values and default (#1419).",
           "gaps": []
         },
         {
@@ -1981,6 +1981,7 @@
             "value": "present",
             "file": "present"
           },
+          "note": "The options' `mode` chooses the write that ends the merge (report, autofix or strict), with the libraries' `merge(mode=)` values and default (#1419).",
           "gaps": []
         },
         {

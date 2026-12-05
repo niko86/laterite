@@ -29,6 +29,7 @@ import {
 import { loadCert } from "./cert";
 import {
   Ags4Error,
+  MergeConflictError,
   NotAgs4Error,
   StaleCertError,
   UnsupportedEditionError,
@@ -55,6 +56,7 @@ import {
   rowOrderModes,
   codeCaseModes,
   dateMismatchModes,
+  writeModes,
   transportLevelRange,
   transportLogNRange,
 } from "./native";
@@ -125,6 +127,7 @@ function flagValueSets(): Record<string, readonly string[]> {
     "row-order": rowOrderModes(),
     "on-code-case": codeCaseModes(),
     "on-date-mismatch": dateMismatchModes(),
+    mode: writeModes(),
     only: fixableRules(),
     exclude: fixableRules(),
   };
@@ -253,6 +256,7 @@ const SPECS: Record<string, Spec> = {
       ...DICT_FLAGS,
       "dict-rows",
       "json",
+      "mode",
       "on-code-case",
       "on-missing-tran",
       "on-type-clash",
@@ -273,6 +277,7 @@ const SPECS: Record<string, Spec> = {
       "dict-rows",
       "dict-version",
       "encoding",
+      "mode",
       "on-code-case",
       "on-missing-tran",
       "on-type-clash",
@@ -358,6 +363,7 @@ const VALUE_NAMES: Record<string, string> = {
   "log-n": "N",
   "max-findings-per-rule": "N",
   "max-rows-per-group": "N",
+  mode: "MODE",
   only: "RULES",
   "on-code-case": "MODE",
   "on-date-mismatch": "SIDE",
@@ -1585,6 +1591,8 @@ function runMerge(p: Parsed, json: boolean): number {
   const dictRows = mode<Modes["dictRows"]>(p, "dict-rows", "keep");
   const rowOrder = mode<Modes["rowOrder"]>(p, "row-order", "input");
   const onCodeCase = mode<Modes["onCodeCase"]>(p, "on-code-case", "keep");
+  // The library's `mode`, with its default (#1419).
+  const writeMode = mode<Modes["mode"]>(p, "mode", "report");
   const recode = readRecode(p);
   const tran = tranFromFlags(p.flags);
 
@@ -1603,8 +1611,16 @@ function runMerge(p: Parsed, json: boolean): number {
       dictReplace: !!p.flags["dict-replace"],
       tran,
       truncateExcessFields: Boolean(p.flags["truncate-excess-fields"]),
+      mode: writeMode,
     });
   } catch (e) {
+    // A merged file the write refused, which `--mode strict` asks for: the
+    // binary's words around the emitter's sentence (#1419).
+    if (e instanceof MergeConflictError && e.kind === "emit_error")
+      fail(
+        `emitting merged file: ${e.message.replace(/^emit failed: /, "")}`,
+        6,
+      );
     fail(flagRemedy((e as Error).message), exitCodeFor(e));
   }
 

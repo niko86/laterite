@@ -336,8 +336,10 @@ one input declared `X` is matched as text and then padded.
 
 **`AutoFix` is still a caller's to set, and a kept value survives it (#1278).**
 `MergeOpts::emit_mode` and the facade's `Merge::mode` remain, and Python's and
-Node's `merge` take it as `mode`, defaulting to `report` (#1309); neither `lat`
-nor the browser exposes it. `AutoFix`'s Rule 8 repair is the f64 round-and-render
+Node's `merge` take it as `mode`, defaulting to `report` (#1309). `lat merge
+--mode` and the browser's `mode` option take the same values and default
+(#1419), and the crate re-exports `EmitMode` so a caller needs no emit
+dependency to name one. `AutoFix`'s Rule 8 repair is the f64 round-and-render
 above, and merge names every cell counted in a `*_value_kept_verbatim` warning
 to emit (`emit_ags4_keeping`, [[laterite-ags4-emit]]), which computes no repair
 for them. The warnings themselves are unchanged by #1302 and still say

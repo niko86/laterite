@@ -82,6 +82,9 @@ pub enum laterite_ags4_emit::EmitMode
 pub laterite_ags4_emit::EmitMode::AutoFix
 pub laterite_ags4_emit::EmitMode::Report
 pub laterite_ags4_emit::EmitMode::Strict
+impl laterite_ags4_emit::EmitMode
+pub const laterite_ags4_emit::EmitMode::ALL: [laterite_ags4_emit::EmitMode; 3]
+pub fn laterite_ags4_emit::EmitMode::as_str(self) -> &'static str
 impl core::clone::Clone for laterite_ags4_emit::EmitMode
 pub fn laterite_ags4_emit::EmitMode::clone(&self) -> Self
 impl core::cmp::Eq for laterite_ags4_emit::EmitMode

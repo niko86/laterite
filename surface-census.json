@@ -80,6 +80,7 @@
           "--dict-version": true,
           "--encoding": true,
           "--json": false,
+          "--mode": true,
           "--on-code-case": true,
           "--on-missing-tran": true,
           "--on-type-clash": true,
@@ -182,6 +183,11 @@
         "merge --dict-rows": [
           "keep",
           "prune"
+        ],
+        "merge --mode": [
+          "autofix",
+          "report",
+          "strict"
         ],
         "merge --on-code-case": [
           "keep",
@@ -309,6 +315,7 @@
           "--dict-version": true,
           "--encoding": true,
           "--json": false,
+          "--mode": true,
           "--on-code-case": true,
           "--on-missing-tran": true,
           "--on-type-clash": true,
@@ -411,6 +418,11 @@
         "merge --dict-rows": [
           "keep",
           "prune"
+        ],
+        "merge --mode": [
+          "autofix",
+          "report",
+          "strict"
         ],
         "merge --on-code-case": [
           "keep",
@@ -538,6 +550,7 @@
           "--dict-version": true,
           "--encoding": true,
           "--json": false,
+          "--mode": true,
           "--on-code-case": true,
           "--on-missing-tran": true,
           "--on-type-clash": true,
@@ -640,6 +653,11 @@
         "merge --dict-rows": [
           "keep",
           "prune"
+        ],
+        "merge --mode": [
+          "autofix",
+          "report",
+          "strict"
         ],
         "merge --on-code-case": [
           "keep",

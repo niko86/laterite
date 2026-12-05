@@ -20,7 +20,9 @@ use std::path::PathBuf;
 
 use clap::builder::TypedValueParser; // for `.map()` on PossibleValuesParser
 use clap::{ArgGroup, Args, Parser, Subcommand};
-use laterite_ags4_merge::{CodeCaseMode, DictRows, MissingTranMode, RowOrder, TypeClashMode};
+use laterite_ags4_merge::{
+    CodeCaseMode, DictRows, EmitMode, MissingTranMode, RowOrder, TypeClashMode,
+};
 use laterite_ags4_validator::DateMismatchMode;
 use laterite_ags4_validator::fixes::FIXABLE_RULE_LABELS;
 
@@ -624,6 +626,31 @@ pub struct MergeArgs {
     /// it.
     #[arg(long)]
     pub truncate_excess_fields: bool,
+    /// What the write that ends the merge does about findings on the merged
+    /// file:
+    ///
+    ///   report   write every value as merge left it (default)
+    ///   autofix  also apply the validator's safe repairs; nothing in the
+    ///            merge report lists what they changed (`lat fix` on the
+    ///            merged file does)
+    ///   strict   refuse a merged file with an error-severity finding,
+    ///            writing nothing
+    ///
+    /// The values and the default are Python's and Node's `merge(mode=)`. The
+    /// allowed values are projected from `EmitMode::ALL`.
+    #[arg(
+        long,
+        value_name = "MODE",
+        default_value = "report",
+        value_parser = clap::builder::PossibleValuesParser::new(EmitMode::ALL.map(|m| m.as_str()))
+            .map(|s| {
+                EmitMode::ALL
+                    .into_iter()
+                    .find(|m| m.as_str() == s)
+                    .expect("clap restricted the value")
+            }),
+    )]
+    pub mode: EmitMode,
     #[command(flatten)]
     pub dict: DictArgs,
     /// Machine-readable merge report (JSON).

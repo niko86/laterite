@@ -667,6 +667,7 @@ _VALUE_NAMES = {
     "--log-n": "N",
     "--max-findings-per-rule": "N",
     "--max-rows-per-group": "N",
+    "--mode": "MODE",
     "--only": "RULES",
     "--on-code-case": "MODE",
     "--on-date-mismatch": "SIDE",
@@ -750,6 +751,7 @@ _CLOSED_SETS = [
     ("fix", "--on-date-mismatch", "values, unit"),
     ("fix", "--only", _FIXABLE),
     ("merge", "--dict-rows", "keep, prune"),
+    ("merge", "--mode", "autofix, report, strict"),
     ("merge", "--on-code-case", "keep, standard"),
     ("merge", "--on-missing-tran", "reconcile, error"),
     ("merge", "--on-type-clash", "error, promote, coerce, widen, round"),
@@ -1976,3 +1978,34 @@ def test_a_valued_flag_before_the_verb_reads_as_the_binary_reads_it(
         f"Usage: lat validate [OPTIONS] <FILE>{_TIP}"
     )
     assert not (tmp_path / "x").exists()
+
+
+# --- merge --mode (#1419) ---------------------------------------------------
+
+
+def test_merge_mode_is_the_libraries_mode_with_its_default(
+    capsys: Any, tmp_path: Any
+) -> None:
+    """`report` writes `300.0` under `2DP` as given and is the default,
+    `autofix` pads it, and `strict` refuses a merged file with errors in the
+    binary's words, writing nothing."""
+    inputs = _FIX.parents[2] / "laterite-ags4-xcheck/cases/inputs"
+    a, b = str(inputs / "merge_mode_a.ags"), str(inputs / "merge_mode_b.ags")
+
+    def written(*mode: str) -> str:
+        out = tmp_path / f"{'-'.join(mode) or 'default'}.ags"
+        code, _, err = _run(capsys, "merge", a, b, "--out", str(out), *mode)
+        assert code == 0, err
+        return out.read_text()
+
+    report = written("--mode", "report")
+    assert '"BH03","300.0"\n' in report
+    assert written() == report
+    assert '"BH03","300.00"\n' in written("--mode", "autofix")
+    out = tmp_path / "strict.ags"
+    code, _, err = _run(capsys, "merge", a, b, "--out", str(out), "--mode", "strict")
+    assert code == 6
+    assert err.startswith(
+        "error: emitting merged file: ags4 emit: strict mode rejected output"
+    )
+    assert not out.exists()
