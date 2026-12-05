@@ -7,14 +7,14 @@ rule_number: 2
 rule_sub: b
 rule_family: structure
 varies_between_editions: false
-divergences: []
+divergences: [O-65]
 ags_editions: [4.0.3, 4.0.4, 4.1, 4.1.1, 4.2]
 repo_refs:
   impl: "repo:rust-packages/laterite-ags4-validator/src/rules/structure.rs"
   fixtures: "repo:rust-packages/laterite-ags4-validator/tests/fixtures/rule2b_unit_missing.ags"
   regression: "repo:rust-packages/laterite-ags4-validator/tests/regression.rs::rule2b_missing_unit_flagged"
   spec: "spec:AGS4-4.2-2025.pdf §4.1.1 Rule 2b"
-related: [rule-families, traceability-chain, parity-model]
+related: [rule-families, traceability-chain, parity-model, O-65]
 sources: [spec-4.2]
 ---
 # Rule 2b — header rows order
@@ -32,6 +32,8 @@ Rule **normative content is unchanged across AGS 4.0.3 → 4.2** — verified by
 > [!quote] Implemented in `repo:rust-packages/laterite-ags4-validator/src/rules/structure.rs`
 
 GROUP HEADER = GROUP,HEADING,UNIT,TYPE in order; a missing HEADING row is attributed to Rule 4 not 2b, matching python (O-4).
+
+A heading whose TYPE cell is blank or whitespace-only is an error on its own label, `Error (Related to Rule 2b)`, one per cell on the TYPE line, naming the heading (`rule_2b_blank_type`). `laterite.compat` withholds it; python-ags4 reports the same cell under Rule 17. See [[O-65]].
 
 *Clean-room: rule logic derived from the spec; python-ags4 (LGPL) read only for behavioural parity, never copied (see the module header).*
 
@@ -59,7 +61,7 @@ timeline
 ```
 
 - Edition deltas (spec text): **none** — see [[ags4-rules-frozen-dictionary-evolves]].
-- Divergence (Rust↔python): wired in Phase B/C — `[[O-NN]]` or _none_.
+- Divergence (Rust↔python): [[O-65]], the blank TYPE cell.
 
 ## Related
-[[rule-families]] · [[traceability-chain]] · [[parity-model]] · [[ags-4.2]]
+[[rule-families]] · [[traceability-chain]] · [[parity-model]] · [[ags-4.2]] · [[O-65]]

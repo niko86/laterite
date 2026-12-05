@@ -662,6 +662,7 @@ fn rule_labels_inventory_is_grounded_against_real_emissions() {
         "Warning (Related to Rule 8)",
         "Warning (Related to Rule 10c)",
         "Warning (Related to Rule 18)",
+        "Error (Related to Rule 2b)",
         // The custom-overlay buckets (laterite-dev#568, tiered by #321). No fixture in this
         // directory can emit them — they need a `--dict` overlay, which is an
         // option rather than a file — so they are listed for the record rather

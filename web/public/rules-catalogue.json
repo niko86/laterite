@@ -46,10 +46,14 @@
     {
       "rule": "2b",
       "title": "Group Header Structure",
-      "checks": "Checks that every group has a complete, correctly ordered header: the UNIT row must immediately follow the HEADING row, and the TYPE row must immediately follow the UNIT row. A finding means a UNIT or TYPE row is missing or out of position. To fix: add the missing row or reorder so the sequence is HEADING, UNIT, TYPE.",
+      "checks": "Checks that every group has a complete, correctly ordered header: the UNIT row must immediately follow the HEADING row, and the TYPE row must immediately follow the UNIT row. A finding means a UNIT or TYPE row is missing or out of position. To fix: add the missing row or reorder so the sequence is HEADING, UNIT, TYPE. Each heading whose TYPE cell is blank is also an error, under its own label, Error (Related to Rule 2b): a column with no data type is not defined, and none of the type-based checks can run on it. To fix: enter the heading's data type in the TYPE row.",
       "severity": "error",
       "fixable": false,
       "observations": [
+        {
+          "id": "O-65",
+          "note": "No numbered rule says a TYPE cell may not be blank, so this validator reports one as an error related to Rule 2b, the rule that has the header rows define the data. python-ags4 reports the same cell under Rule 17, as an undefined data type \"\". laterite.compat leaves this finding out, so its output matches python-ags4's key set."
+        },
         {
           "id": "O-4",
           "note": "A completely missing HEADING row is reported under Rule 4 (field count), not here, even though the spec prose hints it belongs to 2b. This is intentional to match python-ags4's attribution."
@@ -404,7 +408,7 @@
       "observations": [
         {
           "id": "O-19",
-          "note": "An empty TYPE cell (\"\") is skipped here rather than flagged, to avoid noise; python-ags4 would flag it. (python-ags4 itself is inconsistent: its Rule 15 skips empty values but its Rule 17 does not.)"
+          "note": "An empty TYPE cell (\"\") is not reported here as an undefined type code; python-ags4 would report it here. laterite reports the blank cell as its own error, related to Rule 2b (O-65). (python-ags4 itself is inconsistent: its Rule 15 skips empty values but its Rule 17 does not.)"
         }
       ]
     },

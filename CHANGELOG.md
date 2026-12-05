@@ -14,6 +14,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 | version | change |
 |---|---|
 | [Unreleased](#unreleased) | Python `read(xn="numeric")` converts only the columns the file's TYPE row declares `XN`. |
+| [Unreleased](#unreleased) | a heading whose TYPE cell is blank is an error. |
 | [0.18.0](#0180--2026-12-03) | `.at()` matches a date or time key as a date or time. |
 | [0.18.0](#0180--2026-12-03) | plain `fix` no longer rewrites a lone odd date. |
 | [0.18.0](#0180--2026-12-03) | `nan`, `inf` and `infinity` now fail validation in a `TYPE U` column. |
@@ -83,6 +84,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 ### Changed
 
 - **Breaking: Python `read(xn="numeric")` converts only the columns the file's TYPE row declares `XN`.** It also converted a heading the bundled dictionary types `XN` whatever the file declared, so a column the file called `X` could come back as numbers. The file's TYPE row now decides alone, as it already did for `u="numeric"`, and a blank TYPE cell reads as text. The conversion moved from a SQL cast into the shared Rust typing Node and the browser package use, so frames come straight from Arrow under either option, and `sql_types()` now says `DOUBLE` for a converted column, as its table does. Under either option, a value written with digit separators (`1_000`) or a doubled sign (`+-5`) now reads as null, as it already did in a `2DP` column. `arrow()` still keeps the text, as before (#1255, part a).
+- **Breaking: a heading whose TYPE cell is blank is an error.** A TYPE cell that was empty or held only spaces raised no finding, so every check that reads the type (Rules 8, 11, 15 and 16) passed over that column, and a value that would fail under its real type passed. `laterite.validate()`, `lat`, Node and the browser package now report one error per such cell, under `Error (Related to Rule 2b)`, on the TYPE line and naming the heading, so a file that passed with a blank TYPE cell now fails. `laterite.compat` leaves this finding out, so its output is unchanged. `fix` does not fill the cell in, because the type is the producer's to choose (`laterite-ags4-validator` 0.25.0, #1412).
 
 ### Fixed
 

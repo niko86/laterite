@@ -208,6 +208,11 @@ advisory (O-59), which also compares a user-defined heading's TYPE with
 the file's own DICT row for it. It is native-only, so compat's key set stays
 python-ags4's.
 
+One laterite error is withheld for the same reason: `Error (Related to
+Rule 2b)`, a heading whose TYPE cell is blank (O-65). The native surfaces
+fail the file on it. python-ags4 reports that cell under Rule 17 instead,
+as an undefined data type `""`, which compat does not reproduce (O-19).
+
 ---
 
 ## Rule-by-rule behavioural differences

@@ -789,7 +789,8 @@ fn rule_17(parsed: &ParsedFile, found: &mut impl Sink) {
             let t = t.trim();
             // Skip "" (not a data type) and the "TYPE" descriptor — a
             // deliberate refinement; python-ags4 only excludes "TYPE"
-            // (O-19), but an empty cell is never a real data type.
+            // (O-19), but an empty cell is never a real data type. The blank
+            // cell is its own error, raised by structure.rs (O-65).
             if !t.is_empty() && t != "TYPE" {
                 used.insert(t);
             }

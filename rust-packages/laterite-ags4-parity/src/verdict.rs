@@ -272,6 +272,15 @@ fn reconcile(
     if ro.remove("Warning (Related to Rule 16)") {
         ids.push("O-58");
     }
+    // O-65: laterite reports a blank TYPE cell as an error on its own label,
+    // and python-ags4 reports the same cell under Rule 17 as the undefined data
+    // type `""` (O-19). Nothing else raises the label, so it names the record
+    // outright, and a python-only Rule 17 beside it is taken to be that cell. A
+    // Rule 17 both engines raise is not in `po`, so it is left alone.
+    if ro.remove("Error (Related to Rule 2b)") {
+        po.remove("AGS Format Rule 17");
+        ids.push("O-65");
+    }
     // O-26: python triple-reports Rule 19b for a malformed heading the
     // Rust validator reports once → python uniquely has extra 19b.
     if po.remove("AGS Format Rule 19b") {
@@ -566,6 +575,25 @@ mod tests {
                 other => panic!("expected KnownDivergence {want} for {labels:?}, got {other:?}"),
             }
         }
+    }
+
+    #[test]
+    fn o65_blank_type_cell_pairs_with_pythons_rule_17() {
+        // python-ags4 reads the blank cell as data type "" under Rule 17, so the
+        // usual shape is the laterite label on one side and Rule 17 on the other.
+        let r = rules(&["Error (Related to Rule 2b)"]);
+        for py in [
+            BTreeSet::new(),
+            BTreeSet::from(["AGS Format Rule 17".to_string()]),
+        ] {
+            match classify(&r, &Ok(py.clone())) {
+                Parity::KnownDivergence { observation, .. } => assert_eq!(observation, "O-65"),
+                other => panic!("expected KnownDivergence O-65 for {py:?}, got {other:?}"),
+            }
+        }
+        // Negative guard: a real Rule 2b difference beside it stays an action.
+        let both = rules(&["Error (Related to Rule 2b)", "AGS Format Rule 2b"]);
+        assert!(classify(&both, &Ok(BTreeSet::new())).is_action());
     }
 
     #[test]
