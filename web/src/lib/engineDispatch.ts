@@ -377,7 +377,14 @@ export function createEngineDispatch(engine: EngineApi, reply: Reply) {
         const m = ds.meta(code);
         return m
           ? { code, ...m }
-          : { code, headings: [], units: [], types: [], sql_types: [] };
+          : {
+              code,
+              headings: [],
+              units: [],
+              types: [],
+              sql_types: [],
+              excessRowsTruncated: 0,
+            };
       });
       reply({ id: req.id, ok: true, kind: "parsed", groups });
       return;

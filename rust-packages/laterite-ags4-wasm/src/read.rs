@@ -63,6 +63,10 @@ export interface GroupMeta {
   /** The DuckDB column type each heading lands as (`"DOUBLE"`, `"BIGINT"`,
    *  `"TIMESTAMP"`, `"VARCHAR"`, …) — what the table will report. */
   sql_types: string[];
+  /** How many of the group's DATA rows lost values to
+   *  `truncateExcessFields`: rows with more fields than headings. `0` when
+   *  none did, or when `read` was not asked to truncate. */
+  excessRowsTruncated: number;
 }
 "#
 }
@@ -83,6 +87,11 @@ pub(crate) struct GroupMeta {
     /// The DuckDB column type each heading lands as ("DOUBLE", "BIGINT",
     /// "TIMESTAMP", "VARCHAR", …) — what the table will report.
     pub(crate) sql_types: Vec<String>,
+    /// The DATA rows a truncating read cut down to the headings. The rows
+    /// themselves read without their extra values, so this count is the only
+    /// trace a caller has that anything was dropped (#1416).
+    #[serde(rename = "excessRowsTruncated")]
+    pub(crate) excess_rows_truncated: usize,
 }
 
 #[wasm_bindgen]
@@ -405,11 +414,19 @@ impl ParsedDataset {
             .zip(&units)
             .map(|(t, u)| self.typing.sql_type_for_unit(t, u).to_string())
             .collect();
+        // Without truncation such a row refuses the group instead, so there is
+        // nothing dropped to count.
+        let excess_rows_truncated = if self.truncated {
+            group.rows.iter().filter(|r| r.n_values() > n).count()
+        } else {
+            0
+        };
         Some(GroupMeta {
             headings: group.headings.clone(),
             units,
             sql_types,
             types,
+            excess_rows_truncated,
         })
     }
 
@@ -1453,6 +1470,20 @@ mod tests {
             ["LOCA_ID", "LOCA_REM"]
         );
         ds.rows_json_core("PROJ").expect("a sound group reads");
+    }
+
+    #[test]
+    fn meta_counts_the_rows_a_truncating_read_cut_down() {
+        // One LOCA row is a field wider than its headings; PROJ is sound.
+        let cut = read_core_with(EXCESS, None, false, true).expect("reads");
+        assert_eq!(cut.meta_core("LOCA").unwrap().excess_rows_truncated, 1);
+        assert_eq!(cut.meta_core("PROJ").unwrap().excess_rows_truncated, 0);
+        // Not truncating, the row refuses its group, so nothing was dropped.
+        let whole = read_core(EXCESS, None).expect("the file opens");
+        assert_eq!(whole.meta_core("LOCA").unwrap().excess_rows_truncated, 0);
+        // The browser sees the count under the name its TS type gives it.
+        let json = serde_json::to_value(cut.meta_core("LOCA").unwrap()).unwrap();
+        assert_eq!(json["excessRowsTruncated"], 1);
     }
 
     #[test]

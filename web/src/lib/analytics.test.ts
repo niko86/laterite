@@ -90,6 +90,7 @@ const meta = (
   units: extra.units ?? headings.map(() => ""),
   types: extra.types ?? headings.map(() => "X"),
   sql_types: extra.sql_types ?? headings.map(() => "VARCHAR"),
+  excessRowsTruncated: extra.excessRowsTruncated ?? 0,
 });
 
 const dictKey = (entries: [string, GroupKeyInfo][]): DictKeyMap =>

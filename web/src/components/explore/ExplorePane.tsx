@@ -17,6 +17,7 @@ import {
 } from "../../lib/validatorClient";
 import { engineFailureMessage } from "../../lib/engineFailure";
 import type { GroupMeta } from "../../lib/duckTypes";
+import { truncatedRowsNotice } from "../../lib/exploreNotices";
 import { DataTable } from "./DataTable";
 import { SqlConsole } from "./SqlConsole";
 import { SqlBuilder } from "./SqlBuilder";
@@ -39,7 +40,7 @@ interface GroupInfo {
 }
 
 /** What a load leaves behind: the groups that became tables, and a line for
- *  each group that could not. */
+ *  each group that could not, or that became one without some values. */
 interface Loaded {
   groups: GroupInfo[];
   skipped: string[];
@@ -162,6 +163,10 @@ export const ExplorePane: Component = () => {
         // a bigint, so the cast names the shape we asked for.
         const countRow = t.toArray()[0] as { n: number | bigint };
         out.push({ meta: g, rows: Number(countRow.n) });
+        // The group is shown, but a row the engine cut to its headings looks
+        // whole in the grid, so say so (#1416).
+        const cut = truncatedRowsNotice(g);
+        if (cut !== undefined) skipped.push(cut);
       }
       if (stale()) return null;
       const loaded: Loaded = { groups: out, skipped };

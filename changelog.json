@@ -11,6 +11,9 @@
       },
       {
         "text": "**Node and the browser package read `XN` and `U` columns as numbers when asked.** `read(source, { xn: \"numeric\", u: \"numeric\" })` in Node and `read(data, null, { xn: \"numeric\", u: \"numeric\" })` in the browser package read every column the file's TYPE row declares `XN` (or `U`) as a number, as Python's `read(xn=\"numeric\", u=\"numeric\")` does. A value that is not a finite number (`NP`, `<5`, `nan`, `inf`) becomes null. Each option is `\"string\"` by default, which keeps the text. Node's `sqlTypes` and the browser's `meta().sql_types` say `DOUBLE` for a converted column, the browser's `rows_json` and `arrow_ipc` both honour the options on every build, and `text` and `save()` still write each cell as the file had it. The three surfaces share one conversion, now public in `laterite-ags4-types` 0.17.0 as `ReadTyping`, so they read the same cell as the same number (#1255, part a)."
+      },
+      {
+        "text": "**The browser package says how many rows a truncating read cut down, and the web app's Explore tab says so too.** `meta(code)` gains `excessRowsTruncated`: the number of the group's DATA rows that `read(data, null, { truncateExcessFields: true })` read without their extra values, `0` when none did or when the option was off. Explore reads every file that way, and showed such a row as if it were whole; it now shows a notice above the tables naming the group and how many of its rows lost values (#1416)."
       }
     ],
     "changed": [

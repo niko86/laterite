@@ -216,7 +216,9 @@ read` uses. `read()` still opens the file, `meta()` still describes the group,
 and the other groups read as usual. To read the row without its extra values,
 as `lat read --truncate-excess-fields` does, pass the option
 `truncateExcessFields`: `read(data, null, { truncateExcessFields: true })`.
-`ags4_to_xlsx()` (full engine only) refuses such a row and such a group too,
+`meta().excessRowsTruncated` then counts the group's rows that lost values, so
+a caller can say that something was dropped; it is `0` when none did, and
+always `0` without the option. `ags4_to_xlsx()` (full engine only) refuses such a row and such a group too,
 and takes the same two options in its options object:
 `ags4_to_xlsx(data, { truncateExcessFields: true })`. The object also takes
 `read`'s `encoding`, `"utf-8"` (the default) or `"windows-1252"`, as `lat excel
