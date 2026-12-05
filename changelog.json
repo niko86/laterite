@@ -21,6 +21,18 @@
       {
         "text": "**Breaking: a heading whose TYPE cell is blank is an error.** A TYPE cell that was empty or held only spaces raised no finding, so every check that reads the type (Rules 8, 11, 15 and 16) passed over that column, and a value that would fail under its real type passed. `laterite.validate()`, `lat`, Node and the browser package now report one error per such cell, under `Error (Related to Rule 2b)`, on the TYPE line and naming the heading, so a file that passed with a blank TYPE cell now fails. `laterite.compat` leaves this finding out, so its output is unchanged. `fix` does not fill the cell in, because the type is the producer's to choose (`laterite-ags4-validator` 0.25.0, #1412).",
         "breaking": true
+      },
+      {
+        "text": "**Breaking: asking for a full dictionary replacement without a dictionary is refused.** `--dict-replace` without `--dict` was ignored, so `lat validate`, `fix`, `certify`, `diff` and `merge` checked the file against the bundled edition the caller had asked to replace. Every `lat` now exits `5`, and Python's `dict_replace=True`, Node's `dictReplace: true`, the browser package's `dict_replace` and the Rust crate's `dictionary_replace` without a dictionary raise the bad-dictionary error (`laterite-ags4-hostopts` 0.11.0, #1416).",
+        "breaking": true
+      },
+      {
+        "text": "**Breaking: library `diff` and `merge` refuse a DATA row with more fields than its group has headings.** Python's `diff` and `merge`, Node's `diff` and `merge` and the browser package's `diff()` and `merge()` compared and merged such a row with its extra values dropped, where `read` refuses it. They now raise an error with exit code `6` naming the group and the line, as `read` does. Python `truncate_excess_fields=True`, and `{ truncateExcessFields: true }` in Node and the browser package, compare and merge the row without its extra values, as before. `lat diff` and `lat merge` are unchanged on every launcher (`laterite-ags4-parse` 0.17.0, #1416).",
+        "breaking": true
+      },
+      {
+        "text": "**Breaking: Python `read_typed` refuses a group whose HEADING row names a heading twice.** The typed tree binds each cell by heading, so the repeat's values overwrote the first column's without a word. It now raises `Ags4Error` (exit code `6`) in the words `read` uses for the same group (#1416).",
+        "breaking": true
       }
     ],
     "deprecated": [],
@@ -28,6 +40,24 @@
     "fixed": [
       {
         "text": "**Python frames read with `xn=\"numeric\"` or `u=\"numeric\"` give every other column the type a default read gives.** Those frames used to pass through DuckDB on the way out, so columns the option never touched could come back with different types from the same file read without it. They now come straight from Arrow, as a default read does (#1255, part a)."
+      },
+      {
+        "text": "**`fix` judges a file against the edition `validate` uses for it.** The engine's fix path resolved the edition without the 4.0.4 guard (O-42), so a file declaring `TRAN_AGS` 4.0.3 with a 4.0.4-only heading was fixed against 4.0.3 while validation used 4.0.4. `lat fix`, Python and Node `fix` now resolve it as validation and the browser's `compute_fixes` do, and the residual report carries the same upgrade note (`laterite-ags4-validator` 0.25.0, #1416)."
+      },
+      {
+        "text": "**`Ags4File.fix` in Python and Node uses the edition a plain `validate` on the handle used.** It inherited `dict_version` only when that validate had a custom dictionary, so `read(f).validate(dict_version=\"4.1\").fix()` fixed against the file's own edition. An explicit `dict_version` on `fix` still wins (#1416)."
+      },
+      {
+        "text": "**The Rust crate's `Merge` takes its edition from the newest file's `TRAN_AGS`, as `lat merge` does.** It used the fallback edition whatever the files declared (#1416)."
+      },
+      {
+        "text": "**Excel import writes a blank TYPE cell blank.** `lat excel`, Python `from_excel`, Node `fromExcel` and the browser's `xlsx_to_ags4()` wrote `X` into a TYPE cell the workbook left empty, so the file stated a type its producer never chose and a blank TYPE cell no longer raised its error. `laterite-ags4-emit`'s `write_ags4_in_dictionary_order` writes a blank TYPE cell blank too (`laterite-ags4-emit` 0.28.0, `laterite-ags4-excel` 0.18.0, #1416)."
+      },
+      {
+        "text": "**Python, Node and browser reads trim spaces around a heading, as `lat read` does.** A HEADING cell written `\" LOCA_ID \"` kept its spaces, so `table(\"LOCA\")` had no `LOCA_ID` column. Headings, tables and lookups now use the trimmed name, and `text` and `save()` still write the heading as the file had it (#1416)."
+      },
+      {
+        "text": "**The Rust crate's `write` puts a recovered group back under the file's own headings.** A group read with `recover_duplicate_headings` was written with the recovered names (`LOCA_ID__2`), where Python and Node `text` write the file's own (`LOCA_ID`) (#1416)."
       }
     ],
     "security": [

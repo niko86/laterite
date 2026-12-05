@@ -377,6 +377,25 @@ def _looks_like_ags_text(s: str) -> bool:
     return head.startswith('"GROUP"') or "\n" in s[:512]
 
 
+def _repeated_heading_error(
+    code: str, heading: str, *, others: bool = True
+) -> Ags4Error:
+    """Why group ``code`` cannot be read: its HEADING row names ``heading``
+    twice, so two columns would share one name (AGS4 Rule 7). ``others`` adds
+    that the rest of the file still reads, which is true of a handle's groups
+    and not of [`read_typed`][laterite.ags4.read_typed], which reads the whole
+    file or none of it."""
+    tail = " the other groups in this file read as usual." if others else ""
+    return Ags4Error(
+        f"group {code!r} repeats the heading {heading!r} (AGS4 Rule 7), "
+        "so it cannot be read as a table: two columns would share one "
+        f"name. fix(risky=True) renames the repeat{';' if others else '.'}{tail}",
+        # The class the engine's own read codec gives a duplicate heading: the
+        # file is structurally unusable as read.
+        exit_code=6,
+    )
+
+
 def _split_dict(
     dictionary: str | os.PathLike[str] | bytes | bytearray | memoryview | None,
 ) -> tuple[str | None, bytes | None]:
@@ -968,15 +987,7 @@ class Ags4File:
                 "this file read as usual.",
                 exit_code=6,
             )
-        return Ags4Error(
-            f"group {code!r} repeats the heading {heading!r} (AGS4 Rule 7), "
-            "so it cannot be read as a table: two columns would share one "
-            "name. fix(risky=True) renames the repeat; the other groups in "
-            "this file read as usual.",
-            # The class the engine's own read codec gives a duplicate
-            # heading: the file is structurally unusable as read.
-            exit_code=6,
-        )
+        return _repeated_heading_error(code, heading)
 
     def _excess_refusal(
         self, code: str, truncate: bool | None = None
@@ -1758,9 +1769,10 @@ class Ags4File:
         [`fix`][laterite.fix]. The same engine the browser fix UI uses.
 
         ``dictionary=`` / ``dict_replace=`` judge the file against a custom dictionary,
-        as on [`validate`][laterite.Ags4File.validate]. Left out, they default to the
-        last ``validate`` on this handle, together with the ``dict_version`` that run
-        used, so a fix answers the same dictionary as the report that prompted it.
+        as on [`validate`][laterite.Ags4File.validate]. Left out, they and
+        ``dict_version`` each default to the last ``validate`` on this handle, as
+        [`certify`][laterite.Ags4File.certify]'s do, so a fix answers the same
+        dictionary and edition as the report that prompted it.
 
         Non-destructive — the source on disk is untouched; persist the repaired handle
         with [`save`][laterite.Ags4File.save]. The [`FixResult`][laterite.FixResult] — what was applied and the residual
@@ -1773,14 +1785,14 @@ class Ags4File:
         else:
             # A synthesised handle has no retained source — fix its re-emit.
             p, t, d = None, None, self.bytes
-        # As `_mint` does: an explicit `dictionary=` brings its own `dict_replace`.
-        # The inherited one brings the edition it was validated with too, since that
-        # edition is the overlay's base and the dictionary is not the same without it.
+        # As `_mint` does: an explicit `dictionary=` brings its own `dict_replace`,
+        # and the edition falls back to the last validate's whether or not that
+        # run had a dictionary, so a fix answers the edition its report did (#1416).
         if dictionary is None and self._last_dictionary is not None:
             dictionary = self._last_dictionary
             dict_replace = dict_replace or self._last_dict_replace
-            if dict_version is None:
-                dict_version = self._last_dict_version
+        if dict_version is None:
+            dict_version = self._last_dict_version
         report = fix(
             path=p,
             text=t,
@@ -1904,13 +1916,17 @@ class Ags4File:
         dictionary: str | Path | builtins.bytes | None = None,
         dict_replace: bool = False,
         max_rows_per_group: int | None = None,
+        truncate_excess_fields: bool = False,
     ) -> dict:
         """Compare this file (the **baseline**) against ``other`` (the **revision** —
         a path, AGS4 text, bytes, or another [`Ags4File`][laterite.Ags4File]); returns the
         [`diff`][laterite.diff] ``RevisionDelta`` dict. Rows are matched by the group's KEY
         headings, cells compared through the typed value. ``encoding`` defaults to the
         one this handle was [`read`][laterite.read] with; ``dictionary``,
-        ``dict_replace`` and ``max_rows_per_group`` are [`diff`][laterite.diff]'s."""
+        ``dict_replace``, ``max_rows_per_group`` and ``truncate_excess_fields`` are
+        [`diff`][laterite.diff]'s. This handle's own rows are as it was read: a
+        DATA row with more fields than headings is refused unless it was read with
+        ``truncate_excess_fields=True``."""
         return diff(
             self,
             other,
@@ -1919,6 +1935,7 @@ class Ags4File:
             dictionary=dictionary,
             dict_replace=dict_replace,
             max_rows_per_group=max_rows_per_group,
+            truncate_excess_fields=truncate_excess_fields,
         )
 
     def __repr__(self) -> str:
@@ -4259,6 +4276,7 @@ def diff(
     dictionary: str | Path | builtins.bytes | None = None,
     dict_replace: bool = False,
     max_rows_per_group: int | None = None,
+    truncate_excess_fields: bool = False,
 ) -> dict:
     """Compare two AGS4 documents and return their **revision diff**.
 
@@ -4308,6 +4326,10 @@ def diff(
             and the ``total_*`` counts stay the true totals, so a group with tens
             of thousands of changed rows can be summarised without building a
             record for each. Defaults to ``None``, which reports every row.
+        truncate_excess_fields: Compare a DATA row with more fields than its
+            group has headings without the extra values, as ``read(...,
+            truncate_excess_fields=True)`` reads it, instead of refusing it
+            (default ``False``).
 
     Returns:
         A ``RevisionDelta`` dict: ``groups`` (per-group row/heading deltas),
@@ -4320,6 +4342,10 @@ def diff(
             ``encoding`` does not decode (exit code 4).
         UnsupportedEditionError: Either document is in AGS3's syntax (exit
             code 4).
+        Ags4Error: A DATA row has more fields than its group has headings and
+            ``truncate_excess_fields`` is not set (``exit_code`` 6), as
+            [`read`][laterite.read] refuses it: the extra values belong to no
+            heading, so the row cannot be compared faithfully.
     """
     import json
 
@@ -4337,6 +4363,7 @@ def diff(
         dict_bytes=dict_bytes,
         dict_replace=dict_replace,
         max_rows_per_group=max_rows_per_group,
+        truncate_excess_fields=truncate_excess_fields,
     )
     return json.loads(raise_for(r)["delta_json"])
 
@@ -4433,6 +4460,7 @@ def merge(
     dictionary: str | Path | builtins.bytes | None = None,
     dict_replace: bool = False,
     mode: BuildMode = "report",
+    truncate_excess_fields: bool = False,
 ) -> MergeResult:
     """Reconcile two or more AGS4 deliveries of one project into a single file.
 
@@ -4613,6 +4641,10 @@ def merge(
             changed; [`fix`][laterite.fix] on the merged file does. ``"strict"``
             refuses a merged file with an error-severity finding, writing
             nothing.
+        truncate_excess_fields: Merge a DATA row with more fields than its
+            group has headings without the extra values, as ``read(...,
+            truncate_excess_fields=True)`` reads it, instead of refusing it
+            (default ``False``).
 
     Returns:
         A [`MergeResult`][laterite.MergeResult]: the merged ``bytes`` and the
@@ -4641,6 +4673,9 @@ def merge(
         NotAgs4Error: A source has no GROUP row, or holds a byte ``encoding``
             does not decode (exit code 4).
         UnsupportedEditionError: A source is in AGS3's syntax (exit code 4).
+        Ags4Error: A DATA row has more fields than its group has headings and
+            ``truncate_excess_fields`` is not set (``exit_code`` 6), as
+            [`read`][laterite.read] refuses it.
     """
     if len(sources) < 2:
         raise ValueError("merge needs at least two source documents")
@@ -4672,6 +4707,7 @@ def merge(
         dict_bytes=dict_bytes,
         dict_replace=dict_replace,
         mode=mode,
+        truncate_excess_fields=truncate_excess_fields,
     )
     r = raise_for(r)
     return MergeResult(

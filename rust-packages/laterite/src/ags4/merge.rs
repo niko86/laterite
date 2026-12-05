@@ -369,6 +369,10 @@ impl<'a> Merge<'a> {
     }
 
     /// Merge against a specific AGS4 edition. See [`editions`](super::editions).
+    ///
+    /// Without it, the edition is the one the newest (last) source's
+    /// `TRAN_AGS` names, as `lat merge` resolves it, falling back to the
+    /// bundled default when that names none.
     #[must_use]
     pub fn edition(mut self, edition: impl Into<String>) -> Merge<'a> {
         self.edition = Some(edition.into());
@@ -553,9 +557,21 @@ impl<'a> Merge<'a> {
             forced,
             self.encoding.as_deref(),
         )?;
+        // The edition comes from the NEWEST (last) source's TRAN_AGS unless one
+        // is pinned, as `lat merge` and every binding resolve it: the fallback
+        // alone merged a 4.0 delivery against 4.1.1's KEYs (#1416).
         let dict = match &custom {
             Some(overlay) => Dictionary::layered(overlay),
-            None => Dictionary::bundled(super::edition_or_fallback(self.edition.as_deref())?),
+            None => Dictionary::bundled(
+                laterite_ags4_validator::resolve_dict_version(
+                    forced,
+                    parsed
+                        .last()
+                        .and_then(laterite_ags4_validator::tran_ags_of)
+                        .as_deref(),
+                )
+                .map_or(laterite_ags4_reference::dict::FALLBACK, |(dv, _)| dv),
+            ),
         };
 
         let opts = MergeOpts {

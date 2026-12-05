@@ -82,6 +82,9 @@ pub(crate) struct MergeOptions {
     #[serde(with = "serde_bytes")]
     dictionary: Option<Vec<u8>>,
     dict_replace: Option<bool>,
+    /// Merge a row's excess fields away rather than refuse it, as `read`'s
+    /// option of the same name (#1416).
+    truncate_excess_fields: Option<bool>,
 }
 
 #[cfg(feature = "merge")]
@@ -98,6 +101,7 @@ impl WasmOptions for MergeOptions {
         "recode",
         "dictionary",
         "dictReplace",
+        "truncateExcessFields",
     ];
     const WHAT: &'static str = "merge options";
 }
@@ -177,6 +181,10 @@ export interface MergeOptions {
   /** With `dictionary`, replace the bundled base entirely rather than
    *  overlaying on it. Contradicts `dictVersion`; both is an error. */
   dictReplace?: boolean;
+  /** Merge a DATA row with more fields than its group has headings without
+   *  the extra values, as `read`'s option of the same name reads it, instead
+   *  of throwing as `read` does (default `false`). */
+  truncateExcessFields?: boolean;
 }
 "#;
 
@@ -280,6 +288,10 @@ fn merge_files_core(files: &[&[u8]], o: MergeOptions) -> Result<MergeResult, Ref
         .iter()
         .map(|f| crate::read::parse_as_read(f, encoding))
         .collect::<Result<Vec<_>, _>>()?;
+    crate::read::refuse_excess_fields(
+        &parsed.iter().collect::<Vec<_>>(),
+        o.truncate_excess_fields.unwrap_or(false),
+    )?;
 
     // Edition from the newest (last) file's TRAN_AGS, falling back to the
     // standard, as `lat merge` reads it — unless a custom dictionary is given,
@@ -523,6 +535,32 @@ mod tests {
             ..Default::default()
         };
         assert!(merge_core(LOCA_A, LOCA_B, bad_enc).is_err());
+    }
+
+    /// A row with more fields than headings is refused, in `read`'s words,
+    /// rather than merged without its extra values (#1416);
+    /// `truncateExcessFields` merges it as `read` with that option reads it.
+    #[cfg(feature = "merge")]
+    #[test]
+    fn excess_fields_are_refused_as_read_refuses_them_unless_truncated() {
+        let excess: &[u8] =
+            include_bytes!("../../laterite-ags4-xcheck/cases/inputs/excess_fields.ags");
+        let msg = err(merge_core(LOCA_A, excess, MergeOptions::default()));
+        assert_eq!(
+            msg,
+            laterite_ags4_parse::excess_fields_refusal(
+                "LOCA",
+                11,
+                3,
+                2,
+                "{ truncateExcessFields: true }"
+            )
+        );
+        let truncated = MergeOptions {
+            truncate_excess_fields: Some(true),
+            ..Default::default()
+        };
+        assert!(merge_core(excess, excess, truncated).is_ok());
     }
 
     #[cfg(feature = "merge")]

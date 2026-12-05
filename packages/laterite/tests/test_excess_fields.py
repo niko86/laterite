@@ -182,3 +182,35 @@ def test_read_typed_refuses_it_unless_told_to_truncate():
     assert [
         {"LOCA_ID": loca.loca_id, "LOCA_REM": loca.loca_rem} for loca in root.locas
     ] == held
+
+
+# The free doors given a path or bytes parsed the file themselves, and compared
+# or merged the row without its extra value (#1416). They refuse it as `read`
+# does, and `truncate_excess_fields=True` does as `read`'s option does.
+FREE = {
+    "diff(path)": lambda **k: lat.diff(EXCESS, EXCESS, **k),
+    "diff(bytes)": lambda **k: lat.diff(EXCESS.read_bytes(), FITTED.encode(), **k),
+    "merge(path)": lambda **k: lat.merge(EXCESS, EXCESS, **k),
+    "merge(bytes)": lambda **k: lat.merge(FITTED.encode(), EXCESS.read_bytes(), **k),
+}
+
+
+@pytest.mark.parametrize("door", FREE.values(), ids=FREE.keys())
+def test_free_diff_and_merge_refuse_it_unless_told_to_truncate(door):
+    _refused(door)
+    door(truncate_excess_fields=True)
+
+
+def test_a_truncated_diff_compares_the_file_as_a_truncated_read_has_it():
+    delta = lat.diff(EXCESS, FITTED.encode(), truncate_excess_fields=True)
+    assert delta["total_changed"] == 0
+
+
+def test_the_launchers_diff_and_merge_still_answer_as_the_binary_does(tmp_path):
+    # The binary is the launchers' reference, and its `lat diff` / `lat merge`
+    # do not refuse the row; the library's refusal must not reach the wheel's.
+    from laterite import _cli
+
+    assert _cli.main(["diff", str(EXCESS), str(EXCESS)]) == 0
+    out = tmp_path / "merged.ags"
+    assert _cli.main(["merge", str(EXCESS), str(EXCESS), "--out", str(out)]) == 0

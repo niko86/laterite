@@ -80,6 +80,28 @@ def test_dict_replace_contradicts_dict_version():
         )
 
 
+def test_dict_replace_without_a_dictionary_is_refused():
+    """A replacement with nothing to replace with was ignored, and the file
+    judged against the bundled edition with no word said (#1416)."""
+    handle = laterite.read(str(_DELIVERY))
+    for call in (
+        lambda: laterite.validate(str(_DELIVERY), dict_replace=True),
+        lambda: laterite.fix(str(_DELIVERY), dict_replace=True),
+        lambda: laterite.diff(str(_REV_A), str(_REV_B), dict_replace=True),
+        lambda: laterite.merge(str(_REV_A), str(_REV_B), dict_replace=True),
+        lambda: handle.validate(dict_replace=True),
+        lambda: handle.fix(dict_replace=True),
+        lambda: handle.certify_bytes(dict_replace=True),
+    ):
+        with pytest.raises(laterite.BadDictError, match="dict_replace needs --dict"):
+            call()
+
+
+def test_cli_dict_replace_without_dict_is_exit_5(capsys):
+    assert _cli.main(["validate", str(_DELIVERY), "--dict-replace"]) == 5
+    assert "needs --dict" in capsys.readouterr().err
+
+
 def test_bad_dictionary_raises_bad_dict():
     with pytest.raises(laterite.BadDictError):
         laterite.validate(str(_DELIVERY), dictionary=str(_CUSTOM / "nope.json"))
@@ -261,6 +283,17 @@ def test_handle_fix_uses_the_dictionary_the_handle_was_validated_against():
     assert _rows_removed(ags.fix().fix_report) == [26]
     # A later validate without one is what the handle then carries.
     assert _rows_removed(ags.validate().fix().fix_report) == []
+
+
+def test_handle_fix_uses_the_edition_a_plain_validate_used():
+    """#1416: `fix` took the last validate's edition only when that run had a
+    dictionary too. `certify` takes it either way, and so does `fix` now."""
+    ags = laterite.read(str(_CLEAN))
+    assert ags.fix().fix_report.dict_version == "4.2"  # the file's TRAN_AGS
+    ags.validate(dict_version="4.1")
+    assert ags.fix().fix_report.dict_version == "4.1"
+    # An explicit edition still wins.
+    assert ags.fix(dict_version="4.0.4").fix_report.dict_version == "4.0.4"
 
 
 def test_cli_fix_dict_changes_the_fixes(tmp_path, capsys):

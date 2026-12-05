@@ -1320,6 +1320,9 @@ function runDiff(p: Parsed, json: boolean): number {
       dictionary: str(p.flags["dict"]),
       dictReplace: !!p.flags["dict-replace"],
       maxRowsPerGroup,
+      // The binary's `lat diff` drops a row's excess fields, and the binary
+      // is the reference for every launcher; the library refuses them (#1416).
+      truncateExcessFields: true,
     });
   } catch (e) {
     fail((e as Error).message, exitCodeFor(e));
@@ -1438,6 +1441,8 @@ function runMerge(p: Parsed, json: boolean): number {
       dictionary: str(p.flags["dict"]),
       dictReplace: !!p.flags["dict-replace"],
       tran: tranFromFlags(p.flags),
+      // As `diff`: the binary's `lat merge` drops excess fields.
+      truncateExcessFields: true,
     });
   } catch (e) {
     fail((e as Error).message, exitCodeFor(e));

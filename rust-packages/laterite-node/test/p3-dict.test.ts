@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { BadDictError, fix, read, validate } from "../ts/index";
+import { BadDictError, diff, fix, merge, read, validate } from "../ts/index";
 
 const pkgDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const BIN = join(pkgDir, "bin.mjs");
@@ -65,6 +65,24 @@ describe("lat node — custom-dictionary overlay (laterite-dev#568)", () => {
         dictVersion: "4.1",
       }),
     ).toThrow(BadDictError);
+  });
+
+  // A replacement with nothing to replace with was ignored, and the file
+  // judged against the bundled edition with no word said (#1416).
+  it("dictReplace without a dictionary throws BadDictError", () => {
+    const handle = read(DELIVERY);
+    for (const call of [
+      () => validate(DELIVERY, { dictReplace: true }),
+      () => fix(DELIVERY, { dictReplace: true }),
+      () => diff(DELIVERY, DELIVERY, { dictReplace: true }),
+      () => merge([DELIVERY, DELIVERY], { dictReplace: true }),
+      () => handle.validate({ dictReplace: true }),
+      () => handle.fix({ dictReplace: true }),
+      () => handle.certifyBytes({ dictReplace: true }),
+    ]) {
+      expect(call).toThrow(BadDictError);
+      expect(call).toThrow("dictReplace needs --dict");
+    }
   });
 
   it("a bad dictionary throws BadDictError", () => {
@@ -202,6 +220,12 @@ describe("lat node CLI — --dict / --dict-replace", () => {
     expect([0, 1]).toContain(r.status); // residual findings, not a parse failure
   });
 
+  it("--dict-replace without --dict is exit 5 (#1416)", () => {
+    const r = cli("validate", DELIVERY, "--dict-replace");
+    expect(r.status).toBe(5);
+    expect(r.stderr).toContain("needs --dict");
+  });
+
   it("--dict-replace contradicts --dict-version (exit 5)", () => {
     const r = cli(
       "validate",
@@ -261,6 +285,19 @@ describe("lat node — fix is judged against the same dictionary as validate (#1
     const ags = read(TWICE);
     expect(removed(ags.fix().fixReport)).toEqual([]);
     expect(removed(ags.fix({ dictionary: DICT_AGS }).fixReport)).toEqual([26]);
+  });
+
+  // `fix` took the last validate's edition only when that run had a
+  // dictionary too. `certify` takes it either way, and so does `fix` (#1416).
+  it("Ags4File.fix uses the edition a plain validate used", () => {
+    const ags = read(CLEAN);
+    expect(ags.fix().fixReport!.dictVersion).toBe("4.2"); // the file's TRAN_AGS
+    ags.validate({ dictVersion: "4.1" });
+    expect(ags.fix().fixReport!.dictVersion).toBe("4.1");
+    // An explicit edition still wins.
+    expect(ags.fix({ dictVersion: "4.0.4" }).fixReport!.dictVersion).toBe(
+      "4.0.4",
+    );
   });
 
   it("Ags4File.fix uses the dictionary the handle was validated against", () => {

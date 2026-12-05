@@ -217,6 +217,19 @@ mod tests {
         );
     }
 
+    /// Every browser door that takes `dict_replace` loads it here: asked with
+    /// no `dictionary`, it is refused rather than ignored (#1416).
+    #[test]
+    fn dict_replace_without_bytes_is_refused() {
+        let r = build_custom_dict(None, true, None, encoding_rs::UTF_8).expect_err("refused");
+        assert_eq!(r.kind, Kind::BadDict);
+        assert_eq!(
+            r.message,
+            "dict_replace needs dict (a full replacement needs a dictionary to replace the \
+             edition with)"
+        );
+    }
+
     /// Every browser door that takes a `dictionary` loads it here. A byte the
     /// encoding does not decode was read as U+FFFD (#1385): refused now, utf-8
     /// named or not, and read once the encoding that decodes it is named.

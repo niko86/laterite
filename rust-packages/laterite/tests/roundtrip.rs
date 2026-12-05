@@ -481,6 +481,44 @@ fn a_duplicate_heading_is_refused_by_default_and_recoverable_on_request() {
     );
 }
 
+/// A recovered group is written under the file's own headings, as the Python
+/// and Node `.text` write it: `LOCA_ID__2` is a name the read gave the repeat,
+/// not a heading the file has (#1416). A file whose headings really are `A`
+/// and `A__2` keeps both, since nothing about it was recovered.
+#[test]
+fn write_puts_a_recovered_group_back_under_the_files_own_headings() {
+    const DUPED: &str = concat!(
+        "\"GROUP\",\"LOCA\"\r\n",
+        "\"HEADING\",\"LOCA_ID\",\"LOCA_ID\",\"LOCA_REM\",\"LOCA_REM__2\"\r\n",
+        "\"UNIT\",\"\",\"\",\"\",\"\"\r\n",
+        "\"TYPE\",\"ID\",\"ID\",\"X\",\"X\"\r\n",
+        "\"DATA\",\"BH01\",\"BH02\",\"a\",\"b\"\r\n",
+    );
+    let doc = ags4::read_str(DUPED)
+        .recover_duplicate_headings(true)
+        .run()
+        .expect("recovery was requested");
+    assert_eq!(
+        doc.group("LOCA").unwrap().headings(),
+        ["LOCA_ID", "LOCA_ID__2", "LOCA_REM", "LOCA_REM__2"]
+    );
+    let written = ags4::write(&doc)
+        .mode(ags4::WriteMode::Report)
+        .synthesise_metadata(false)
+        .to_bytes()
+        .unwrap();
+    let text = std::str::from_utf8(written.bytes()).unwrap();
+    assert!(
+        text.contains(
+            "\"HEADING\",\"LOCA_ID\",\"LOCA_ID\",\"LOCA_REM\",\"LOCA_REM__2\"\r\n\
+             \"UNIT\",\"\",\"\",\"\",\"\"\r\n\
+             \"TYPE\",\"ID\",\"ID\",\"X\",\"X\"\r\n\
+             \"DATA\",\"BH01\",\"BH02\",\"a\",\"b\"\r\n"
+        ),
+        "{text}"
+    );
+}
+
 /// #1296. `only` names the groups the caller wants, so a HEADING row repeated in
 /// a group it did not name is no reason to withhold the ones it did. Naming the
 /// bad group is still refused, as the same error.

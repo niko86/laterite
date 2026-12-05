@@ -37,9 +37,10 @@ pub struct ParsedDataset {
     /// Whether `read` was asked to drop the extra fields of a DATA row wider
     /// than its headings. Without it such a row refuses its group.
     truncated: bool,
-    /// The file's own HEADING row of each group the recovery renamed, which
-    /// is what `text` writes: a recovered name is a reading of the file, not a
-    /// heading of it, as Python's and Node's `.text` hold.
+    /// The file's own HEADING row of each group the recovery renamed or whose
+    /// names were trimmed (#1416), which is what `text` writes: a recovered or
+    /// trimmed name is a reading of the file, not a heading of it, as Python's
+    /// and Node's `.text` hold.
     own_headings: Vec<(String, Vec<String>)>,
     /// How `read(…, { xn, u })` types the columns the TYPE row declares `XN`
     /// and `U`: the one shared typing Python and Node ask too (#1255). Both
@@ -643,6 +644,23 @@ pub(crate) fn parse_as_read(
     parse_bytes_lossless(data, encoding).map_err(parse_refusal)
 }
 
+/// The first DATA row, across `files`, with more fields than its group has
+/// headings, refused in `read`'s words unless `truncateExcessFields`: `diff`
+/// and `merge` bind cells by heading as `read` does, so they would otherwise
+/// compare or merge the row without its extra values and say nothing (#1416).
+#[cfg(any(feature = "diff", feature = "merge"))]
+pub(crate) fn refuse_excess_fields(files: &[&ParsedFile], truncate: bool) -> Result<(), Refusal> {
+    if truncate {
+        return Ok(());
+    }
+    match files.iter().find_map(|pf| {
+        laterite_ags4_parse::first_excess_fields_refusal(pf, "{ truncateExcessFields: true }")
+    }) {
+        Some(refusal) => Err(Kind::Other.with(refusal)),
+        None => Ok(()),
+    }
+}
+
 /// The host-testable core of [`read`].
 fn read_core_with(
     data: &[u8],
@@ -656,19 +674,18 @@ fn read_core_with(
     // keeps its lossy decode, which is how it reports the byte under Rule 1.
     let mut parsed = parse_as_read(data, encoding)?;
     let mut own_headings = Vec::new();
-    if recover_duplicate_headings {
-        for (code, group) in &mut parsed.groups {
-            if repeated_heading(&group.headings).is_some() {
-                let renamed = laterite_ags4_parse::suffix_repeated_headings(&group.headings);
-                // A recovery that would still repeat a name renames nothing;
-                // the row doors refuse the group.
-                if repeated_heading(&renamed).is_none() {
-                    own_headings.push((
-                        code.clone(),
-                        std::mem::replace(&mut group.headings, renamed),
-                    ));
-                }
-            }
+    for (code, group) in &mut parsed.groups {
+        // Each name trimmed, as `lat read` reads it (#1416), before any test
+        // for a repeat, so a padded name and a plain one are one name.
+        let trimmed = laterite_ags4_parse::trimmed_headings(&group.headings);
+        let base = trimmed.as_deref().unwrap_or(&group.headings);
+        // A recovery that would still repeat a name renames nothing; the row
+        // doors refuse the group.
+        let renamed = (recover_duplicate_headings && repeated_heading(base).is_some())
+            .then(|| laterite_ags4_parse::suffix_repeated_headings(base))
+            .filter(|renamed| repeated_heading(renamed).is_none());
+        if let Some(names) = renamed.or(trimmed) {
+            own_headings.push((code.clone(), std::mem::replace(&mut group.headings, names)));
         }
     }
     Ok(ParsedDataset {
@@ -1476,6 +1493,27 @@ mod tests {
         let ds = read_core_with(THRICE, None, true, false).expect("reads");
         assert_eq!(ds.meta_core("LOCA").unwrap().headings[2], "LOCA_REM__2");
         assert_eq!(ds.text_core().expect("writes").as_bytes(), THRICE);
+    }
+
+    /// A heading written with spaces around it reads under its name, as
+    /// `lat read` reads it, and `text` still writes the file as it was
+    /// (#1416). A padded name and a plain one are one name, so the group
+    /// repeats it.
+    #[test]
+    fn headings_read_trimmed_and_text_writes_them_as_written() {
+        let src = b"\"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\" LOCA_NATE \"\r\n\
+\"UNIT\",\"\",\"m\"\r\n\"TYPE\",\"ID\",\"2DP\"\r\n\"DATA\",\"BH1\",\"1.00\"\r\n";
+        let ds = read_core(src, None).expect("reads");
+        assert_eq!(
+            ds.meta_core("LOCA").unwrap().headings,
+            ["LOCA_ID", "LOCA_NATE"]
+        );
+        assert_eq!(ds.text_core().expect("writes").as_bytes(), src);
+
+        let repeats = b"\"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\" LOCA_ID\"\r\n\
+\"UNIT\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"ID\"\r\n\"DATA\",\"BH1\",\"BH2\"\r\n";
+        let ds = read_core(repeats, None).expect("the file still opens");
+        assert!(err(ds.rows_json_core("LOCA")).contains("LOCA_ID"));
     }
 
     #[test]

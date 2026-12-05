@@ -45,7 +45,9 @@ Two layers, both public:
   AGS4 file order, every cell double-quote-wrapped with embedded `"` doubled
   (Rule 5), CRLF line ends (Rule 2a), a blank line between sections. UNIT and
   TYPE rows are padded to the heading count so the column count is stable, TYPE
-  defaulting to `X`. Beside them, `canonical_matrix_blocks(&ParsedFile)` builds
+  defaulting to `X`. `write_ags4_in_dictionary_order` (the Excel import's door)
+  writes a blank TYPE cell blank instead, so an import never states a type the
+  workbook did not (#1416). Beside them, `canonical_matrix_blocks(&ParsedFile)` builds
   the `(code, matrix)` block list the matrix writer serialises for the
   structured re-emit — one constructor shared by `laterite-py`'s
   `Reading::emit` and the xcheck reference leg, which carried byte-identical

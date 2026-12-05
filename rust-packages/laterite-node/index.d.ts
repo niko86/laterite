@@ -238,7 +238,7 @@ export declare function dictRowsModes(): Array<string>
  * `max_rows_per_group` caps each group's per-row detail; the counts stay the
  * true totals.
  */
-export declare function diff(a: Uint8Array, b: Uint8Array, dictVersion?: string | undefined | null, encoding?: string | undefined | null, dictPath?: string | undefined | null, dictBytes?: Uint8Array | undefined | null, dictReplace?: boolean | undefined | null, maxRowsPerGroup?: number | undefined | null): string
+export declare function diff(a: Uint8Array, b: Uint8Array, dictVersion?: string | undefined | null, encoding?: string | undefined | null, dictPath?: string | undefined | null, dictBytes?: Uint8Array | undefined | null, dictReplace?: boolean | undefined | null, maxRowsPerGroup?: number | undefined | null, truncateExcessFields?: boolean | undefined | null): string
 
 /**
  * Presentation hint for a numeric AGS type: `"2DP"` → `"%.2f"`, `"3SF"` →
@@ -444,7 +444,7 @@ export declare function listRules(): string
  * `dict_bytes`, `dict_replace`) is the dictionary for the whole merge (#1305).
  * Parse failure throws the mapped error.
  */
-export declare function merge(files: Array<Uint8Array>, onTypeClash?: string | undefined | null, onMissingTran?: string | undefined | null, dictVersion?: string | undefined | null, encoding?: string | undefined | null, tran?: TranInput | undefined | null, dictRows?: string | undefined | null, rowOrder?: string | undefined | null, onCodeCase?: string | undefined | null, recode?: Record<string, Record<string, string>> | undefined | null, dictPath?: string | undefined | null, dictBytes?: Uint8Array | undefined | null, dictReplace?: boolean | undefined | null, mode?: string | undefined | null): MergeOutput
+export declare function merge(files: Array<Uint8Array>, onTypeClash?: string | undefined | null, onMissingTran?: string | undefined | null, dictVersion?: string | undefined | null, encoding?: string | undefined | null, tran?: TranInput | undefined | null, dictRows?: string | undefined | null, rowOrder?: string | undefined | null, onCodeCase?: string | undefined | null, recode?: Record<string, Record<string, string>> | undefined | null, dictPath?: string | undefined | null, dictBytes?: Uint8Array | undefined | null, dictReplace?: boolean | undefined | null, mode?: string | undefined | null, truncateExcessFields?: boolean | undefined | null): MergeOutput
 
 export interface MergeOutput {
   bytes: Buffer

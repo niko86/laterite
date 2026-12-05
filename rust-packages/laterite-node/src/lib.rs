@@ -136,9 +136,11 @@ pub struct GroupMeta {
 #[napi]
 pub struct Reading {
     parsed: ParsedFile,
-    /// The names `read(…, { recoverDuplicateHeadings })` gave the groups that
-    /// repeat a heading, by group. Beside the parse, not in it: `validate` and
-    /// `certify` judge the source, and `emit` writes the file's own headings.
+    /// The names a group is read under where they are not its HEADING row as
+    /// written, by group: trimmed, as `lat read` reads them (#1416), and the
+    /// repeats renamed under `read(…, { recoverDuplicateHeadings })`. Beside
+    /// the parse, not in it: `validate` and `certify` judge the source, and
+    /// `emit` writes the file's own headings.
     recovered: std::collections::HashMap<String, Vec<String>>,
     /// The groups `read(…, { groups })` kept, in file order, or `None` for
     /// all. Only what this handle shows and writes.
@@ -150,8 +152,9 @@ pub struct Reading {
 }
 
 impl Reading {
-    /// A parse as `read` was asked to show it: the repeats renamed where the
-    /// recovery can name them apart, and only `only`'s groups listed.
+    /// A parse as `read` was asked to show it: the names trimmed, the repeats
+    /// renamed where the recovery can name them apart, and only `only`'s
+    /// groups listed.
     fn new(
         parsed: ParsedFile,
         recover_duplicate_headings: bool,
@@ -159,24 +162,25 @@ impl Reading {
         typing: ReadTyping,
     ) -> Self {
         use laterite_ags4_core::ags4_codec::repeated_heading;
-        let recovered = if recover_duplicate_headings {
-            // `lat read --recover-duplicate-headings`'s names, through the same
-            // parse-leaf function. A group the recovery cannot name apart keeps
-            // its own names, and is refused.
-            parsed
-                .groups
-                .iter()
-                .filter(|(_, g)| repeated_heading(&g.headings).is_some())
-                .filter_map(|(code, g)| {
-                    let renamed = laterite_ags4_parse::suffix_repeated_headings(&g.headings);
-                    repeated_heading(&renamed)
-                        .is_none()
-                        .then(|| (code.clone(), renamed))
-                })
-                .collect()
-        } else {
-            std::collections::HashMap::new()
-        };
+        // Each name trimmed, as `lat read` reads it (#1416), and with the
+        // recovery `lat read --recover-duplicate-headings`'s names, through the
+        // same parse-leaf function. A group the recovery cannot name apart
+        // keeps its trimmed names, and is refused.
+        let recovered = parsed
+            .groups
+            .iter()
+            .filter_map(|(code, g)| {
+                let trimmed = laterite_ags4_parse::trimmed_headings(&g.headings);
+                let names = trimmed.as_deref().unwrap_or(&g.headings);
+                if recover_duplicate_headings && repeated_heading(names).is_some() {
+                    let renamed = laterite_ags4_parse::suffix_repeated_headings(names);
+                    if repeated_heading(&renamed).is_none() {
+                        return Some((code.clone(), renamed));
+                    }
+                }
+                trimmed.map(|t| (code.clone(), t))
+            })
+            .collect();
         let only = only.map(|codes| {
             parsed
                 .group_order
@@ -205,7 +209,8 @@ impl Reading {
         self.parsed.groups.get(code)
     }
 
-    /// The headings a group is read under: the recovered names, or the file's.
+    /// The headings a group is read under: the trimmed or recovered names, or
+    /// the file's.
     fn headings_of<'a>(
         &'a self,
         code: &str,
@@ -238,11 +243,14 @@ impl Reading {
     pub fn repeated_heading(&self, code: String, recover: bool) -> Option<String> {
         use laterite_ags4_core::ags4_codec::repeated_heading;
         let g = self.parsed.groups.get(&code)?;
-        let heading = repeated_heading(&g.headings)?;
+        // Trimmed first, as the names the group is read under are (#1416).
+        let trimmed = laterite_ags4_parse::trimmed_headings(&g.headings);
+        let names = trimmed.as_deref().unwrap_or(&g.headings);
+        let heading = repeated_heading(names)?;
         if !recover {
             return Some(heading.to_string());
         }
-        let renamed = laterite_ags4_parse::suffix_repeated_headings(&g.headings);
+        let renamed = laterite_ags4_parse::suffix_repeated_headings(names);
         repeated_heading(&renamed).map(str::to_string)
     }
 
@@ -1088,6 +1096,7 @@ pub fn diff(
     dict_bytes: Option<Uint8Array>,
     dict_replace: Option<bool>,
     max_rows_per_group: Option<u32>,
+    truncate_excess_fields: Option<bool>,
 ) -> Result<String> {
     // A bad edition throws in the `kind␟code␟message` shape the TS `fromNativeError`
     // maps to BadDictError (parse errors below reuse `thrown` for the same reason).
@@ -1102,6 +1111,7 @@ pub fn diff(
     let pb = parse_bytes_lossless(b.as_ref(), enc)
         .map_err(ValidatorError::from)
         .map_err(|e| thrown(&e))?;
+    refuse_excess_fields(&[&pa, &pb], truncate_excess_fields)?;
     // KEY headings come from the dictionary: the custom one when given, else the
     // edition from the revision (b)'s TRAN_AGS (unless dict_version forces it),
     // falling back to the standard.
@@ -1127,6 +1137,25 @@ pub fn diff(
     // AND keeps the raw string as `toJson()`, which the npx launcher prints
     // verbatim — one `--json` byte shape across the three launchers (#542).
     Ok(laterite_ags4_diff::delta_json(&delta))
+}
+
+/// Refuse the first DATA row, across `files`, with more fields than its group
+/// has headings, as `read` refuses it, unless `truncateExcessFields`: diff and
+/// merge bind cells by heading, so they would otherwise compare or merge the
+/// row without its extra values and say nothing (#1416). The class `read`
+/// gives the row: the file is unusable as read.
+fn refuse_excess_fields(files: &[&ParsedFile], truncate_excess_fields: Option<bool>) -> Result<()> {
+    if truncate_excess_fields.unwrap_or(false) {
+        return Ok(());
+    }
+    match files.iter().find_map(|pf| {
+        laterite_ags4_parse::first_excess_fields_refusal(pf, "{ truncateExcessFields: true }")
+    }) {
+        Some(refusal) => Err(Error::from_reason(format!(
+            "excess_fields{SEP}6{SEP}{refusal}"
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// The merge result. `bytes` is the reconciled AGS4 document; `warningsJson` and
@@ -1225,6 +1254,9 @@ pub fn merge(
     // `"report"` (default) | `"autofix"` | `"strict"` — the write that ends
     // the merge, as `buildAgs4`'s `mode` (#1309).
     mode: Option<String>,
+    // Merge a row's excess fields away rather than refuse it, as `read`'s
+    // option of the same name (#1416).
+    truncate_excess_fields: Option<bool>,
 ) -> Result<MergeOutput> {
     use laterite_ags4_merge::{
         CodeCaseMode, DictRows, MergeError, MergeOpts, MissingTranMode, Recode, RowOrder,
@@ -1249,6 +1281,7 @@ pub fn merge(
                 .map_err(|e| thrown(&e))
         })
         .collect::<Result<_>>()?;
+    refuse_excess_fields(&parsed.iter().collect::<Vec<_>>(), truncate_excess_fields)?;
 
     // Edition from the newest (last) file's TRAN_AGS, forced by dictVersion —
     // unless a custom dictionary is given, which fixes its own base.

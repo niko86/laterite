@@ -2245,7 +2245,8 @@ pub fn fix_document_directed(
 /// [`crate::check_parsed_with_dict`], override findings included (#1306). Its
 /// KEYs decide which rows are duplicates, so a fix judged against the bundled
 /// edition instead answers a different report from the one that prompted it.
-/// Without one, the bundled edition `TRAN_AGS` resolves to.
+/// Without one, the bundled edition validation picks, 4.0.4 guard (O-42) and
+/// its FYI included, by the same function (#1416).
 fn judge<'a>(
     pf: &ParsedFile,
     opts: &crate::CheckOptions,
@@ -2260,21 +2261,23 @@ fn judge<'a>(
     crate::ValidatorError,
 > {
     let mut found = crate::findings::Collector::new(None);
-    let (dict, dv, res) = if let (Some(custom), Some(delta)) = (&opts.custom_dict, delta) {
-        (
-            Dictionary::layered(delta),
-            custom.base_version,
-            custom.resolution,
-        )
-    } else {
-        let tran = crate::tran_ags_of(pf);
-        let (dv, res) = crate::resolve_dict_version(opts.dict_version, tran.as_deref())?;
-        (Dictionary::bundled(dv), dv, res)
-    };
+    let (dict, dv, res, upgraded_from_4_0_3) =
+        if let (Some(custom), Some(delta)) = (&opts.custom_dict, delta) {
+            (
+                Dictionary::layered(delta),
+                custom.base_version,
+                custom.resolution,
+                None,
+            )
+        } else {
+            let (dv, res, upgraded) = crate::bundled_edition(opts.dict_version, pf)?;
+            (Dictionary::bundled(dv), dv, res, upgraded)
+        };
     crate::rules::run_all(pf, &dict, opts, &mut found);
     if let (Some(custom), Some(delta)) = (&opts.custom_dict, delta) {
         crate::emit_override_findings(custom, delta, opts, &mut found);
     }
+    crate::note_4_0_4_upgrade(upgraded_from_4_0_3, &mut found);
     Ok((found.finish().findings, dict, dv, res))
 }
 
@@ -2298,6 +2301,49 @@ mod tests {
         let mut found = crate::findings::Collector::new(None);
         rules::run_all(&parsed, &dict, &opts, &mut found);
         (parsed, found.finish().findings)
+    }
+
+    /// The fix path judges a file against the edition validation names, 4.0.4
+    /// guard (O-42) included: a file declaring 4.0.3 that uses `SAMP_RECL`, a
+    /// heading new in 4.0.4, is fixed against 4.0.4, as the browser's
+    /// `compute_fixes` already fixed it. Resolved without the guard, the fix
+    /// path said 4.0.3 and kept a Rule 9 finding validation does not raise
+    /// (#1416).
+    #[test]
+    fn the_fix_path_resolves_the_edition_validation_does() {
+        let src = "\"GROUP\",\"TRAN\"\r\n\
+             \"HEADING\",\"TRAN_ISNO\",\"TRAN_DATE\",\"TRAN_PROD\",\"TRAN_STAT\",\"TRAN_AGS\",\"TRAN_RECV\"\r\n\
+             \"UNIT\",\"\",\"yyyy-mm-dd\",\"\",\"\",\"\",\"\"\r\n\
+             \"TYPE\",\"X\",\"DT\",\"X\",\"X\",\"X\",\"X\"\r\n\
+             \"DATA\",\"1\",\"2026-01-01\",\"P\",\"Draft\",\"4.0.3\",\"R\"\r\n\
+             \"GROUP\",\"SAMP\"\r\n\
+             \"HEADING\",\"LOCA_ID\",\"SAMP_TOP\",\"SAMP_REF\",\"SAMP_TYPE\",\"SAMP_ID\",\"SAMP_RECL\"\r\n\
+             \"UNIT\",\"\",\"m\",\"\",\"\",\"\",\"\"\r\n\
+             \"TYPE\",\"ID\",\"2DP\",\"X\",\"PA\",\"ID\",\"X\"\r\n\
+             \"DATA\",\"BH1\",\"0.50\",\"1\",\"B\",\"S1\",\"x\"\r\n";
+        let opts = CheckOptions {
+            include_fyi: true,
+            ..Default::default()
+        };
+        let (validated, dv, res) = crate::check_parsed_with_dict(
+            &parse_str(src).unwrap(),
+            &opts,
+            &crate::WorldScope::None,
+        )
+        .unwrap();
+        assert_eq!(dv, crate::DictVersion::V4_0_4);
+
+        let out = fix_document(src.as_bytes(), &opts, false).unwrap();
+        assert_eq!((out.dict_version, out.resolution), (dv, res));
+        let rule9 = |f: &Findings| f.get("AGS Format Rule 9").map_or(0, Vec::len);
+        assert_eq!(rule9(&out.residual), rule9(&validated.findings));
+        assert!(
+            out.residual
+                .values()
+                .flatten()
+                .any(|f| f.desc.contains("TRAN_AGS declares 4.0.3")),
+            "the fix path's residual carries the upgrade FYI validation does"
+        );
     }
 
     /// `as_str` and the serde spelling must be ONE spelling: the wasm surface

@@ -41,7 +41,7 @@ use rust_xlsxwriter::Workbook;
 
 use laterite_ags4_core::ags4_codec::{AgsGroup, ReadOptions, read_ags4_bytes_partial};
 use laterite_ags4_core::error::CliError;
-use laterite_ags4_emit::{EmitError, EmitGroup, write_ags4, write_ags4_in_dictionary_order};
+use laterite_ags4_emit::{EmitError, EmitGroup, MatrixStream, write_ags4_in_dictionary_order};
 
 /// Stats returned by both conversion helpers. The PyO3 layer surfaces
 /// these as a dict on the Python side.
@@ -236,6 +236,28 @@ struct SheetGroup {
     units: Vec<String>,
     types: Vec<String>,
     rows: Vec<Vec<String>>,
+}
+
+/// `g` as the tagged rows the verbatim matrix writer takes: HEADING, then
+/// UNIT and TYPE padded to the heading count with blanks (never `X`), then
+/// the DATA rows as the sheet held them.
+fn sheet_matrix(g: &SheetGroup) -> Vec<Vec<String>> {
+    let tagged = |tag: &str, cells: &[String], pad: Option<usize>| {
+        let mut row = Vec::with_capacity(cells.len().max(pad.unwrap_or(0)) + 1);
+        row.push(tag.to_string());
+        row.extend(cells.iter().cloned());
+        if let Some(n) = pad {
+            row.resize(n + 1, String::new());
+        }
+        row
+    };
+    let n = g.headings.len();
+    let mut matrix = Vec::with_capacity(g.rows.len() + 3);
+    matrix.push(tagged("HEADING", &g.headings, None));
+    matrix.push(tagged("UNIT", &g.units, Some(n)));
+    matrix.push(tagged("TYPE", &g.types, Some(n)));
+    matrix.extend(g.rows.iter().map(|r| tagged("DATA", r, None)));
+    matrix
 }
 
 /// `usize` column index → the `u16` `rust_xlsxwriter` wants. A group with more
@@ -457,28 +479,35 @@ fn convert(
         ));
     }
 
-    // The sheets' rows are positional already, so `EmitGroup` borrows them
-    // directly — no per-group copy.
-    let emit_views: Vec<EmitGroup<'_>> = emit_groups
-        .iter()
-        .map(|g| EmitGroup {
-            code: &g.code,
-            headings: g.headings.iter().map(String::as_str).collect(),
-            units: g.units.iter().map(String::as_str).collect(),
-            types: g.types.iter().map(String::as_str).collect(),
-            rows: &g.rows,
-        })
-        .collect();
-
     // A sheet's columns come in whatever order the workbook holds them, and
     // written in that order a LOCA_GL ahead of LOCA_ID failed Rule 7 (#1394).
     // Ordered as every build and merge orders them, by the one function,
     // unless the caller is the python-ags4 drop-in.
+    // Both doors write a blank TYPE cell blank (#1416): `write_ags4` would
+    // write `X`, a type the sheet never declared.
     let mut out: Vec<u8> = Vec::new();
     if dictionary_order {
+        // The sheets' rows are positional already, so `EmitGroup` borrows
+        // them directly — no per-group copy.
+        let emit_views: Vec<EmitGroup<'_>> = emit_groups
+            .iter()
+            .map(|g| EmitGroup {
+                code: &g.code,
+                headings: g.headings.iter().map(String::as_str).collect(),
+                units: g.units.iter().map(String::as_str).collect(),
+                types: g.types.iter().map(String::as_str).collect(),
+                rows: &g.rows,
+            })
+            .collect();
         write_ags4_in_dictionary_order(&mut out, &emit_views).map_err(emit_err)?;
     } else {
-        write_ags4(&mut out, &emit_views).map_err(emit_err)?;
+        // The python-ags4 drop-in writes the sheet as it stands, so through
+        // the verbatim matrix writer, one group's matrix alive at a time.
+        let mut stream = MatrixStream::new(&mut out, false);
+        for g in &emit_groups {
+            stream.group(&g.code, &sheet_matrix(g)).map_err(emit_err)?;
+        }
+        stream.finish().map_err(emit_err)?;
     }
 
     Ok((
@@ -1393,6 +1422,40 @@ mod tests {
         )
         .unwrap();
         assert!(!found.contains_key("AGS Format Rule 7"), "{found:?}");
+    }
+
+    /// A blank TYPE cell is written blank by both import doors, never as `X`:
+    /// the type is the producer's to state, and `X` would state one the sheet
+    /// did not, hiding the cell validation reports (#1416).
+    #[test]
+    fn excel_import_writes_a_blank_type_cell_blank() {
+        let mut wb = Workbook::new();
+        sheet(
+            &mut wb,
+            "LOCA",
+            &[
+                ("LOCA_ID", "", "ID", &["BH1"]),
+                ("LOCA_REM", "", "", &["r"]),
+            ],
+        );
+        let xlsx = wb.save_to_buffer().unwrap();
+        let type_row = |ags: &[u8]| {
+            String::from_utf8(ags.to_vec())
+                .unwrap()
+                .lines()
+                .find(|l| l.starts_with("\"TYPE\""))
+                .unwrap()
+                .to_string()
+        };
+
+        let (ags, _) = xlsx_bytes_to_ags4(&xlsx, false).unwrap();
+        assert_eq!(type_row(&ags), r#""TYPE","ID","""#);
+
+        let dir = tempdir().unwrap();
+        let (src, out) = (dir.path().join("in.xlsx"), dir.path().join("out.ags"));
+        std::fs::write(&src, &xlsx).unwrap();
+        excel_to_ags4_in_sheet_order(&src, &out, false).unwrap();
+        assert_eq!(type_row(&std::fs::read(&out).unwrap()), r#""TYPE","ID","""#);
     }
 
     #[test]

@@ -344,7 +344,10 @@ unchecked bytes: see the
 `diff(a, b, opts)` and `merge(a, b, opts)` are in the from-source builds. Both
 read the edition from the newer file's `TRAN_AGS` unless `dictVersion` names
 one, as `lat diff` and `lat merge` do with `--dict-version`. With a custom
-`dictionary`, `dictVersion` is its base.
+`dictionary`, `dictVersion` is its base. Both throw for a DATA row with more
+fields than its group has headings, in the words `read` uses, unless
+`truncateExcessFields` is set, which compares or merges the row without its
+extra values.
 
 `merge(a, b, opts)` merges two files. `merge_all(files, opts)` merges any
 number, given as an array of byte arrays in order: a later file wins a KEY

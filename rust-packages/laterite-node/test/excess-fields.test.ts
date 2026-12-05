@@ -12,6 +12,7 @@
 // `the_truncated_read_is_the_one_the_libraries_are_held_to` holds to the
 // binary. `validate` reports the row either way.
 
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -21,6 +22,7 @@ import {
   Ags4Error,
   diff,
   fromExcel,
+  merge,
   read,
   toExcel,
   validate,
@@ -211,5 +213,43 @@ describe("a row wider than its headings", () => {
         join(dir, "x.ags.idx"),
       ),
     ).toThrow(/cannot certify/);
+  });
+
+  // The free doors given a path or bytes parsed the file themselves, and
+  // compared or merged the row without its extra value (#1416). They refuse it
+  // as `read` does, and `truncateExcessFields` does as `read`'s option does.
+  const fitted = new TextEncoder().encode(FITTED);
+  const excessBytes = readFileSync(EXCESS);
+  const FREE: Record<
+    string,
+    (o: { truncateExcessFields?: boolean }) => unknown
+  > = {
+    "diff(path)": (o) => diff(EXCESS, EXCESS, o),
+    "diff(bytes)": (o) => diff(excessBytes, fitted, o),
+    "merge(path)": (o) => merge([EXCESS, EXCESS], o),
+    "merge(bytes)": (o) => merge([fitted, excessBytes], o),
+  };
+  for (const [name, door] of Object.entries(FREE)) {
+    it(`free ${name} refuses it unless told to truncate`, async () => {
+      await refused(() => door({}));
+      expect(() => door({ truncateExcessFields: true })).not.toThrow();
+    });
+  }
+
+  it("a truncated diff compares the file as a truncated read has it", () => {
+    expect(
+      diff(EXCESS, fitted, { truncateExcessFields: true }).total_changed,
+    ).toBe(0);
+  });
+
+  it("the launcher's diff and merge still answer as the binary does", () => {
+    // The binary is the launchers' reference, and its `lat diff` / `lat merge`
+    // do not refuse the row; the library's refusal must not reach this one.
+    const bin = join(pkgDir, "bin.mjs");
+    const run = (...args: string[]) =>
+      spawnSync("node", [bin, ...args], { encoding: "utf8" });
+    expect(run("diff", EXCESS, EXCESS).status).toBe(0);
+    const out = join(dir, "merged.ags");
+    expect(run("merge", EXCESS, EXCESS, "--out", out).status).toBe(0);
   });
 });
