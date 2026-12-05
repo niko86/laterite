@@ -579,8 +579,18 @@ export class Ags4File {
       encoding: opts.encoding ?? base.encoding,
     });
     // The repaired handle's source IS the repaired UTF-8 bytes (BOM-stripped).
+    // It reads XN / U as this one does, as Python's `fix()` does.
     const repaired = new Ags4File(
-      parseArrow(undefined, undefined, result.bytes, undefined),
+      parseArrow(
+        undefined,
+        undefined,
+        result.bytes,
+        undefined,
+        undefined,
+        undefined,
+        this.#reading.xn,
+        this.#reading.u,
+      ),
       {
         data: result.bytes,
       },
@@ -677,6 +687,8 @@ export class Ags4File {
         encoding,
         this.#recover,
         this.groups,
+        this.#reading.xn,
+        this.#reading.u,
       ),
       { data: bytes, encoding },
       this.#contentHash,

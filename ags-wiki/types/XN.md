@@ -25,6 +25,22 @@ sources: [AGS4-4.2-2025.pdf]
 ## Canonical mapping
 Maps to `CanonicalType.string` — cite `repo:packages/laterite/python/laterite/ags_types.py::canonical_type`.
 
+**Why string.** An `XN` cell may hold a token a number cannot (`NP`, `dry`,
+`<5`), so text is the only representation that loses nothing.
+
+**The opt-in.** `xn="numeric"` (Python `read(..., xn="numeric")`, Node and the
+browser build `read(…, { xn: "numeric" })`) reads every column the *file's
+TYPE row* declares `XN` as `Float64`; a qualifier, `nan`, `inf` or any other
+value that is not a finite number becomes null. The TYPE row alone decides:
+the dictionary is not consulted (Python used to also convert a heading the
+bundled dictionary types `XN` whatever the file declared, and dropped that in
+#1255), and a blank TYPE cell reads as text. Read-side only: write-back comes
+from the retained parse. One conversion serves every surface, the shared
+`ReadTyping` (cite `repo:rust-packages/laterite-ags4-types/src/lib.rs::ReadTyping`),
+held to one fixture of awkward cells on Python, Node and the browser build
+(`repo:rust-packages/laterite-ags4-xcheck/cases/inputs/xn_u_awkward.ags`). The
+DuckDB extension still reads `XN` as text until it adopts the shared typing.
+
 ## Validation (Rule 8)
 > [!quote] Text-or-numeric — Rule 8 accepts either form (e.g. '34' or 'NP'); no numeric coercion forced.
 

@@ -13,6 +13,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 
 | version | change |
 |---|---|
+| [Unreleased](#unreleased) | Python `read(xn="numeric")` converts only the columns the file's TYPE row declares `XN`. |
 | [0.18.0](#0180--2026-12-03) | `.at()` matches a date or time key as a date or time. |
 | [0.18.0](#0180--2026-12-03) | plain `fix` no longer rewrites a lone odd date. |
 | [0.18.0](#0180--2026-12-03) | `nan`, `inf` and `infinity` now fail validation in a `TYPE U` column. |
@@ -77,6 +78,15 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 ### Added
 
 - **laterite has a blog, at blog.laterite.dev.** The beta announcement is its first post, and `laterite.dev/beta/` now redirects there permanently. The laterite.dev masthead links to it (#1240).
+- **Node and the browser package read `XN` and `U` columns as numbers when asked.** `read(source, { xn: "numeric", u: "numeric" })` in Node and `read(data, null, { xn: "numeric", u: "numeric" })` in the browser package read every column the file's TYPE row declares `XN` (or `U`) as a number, as Python's `read(xn="numeric", u="numeric")` does. A value that is not a finite number (`NP`, `<5`, `nan`, `inf`) becomes null. Each option is `"string"` by default, which keeps the text. Node's `sqlTypes` and the browser's `meta().sql_types` say `DOUBLE` for a converted column, the browser's `rows_json` and `arrow_ipc` both honour the options on every build, and `text` and `save()` still write each cell as the file had it. The three surfaces share one conversion, now public in `laterite-ags4-types` 0.17.0 as `ReadTyping`, so they read the same cell as the same number (#1255, part a).
+
+### Changed
+
+- **Breaking: Python `read(xn="numeric")` converts only the columns the file's TYPE row declares `XN`.** It also converted a heading the bundled dictionary types `XN` whatever the file declared, so a column the file called `X` could come back as numbers. The file's TYPE row now decides alone, as it already did for `u="numeric"`, and a blank TYPE cell reads as text. The conversion moved from a SQL cast into the shared Rust typing Node and the browser package use, so frames come straight from Arrow under either option, and `sql_types()` now says `DOUBLE` for a converted column, as its table does. Under either option, a value written with digit separators (`1_000`) or a doubled sign (`+-5`) now reads as null, as it already did in a `2DP` column. `arrow()` still keeps the text, as before (#1255, part a).
+
+### Fixed
+
+- **Python frames read with `xn="numeric"` or `u="numeric"` give every other column the type a default read gives.** Those frames used to pass through DuckDB on the way out, so columns the option never touched could come back with different types from the same file read without it. They now come straight from Arrow, as a default read does (#1255, part a).
 
 ### Security
 

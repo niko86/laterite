@@ -1273,6 +1273,14 @@ fn excess_fields_refusal(group: &str, line: u32, found: usize, declared: usize) 
     )
 }
 
+/// The shared `ReadTyping` `read(..., xn=, u=)` names. The Python wrapper
+/// checks the names first, with its own message; this refuses one that slips
+/// past it rather than reading it as the default.
+fn read_typing(xn: &str, u: &str) -> PyResult<laterite_ags4_types::ReadTyping> {
+    laterite_ags4_types::ReadTyping::from_names(Some(xn), Some(u))
+        .map_err(pyo3::exceptions::PyValueError::new_err)
+}
+
 /// Parse `path` or `text` into per-group primitives (string cells —
 /// AGS4 is a text format). `headings`/`units`/`types`/row `values`
 /// exclude the leading row tag (matching `ParsedGroup`); the Python
@@ -1606,21 +1614,26 @@ impl Reading {
     }
 
     /// The SQL type each heading of `code` lands as, or `None` if `code` isn't
-    /// in the file. Asked of `sql_type_for_unit` with the same per-column
-    /// fallbacks `table_for`'s batch builder uses (a missing TYPE is `X`, a
-    /// missing UNIT blank), so a `DT` column with a time-of-day UNIT reads
-    /// `TIME`, as its table column is.
-    fn sql_types(&self, code: &str) -> Option<Vec<String>> {
-        let g = self.parsed.groups.get(code)?;
-        Some(
+    /// in the file. Asked of `ReadTyping::sql_type_for_unit` with the same
+    /// per-column fallbacks and the same `xn` / `u` `table_for`'s batch builder
+    /// uses (a missing TYPE is `X`, a missing UNIT blank), so a `DT` column
+    /// with a time-of-day UNIT reads `TIME`, and a numeric `XN` column
+    /// `DOUBLE`, as its table column is.
+    #[pyo3(signature = (code, xn="string", u="string"))]
+    fn sql_types(&self, code: &str, xn: &str, u: &str) -> PyResult<Option<Vec<String>>> {
+        let typing = read_typing(xn, u)?;
+        let Some(g) = self.parsed.groups.get(code) else {
+            return Ok(None);
+        };
+        Ok(Some(
             (0..self.headings_of(code, g).len())
                 .map(|i| {
                     let ags_type = g.types.get(i).map_or("X", String::as_str);
                     let unit = g.units.get(i).map_or("", String::as_str);
-                    laterite_ags4_types::sql_type_for_unit(ags_type, unit).to_string()
+                    typing.sql_type_for_unit(ags_type, unit).to_string()
                 })
                 .collect(),
-        )
+        ))
     }
 
     /// The heading that stops `code` being a table, or `None` where nothing
@@ -1701,13 +1714,20 @@ impl Reading {
     /// nothing and the default batch stays byte-identical (a `SELECT *` through
     /// `.sql()` is unchanged — which projection-time stripping could not have
     /// promised). Appended LAST so `_id`/`_parent_id` keep columns 0/1.
-    #[pyo3(signature = (code, content_hash=false, with_keys=true))]
+    /// `xn` / `u` (`"string"` or `"numeric"`) type the columns the file's TYPE
+    /// row declares `XN` / `U` through the shared `ReadTyping`, the one
+    /// conversion every surface makes (#1255). Keys and hash are untouched by
+    /// them: both read the file's text, so they do not depend on how it is read.
+    #[pyo3(signature = (code, content_hash=false, with_keys=true, xn="string", u="string"))]
     fn table_for(
         &self,
         code: &str,
         content_hash: bool,
         with_keys: bool,
+        xn: &str,
+        u: &str,
     ) -> PyResult<Option<PyTable>> {
+        let typing = read_typing(xn, u)?;
         let Some(g) = self.parsed.groups.get(code) else {
             return Ok(None);
         };
@@ -1783,7 +1803,7 @@ impl Reading {
         };
         // The UNIT row travels too: a `DT` column declared `hh:mm` or
         // `yyyy-mm` can only be typed against it (#999).
-        let batch = laterite_ags4_types::arrow_cols::build_record_batch_synth_with_units(
+        let batch = laterite_ags4_types::arrow_cols::build_record_batch_with(
             &laterite_ags4_types::arrow_cols::SynthColumns {
                 ids: ids.as_deref(),
                 hashes: hashes.as_deref(),
@@ -1791,6 +1811,7 @@ impl Reading {
             headings,
             &g.types,
             &g.units,
+            typing,
             g.rows.len(),
             |col, row| g.cell(col, row),
         )

@@ -25,7 +25,7 @@ use laterite_ags4_validator::verdict::Verdict;
 // #168 Phase 3: text/bytes parse through the leaf directly; the FS entry
 // (`parse_file_lossless`) stays in the validator (it owns NotFound/Io).
 use laterite_ags4_parse::{ParsedFile, parse_bytes_lossless, parse_str};
-use laterite_ags4_types::sql_type_for_unit;
+use laterite_ags4_types::ReadTyping;
 use laterite_ags4_validator::parse::parse_file_lossless;
 use laterite_ags4_validator::{
     CheckOptions, CodeRewrite, DateMismatchMode, DictVersion, FixError, ValidatorError, WorldScope,
@@ -143,6 +143,10 @@ pub struct Reading {
     /// The groups `read(…, { groups })` kept, in file order, or `None` for
     /// all. Only what this handle shows and writes.
     only: Option<Vec<String>>,
+    /// How `read(…, { xn, u })` types the columns the TYPE row declares `XN`
+    /// and `U`: the one shared typing Python and the browser build ask too
+    /// (#1255). Every table and every `sqlTypes` of this handle answers it.
+    typing: ReadTyping,
 }
 
 impl Reading {
@@ -152,6 +156,7 @@ impl Reading {
         parsed: ParsedFile,
         recover_duplicate_headings: bool,
         only: Option<Vec<String>>,
+        typing: ReadTyping,
     ) -> Self {
         use laterite_ags4_core::ags4_codec::repeated_heading;
         let recovered = if recover_duplicate_headings {
@@ -184,6 +189,7 @@ impl Reading {
             parsed,
             recovered,
             only,
+            typing,
         }
     }
 
@@ -260,6 +266,21 @@ impl Reading {
         ))
     }
 
+    /// The `xn` mode this handle reads with (`"string"` or `"numeric"`), so a
+    /// handle made from this one (`withGroup`, `fix`) reads the same way.
+    #[napi(getter)]
+    #[must_use]
+    pub fn xn(&self) -> &'static str {
+        self.typing.xn.name()
+    }
+
+    /// The `u` mode this handle reads with; see [`Reading::xn`].
+    #[napi(getter)]
+    #[must_use]
+    pub fn u(&self) -> &'static str {
+        self.typing.u.name()
+    }
+
     /// The file's `TRAN_AGS` edition string, if present.
     #[napi(getter)]
     #[must_use]
@@ -290,10 +311,11 @@ impl Reading {
         // Unit-aware, as the table's column is: a `DT` declared `hh:mm` is
         // Time64 in the batch, and creating its DuckDB column TIMESTAMP turned
         // each time of day into an instant near the epoch (#1327).
+        // And typing-aware: a column read numeric under `xn` / `u` is DOUBLE.
         let sql_types = types
             .iter()
             .zip(&units)
-            .map(|(t, u)| sql_type_for_unit(t, u).to_string())
+            .map(|(t, u)| self.typing.sql_type_for_unit(t, u).to_string())
             .collect();
         Some(GroupMeta {
             headings: self.headings_of(&code, group).to_vec(),
@@ -417,7 +439,7 @@ impl Reading {
         };
         // The UNIT row travels too: a `DT` column declared `hh:mm` or
         // `yyyy-mm` can only be typed against it (#999).
-        let buf = laterite_ags4_types::ipc::build_group_ipc_synth_with_units(
+        let buf = laterite_ags4_types::ipc::build_group_ipc_with(
             &laterite_ags4_types::arrow_cols::SynthColumns {
                 ids: ids.as_deref(),
                 hashes: hashes.as_deref(),
@@ -425,6 +447,7 @@ impl Reading {
             headings,
             &group.types,
             &group.units,
+            self.typing,
             group.rows.len(),
             |col, row| group.cell(col, row),
         )
@@ -488,8 +511,11 @@ impl Reading {
 /// `recoverDuplicateHeadings` reads a group that repeats a heading under the
 /// names `lat read --recover-duplicate-headings` gives it; `groups` keeps only
 /// the groups named. Both shape what the handle shows, never the parse it holds.
+/// `xn` / `u` (`"string"` default, or `"numeric"`) read the columns the TYPE
+/// row declares `XN` / `U` as numbers; any other name is refused.
 #[napi]
 #[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
+#[allow(clippy::too_many_arguments)] // napi boundary: one positional per JS option
 pub fn parse_arrow(
     path: Option<String>,
     text: Option<String>,
@@ -497,7 +523,12 @@ pub fn parse_arrow(
     encoding: Option<String>,
     recover_duplicate_headings: Option<bool>,
     groups: Option<Vec<String>>,
+    xn: Option<String>,
+    u: Option<String>,
 ) -> Result<Reading> {
+    // Refused before the parse, so a mistyped option costs no read.
+    let typing = ReadTyping::from_names(xn.as_deref(), u.as_deref())
+        .map_err(|e| Error::from_reason(format!("bad_args{SEP}5{SEP}{e}")))?;
     // `text` wins, then `data` (raw bytes — V8's ~512 MB string cap doesn't apply,
     // so a web backend can hand a large upload straight in without `.toString()`),
     // then a `path` the engine reads itself. Text is already decoded UTF-8 →
@@ -525,6 +556,7 @@ pub fn parse_arrow(
         parsed,
         recover_duplicate_headings.unwrap_or(false),
         groups,
+        typing,
     ))
 }
 

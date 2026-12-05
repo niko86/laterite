@@ -416,9 +416,9 @@ class _CountingHandle:
         self._inner = inner
         self.built: list[tuple[str, bool]] = []
 
-    def table_for(self, code, content_hash=False, with_keys=True):
+    def table_for(self, code, content_hash=False, with_keys=True, *typing):
         self.built.append((code, with_keys))
-        return self._inner.table_for(code, content_hash, with_keys)
+        return self._inner.table_for(code, content_hash, with_keys, *typing)
 
     def __getattr__(self, name):
         return getattr(self._inner, name)

@@ -1,0 +1,77 @@
+[
+  {
+    "LOCA_ID": "R01",
+    "LOCA_XNV": 12.5,
+    "LOCA_UV": 12.5
+  },
+  {
+    "LOCA_ID": "R02",
+    "LOCA_XNV": null,
+    "LOCA_UV": null
+  },
+  {
+    "LOCA_ID": "R03",
+    "LOCA_XNV": null,
+    "LOCA_UV": null
+  },
+  {
+    "LOCA_ID": "R04",
+    "LOCA_XNV": null,
+    "LOCA_UV": null
+  },
+  {
+    "LOCA_ID": "R05",
+    "LOCA_XNV": null,
+    "LOCA_UV": null
+  },
+  {
+    "LOCA_ID": "R06",
+    "LOCA_XNV": null,
+    "LOCA_UV": null
+  },
+  {
+    "LOCA_ID": "R07",
+    "LOCA_XNV": 5.0,
+    "LOCA_UV": 5.0
+  },
+  {
+    "LOCA_ID": "R08",
+    "LOCA_XNV": 7.5,
+    "LOCA_UV": 7.5
+  },
+  {
+    "LOCA_ID": "R09",
+    "LOCA_XNV": 100000.0,
+    "LOCA_UV": 100000.0
+  },
+  {
+    "LOCA_ID": "R10",
+    "LOCA_XNV": -0.0,
+    "LOCA_UV": -0.0
+  },
+  {
+    "LOCA_ID": "R11",
+    "LOCA_XNV": null,
+    "LOCA_UV": null
+  },
+  {
+    "LOCA_ID": "R12",
+    "LOCA_XNV": null,
+    "LOCA_UV": null
+  },
+  {
+    "LOCA_ID": "R13",
+    "LOCA_XNV": null,
+    "LOCA_UV": null
+  },
+  {
+    "LOCA_ID": "R14",
+    "LOCA_XNV": null,
+    "LOCA_UV": null
+  },
+  {
+    "LOCA_ID": "R15",
+    "LOCA_XNV": null,
+    "LOCA_UV": null
+  }
+]

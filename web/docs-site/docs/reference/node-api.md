@@ -32,7 +32,12 @@ and later uses renamed `NAME__2`, `NAME__3` as `lat read
 its group has headings refuses that group's rows, and any write that includes
 them, with an `Ags4Error` (exit code `6`) naming the group and the line;
 `{ truncateExcessFields }` reads and writes the row without its extra values,
-as `lat read --truncate-excess-fields` does. `validate`/`fix` accept
+as `lat read --truncate-excess-fields` does. `{ xn, u }`, each `"string"`
+(the default) or `"numeric"`, read the columns the file's `TYPE` row declares
+`XN` or `U` as numbers, a value that is not a finite number becoming `null`;
+`sqlTypes` then says `DOUBLE` for them, and `text` and `save()` still write
+each cell as the file had it (see
+[Read XN and U columns as numeric](../cookbook/read-xn-numeric.md)). `validate`/`fix` accept
 `{ warnings, fyi, checkFiles, encoding, dictVersion }`, and `validate` also takes
 `{ maxFindingsPerRule }` (see [Validate a delivery](../cookbook/validate-a-delivery.md#cap-a-large-report)).
 `diff` takes `{ maxRowsPerGroup }` to report at most that many row changes per

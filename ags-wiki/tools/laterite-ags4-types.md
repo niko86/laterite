@@ -51,6 +51,15 @@ by it, merge matches rows by it and [[laterite-ags4-diff]] pairs rows by it.
 They moved here from `laterite-ags4-emit`, which still exports the first two
 under their old names, so diff could share them without depending on emit
 (#1331).
+`ReadTyping` (with `ReadMode`) is the read options that change what a column
+types as: `xn` and `u`, each `String` (the default, the typing everything
+above gives) or `Numeric`, which reads a column whose TYPE cell is exactly `XN`
+(or `U`) as a `Decimal` one. Its `parse_value` / `canonical_type` /
+`sql_type_for_unit` methods and the Arrow builders' `_with` entries
+(`arrow_cols::build_column_with`, `build_record_batch_with`,
+`ipc::build_group_ipc_with`) take it; the old entries are the default typing.
+Python, Node and the browser build all read `XN` / `U` through it, so the
+surfaces agree by construction (#1255).
 Read-side casting has a write-side mirror: `ags4_str` (typed value → AGS4
 wire form, laterite-dev#528) — since #790 it takes this crate's own `Cell`
 enum (`Null | Text | Int | Float | Bool`, the emit-side cell representation;

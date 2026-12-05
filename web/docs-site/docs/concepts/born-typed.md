@@ -22,8 +22,10 @@ Two types that hold numbers stay `String`, because a float would lose something
 the file says. An `XN` column may carry a token that is not a number (`NP`,
 `<5`). A `U` column is always a number, but its written form states its accuracy:
 `12.50` and `12.5` are different readings. Each has an opt-in on `read()` for
-when you want the number, `xn="numeric"` and `u="numeric"`, and neither changes
-what is written back. See [Read XN and U columns as numeric](../cookbook/read-xn-numeric.md).
+when you want the number, `xn="numeric"` and `u="numeric"` (`{ xn: "numeric",
+u: "numeric" }` in Node and the browser package), and neither changes what is
+written back. The file's `TYPE` row decides which columns they reach, and every
+surface converts a cell the same way. See [Read XN and U columns as numeric](../cookbook/read-xn-numeric.md).
 
 Reading is not checking. `read()` gives each cell the best typed value it can
 and says nothing about a cell that breaks its declaration. A date written

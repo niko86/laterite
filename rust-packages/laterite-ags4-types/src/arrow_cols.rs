@@ -24,8 +24,8 @@ use arrow::record_batch::RecordBatch;
 use serde_json::Value;
 
 use crate::{
-    CanonicalType, canonical_type, dt_micros_for_unit, is_time_of_day_unit, parse_ags_decimal,
-    parse_ags_integer, parse_datetime, parse_value,
+    CanonicalType, ReadTyping, canonical_type, dt_micros_for_unit, is_time_of_day_unit,
+    parse_ags_decimal, parse_ags_integer, parse_datetime, parse_value,
 };
 
 /// Caller-computed synthetic columns folded into a batch in ONE place, rather
@@ -73,6 +73,34 @@ pub fn build_record_batch_synth_with_units<'a, F>(
 where
     F: Fn(usize, usize) -> Option<&'a str>,
 {
+    build_record_batch_with(
+        synth,
+        headings,
+        ags_types,
+        units,
+        ReadTyping::default(),
+        n_rows,
+        cell,
+    )
+}
+
+/// [`build_record_batch_synth_with_units`] under a reader's [`ReadTyping`]:
+/// a column the file declares `XN` or `U` is `Float64` when its mode is
+/// numeric (see [`build_column_with`]). The entry a host taking the `xn` /
+/// `u` read options frames with; the default typing is exactly
+/// [`build_record_batch_synth_with_units`].
+pub fn build_record_batch_with<'a, F>(
+    synth: &SynthColumns,
+    headings: &[String],
+    ags_types: &[String],
+    units: &[String],
+    typing: ReadTyping,
+    n_rows: usize,
+    cell: F,
+) -> Result<RecordBatch, ArrowError>
+where
+    F: Fn(usize, usize) -> Option<&'a str>,
+{
     let cap = headings.len() + 3;
     let mut fields = Vec::with_capacity(cap);
     let mut columns: Vec<ArrayRef> = Vec::with_capacity(cap);
@@ -102,6 +130,7 @@ where
         headings,
         ags_types,
         units,
+        typing,
         n_rows,
         cell,
     );
@@ -228,12 +257,16 @@ where
 
 /// Build one typed column per heading and push its field + array. Shared by the
 /// keyed and unkeyed batch builders so the casting is identical between them.
+// Private and called once: each argument is one parallel row of the group, and
+// bundling them into a struct would only rename the list.
+#[allow(clippy::too_many_arguments)]
 fn append_heading_columns<'a, F>(
     fields: &mut Vec<Field>,
     columns: &mut Vec<ArrayRef>,
     headings: &[String],
     ags_types: &[String],
     units: &[String],
+    typing: ReadTyping,
     n_rows: usize,
     cell: F,
 ) where
@@ -242,7 +275,7 @@ fn append_heading_columns<'a, F>(
     for (col, heading) in headings.iter().enumerate() {
         let ags_type = ags_types.get(col).map_or("X", String::as_str);
         let unit = units.get(col).map_or("", String::as_str);
-        let (array, dt) = build_column_for_unit(n_rows, ags_type, unit, |row| cell(col, row));
+        let (array, dt) = build_column_with(n_rows, ags_type, unit, typing, |row| cell(col, row));
         fields.push(Field::new(heading, dt, true));
         columns.push(array);
     }
@@ -263,6 +296,26 @@ where
         }
     }
     b.finish()
+}
+
+/// One `Float64` column: the Decimal arm, and a numeric `XN` / `U` column.
+/// `parse_ags_decimal` is `s.parse::<f64>()` keeping only finite values
+/// (inf/NaN → null), so — unlike Arrow's string→float kernel — no separate
+/// finite reconciliation is needed. None/empty → null.
+fn build_f64<'a, F>(n_rows: usize, cell: F) -> (ArrayRef, DataType)
+where
+    F: Fn(usize) -> Option<&'a str>,
+{
+    let mut b = Float64Builder::with_capacity(n_rows);
+    for row in 0..n_rows {
+        b.append_option(
+            cell(row)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .and_then(parse_ags_decimal),
+        );
+    }
+    (Arc::new(b.finish()) as ArrayRef, DataType::Float64)
 }
 
 /// Build one typed Arrow column of `n_rows` cells, reading each via
@@ -299,21 +352,7 @@ where
             }
             (Arc::new(b.finish()) as ArrayRef, DataType::Int64)
         }
-        Some(CanonicalType::Decimal) => {
-            // `parse_ags_decimal` is `s.parse::<f64>()` keeping only finite values
-            // (inf/NaN → null), so — unlike Arrow's string→float kernel — no
-            // separate finite reconciliation is needed. None/empty → null.
-            let mut b = Float64Builder::with_capacity(n_rows);
-            for row in 0..n_rows {
-                b.append_option(
-                    cell(row)
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .and_then(parse_ags_decimal),
-                );
-            }
-            (Arc::new(b.finish()) as ArrayRef, DataType::Float64)
-        }
+        Some(CanonicalType::Decimal) => build_f64(n_rows, cell),
         Some(CanonicalType::Bool) => {
             let mut b = BooleanBuilder::with_capacity(n_rows);
             for row in 0..n_rows {
@@ -375,6 +414,27 @@ pub fn build_column_for_unit<'a, F>(
 where
     F: Fn(usize) -> Option<&'a str>,
 {
+    build_column_with(n_rows, ags_type, unit, ReadTyping::default(), cell)
+}
+
+/// [`build_column_for_unit`] under a reader's [`ReadTyping`]: a column whose
+/// TYPE is `XN` (or `U`) and whose mode is numeric is `Float64`, each cell
+/// read exactly as a Decimal cell is, so a qualifier (`NP`, `<5`), `nan` or
+/// `inf` is null. Every other column, and every column under the default
+/// typing, is exactly [`build_column_for_unit`].
+pub fn build_column_with<'a, F>(
+    n_rows: usize,
+    ags_type: &str,
+    unit: &str,
+    typing: ReadTyping,
+    cell: F,
+) -> (ArrayRef, DataType)
+where
+    F: Fn(usize) -> Option<&'a str>,
+{
+    if typing.reads_as_number(ags_type) {
+        return build_f64(n_rows, cell);
+    }
     if canonical_type(ags_type) != Some(CanonicalType::Datetime) {
         return build_column(n_rows, ags_type, cell);
     }
@@ -514,6 +574,85 @@ mod tests {
         assert_eq!(dt, build_column(1, "DT", |_| Some("2026-03-02")).1);
         let (_, dt) = build_column_for_unit(1, "X", "hh:mm", |_| Some("09:15"));
         assert_eq!(dt, DataType::Utf8);
+    }
+
+    /// The awkward cells an `XN` / `U` column carries, and what each reads as
+    /// once its mode is numeric (#1255): a qualifier, `nan` and `inf` are null.
+    const AWKWARD: [(&str, Option<f64>); 11] = [
+        ("NP", None),
+        ("<5", None),
+        (">100", None),
+        ("nan", None),
+        ("inf", None),
+        ("+5", Some(5.0)),
+        ("  7.25  ", Some(7.25)),
+        ("1e5", Some(100_000.0)),
+        ("-0", Some(-0.0)),
+        ("", None),
+        ("12.50", Some(12.5)),
+    ];
+
+    #[test]
+    fn a_numeric_xn_or_u_column_is_float64_and_only_its_own_type_converts() {
+        use crate::ReadMode;
+        use arrow::array::{Array, Float64Array};
+        let cells: Vec<&str> = AWKWARD.iter().map(|(c, _)| *c).collect();
+        let numeric = ReadTyping {
+            xn: ReadMode::Numeric,
+            u: ReadMode::Numeric,
+        };
+        for ags_type in ["XN", "U", " XN "] {
+            let (arr, dt) =
+                build_column_with(cells.len(), ags_type, "", numeric, |r| Some(cells[r]));
+            assert_eq!(dt, DataType::Float64, "{ags_type:?}");
+            let f = arr.as_any().downcast_ref::<Float64Array>().unwrap();
+            for (row, (cell, want)) in AWKWARD.iter().enumerate() {
+                let got = f.is_valid(row).then(|| f.value(row));
+                assert_eq!(
+                    got.map(f64::to_bits),
+                    want.map(f64::to_bits),
+                    "{cell:?} under {ags_type:?}"
+                );
+            }
+        }
+        // Each option reaches its own type only, and a blank or other TYPE
+        // cell stays text whatever the options say: the TYPE row decides.
+        let xn_only = ReadTyping {
+            xn: ReadMode::Numeric,
+            ..ReadTyping::default()
+        };
+        for (typing, ags_type) in [
+            (xn_only, "U"),
+            (numeric, ""),
+            (numeric, "X"),
+            (numeric, "xn"),
+            (ReadTyping::default(), "XN"),
+        ] {
+            let (_, dt) = build_column_with(1, ags_type, "", typing, |_| Some("5"));
+            assert_eq!(dt, DataType::Utf8, "{ags_type:?} under {typing:?}");
+        }
+    }
+
+    #[test]
+    fn the_default_typing_builds_the_batch_the_unit_aware_builder_does() {
+        let headings: Vec<String> = ["A", "B", "C"].iter().map(|s| (*s).to_string()).collect();
+        let types: Vec<String> = ["XN", "U", "2DP"]
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
+        let cell = |c: usize, _r: usize| Some(["<5", "12.50", "3"][c]);
+        let synth = SynthColumns::default();
+        let plain = build_record_batch_synth_with_units(&synth, &headings, &types, &[], 1, cell);
+        let with = build_record_batch_with(
+            &synth,
+            &headings,
+            &types,
+            &[],
+            ReadTyping::default(),
+            1,
+            cell,
+        );
+        assert_eq!(plain.unwrap(), with.unwrap());
     }
 
     #[test]

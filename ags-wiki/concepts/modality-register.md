@@ -27,7 +27,7 @@ This register is the **I/O-form** axis of cross-surface parity — does a capabi
 
 - **🔴 P1** (0): —
 - **🟠 P2** (1): build/browser (in.text)
-- **🟡 P3** (5): validate/rust (in.file-like); edit-group/browser (in.handle); transport-pack/browser (in.bytes); read_typed/node (out.handle); read-output-view/python (out.table)
+- **🟡 P3** (4): validate/rust (in.file-like); edit-group/browser (in.handle); transport-pack/browser (in.bytes); read_typed/node (out.handle)
 - **⚪ by-design** (17): intentional absences, rationale in each cell below.
 
 ## Excluded axes
@@ -641,39 +641,39 @@ _Notes:_
 
 ### read-output-view — Output-shaping of a read (xn / u numeric coercion).
 
-*Offered anywhere — in: path · out: table*
+*Offered anywhere — in: bytes, path · out: table*
+
+*Below the facade floor — the Rust crate does not yet offer in: path · out: table, which python and node both do. A minimum to clear, not a gate*
 
 **Input**
 
-| surface (spelling) | path |
-|---|---|
-| python (free) | ✓ |
-| rust (absent) |   |
-| duckdb (n/a) | — |
-| cli (absent) |   |
-| node (absent) |   |
-| browser (absent) |   |
+| surface (spelling) | path | bytes |
+|---|---|---|
+| python (free) | ✓ |   |
+| rust (absent) |   |   |
+| duckdb (n/a) | — |   |
+| cli (absent) |   |   |
+| node (free) | ✓ |   |
+| browser (free) |   | ✓ |
 
 **Output**
 
 | surface (spelling) | table |
 |---|---|
-| python (free) | ≈ |
+| python (free) | ✓ |
 | rust (absent) |   |
 | duckdb (n/a) | — |
 | cli (absent) |   |
-| node (absent) |   |
-| browser (absent) |   |
-
-_Findings:_
-- 🟡 P3 · **python** out.table `xn-numeric-view` — read(xn=) casts XN columns to Float64, and read(u=) does the same for U columns (#1245) — a Python-only output-shaping view with no sibling and (unlike keys/backend) no knob-parity gate. An open port-or-document decision, so it is a P3 gap/divergence, not a settled by-design.
+| node (free) | ✓ |
+| browser (free) | ✓ |
 
 _Notes:_
-- _rust_: Absent. python-only (a dataframe-backend view), so the floor is empty. A Rust caller works with the engine's own types.
-- _duckdb_: **gap.** Defined as output-shaping of a read (`xn` numeric coercion). `XN` canonicalises to `string`, so the extension emits it VARCHAR with no opt-in to coerce, where Python offers `read(xn='numeric')`. Nothing prevents an `xn=` named parameter on `read_ags` — it already takes `encoding` — so this reads as not-yet rather than declined. The weakest verdict on this surface, and the only one here that is not `by-design`.
+- _python_: read(xn=) reads the columns the file's TYPE row declares XN as Float64, and read(u=) does the same for U (#1245). Since #1255 the conversion is the shared `laterite-ags4-types` `ReadTyping` Node and the browser build use, applied in the Rust build rather than in SQL, so the three agree cell for cell (held by the `xn_u_awkward` fixture). The TYPE row alone decides; the dictionary is not consulted. `Ags4File.arrow()` keeps the text: it is the table `build_ags4` writes from.
+- _rust_: **by-design (owner verdict 2026-12-04, on #1255).** The door is the engine, and it is REAL: `laterite_ags4_types::ReadTyping`, published with `laterite-ags4-types` 0.17.0 at the next release, is the one conversion Python's `read(xn=, u=)`, Node's and the browser build's `read(…, { xn, u })` all call. The facade itself has no typed read for the option to shape (its rows are the file's strings); typed reads on the facade are #1255 part (c).
+- _duckdb_: **gap.** Defined as output-shaping of a read (`xn` / `u` numeric coercion). `XN` and `U` canonicalise to `string`, so the extension emits them VARCHAR with no opt-in to coerce, where Python, Node and the browser build offer one. #1255 plans `xn :=` / `u :=` on `read_ags` and `read_ags_text`, using the same shared `ReadTyping`, once a release publishes it. The weakest verdict on this surface, and the only one here that is not `by-design`.
 - _cli_: **by-design.** `lat read` emits strings; there is no numeric coercion to offer a view over. The surface promise is the reason: the CLI is a file tool — path in, file out, no in-memory objects, no caller-supplied data structures.
-- _node_: **by-design.** `xn` numeric coercion is a python-only dataframe-backend view, as the `rust` cell already records — there is no Node sibling for it to be a view over.
-- _browser_: **by-design.** `xn` numeric coercion is a python-only dataframe-backend view, as the `rust` cell already records. The browser's read returns Arrow, whose typing is settled at the read, not shaped after it.
+- _node_: `read(source, { xn: "numeric", u: "numeric" })` (#1255): the shared `ReadTyping`, so every table and `sqlTypes` (DOUBLE) of the handle agrees with Python's. `withGroup` and `fix` carry the options to the handle they return; `text` and `save()` keep the source text.
+- _browser_: `read(data, null, { xn: "numeric", u: "numeric" })` (#1255): both row doors honour it on every build, `rows_json` (via the shared `ReadTyping::parse_value`) and `arrow_ipc` where the build has Arrow, and `meta().sql_types` says DOUBLE for a converted column.
 
 ### read-output-arrow — A group's born-typed raw Arrow output from the read handle.
 

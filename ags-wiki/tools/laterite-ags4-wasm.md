@@ -158,7 +158,10 @@ none. [[tech-stack-wasm]] carries the split and the measurements:
   the parse leaf (`excess_fields_refusal`) with each surface naming its own
   option; the same object's `truncateExcessFields` (#1308) reads it without
   the extra values. The app's Explore tab passes it, keeping the tab's
-  reading of such a file as it was.
+  reading of such a file as it was. The same object's `xn` / `u` (#1255),
+  each `"string"` or `"numeric"`, read the columns the TYPE row declares `XN` /
+  `U` as numbers in both row doors and `meta().sql_types`, through the shared
+  [[laterite-ags4-types]] `ReadTyping` Python and Node use.
 - `diff(a, b, { dictVersion, encoding, maxRowsPerGroup, dictionary, dictReplace })` → a `RevisionDelta` (the
   **Tools → Revision diff**). Parses both files, matches rows by each
   group's *dictionary* KEY headings (order-independent), and compares

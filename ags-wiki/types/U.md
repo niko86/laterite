@@ -33,13 +33,17 @@ the way back out. Text is the only representation that loses nothing — the sam
 byte-faithful reason [[XN]] stays text, though there the thing a float would lose
 is a non-numeric token rather than a trailing zero.
 
-**The opt-in.** Python `read(..., u="numeric")` gives the number instead: every
-column the *file's TYPE row* declares `U` is cast to `Float64` across the handle,
-and a value that does not parse becomes null. It is separate from `xn="numeric"`
-and independent of it. It is a read-side view only — `save()` writes each cell as
-the source had it, because write-back comes from the retained parse and never
-from the cast column. Cite `repo:packages/laterite/python/laterite/__init__.py::Ags4File._u_select`.
-Python only; the other surfaces read `U` as text (#1255).
+**The opt-in.** `u="numeric"` (Python `read(..., u="numeric")`, Node and the
+browser build `read(…, { u: "numeric" })`) gives the number instead: every
+column the *file's TYPE row* declares `U` is built as `Float64`, and a value
+that does not parse becomes null. The dictionary is not consulted, and a blank
+TYPE cell reads as text. It is separate from `xn="numeric"` and independent of
+it. It is a read-side view only: `save()` writes each cell as the source had
+it, because write-back comes from the retained parse and never from the typed
+column. One conversion serves every surface (#1255), the shared `ReadTyping`,
+which reads a converted cell exactly as a `2DP` cell is read. Cite
+`repo:rust-packages/laterite-ags4-types/src/lib.rs::ReadTyping`. The DuckDB
+extension still reads `U` as text until it adopts the shared typing.
 
 ## Validation (Rule 8)
 > [!quote] Variable-format value — Rule 8 enforces no fixed shape (no decimal-place or significant-figure count), but the value must be a finite number: a non-empty `U` cell that is not is a Rule 8 error. Used for differing-accuracy fields (e.g. ELRG_RVAL).
