@@ -48,6 +48,8 @@ recipe set. Cross-references below are clickable.
 
 ::: laterite.editions
 
+::: laterite.dict_for
+
 ## Querying
 
 ::: laterite.AgsQuery

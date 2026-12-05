@@ -37,11 +37,11 @@ use crate::findings::{Location, Severity, Sink, add, add_at};
 use crate::parse::ParsedFile;
 use laterite_ags4_parse::scan::first_field;
 
-const RULE_1: &str = "AGS Format Rule 1";
+pub(crate) const RULE_1: &str = "AGS Format Rule 1";
 const RULE_1_FYI: &str = "FYI (Related to Rule 1)";
 const RULE_3: &str = "AGS Format Rule 3";
-const RULE_5: &str = "AGS Format Rule 5";
-const RULE_6: &str = "AGS Format Rule 6";
+pub(crate) const RULE_5: &str = "AGS Format Rule 5";
+pub(crate) const RULE_6: &str = "AGS Format Rule 6";
 
 const DESCRIPTORS: [&str; 5] = ["GROUP", "HEADING", "UNIT", "TYPE", "DATA"];
 

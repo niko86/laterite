@@ -1177,9 +1177,10 @@
           "spelling": "free",
           "verbs": [
             {
-              "name": "lat fix <path> [--risky] [--in-place | --fix-out PATH]",
+              "name": "lat fix <path|-> [--risky] [--in-place | --fix-out PATH]",
               "in_forms": [
-                "path"
+                "path",
+                "stdin"
               ],
               "out_forms": [
                 "file",
@@ -1189,6 +1190,7 @@
           ],
           "input": {
             "path": "present",
+            "stdin": "present",
             "bytes": "absent"
           },
           "output": {
@@ -1205,7 +1207,7 @@
               "reason": "the CLI is a file tool: lat fix takes an input path and writes an output file; there is no in-memory bytes door on the CLI, matching lat's other file-in/file-out verbs (see transport-lock/cli, the same posture)."
             }
           ],
-          "note": "writes a sibling by default; `--in-place` overwrites the source and `--fix-out <path>` names the destination, so the destructive form is opt-in rather than the default. `--json` puts the machine-readable report of what was repaired on stdout."
+          "note": "writes a sibling by default; `--in-place` overwrites the source and `--fix-out <path>` names the destination, so the destructive form is opt-in rather than the default. `--json` puts the machine-readable report of what was repaired on stdout. `-` as the input reads stdin (#1310), which has no sibling to write, so it needs `--fix-out` and refuses `--in-place` (exit 5)."
         },
         {
           "surface": "duckdb",
@@ -2193,9 +2195,10 @@
           "spelling": "free",
           "verbs": [
             {
-              "name": "lat certify [--out]",
+              "name": "lat certify <path|-> [--out]",
               "in_forms": [
-                "path"
+                "path",
+                "stdin"
               ],
               "out_forms": [
                 "file"
@@ -2203,12 +2206,14 @@
             }
           ],
           "input": {
-            "path": "present"
+            "path": "present",
+            "stdin": "present"
           },
           "output": {
             "file": "present"
           },
-          "gaps": []
+          "gaps": [],
+          "note": "`-` as the input reads stdin (#1310), which has no file to put a certificate beside, so it needs `--out` (exit 5 without it)."
         },
         {
           "surface": "browser",

@@ -1659,7 +1659,7 @@ test("an Excel conversion the engine cannot serve is reported, and trying again 
     await page.getByRole("button", { name: /Download as Excel/ }).click();
     await expect(
       page.getByText(
-        "The converter's engine stopped — the rest of the app is unaffected. " +
+        "The converter's engine stopped. The rest of the app is unaffected. " +
           "Trying again starts a fresh one.",
       ),
     ).toBeVisible();

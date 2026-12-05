@@ -399,25 +399,28 @@ fn fix_unions_match_the_validators_enums() {
         "TS `FixKind` union and the validator's enum have drifted"
     );
 
-    // Both blocks: `AppliedFix` (what `build_ags4` reports it did) and `Fix`
-    // (what `compute_fixes` offers) publish the SAME risk union from the same
-    // enum, in two separately-written strings. Checking only one leaves the
-    // other free to drift.
+    // The risk union is written once too, as `FixRisk` (#1420).
+    let mut declared = union_members(TS_FIXES_RESULT, "export type FixRisk =");
+    let mut actual = variants::<fixes::FixRisk>();
+    declared.sort();
+    actual.sort();
+    assert_eq!(
+        declared, actual,
+        "TS `FixRisk` union and the validator's enum have drifted"
+    );
+
+    // Both interfaces, `AppliedFix` (what `build_ags4` reports it did) and
+    // `Fix` (what `compute_fixes` offers), name the two types rather than
+    // spell either union again, so neither copy can drift.
     for (block, what) in [(TS_BUILD_RESULT, "AppliedFix"), (TS_FIXES_RESULT, "Fix")] {
         let at = block
             .find(&format!("export interface {what} {{"))
             .expect("interface is declared");
-        assert!(
-            block[at..].contains("kind: FixKind;"),
-            "TS `{what}.kind` must name `FixKind`, not spell the union again"
-        );
-        let mut declared = union_members(&block[at..], "risk:");
-        let mut actual = variants::<fixes::FixRisk>();
-        declared.sort();
-        actual.sort();
-        assert_eq!(
-            declared, actual,
-            "TS `{what}.risk:` union and the validator's enum have drifted"
-        );
+        for field in ["kind: FixKind;", "risk: FixRisk;"] {
+            assert!(
+                block[at..].contains(field),
+                "TS `{what}` must declare `{field}`, not spell the union again"
+            );
+        }
     }
 }

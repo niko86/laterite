@@ -233,20 +233,14 @@ impl Fix {
     }
 }
 
-// Rule-label consts. Kept local (the rule modules' own consts are
-// private) — these must stay string-identical to them; the compute tests
-// exercise each so drift is caught.
-const RULE_1: &str = "AGS Format Rule 1";
-const RULE_2A: &str = "AGS Format Rule 2a";
-const RULE_4: &str = "AGS Format Rule 4";
-const RULE_5: &str = "AGS Format Rule 5";
-const RULE_6: &str = "AGS Format Rule 6";
-const RULE_7: &str = "AGS Format Rule 7";
-const RULE_8: &str = "AGS Format Rule 8";
-const RULE_10A: &str = "AGS Format Rule 10a";
-const RULE_11A: &str = "AGS Format Rule 11a";
-const RULE_11B: &str = "AGS Format Rule 11b";
-const RULE_16: &str = "AGS Format Rule 16";
+// The rule labels a fix carries are the rule modules' own consts, so a fix
+// and the finding it repairs cannot name a rule two ways (#1420).
+use crate::rules::dictionary::RULE_7;
+use crate::rules::groups::RULE_16;
+use crate::rules::line_format::{RULE_1, RULE_5, RULE_6};
+use crate::rules::relational::{RULE_10A, RULE_11A, RULE_11B};
+use crate::rules::structure::{RULE_2A, RULE_4};
+use crate::rules::typed_values::RULE_8;
 
 /// The rule suffixes the fix engine can repair (the `RULE_*` consts above, sans
 /// the `"AGS Format Rule "` prefix) — the single source for the catalogue's

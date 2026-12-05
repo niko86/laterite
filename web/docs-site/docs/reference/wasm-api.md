@@ -34,8 +34,8 @@ actually needs and leaves the rest to a from-source build:
 
 <!-- END GENERATED: wasm-package -->
 
-The published package is **roughly 2–3× smaller on the wire** than the full
-from-source build; the per-release figures are in the
+The published package is **smaller on the wire** than the full from-source
+build; the per-release figures are in the
 [package README](https://www.npmjs.com/package/@laterite/ags4-wasm). The whole read → validate → **fix** → write
 chain is present; nothing shipped breaks it in the middle.
 
@@ -255,9 +255,9 @@ same UUIDv8s the wheel, Node and the DuckDB extension produce, from the one
 shared keychain) so cross-group joins resolve. `keys_json()` and
 `content_hash_json()` give the same values without Arrow.
 
-It is **not in the published package**. Arrow is roughly a third of the compiled
+It is **not in the published package**. Arrow is a large part of the compiled
 engine and it exists to feed duckdb-wasm; a caller who is not doing that pays
-half a megabyte for bytes they will only parse back. If you want it, build the
+for bytes they will only parse back. If you want it, build the
 crate from source with the `arrow` feature (it is on by default; see
 [Building a bigger engine](#building-a-bigger-engine)).
 

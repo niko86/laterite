@@ -8,6 +8,8 @@
 // no schema to ask. That match is held against the built engine's own refusal
 // in `repeated-heading.test.ts`, so a reworded refusal fails there rather than
 // reaching the user untranslated.
+import { failureDetail } from "./engineFailure";
+
 const REPEATED_HEADING =
   /^(?:Error: )?group '([^']+)' repeats the heading '([^']+)' \(AGS4 Rule 7\)/;
 
@@ -17,4 +19,14 @@ export function repeatedHeadingExportFailure(e: unknown): string | undefined {
   const m = e instanceof Error ? REPEATED_HEADING.exec(e.message) : null;
   if (!m) return undefined;
   return `Conversion failed: the HEADING row of ${m[1]} names ${m[2]} twice (AGS4 Rule 7), so it cannot be written as a worksheet. The Fix tab offers a rename as a risky fix. Apply it, then export again.`;
+}
+
+/** The converter's line for any failure that is not the engine being
+ *  unavailable. A plain Error is unwrapped as the shared engine-failure line
+ *  unwraps it, so the line does not read "Conversion failed: Error: …"
+ *  (#1420). */
+export function conversionFailure(e: unknown): string {
+  return (
+    repeatedHeadingExportFailure(e) ?? `Conversion failed: ${failureDetail(e)}`
+  );
 }

@@ -53,7 +53,7 @@ use crate::effective_dict::EffectiveDict;
 use crate::findings::{Location, Severity, Sink, Target, add, add_at};
 use crate::parse::{ParsedFile, ParsedGroup};
 
-const RULE_10A: &str = "AGS Format Rule 10a";
+pub(crate) const RULE_10A: &str = "AGS Format Rule 10a";
 const RULE_10B: &str = "AGS Format Rule 10b";
 const RULE_10C: &str = "AGS Format Rule 10c";
 /// The tier a reader actually meets (warnings are on by default where FYI
@@ -65,8 +65,8 @@ const RULE_10C_WARN: &str = "Warning (Related to Rule 10c)";
 /// warning above because that one is a row that DECLINED a check this rule
 /// could have made; this one is a check the rule was never able to make.
 const RULE_10C_FYI: &str = "FYI (Related to Rule 10c)";
-const RULE_11A: &str = "AGS Format Rule 11a";
-const RULE_11B: &str = "AGS Format Rule 11b";
+pub(crate) const RULE_11A: &str = "AGS Format Rule 11a";
+pub(crate) const RULE_11B: &str = "AGS Format Rule 11b";
 const RULE_11C: &str = "AGS Format Rule 11c";
 
 /// Groups with no checkable parent linkage. python-ags4 hardcodes this

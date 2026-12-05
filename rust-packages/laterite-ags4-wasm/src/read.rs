@@ -523,10 +523,24 @@ fn repeated_heading(headings: &[String]) -> Option<&str> {
 /// but for the fix, which this surface spells as a pair of calls.
 pub(crate) fn repeated_heading_refusal(code: &str, heading: &str) -> String {
     format!(
+        "{}; the other groups in this file read as usual.",
+        repeated_heading_cause(code, heading)
+    )
+}
+
+/// The same refusal from `ags4_to_xlsx`, which refuses the whole file rather
+/// than the one group, so it cannot say the other groups read (#1420).
+#[cfg(feature = "excel")]
+pub(crate) fn repeated_heading_export_refusal(code: &str, heading: &str) -> String {
+    format!("{}.", repeated_heading_cause(code, heading))
+}
+
+/// What both refusals say, up to what becomes of the rest of the file.
+fn repeated_heading_cause(code: &str, heading: &str) -> String {
+    format!(
         "group '{code}' repeats the heading '{heading}' (AGS4 Rule 7), so it \
          cannot be read as a table: two columns would share one name. Applying \
-         the risky fix from compute_fixes() renames the repeat; the other groups \
-         in this file read as usual."
+         the risky fix from compute_fixes() renames the repeat"
     )
 }
 

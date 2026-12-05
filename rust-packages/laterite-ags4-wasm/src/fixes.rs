@@ -340,8 +340,8 @@ fn apply_fixes_core(
 }
 
 // The `compute_fixes` result — `laterite-ags4-validator`'s `fixes::Fix`, as
-// `FixDto` puts it on the wire. `FixKind` is declared here once and is also
-// `AppliedFix.kind`; it and the `risk` union are checked against the enums
+// `FixDto` puts it on the wire. `FixKind` and `FixRisk` are declared here once
+// and are also `AppliedFix.kind` / `.risk`; both are checked against the enums
 // themselves by `fix_unions_match_the_validators_enums` rather than trusted as
 // prose.
 ts_section! {
@@ -355,6 +355,10 @@ export type FixKind = "normalize_crlf" | "strip_bom" | "strip_embedded_cr"
   | "reformat_numeric" | "canonicalize_datetime" | "normalize_typography"
   | "pad_short_row" | "quote_unquoted_row" | "trim_abbreviation"
   | "recode_abbreviation" | "remove_duplicate_row" | "rewrite_datetime_unit";
+
+/** `safe` is bulk-applicable: unambiguous from the file alone. `risky` guesses
+ *  intent and is opt-in only, excluded from bulk apply. */
+export type FixRisk = "safe" | "risky";
 
 /** One in-line text edit: replace the half-open char range `[start, end)` on a
  *  1-based line. */
@@ -381,8 +385,7 @@ export interface Fix {
   rule: string;
   /** Anchor line for ordering/preview; `null` for whole-file kinds. */
   line: number | null;
-  /** `safe` is bulk-applicable; `risky` guesses intent and is opt-in only. */
-  risk: "safe" | "risky";
+  risk: FixRisk;
   /** EMPTY for the byte-level kinds (`normalize_crlf`, `strip_bom`), which
    *  operate on the whole document rather than a span. On a
    *  `recode_abbreviation` or `remove_duplicate_row` fix, an edit spanning a

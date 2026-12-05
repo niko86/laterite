@@ -112,18 +112,18 @@ _Notes:_
 
 ### fix — Mechanically repair AGS4.
 
-*Offered anywhere — in: bytes, file-like, path, text · out: bytes, file, stdout, value*
+*Offered anywhere — in: bytes, file-like, path, stdin, text · out: bytes, file, stdout, value*
 
 **Input**
 
-| surface (spelling) | path | text | bytes | file-like |
-|---|---|---|---|---|
-| python (free) | ✓ | ✓ | ✓ | ✓ |
-| node (free) | ✓ | ✓ | ✓ |   |
-| browser (free) |   |   | ✓ |   |
-| rust (chained) | ✓ | ✓ | ✓ |   |
-| cli (free) | ✓ |   | — |   |
-| duckdb (n/a) | — | — | — | — |
+| surface (spelling) | path | text | bytes | file-like | stdin |
+|---|---|---|---|---|---|
+| python (free) | ✓ | ✓ | ✓ | ✓ |   |
+| node (free) | ✓ | ✓ | ✓ |   |   |
+| browser (free) |   |   | ✓ |   |   |
+| rust (chained) | ✓ | ✓ | ✓ |   |   |
+| cli (free) | ✓ |   | — |   | ✓ |
+| duckdb (n/a) | — | — | — | — |   |
 
 **Output**
 
@@ -143,7 +143,7 @@ _Notes:_
 - _node_: #394 added inPlace/out write-back (the out.file form) + only/exclude rule selection — the latter shrank the test_cross_surface_parity _MATRIX allowlist to empty. Rule labels are typed as FixableRule, drift-gated to Python/the engine (test_typed_choices).
 - _browser_: the browser deliberately SPLITS fix into compute_fixes (returns the Fix[] proposal for the UI to preview — a value form) and apply_fixes (returns the repaired bytes). The library surfaces one-shot fix() and offer no dry-run Fix[] preview form; whether to add one is P3 verb-decomposition (fix-dry-run-split), tracked in the backlog, not a browser defect.
 - _rust_: Added 2026-08-05 (phase 4c of dec-facade-parity). One builder over the three source doors, ending at `Fixed` — the value form. The file form is `to_path`, and in-place is the source path named as the destination rather than a separate flag: there is nothing a flag would express that the path does not. Rule selection (`only`/`exclude`) speaks the same short labels as python and node, read from the engine via `fixable_rules()` so a new fix cannot leave the list behind.
-- _cli_: writes a sibling by default; `--in-place` overwrites the source and `--fix-out <path>` names the destination, so the destructive form is opt-in rather than the default. `--json` puts the machine-readable report of what was repaired on stdout.
+- _cli_: writes a sibling by default; `--in-place` overwrites the source and `--fix-out <path>` names the destination, so the destructive form is opt-in rather than the default. `--json` puts the machine-readable report of what was repaired on stdout. `-` as the input reads stdin (#1310), which has no sibling to write, so it needs `--fix-out` and refuses `--in-place` (exit 5).
 - _duckdb_: **by-design.** The extension is a read-only reader: its canonical manifest (`../laterite-duckdb/functions.json`, gated against the `register_table()` calls by that repo's `tests/functions_manifest.rs`) declares `read_only: true`, and this capability writes.
 
 ### build — Construct valid AGS4 from caller-supplied data (build_ags4).
@@ -360,18 +360,18 @@ _Notes:_
 
 ### certify — Mint an .ags.idx validity certificate (cert as OUTPUT).
 
-*Offered anywhere — in: bytes, handle, path · out: bytes, file, text*
+*Offered anywhere — in: bytes, handle, path, stdin · out: bytes, file, text*
 
 **Input**
 
-| surface (spelling) | path | bytes | handle |
-|---|---|---|---|
-| python (chained) |   |   | ✓ |
-| node (chained) |   |   | ✓ |
-| rust (chained) |   |   | ✓ |
-| cli (free) | ✓ |   |   |
-| browser (free) |   | ✓ |   |
-| duckdb (n/a) | — | — | — |
+| surface (spelling) | path | bytes | handle | stdin |
+|---|---|---|---|---|
+| python (chained) |   |   | ✓ |   |
+| node (chained) |   |   | ✓ |   |
+| rust (chained) |   |   | ✓ |   |
+| cli (free) | ✓ |   |   | ✓ |
+| browser (free) |   | ✓ |   |   |
+| duckdb (n/a) | — | — | — |   |
 
 **Output**
 
@@ -391,6 +391,7 @@ _Notes:_
 - _python_: certify_bytes() (#390) returns the .ags.idx bytes in memory — the certify analog of transport.lock_bytes; same cert as certify() (bar the mint timestamp), so it interops with read(index=)/--index/the browser.
 - _node_: certifyBytes() (#390) mirrors laterite-py's certify_bytes — same in-memory cert form.
 - _rust_: Added 2026-08-05 (phase 4b). Mints over the ORIGINAL source bytes, before any transcode, with the encoding recorded alongside — the same rule laterite-py follows. Note the engine limit this exposes: bytes that are not UTF-8 validate but cannot be certified at all, because a certificate carries byte offsets the engine will not record into bytes it cannot address. That holds on every surface.
+- _cli_: `-` as the input reads stdin (#1310), which has no file to put a certificate beside, so it needs `--out` (exit 5 without it).
 - _duckdb_: **by-design.** A read-only reader. `reference/duckdb-functions.md` states it: there is no `certify_ags` in SQL. Removed deliberately in laterite-dev#446. <!-- retired: certify_ags -->
 
 ### cert-input — Consume an .ags.idx certificate to skip revalidation (cert as INPUT).

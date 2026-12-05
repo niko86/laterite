@@ -105,9 +105,8 @@ export interface AppliedFix {
    *  to the originating finding. */
   rule: string;
   line: number | null;
-  /** `safe` rewrites are unambiguous from the file alone; `risky` ones guess
-   *  intent and are excluded from bulk apply. */
-  risk: "safe" | "risky";
+  /** Declared once, beside `FixKind`. */
+  risk: FixRisk;
 }
 
 /** What a build returns — from `build_ags4`, and from `build_ags4_ipc` where

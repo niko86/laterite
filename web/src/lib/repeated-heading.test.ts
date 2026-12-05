@@ -43,6 +43,10 @@ const REFUSAL =
   "be read as a table: two columns would share one name. Applying the risky " +
   "fix from compute_fixes() renames the repeat; the other groups in this " +
   "file read as usual.";
+const EXPORT_REFUSAL =
+  "group 'LOCA' repeats the heading 'LOCA_ID' (AGS4 Rule 7), so it cannot " +
+  "be read as a table: two columns would share one name. Applying the risky " +
+  "fix from compute_fixes() renames the repeat.";
 
 /** What `run` throws. */
 const refusal = (run: () => unknown): unknown => {
@@ -157,7 +161,9 @@ describe.each(BUILDS)(
       it.skipIf(!full)("ags4_to_xlsx() refuses it in the same words", () => {
         const error = refusal(() => glue.ags4_to_xlsx(BYTES));
         expect(error).toBeInstanceOf(Error);
-        expect((error as Error).message).toBe(REFUSAL);
+        // Up to what becomes of the rest of the file: the export refuses the
+        // whole file, so it does not say the other groups read (#1420).
+        expect((error as Error).message).toBe(EXPORT_REFUSAL);
         // The Excel tool meets it after the worker crossing (`String(err)`
         // there, `new Error(msg)` here) and says it in the app's words.
         const shown = repeatedHeadingExportFailure(new Error(String(error)));

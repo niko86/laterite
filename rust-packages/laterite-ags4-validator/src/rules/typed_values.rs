@@ -30,7 +30,7 @@ use crate::effective_dict::FileDict;
 use crate::findings::{Location, Severity, Sink, Target, add_at};
 use crate::parse::ParsedFile;
 
-const RULE_8: &str = "AGS Format Rule 8";
+pub(crate) const RULE_8: &str = "AGS Format Rule 8";
 // A laterite-only label (python-ags4 emits nothing under it), kept apart from
 // RULE_8 so the declared-vs-dictionary advisory can never be counted as a Rule 8
 // error — compat's severity classifier reads the label, not the Severity (O-59).

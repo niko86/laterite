@@ -135,6 +135,15 @@
       },
       {
         "text": "**The Python and Node `lat` read a flag ahead of the verb as the Rust binary does.** The binary takes the token after a leading flag as the first operand, so `lat --out x validate delivery.ags` is `validate` of a file named `validate`, with `delivery.ags` refused as an operand too many (exit `5`). The Node launcher refused `--out` instead, and the Python launcher said it in other words. The Node launcher also refuses an operand past the ones a verb takes, as the other two do; `lat validate a.ags b.ags` checked `a.ags` alone (#1417)."
+      },
+      {
+        "text": "**The browser package's `ags4_to_xlsx` no longer says the other groups read as usual when it refuses a file over a repeated heading.** The export refuses the whole file, so its refusal now ends at the fix; the row doors, which do read the other groups, still say so. The browser package's types name the fix risk once, as `FixRisk`, which `Fix.risk` and `AppliedFix.risk` both use (#1420)."
+      },
+      {
+        "text": "**The web app's Excel tool no longer shows a failed conversion as `Conversion failed: Error: ...`, and the Merge tool's copy and the engine-failure lines carry no em dashes** (#1420)."
+      },
+      {
+        "text": "**Docs: `laterite.dict_for` is in the Python API reference, the diff cookbook says a group with no KEY headings is matched on the whole row (an edited row there reads as one removed and one added), the browser reference states no measured sizes, and the modality register lists stdin on `lat fix` and `lat certify`** (#1420)."
       }
     ],
     "security": [

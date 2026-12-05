@@ -48,9 +48,9 @@ Rev A and Rev B: not a line diff, but a KEY-aware, type-aware delta.
     ```
 
     **Gotcha:** matching is only as precise as the KEYs. A group with no KEY headings
-    (`keyed` is `False`) falls back to positional comparison, so a genuine row
-    insertion there can read as a cascade of *changed* rows rather than one *added*.
-    Check `keyed` before trusting row identity on KEY-less groups.
+    (`keyed` is `False`) matches each row on the whole row, so an edited row there
+    reads as one *removed* and one *added*, never as *changed*. Check `keyed`
+    before trusting row identity on KEY-less groups.
 
 === "Node"
 

@@ -48,7 +48,7 @@ const CLASH_MODES: { value: TypeClashMode; label: string; hint: string }[] = [
   {
     value: "error",
     label: "Refuse (default)",
-    hint: "Reconciling two producers' declared types is high-stakes — merge will not guess.",
+    hint: "Reconciling two producers' declared types is high-stakes, so merge will not guess.",
   },
   {
     value: "promote",
@@ -168,7 +168,7 @@ export const MergeTool: Component = () => {
       <p class="text-sm text-fg-soft">
         Merge two AGS4 deliveries of one project into a single file. Rows are
         matched by their dictionary <span class="mono text-fg">KEY</span>{" "}
-        headings and reconciled in the engine — the second file wins a key
+        headings and reconciled in the engine: the second file wins a key
         conflict, and a row present in only one file is kept (the merge is a
         union, not an intersection). Every value is written as its file had it:
         one that does not fit its column's type is not repaired here. The merged
@@ -179,7 +179,7 @@ export const MergeTool: Component = () => {
       <div class="grid gap-3 sm:grid-cols-2">
         <FilePicker label="Base (a)" picked={a()} onPick={pick(setA)} />
         <FilePicker
-          label="Incoming (b) — wins conflicts"
+          label="Incoming (b), wins conflicts"
           picked={b()}
           onPick={pick(setB)}
         />
@@ -358,7 +358,7 @@ const MergeError: Component<{
                 >
                   {m.label}
                 </button>{" "}
-                <span class="text-fg-dim">— {m.hint}</span>
+                <span class="text-fg-dim">: {m.hint}</span>
               </li>
             )}
           </For>

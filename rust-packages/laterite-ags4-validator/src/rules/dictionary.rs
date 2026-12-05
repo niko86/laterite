@@ -43,7 +43,7 @@ use crate::effective_dict::EffectiveDict;
 use crate::findings::{Location, Severity, Sink, Target, add, add_at};
 use crate::parse::ParsedFile;
 
-const RULE_7: &str = "AGS Format Rule 7";
+pub(crate) const RULE_7: &str = "AGS Format Rule 7";
 const RULE_9: &str = "AGS Format Rule 9";
 
 pub fn check(parsed: &ParsedFile, dict: &Dictionary, found: &mut impl Sink) {
