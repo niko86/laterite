@@ -95,6 +95,24 @@
       },
       {
         "text": "**Python `dict_for` raises `UnsupportedEditionError` for a file whose `TRAN_AGS` names AGS3**, as `read`, `validate` and Node's `dictFor` do. It raised a bare `ValueError` (#1417)."
+      },
+      {
+        "text": "**The Python and Node `lat` accept only `--quiet` before the verb, as the Rust binary does.** A verb's own flag written before the verb, as in `lat --json validate delivery.ags`, is refused with exit code `5`, naming the verb that takes it. The Python launcher also refuses an abbreviated flag, which it read as the whole one (`--ou` as `--out`) (#1418)."
+      },
+      {
+        "text": "**The Python and Node `lat` print the Rust binary's messages.** `--dict-replace` with `--dict-version` is refused in the flags' spelling, not the library's. `lat certify` on a file with findings prints one `error:` line with its hint. The Python launcher drops the `laterite error (exit N):` label from `pack`, `unpack`, `lock`, `unlock` and `excel` failures, and quotes a missing group as `\"NOPE\"`. The Node launcher says `unpacked` and `unlocked`, and `lat merge` prints a KEY with a space after each comma. The `--index` notes for a stale and for a certified certificate are the binary's, naming who certified the file and when (#1418)."
+      },
+      {
+        "text": "**`lat read` names `--truncate-excess-fields` when it refuses a DATA row with more fields than its group has headings**, on every launcher. The refusal named a Rust API (#1418)."
+      },
+      {
+        "text": "**Python `lat validate --json-out` beside `--json` or `--out` does what the Rust binary does.** It wrote the JSON file and printed the plain report to stdout, whatever the other two flags said. It now prints the JSON with `--json`, and writes the report to the `--out` file (#1418)."
+      },
+      {
+        "text": "**`lat excel` refuses `--recover-duplicate-headings` on an import**, on every launcher, as it refuses `--groups` and `--encoding` there. The flag was dropped without a word (#1418)."
+      },
+      {
+        "text": "**Node `lat validate` refuses a bad flag value before it looks for the file**, as the Rust binary does. A bad `--max-findings-per-rule` beside a missing file exited `3` for the file, not `5` for the flag (#1418)."
       }
     ],
     "security": [

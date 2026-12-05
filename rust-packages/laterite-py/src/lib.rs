@@ -2359,6 +2359,23 @@ fn read_groups_raw(
         // A structure the codec cannot walk, or a file too large to address:
         // not AGS4 to read, exit 4, as the binary's `lat read` exits (#1417).
         Err(e @ CliError::Schema(_)) => return err_dict(py, 4, "not_ags4", &e.to_string()),
+        // The flag `lat read` takes, not the codec's Rust option (#1418).
+        Err(CliError::ExcessFields {
+            group,
+            line,
+            found,
+            declared,
+        }) => {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                laterite_ags4_parse::excess_fields_refusal(
+                    &group,
+                    line,
+                    found,
+                    declared,
+                    "--truncate-excess-fields",
+                ),
+            ));
+        }
         Err(e) => return Err(pyo3::exceptions::PyValueError::new_err(e.to_string())),
     };
     let parsed = read.sound();

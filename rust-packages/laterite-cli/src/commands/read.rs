@@ -56,6 +56,26 @@ pub fn run(args: &ReadArgs, json: bool) -> ! {
     }
     let read = match read {
         Ok(p) => p,
+        // The codec's sentence names its own Rust option; a reader of this
+        // line can only type the flag (#1418).
+        Err(CliError::ExcessFields {
+            group,
+            line,
+            found,
+            declared,
+        }) => {
+            eprintln!(
+                "error: {}",
+                laterite_ags4_parse::excess_fields_refusal(
+                    &group,
+                    line,
+                    found,
+                    declared,
+                    "--truncate-excess-fields"
+                )
+            );
+            exit(6);
+        }
         Err(e) => {
             eprintln!("error: {e}");
             // What is left of `Schema` here (a structure the codec cannot

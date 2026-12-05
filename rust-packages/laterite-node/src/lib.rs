@@ -1438,6 +1438,19 @@ pub fn read_groups_raw(
         laterite_ags4_core::error::CliError::Schema(_) => {
             Error::from_reason(format!("not_ags4{SEP}4{SEP}{e}"))
         }
+        // The flag `lat read` takes, not the codec's Rust option (#1418).
+        laterite_ags4_core::error::CliError::ExcessFields {
+            group,
+            line,
+            found,
+            declared,
+        } => Error::from_reason(laterite_ags4_parse::excess_fields_refusal(
+            &group,
+            line,
+            found,
+            declared,
+            "--truncate-excess-fields",
+        )),
         _ => Error::from_reason(e.to_string()),
     })?;
     let parsed = read.sound();

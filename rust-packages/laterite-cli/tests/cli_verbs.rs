@@ -1035,13 +1035,19 @@ fn the_truncated_read_is_the_one_the_libraries_are_held_to() {
         "stderr: {}",
         stderr(&refused)
     );
-    assert!(
-        stderr(&refused).starts_with(
-            "error: row at line 11 in group \"LOCA\" has 3 field(s) but \"LOCA\" declares 2 \
-             heading(s) (AGS4 Rules 4/5)"
-        ),
-        "{}",
-        stderr(&refused)
+    // The whole sentence, naming the flag rather than a Rust API (#1418).
+    assert_eq!(
+        stderr(&refused),
+        format!(
+            "error: {}\n",
+            laterite_ags4_parse::excess_fields_refusal(
+                "LOCA",
+                11,
+                3,
+                2,
+                "--truncate-excess-fields"
+            )
+        )
     );
 }
 
@@ -2730,14 +2736,21 @@ fn excel_refuses_the_export_flags_on_an_import() {
     let o = lat(["excel", src.to_str().unwrap(), xlsx.to_str().unwrap()]);
     assert_eq!(o.status.code(), Some(0), "stderr: {}", stderr(&o));
     let back = dir.join("back.ags");
-    for (flag, value) in [("--groups", "LOCA"), ("--encoding", "cp1252")] {
-        let o = lat([
+    // The recovery flag names headings a file is read under, so an import
+    // dropped it as well (#1418).
+    for (flag, value) in [
+        ("--groups", Some("LOCA")),
+        ("--encoding", Some("cp1252")),
+        ("--recover-duplicate-headings", None),
+    ] {
+        let mut argv = vec![
             "excel",
             xlsx.to_str().unwrap(),
             back.to_str().unwrap(),
             flag,
-            value,
-        ]);
+        ];
+        argv.extend(value);
+        let o = lat(&argv);
         assert_eq!(o.status.code(), Some(5), "stderr: {}", stderr(&o));
         assert_eq!(
             stderr(&o),

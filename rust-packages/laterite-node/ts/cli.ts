@@ -6,7 +6,14 @@
 // `read --json` / `--csv`, `rules --json`) are byte-identical to the Rust binary;
 // the human views are each surface's own presentation. A bare `lat <file>` is
 // shorthand for `lat validate <file>`.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 
 import type { MergeOptions, Report, TranStamp, ValidateOptions } from "./index";
@@ -550,6 +557,24 @@ function pickVerb(argv: string[]): string {
   return "validate";
 }
 
+/** Refuse a flag ahead of a written verb unless it is a global one, in clap's
+ *  words: `lat --json validate f` ran here as `validate --json` (#1418). */
+function rejectLeadingFlags(ahead: string[], verb: string, spec: Spec): void {
+  const globals = new Set<string>(GLOBAL_FLAGS);
+  let quiet = false;
+  for (const key of ahead) {
+    if (globals.has(key)) {
+      quiet = true;
+      continue;
+    }
+    usageError(
+      `unexpected argument '--${key}' found`,
+      quiet ? "lat --quiet <COMMAND>" : "lat [OPTIONS] <COMMAND>",
+      spec.flags?.includes(key) ? `'${verb} --${key}' exists` : undefined,
+    );
+  }
+}
+
 /** Refuse a flag the verb does not declare — what clap does, and what this launcher
  *  never did. A swallowed flag is worse than a rejected one: the user believes it took
  *  effect. `--encoding`, `--dict` and `--index` were all silently ignored this way,
@@ -573,9 +598,10 @@ function fail(msg: string, code: number): never {
  *  The three launchers agreed these cases are exit 5 and each said so in its own
  *  parser's voice (#1288). clap is the reference, so its line, the usage line it
  *  prints under some refusals and its closing tip are written out here. */
-function usageError(firstLine: string, usage?: string): never {
+function usageError(firstLine: string, usage?: string, tip?: string): never {
+  const hint = tip === undefined ? "" : `\n\n  tip: ${tip}`;
   const under = usage === undefined ? "" : `\n\nUsage: ${usage}`;
-  fail(`${firstLine}${under}\n\nFor more information, try '--help'.`, 5);
+  fail(`${firstLine}${hint}${under}\n\nFor more information, try '--help'.`, 5);
 }
 
 /** A verb's operands as clap writes them in a usage line. An optional one is in
@@ -756,6 +782,38 @@ function rejectRefusedValues(p: Parsed): void {
   const label = str(p.flags["encoding"]);
   const why = label === undefined ? null : cliEncodingRefusal(label);
   if (why !== null) fail(why, 5);
+}
+
+/** The library refuses this pair in its own spelling (`dictReplace`), which is
+ *  not what was typed here. Asked where the binary's ladder asks it: once the
+ *  dictionary has read, and before the input is opened (#1418). */
+function rejectReplaceWithForcedBase(p: Parsed): void {
+  const dict = str(p.flags["dict"]);
+  if (
+    p.flags["dict-replace"] &&
+    dict !== undefined &&
+    readable(dict) &&
+    pin(p) !== undefined
+  ) {
+    fail(DICT_REPLACE_FORCED, 5);
+  }
+}
+
+/** The binary's refusal of a forced base beside a full replacement
+ *  (`hostopts`' `custom_dict`, in the flags' spelling), held equal by the
+ *  content gate. */
+const DICT_REPLACE_FORCED =
+  "--dict-replace cannot be combined with --dict-version (a forced base contradicts a full replacement)";
+
+/** Whether `path` is a file this process can read, as the ladder needs before
+ *  it gets as far as the contradiction. */
+function readable(path: string): boolean {
+  try {
+    accessSync(path, constants.R_OK);
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
 }
 
 const note = (msg: string): void => void process.stderr.write(`${msg}\n`);
@@ -975,6 +1033,13 @@ function readTable(headings: string[], rows: string[][]): string {
  * parse the file, and `read` hashes it before `validate` hashes it again. This
  * door hashes it once, as it streams, and parses it only if the rules must run.
  */
+/** The binary's two certificate notes (`laterite-cli`'s `commands/cert.rs`),
+ *  held equal across the launchers by `tools/xcheck/check_cli_content.py`. */
+const STALE_CERT =
+  "the certificate is stale — the file changed since it was minted";
+const CERT_WORLD_CHECKED =
+  " (the on-disk FILE/ check still ran — a certificate cannot vouch for it)";
+
 function validateWithCert(
   file: string | Uint8Array,
   index: string,
@@ -983,9 +1048,12 @@ function validateWithCert(
   try {
     return validate(file, { ...opts, index });
   } catch (e) {
-    const why = e instanceof StaleCertError ? e : unusableCert(index);
+    // A stale certificate in the binary's words, not the library's: the error
+    // names the path and the hash, where the note says what the user can act on.
+    const why =
+      e instanceof StaleCertError ? STALE_CERT : unusableCert(index)?.message;
     if (why === undefined) throw e;
-    note(`note: --index not used (${why.message}); running the full check`);
+    note(`note: --index not used (${why}); running the full check`);
     return validate(file, opts);
   }
 }
@@ -1042,6 +1110,9 @@ function runValidate(p: Parsed, json: boolean, ndjson: boolean): number {
   const file = p.positionals[0];
   if (!file) fail("validate needs a file", 5);
   const stdin = file === STDIN;
+  // Settled before the file is looked at, as the binary's parser refuses a
+  // bad value before it opens anything (#1418).
+  const maxFindingsPerRule = intFlag(p, "max-findings-per-rule", USIZE);
   if (stdin && p.flags["check-files"]) fail(CHECK_FILES_STDIN, 5);
   if (!stdin && !existsSync(file)) fail(`${file}: not found`, 3);
   const source = stdin ? stdinBytes() : file;
@@ -1056,7 +1127,7 @@ function runValidate(p: Parsed, json: boolean, ndjson: boolean): number {
     checkFiles: !!p.flags["check-files"],
     dictionary: str(p.flags["dict"]),
     dictReplace: !!p.flags["dict-replace"],
-    maxFindingsPerRule: intFlag(p, "max-findings-per-rule", USIZE),
+    maxFindingsPerRule,
   };
   const index = str(p.flags["index"]);
   let report;
@@ -1072,9 +1143,12 @@ function runValidate(p: Parsed, json: boolean, ndjson: boolean): number {
     // The rule ENGINE was skipped — not "the file was not checked". If `--check-files`
     // was on, its on-disk half still ran (a certificate can never vouch for a directory),
     // so the wording must not imply otherwise. The same note, on the same stream, as the
-    // binary and uvx: this is one tool behind three launchers.
+    // binary and uvx: this is one tool behind three launchers. Who minted it and
+    // when come from the certificate, which has just loaded.
+    const v = loadCert(index as string);
+    const world = opts.checkFiles ? CERT_WORLD_CHECKED : "";
     note(
-      "note: certified clean by the .ags.idx certificate — rule engine skipped",
+      `note: certified clean by ${v.validator} at ${v.checkedAt} — rule engine skipped${world}`,
     );
   }
   const out = str(p.flags["out"]);
@@ -1509,12 +1583,19 @@ function runMerge(p: Parsed, json: boolean): number {
     process.stdout.write(`  ${res.revisions.length} row revision(s):\n`);
     for (const r of res.revisions) {
       process.stdout.write(
-        `    ${r.group} ${JSON.stringify(r.key)}: changed ${JSON.stringify(r.changed)} (from file[${r.winnerFile}])\n`,
+        `    ${r.group} ${auditList(r.key)}: changed ${auditList(r.changed)} (from file[${r.winnerFile}])\n`,
       );
     }
   }
   return 0;
 }
+
+/** A list as the binary's `{:?}` prints it, `["A", "B"]`, and as the wheel's
+ *  `_audit_list` does: `JSON.stringify` of the whole array leaves out the
+ *  space after each comma (#1418). Per-item JSON quoting agrees with Rust's
+ *  `Debug` for everything a cell of a parsed file can hold. */
+const auditList = (items: string[]): string =>
+  `[${items.map((x) => JSON.stringify(x)).join(", ")}]`;
 
 // ---- certify ---------------------------------------------------------
 function runCertify(p: Parsed): number {
@@ -1557,7 +1638,8 @@ function runCertify(p: Parsed): number {
   } catch (e) {
     const msg = (e as Error).message;
     if (/cannot certify/i.test(msg)) {
-      fail(msg, 1);
+      // The binary's line, with its hint naming the file (#1418).
+      fail(`${msg} (run \`lat validate ${basename(file)}\` to see them)`, 1);
     }
     fail(msg, exitCodeFor(e));
   }
@@ -1672,9 +1754,9 @@ function runTransport(verb: string, p: Parsed): number {
   } catch (e) {
     fail((e as Error).message, 6);
   }
-  note(
-    `${verb === "unpack" || verb === "unlock" ? "restored" : verb + "ed"} ${input} → ${output}`,
-  );
+  // The binary's verb for each, as the wheel's: unpack and unlock said
+  // "restored" here (#1418).
+  note(`${verb}ed ${input} → ${output}`);
   return 0;
 }
 
@@ -1740,10 +1822,11 @@ function runExcel(p: Parsed): number {
   const recover = Boolean(p.flags["recover-duplicate-headings"]);
   const groups = list(p, "groups");
   const encoding = str(p.flags["encoding"]);
-  // A workbook has no encoding and is imported whole, so on an import these
-  // two would be dropped without a word. The binary's sentence.
+  // A workbook has no encoding and is imported whole, and the recovery names
+  // headings a file is read under, so on an import these would be dropped
+  // without a word. The binary's sentence, and its order (#1418).
   if (!exp)
-    for (const flag of ["groups", "encoding"])
+    for (const flag of ["groups", "encoding", "recover-duplicate-headings"])
       if (p.flags[flag] !== undefined)
         fail(
           `--${flag} applies only to an export (→ .xlsx), and this is an import (→ .ags)`,
@@ -1923,6 +2006,7 @@ export function main(argv: string[] = process.argv.slice(2)): number {
     // Flags ahead of a written verb are the root command's to clap, counted
     // apart from the verb's: `lat --quiet validate f --quiet` is each once.
     ahead = p.given.splice(0, p.lead);
+    rejectLeadingFlags(ahead, verb, spec);
   }
 
   const json = !!p.flags["json"];
@@ -1937,6 +2021,7 @@ export function main(argv: string[] = process.argv.slice(2)): number {
   rejectRefusedValues(p);
   rejectConflicts(p, verb, spec);
   rejectStdin(p, verb);
+  rejectReplaceWithForcedBase(p);
 
   if (p.positionals.length === 0 && verb === "validate" && argv.length === 0) {
     fail("a subcommand or input file is required", 5);

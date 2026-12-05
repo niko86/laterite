@@ -526,6 +526,104 @@ CHECKS: list[tuple[str, str, list[str]]] = [
         "refusal",
         ["merge", _CLEAN, _CLEAN, "--out", "never.ags", "--tran-issue", "1"],
     ),
+    # The launchers matching the binary (#1418). Before a written verb only the
+    # global flag is accepted; a verb's own flag there is refused, with the
+    # verb it belongs to named.
+    ("refusal.flag_before_verb", "refusal", ["--json", "validate", _CLEAN]),
+    (
+        "refusal.flag_before_verb_after_quiet",
+        "refusal",
+        ["--quiet", "--json", "validate", _CLEAN],
+    ),
+    # The pair refused in the flags' spelling, not a library's keywords.
+    (
+        "refusal.dict_replace_forced_base",
+        "refusal",
+        [
+            "validate",
+            _CLEAN,
+            "--dict",
+            _XTRA_DICT,
+            "--dict-replace",
+            "--dict-version",
+            "4.1",
+        ],
+    ),
+    (
+        "refusal.dict_replace_forced_base_merge",
+        "refusal",
+        [
+            "merge",
+            _CLEAN,
+            _CLEAN,
+            "--out",
+            "never.ags",
+            "--dict",
+            _XTRA_DICT,
+            "--dict-replace",
+            "--dict-version",
+            "4.1",
+        ],
+    ),
+    # A file with findings is not certified, in one line with one hint.
+    (
+        "refusal.certify_findings",
+        "refusal",
+        ["certify", "rule8_dp_wrong_precision.ags"],
+    ),
+    # `--json-out` beside `--json` or `--out`: the report goes where the binary
+    # sends it, and the notes say so.
+    (
+        "validate.json_out_and_json",
+        "printed",
+        ["validate", "clean_minimal.ags", "--json-out", "o.json", "--json", "--quiet"],
+    ),
+    (
+        "validate.json_out_and_out",
+        "printed",
+        [
+            "validate",
+            "clean_minimal.ags",
+            "--json-out",
+            "o.json",
+            "--out",
+            "o.txt",
+            "--quiet",
+        ],
+    ),
+    (
+        "refusal.excel_recover_on_import",
+        "refusal",
+        ["excel", _CLEAN, "never.ags", "--recover-duplicate-headings"],
+    ),
+    ("refusal.read_missing_group", "refusal", ["read", _CLEAN, "NOPE"]),
+    # A workbook that is not one: the converter's words, without a label.
+    (
+        "refusal.excel_not_a_workbook",
+        "refusal",
+        ["excel", _CLEAN, "never.ags", "--import"],
+    ),
+    # A revision under a KEY of several headings: each list as the binary's
+    # `{:?}` prints it, a space after every comma.
+    (
+        "merge.revision_line",
+        "printed",
+        [
+            "merge",
+            "merge_numeric_key_a.ags",
+            "merge_numeric_key_b.ags",
+            "--out",
+            "m.ags",
+            "--on-type-clash",
+            "promote",
+        ],
+    ),
+    # A bad flag value is refused before the file is looked for.
+    (
+        "refusal.flag_value_before_file",
+        "refusal",
+        ["validate", "no-such.ags", "--max-findings-per-rule", "x"],
+    ),
     # Under the recovery flag the refusal must not offer the recovery flag.
     (
         "refusal.read_suffix_taken",
@@ -732,6 +830,10 @@ TEMPDIR_FIXTURES = {
     "validate.out_line": [_DIRTY],
     "validate.json_out_note": [_CLEAN],
     "read.out_note": [_CLEAN],
+    "refusal.certify_findings": [_DIRTY],
+    "validate.json_out_and_json": [_CLEAN],
+    "validate.json_out_and_out": [_CLEAN],
+    "merge.revision_line": [_NUMKEY_A, _NUMKEY_B],
     "merge.dict_json": [_XTRA_A, _XTRA_B, _XTRA_DICT],
     "excel.groups": [_DIFF_A],
     "excel.groups_line": [_DIFF_A],
@@ -807,7 +909,7 @@ def main() -> None:
         f"heading, and the line `excel`, `--out` and `--json-out` confirm a "
         f"write with, the flags #1310 added (`read --encoding`, `excel --groups` "
         f"/ `--encoding`, `fix --only` / `--exclude`, `diff --max-rows-per-group`), "
-        f"`fix --risky` on a month-first date column, "
+        f"`fix --risky` on a month-first date column, a `merge` revision line, "
         f"{len(STDIN_FIXTURES)} check(s) piped a file to stdin as `-`, "
         f"across {len(present)} leg(s); "
         "other machine forms, what the four transport verbs say on success "

@@ -111,6 +111,12 @@ file. Stdin has no folder and no name, so a verb that needs one is refused
                          read a group that repeats a heading, each repeat
                          suffixed `__2`, `__3`, …. This recovers the data; it
                          does not repair the file (`lat fix --risky` does)
+    --truncate-excess-fields
+                         read a DATA row with more fields than its group has
+                         headings, dropping the extra values. The row comes
+                         back shortened: this salvages data, it does not
+                         repair the file. Without it such a row is refused
+                         (exit 6)
 
 ## fix <file>
 

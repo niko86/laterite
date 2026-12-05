@@ -184,8 +184,8 @@ there it is content: the verb's general form under a repeated flag, the command
 line read back less one of the pair under a conflict. So each launcher builds
 it from its own flag table, and the gate compares it. `--quiet` ahead of a
 written verb belongs to the root command, so once there and once after the verb
-is not a repeat; the Node `lat` counts the two apart as clap does, and the
-wheel's still refuses any flag ahead of a written verb (unconverged).
+is not a repeat; the Node `lat` and, since #1418, the wheel's count the two
+apart as clap does.
 
 Closed in the same change, each with a gate check: an unknown `--encoding`
 label is one sentence, written once in `laterite-ags4-hostopts`
@@ -201,6 +201,17 @@ longer ends by offering that flag. Left as it was: what `pack`, `unpack`, `lock`
 and `unlock` say on success. The binary's line carries the time the run took,
 so the three cannot print one line, and the gate says on every run that it does
 not read them.
+
+**The wheel's and the Node `lat` take the binary's words (#1418).** Ahead of a
+written verb only `--quiet` is accepted; a verb's flag there is refused in
+clap's text, its `tip:` naming the verb that takes it. The wheel stopped reading
+`--ou` as `--out`. Where a library names its own keywords (`dict_replace`, the
+`laterite error (exit N):` label on a transport or workbook failure), the
+launcher prints the binary's sentence instead, and so for `cannot certify`, a
+missing group, `lat read`'s excess-field refusal and the two `--index` notes
+(stale, and certified with who minted it and when). Each has a content-gate
+case except the abbreviation, whose unknown-flag wording is still unconverged,
+and the certificate notes, whose mint time a per-leg certificate cannot share.
 
 ## Related
 

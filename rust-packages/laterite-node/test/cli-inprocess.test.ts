@@ -2507,6 +2507,172 @@ describe("the flags #1310 added", () => {
   });
 });
 
+// ---- the Node `lat` says what the binary says (#1418) -----------------------
+describe("cli (in-process): the binary's words (#1418)", () => {
+  const INPUTS = resolve(
+    pkgDir,
+    "..",
+    "laterite-ags4-xcheck",
+    "cases",
+    "inputs",
+  );
+  const TIP = "\n\nFor more information, try '--help'.\n";
+
+  it.each([
+    [["--json"], "lat [OPTIONS] <COMMAND>"],
+    [["--quiet", "--json"], "lat --quiet <COMMAND>"],
+  ])("a verb's flag before the verb is refused: %j", (lead, usage) => {
+    const { code, stdout, stderr } = runCli([...lead, "validate", CLEAN]);
+    expect([code, stdout]).toEqual([5, ""]);
+    expect(stderr).toBe(
+      "error: unexpected argument '--json' found\n\n" +
+        "  tip: 'validate --json' exists\n\n" +
+        `Usage: ${usage}${TIP}`,
+    );
+    expect(runCli(["--quiet", "validate", CLEAN]).code).toBe(0);
+  });
+
+  it.each(["validate", "merge"])(
+    "%s: --dict-replace with a forced base is refused in the flags' spelling",
+    (verb) => {
+      const operands =
+        verb === "merge"
+          ? [CLEAN, CLEAN, "--out", join(tmp(), "m.ags")]
+          : [CLEAN];
+      const { code, stderr } = runCli([
+        verb,
+        ...operands,
+        "--dict",
+        join(FIX, "custom_dict", "xtra.dict.json"),
+        "--dict-replace",
+        "--dict-version",
+        "4.1",
+      ]);
+      expect([code, stderr]).toEqual([
+        5,
+        "error: --dict-replace cannot be combined with --dict-version " +
+          "(a forced base contradicts a full replacement)\n",
+      ]);
+    },
+  );
+
+  it("cannot certify is one error line with the hint", () => {
+    const src = join(tmp(), "dirty.ags");
+    copyFileSync(DIRTY, src);
+    const { code, stderr } = runCli(["certify", src]);
+    expect(code).toBe(1);
+    expect(stderr).toMatch(/^error: cannot certify/);
+    expect(stderr).toMatch(/ \(run `lat validate dirty\.ags` to see them\)\n$/);
+    expect(stderr.split("\n")).toHaveLength(2);
+  });
+
+  it("read's excess-field refusal names the flag", () => {
+    const f = join(tmp(), "excess.ags");
+    writeFileSync(
+      f,
+      '"GROUP","LOCA"\r\n"HEADING","LOCA_ID","LOCA_FDEP"\r\n"UNIT","","m"\r\n' +
+        '"TYPE","ID","2DP"\r\n"DATA","BH01","1.00","extra"\r\n',
+    );
+    const { code, stderr } = runCli(["read", f, "LOCA"]);
+    expect(code).toBe(6);
+    expect(stderr).toContain("--truncate-excess-fields");
+    expect(stderr).not.toContain("truncateExcessFields");
+  });
+
+  it("unpack and unlock say unpacked and unlocked", { timeout: 60_000 }, () => {
+    const dir = tmp();
+    const pw = join(dir, "pw.txt");
+    writeFileSync(pw, "pw\n");
+    const packed = join(dir, "p.zst");
+    const locked = join(dir, "l.age");
+    const back = join(dir, "back.ags");
+    expect(runCli(["pack", CLEAN, packed]).code).toBe(0);
+    expect(runCli(["unpack", packed, back]).stderr).toBe(
+      `unpacked ${packed} → ${back}\n`,
+    );
+    const lock = [
+      "lock",
+      CLEAN,
+      locked,
+      "--password-file",
+      pw,
+      "--log-n",
+      "10",
+    ];
+    expect(runCli(lock).code).toBe(0);
+    const unlock = ["unlock", locked, back, "--password-file", pw];
+    expect(runCli(unlock).stderr).toBe(`unlocked ${locked} → ${back}\n`);
+  });
+
+  it("validate refuses a bad flag value before it looks for the file", () => {
+    const { code, stderr } = runCli([
+      "validate",
+      "no-such.ags",
+      "--max-findings-per-rule",
+      "x",
+    ]);
+    expect(code).toBe(5);
+    expect(stderr).toMatch(
+      /^error: invalid value 'x' for '--max-findings-per-rule <N>'/,
+    );
+  });
+
+  it("an excel import refuses the recovery flag", () => {
+    const out = join(tmp(), "o.ags");
+    const { code, stderr } = runCli([
+      "excel",
+      CLEAN,
+      out,
+      "--recover-duplicate-headings",
+    ]);
+    expect([code, stderr]).toEqual([
+      5,
+      "error: --recover-duplicate-headings applies only to an export (→ .xlsx), " +
+        "and this is an import (→ .ags)\n",
+    ]);
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it("the certificate notes are the binary's", () => {
+    const src = join(tmp(), "c.ags");
+    copyFileSync(CLEAN, src);
+    const cert = mintCert(src);
+    const v = JSON.parse(readFileSync(cert, "utf8")).validation;
+    let r = runCli(["validate", src, "--index", cert]);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(
+      `note: certified clean by ${v.validator} at ${v.checked_at} — rule engine skipped\n`,
+    );
+    r = runCli(["validate", src, "--index", cert, "--check-files"]);
+    expect(r.stderr).toMatch(
+      /rule engine skipped \(the on-disk FILE\/ check still ran — a certificate cannot vouch for it\)\n$/,
+    );
+    writeFileSync(src, `${readFileSync(CLEAN, "utf8")}\r\n`);
+    r = runCli(["validate", src, "--index", cert]);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(
+      "note: --index not used (the certificate is stale — the file changed " +
+        "since it was minted); running the full check\n",
+    );
+  });
+
+  it("merge prints a KEY of several headings as the binary's {:?} does", () => {
+    const { code, stdout } = runCli([
+      "merge",
+      join(INPUTS, "merge_numeric_key_a.ags"),
+      join(INPUTS, "merge_numeric_key_b.ags"),
+      "--out",
+      join(tmp(), "m.ags"),
+      "--on-type-clash",
+      "promote",
+    ]);
+    expect(code).toBe(0);
+    expect(stdout).toContain(
+      '    SAMP ["BH01", "1.50", "1", "B", "S1"]: changed ["SAMP_REM"] (from file[1])\n',
+    );
+  });
+});
+
 // ---- small wrapper gaps (non-cli) ------------------------------------------
 // Focused asserts to lift the branch axis on the tiny helper modules whose
 // error / format branches the surface tests miss.

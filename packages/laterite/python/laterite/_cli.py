@@ -274,6 +274,7 @@ def _usage_error(
     values: Iterable[str] = (),
     similar: str | None = None,
     usage: str | None = None,
+    tip: str | None = None,
 ) -> NoReturn:
     """Refuse the command line in the Rust binary's words.
 
@@ -288,6 +289,7 @@ def _usage_error(
         f"error: {first_line}"
         + (f"\n  [possible values: {possible}]" if possible else "")
         + (f"\n\n  tip: a similar value exists: '{similar}'" if similar else "")
+        + (f"\n\n  tip: {tip}" if tip else "")
         + (f"\n\nUsage: {usage}" if usage else "")
         + "\n\nFor more information, try '--help'.",
         file=sys.stderr,
@@ -472,6 +474,9 @@ class _Parser(argparse.ArgumentParser):
     """
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
+        # clap takes a flag only as written: `--ou` ran as `--out` here, where
+        # the binary refuses it (#1418).
+        kwargs.setdefault("allow_abbrev", False)
         super().__init__(*args, **kwargs)
         # Every flag is built as one of the single-use actions, so one added
         # later is refused when repeated too.
@@ -708,6 +713,21 @@ def _pin(args: argparse.Namespace) -> Edition | None:
     return cast("Edition", dv)
 
 
+# The binary's two certificate notes (`laterite-cli`'s `commands/cert.rs`), held
+# equal across the launchers by `tools/xcheck/check_cli_content.py`.
+_STALE_CERT = "the certificate is stale — the file changed since it was minted"
+_CERT_WORLD_CHECKED = (
+    " (the on-disk FILE/ check still ran — a certificate cannot vouch for it)"
+)
+
+# The binary's refusal of a forced base beside a full replacement (`hostopts`'
+# `custom_dict`, in the flags' spelling), held equal by the content gate.
+_DICT_REPLACE_FORCED = (
+    "--dict-replace cannot be combined with --dict-version "
+    "(a forced base contradicts a full replacement)"
+)
+
+
 def _with_cert(args: argparse.Namespace, data: bytes | None = None) -> dict:
     """`--index <cert>`: give a `.ags.idx` certificate first refusal at the verdict.
 
@@ -742,8 +762,13 @@ def _with_cert(args: argparse.Namespace, data: bytes | None = None) -> dict:
             dict_replace=args.dict_replace,
             max_findings_per_rule=args.max_findings_per_rule,
         )
-    except StaleCertError as e:
-        print(f"note: --index not used ({e}); running the full check", file=sys.stderr)
+    except StaleCertError:
+        # The binary's words, not the library's: the error names the path and the
+        # hash, where the note says only what the user can act on (#1418).
+        print(
+            f"note: --index not used ({_STALE_CERT}); running the full check",
+            file=sys.stderr,
+        )
         return _engine(args, data)
     except (FileNotFoundError, Ags4Error) as e:
         # Whose failure was it? The class cannot say: a missing certificate and a
@@ -770,8 +795,11 @@ def _with_cert(args: argparse.Namespace, data: bytes | None = None) -> dict:
     if report.certified:
         # "rule engine skipped", not "file not checked": a world check (Rule 20's on-disk
         # half) runs even on a certified read — a certificate cannot vouch for a directory.
+        # Who minted it and when come from the certificate, which has just loaded.
+        v = _load_cert(args.index)
+        world = _CERT_WORLD_CHECKED if args.check_files else ""
         print(
-            "note: certified clean by the .ags.idx certificate — rule engine skipped",
+            f"note: certified clean by {v.validator} at {v.checked_at} — rule engine skipped{world}",
             file=sys.stderr,
         )
     return report._r
@@ -809,21 +837,12 @@ def _run_validate(args: argparse.Namespace) -> int:
             r.get("truncated"),
         )
 
+    # A tee beside whatever the run prints, as the binary's is: this printed the
+    # plain report whatever `--json` asked for, and dropped `--out` (#1418).
     if args.json_out:
         with Path(args.json_out).open("w", encoding="utf-8", newline="") as fh:
             fh.write(doc + "\n")
         print(f"note: JSON written to {args.json_out}", file=sys.stderr)
-        sys.stdout.write(
-            _plain(
-                label,
-                found.items(),
-                n,
-                r["dict_version"],
-                r["resolution"],
-                r.get("truncated"),
-            )
-        )  # tee: plain still to stdout
-        return code
 
     if args.out:
         with Path(args.out).open("w", encoding="utf-8", newline="") as fh:
@@ -1309,7 +1328,12 @@ def _run_certify(args: argparse.Namespace) -> int:
     except Ags4Error as e:
         # An error-carrying file is refused by the mint, in the mint's own words.
         if "cannot certify" in str(e):
-            print(f"{e} (run `lat validate {args.file}` to see them)", file=sys.stderr)
+            # The binary's line: its `error:` prefix, and the file's own name in
+            # the hint (#1418).
+            print(
+                f"error: {e} (run `lat validate {Path(args.file).name}` to see them)",
+                file=sys.stderr,
+            )
             return 1
         print(f"error: {e}", file=sys.stderr)
         return e.exit_code
@@ -1449,8 +1473,10 @@ def _run_read(args: argparse.Namespace) -> int:
 
     if args.group not in raw["groups"]:
         present = ", ".join(order) or "none"
+        # Double-quoted, as the binary's `{:?}` and Node quote it; `!r` put
+        # single quotes here (#1418).
         print(
-            f"error: group {args.group!r} not found in "
+            f"error: group {_json.dumps(args.group, ensure_ascii=False)} not found in "
             f"{_STDIN_LABEL if stdin else args.file} (present: {present})",
             file=sys.stderr,
         )
@@ -1485,6 +1511,16 @@ def _resolve_password(password_file: str | None, prompt: str) -> str:
     return getpass.getpass(prompt)
 
 
+_EXIT_LABEL = re.compile(r"^laterite error \(exit \d+\): ")
+
+
+def _unlabelled(e: BaseException) -> str:
+    """A transport or workbook failure without the `laterite error (exit N): `
+    label the library puts on it for a Python caller: the binary prints the
+    sentence alone after its `error: ` (#1418)."""
+    return _EXIT_LABEL.sub("", str(e))
+
+
 def _run_pack(args: argparse.Namespace) -> int:
     from pathlib import Path
 
@@ -1496,7 +1532,7 @@ def _run_pack(args: argparse.Namespace) -> int:
     try:
         transport.pack(args.input, dest=args.output, level=args.level)
     except Exception as e:
-        print(f"error: {e}", file=sys.stderr)
+        print(f"error: {_unlabelled(e)}", file=sys.stderr)
         return 6
     print(f"packed {args.input} → {args.output}", file=sys.stderr)
     return 0
@@ -1513,7 +1549,7 @@ def _run_unpack(args: argparse.Namespace) -> int:
     try:
         transport.unpack(args.input, dest=args.output)
     except Exception as e:
-        print(f"error: {e}", file=sys.stderr)
+        print(f"error: {_unlabelled(e)}", file=sys.stderr)
         return 6
     print(f"unpacked {args.input} → {args.output}", file=sys.stderr)
     return 0
@@ -1537,7 +1573,7 @@ def _run_lock(args: argparse.Namespace) -> int:
             dest=args.output,
         )
     except Exception as e:
-        print(f"error: {e}", file=sys.stderr)
+        print(f"error: {_unlabelled(e)}", file=sys.stderr)
         return 6
     print(f"locked {args.input} → {args.output}", file=sys.stderr)
     return 0
@@ -1555,7 +1591,7 @@ def _run_unlock(args: argparse.Namespace) -> int:
     try:
         transport.unlock(args.input, password=pw, dest=args.output)
     except Exception as e:
-        print(f"error: {e}", file=sys.stderr)
+        print(f"error: {_unlabelled(e)}", file=sys.stderr)
         return 6
     print(f"unlocked {args.input} → {args.output}", file=sys.stderr)
     return 0
@@ -1589,10 +1625,15 @@ def _run_excel(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 5
-    # A workbook has no encoding and is imported whole, so on an import these
-    # two would be dropped without a word. The binary's sentence.
+    # A workbook has no encoding and is imported whole, and the recovery names
+    # headings a file is read under, so on an import these would be dropped
+    # without a word. The binary's sentence, and its order (#1418).
     if not export:
-        for flag, given in (("--groups", args.groups), ("--encoding", args.encoding)):
+        for flag, given in (
+            ("--groups", args.groups),
+            ("--encoding", args.encoding),
+            ("--recover-duplicate-headings", args.recover_duplicate_headings or None),
+        ):
             if given is not None:
                 print(
                     f"error: {flag} applies only to an export (→ .xlsx), and this "
@@ -1657,7 +1698,7 @@ def _run_excel(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 6
-        print(f"error: {e}", file=sys.stderr)
+        print(f"error: {_unlabelled(e)}", file=sys.stderr)
         return 6
     # The converter's own counts and warnings, as the binary prints them: a
     # column the import dropped is named here and nowhere else.
@@ -1786,6 +1827,35 @@ def _with_default_subcommand(argv: list[str], p: argparse.ArgumentParser) -> lis
             return ["validate", *argv]
         return argv
     return argv
+
+
+def _leading_flags(argv: list[str], p: argparse.ArgumentParser) -> list[str]:
+    """Take only the global `--quiet` ahead of a written verb, as clap does.
+
+    This refused every flag there, `--quiet` too, and Node took any; the binary
+    refuses all but `--quiet`, in the words below (#1418). A `--quiet` that
+    passes moves behind the verb, where this parser declares it; clap counts
+    the root's apart from the verb's, so one there as well is not a repeat."""
+    verbs = _subcommands(p)
+    at = next(
+        (i for i, a in enumerate(argv) if not a.startswith("-") or a == _STDIN), None
+    )
+    if at is None or argv[at] not in verbs or at == 0:
+        return argv
+    verb, quiet = argv[at], False
+    for a in argv[:at]:
+        if a == "--quiet":
+            quiet = True
+            continue
+        flag = a.split("=", 1)[0]
+        known = flag in _verb_parser(p, verb)._option_string_actions
+        _usage_error(
+            f"unexpected argument '{flag}' found",
+            tip=f"'{verb} {flag}' exists" if known else None,
+            usage="lat --quiet <COMMAND>" if quiet else "lat [OPTIONS] <COMMAND>",
+        )
+    rest = argv[at + 1 :]
+    return [verb, *([] if "--quiet" in rest else ["--quiet"]), *rest]
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -2126,6 +2196,7 @@ def main(argv: list[str] | None = None) -> int:
     argv = _with_default_subcommand(argv, p)
 
     try:
+        argv = _leading_flags(argv, p)
         args, extra = p.parse_known_args(argv)
     except SystemExit:
         return 5  # a clap-style "bad args" — argparse would exit 2 otherwise
@@ -2163,6 +2234,19 @@ def main(argv: list[str] | None = None) -> int:
     label = getattr(args, "encoding", None)
     if label is not None and (why := _native.cli_encoding_refusal(label)):
         print(f"error: {why}", file=sys.stderr)
+        return 5
+
+    # The library refuses this pair in its own spelling (`dict_replace`), which is
+    # not what was typed here. Asked where the binary's ladder asks it: once the
+    # dictionary has read, and before the input is opened (#1418).
+    if (
+        getattr(args, "dict_replace", False)
+        and args.dict is not None
+        and os.access(args.dict, os.R_OK)
+        and Path(args.dict).is_file()
+        and _pin(args) is not None
+    ):
+        print(f"error: {_DICT_REPLACE_FORCED}", file=sys.stderr)
         return 5
 
     if args.cmd == "rules":
