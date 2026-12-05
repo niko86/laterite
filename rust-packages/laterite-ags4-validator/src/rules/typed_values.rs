@@ -220,8 +220,8 @@ pub fn check(parsed: &ParsedFile, found: &mut impl Sink) {
 /// binds columns from DICT gets the other one. The edition always wins for a
 /// standard heading, so a DICT row restating one never adds a second finding
 /// (that row is O-60's). Any difference counts, precision included (`2DP`
-/// against `3DP` formats every value differently). A blank TYPE cell is left
-/// to Rules 4 and 17, and a blank `DICT_DTYP` gives nothing to compare with.
+/// against `3DP` formats every value differently). A blank TYPE cell is its
+/// own error (O-65), and a blank `DICT_DTYP` gives nothing to compare with.
 /// One finding per heading, never per row.
 ///
 /// Two tiers. A JOIN KEY — KEY in its own group and in at least one other

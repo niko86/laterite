@@ -1,7 +1,7 @@
 ---
 type: index
-generated: 2026-12-02
-counts: {rules: 28, groups: 177, types: 17, observations: 64, tools: 30, concepts: 30, editions: 5, comparisons: 1, sources: 13, insights: 18, strategies: 9, design: 38}
+generated: 2026-12-05
+counts: {rules: 28, groups: 177, types: 17, observations: 65, tools: 30, concepts: 30, editions: 5, comparisons: 1, sources: 13, insights: 18, strategies: 9, design: 38}
 ---
 # AGS Wiki — Content Catalog
 
@@ -14,7 +14,7 @@ counts: {rules: 28, groups: 177, types: 17, observations: 64, tools: 30, concept
 | Rules | 28 |
 | Groups | 177 |
 | Types | 17 |
-| Observations | 64 |
+| Observations | 65 |
 | Tools | 30 |
 | Concepts | 30 |
 | Editions | 5 |
@@ -23,10 +23,10 @@ counts: {rules: 28, groups: 177, types: 17, observations: 64, tools: 30, concept
 | Insights & Gaps | 18 |
 | Test Strategies | 9 |
 | Design | 38 |
-| **Total (live)** | **430** |
+| **Total (live)** | **431** |
 | _Retired / superseded_ | 1 |
 
-**Status distribution:** `accepted` 37 · `confirmed` 18 · `drafted` 346 · `hypothesis` 2 · `proposed` 1 · `ratified` 6 · `refuted` 1 · `reviewed` 6 · `stub` 13
+**Status distribution:** `accepted` 37 · `confirmed` 18 · `drafted` 347 · `hypothesis` 2 · `proposed` 1 · `ratified` 6 · `refuted` 1 · `reviewed` 6 · `stub` 13
 
 ## Rules
 
@@ -333,6 +333,7 @@ counts: {rules: 28, groups: 177, types: 17, observations: 64, tools: 30, concept
 | [[O-62]] | drafted | VARIANCE |
 | [[O-63]] | drafted | VARIANCE |
 | [[O-64]] | drafted | VARIANCE |
+| [[O-65]] | drafted | SPEC |
 
 ## Tools
 

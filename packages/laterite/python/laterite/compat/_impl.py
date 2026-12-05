@@ -817,9 +817,14 @@ def _python_ags4_edition(tran_ags: Any) -> str:
     return _PYAGS4_STANDARD_DICT.get(str(tran_ags).strip(), "4.1.1")
 
 
-#: The engine labels `check_file` withholds (O-59, both tiers) — see the loop there.
+#: The engine labels `check_file` withholds (O-59, both tiers; O-65) — see the
+#: loop there.
 _NATIVE_ONLY_LABELS = frozenset(
-    {"FYI (Related to Rule 8)", "Warning (Related to Rule 8)"}
+    {
+        "FYI (Related to Rule 8)",
+        "Warning (Related to Rule 8)",
+        "Error (Related to Rule 2b)",
+    }
 )
 
 
@@ -902,6 +907,8 @@ def check_file(
         # be noise python-ags4 users never asked for, and either key trips
         # python-ags4's own "no Rule keys" test. Only these labels are dropped;
         # every other FYI and warning (O-43/O-57/O-58 included) flows through.
+        # O-65: the blank-TYPE-cell error is withheld too, so the drop-in keeps
+        # python-ags4's key set; python-ags4 reports that cell under Rule 17.
         if f["rule"] in _NATIVE_ONLY_LABELS:
             continue
         desc = f["desc"]

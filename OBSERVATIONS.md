@@ -34,6 +34,7 @@ O-N below is an internal decision or behavioural note, not for external circulat
 | O-1 | VARIANCE | Rule 1 "entirely ASCII" is not enforced literally |
 | O-2 | BUG | Rule 6 is a complete no-op in python-ags4 |
 | O-4 | SPEC | "HEADING row missing" attributed to Rule 4, not Rule 2b |
+| O-65 | SPEC | A blank TYPE cell is an error, related to Rule 2b; python-ags4 reports it under Rule 17 as an undefined type, and no rule names it |
 | O-6 | SPEC | Rule 19 spec prose is looser than the AGS dictionary |
 | O-7 | SPEC | Rule 19b_1's field-length limit isn't in the prose (but the dict obeys it) |
 | O-8 | BUG | python-ags4 rule_7_2 can raise IndexError on duplicate headings |
@@ -156,6 +157,58 @@ O-N below is an internal decision or behavioural note, not for external circulat
   strictly more thorough and costs nothing.
 
 ---
+
+### O-65 [SPEC] A blank TYPE cell is an error, related to Rule 2b; python-ags4 reports it under Rule 17 as an undefined type, and no rule names it
+- **Observed** (#1412): a heading whose TYPE cell is blank, or holds
+  only spaces, raised no finding. Rule 17 skips the empty cell on
+  purpose ([[O-19]]), and no other rule looks at it. The type is what
+  Rules 8, 11, 15 and 16 read to decide what to check in a column, so
+  each of them silently passes over that column: a value that would
+  fail under the heading's real type passes, and the file validates
+  clean.
+- **Spec** (`spec:AGS4-4.2-2025.pdf §4.1.1 Rules 2b, 8, 17`; the same
+  in 4.0.4 and 4.1): Rule 2b has the group header rows fully define the
+  data in the DATA rows, and names the TYPE row among the rows every
+  group must carry. Rule 8 has each value follow its heading's declared
+  TYPE, and Rule 17 has every type entered in a TYPE row defined in the
+  TYPE group. None of them says in so many words that a TYPE cell may
+  not be blank, while a blank UNIT cell is ordinary for a unitless
+  heading, so the header rows as such do not rule out an empty cell.
+- **python-ags4** (`check.py::rule_17`): collects every TYPE-row value
+  and reports each distinct one the TYPE group does not define, so a
+  blank cell is reported once, file-wide, as the undefined data type
+  `""` against the TYPE group, with no line and no heading. That holds
+  only while a TYPE group with a `TYPE_TYPE` column exists and defines
+  no blank type itself. Rule 8 has no arm for an empty type and skips
+  the column, as laterite did.
+- **Assessment**: a column with no type is not defined in the sense
+  Rule 2b gives, and leaving it unreported switches off every
+  type-driven check on it, which is a false negative and not a lenient
+  reading. python-ags4 reaches an error by accident, through its Rule
+  17 treating the blank as a type code, which is why [[O-19]] declined
+  to copy it: the honest finding is that the heading has no type, not
+  that a type called `""` is undefined. Rule 2b, the rule about the
+  header rows defining the data, is the nearest home.
+- **Upstream-reportable**: **[SPEC]**: no rule states that every
+  heading must carry a non-blank TYPE. Worth proposing to the AGS-DFWG
+  as a line under Rule 2b or Rule 17. A note to python-ags4 that its
+  Rule 17 reports the blank cell as a type named `""` would also help
+  readers find the column.
+- **Our decision** (#1412, owner ruling 2026-12-04): a blank or
+  whitespace-only TYPE cell is an error on every native surface
+  (`laterite.validate()`, `lat`, Node and wasm), one per cell, on the
+  group's TYPE line, naming the heading. A TYPE row shorter than its
+  HEADING row is Rule 4's finding, so only cells that are present are
+  judged. The label is `Error (Related to Rule 2b)`, not `AGS Format
+  Rule 2b`: `laterite.compat` withholds the finding by label, as it does
+  [[O-59]]'s, so the drop-in's output and the parity known-failures set
+  are unchanged, and a shared label would have made compat tell this
+  finding from python-ags4's own Rule 2b output by its wording. The
+  parity classifier reconciles the label to this record, together with
+  the python-only Rule 17 that is python-ags4's report of the same cell.
+  `fix` does not repair it: the type a heading should have is a
+  producer's decision. Rule 17 still skips the blank cell, so nothing is
+  reported twice. A file that passed with a blank TYPE cell now fails.
 
 ## V3 — name-format rules (Rules 19, 19a, 19b)
 
@@ -319,6 +372,9 @@ O-N below is an internal decision or behavioural note, not for external circulat
 - **Upstream-reportable**: **[NOTE]** — minor inconsistency in
   python-ags4 (Rule 15 skips `''`, Rule 17 doesn't).
 - **Our decision**: skip `""` in Rule 17; documented in code.
+- **Our decision** (#1412): Rule 17 still skips the empty cell, but
+  the blank cell is no longer left unreported: it is its own error,
+  related to Rule 2b, on every native surface ([[O-65]]).
 
 ### O-20 [VARIANCE] No AGS rule enforces TRAN_AGS == dictionary edition
 - **Clarifies O-10.** That entry deferred "TRAN_AGS ⇄ dictionary

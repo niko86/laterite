@@ -1031,6 +1031,26 @@ mod tests {
     }
 
     #[test]
+    fn a_blank_type_cell_is_an_error_naming_the_heading() {
+        // #1412, O-65: the browser reports it as the other native surfaces do.
+        let src = std::str::from_utf8(LOCA_A).expect("utf8");
+        let blank = src.replace("\"TYPE\",\"ID\",\"2DP\"", "\"TYPE\",\"ID\",\"\"");
+        let opts = ValidateOptions::default();
+        let (before, after) = (run(LOCA_A, &opts), run(blank.as_bytes(), &opts));
+        let rule = "Error (Related to Rule 2b)";
+        assert!(before.findings.iter().all(|g| g.rule != rule));
+        let items: Vec<_> = after
+            .findings
+            .iter()
+            .filter(|g| g.rule == rule)
+            .flat_map(|g| &g.items)
+            .map(|f| (f.line, f.heading.as_deref(), f.severity.as_deref()))
+            .collect();
+        assert_eq!(items, [(Some(10), Some("LOCA_NATE"), Some("error"))]);
+        assert_eq!(after.errors, before.errors + 1);
+    }
+
+    #[test]
     fn an_undeclared_concatenator_gets_its_fyi_beside_the_rule_16_error() {
         let r = run(
             crate::fixes::tests::NO_CONCATENATOR,

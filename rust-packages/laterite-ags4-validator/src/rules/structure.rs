@@ -36,12 +36,18 @@
 //! agrees; the Rule 5 strict-quote check (V1) is additive, not a
 //! reattribution.
 
-use crate::findings::{Sink, add};
+use crate::findings::{Location, Severity, Sink, Target, add, add_at};
 use crate::parse::{ParsedFile, split_ags_line};
 
 const RULE_2: &str = "AGS Format Rule 2";
 const RULE_2A: &str = "AGS Format Rule 2a";
 const RULE_2B: &str = "AGS Format Rule 2b";
+// A blank TYPE cell is an error on its own label, not RULE_2B, because
+// python-ags4 reports it under Rule 17 instead (as data type `""`, O-19) and
+// `laterite.compat` must withhold it by label alone. Sharing RULE_2B would make
+// compat tell this finding from python-ags4's own Rule 2b output by its wording,
+// and make the parity classifier's presence sets unable to tell them apart (O-65).
+const RULE_2B_BLANK_TYPE: &str = "Error (Related to Rule 2b)";
 const RULE_4: &str = "AGS Format Rule 4";
 
 pub fn check(parsed: &ParsedFile, found: &mut impl Sink) {
@@ -51,6 +57,7 @@ pub fn check(parsed: &ParsedFile, found: &mut impl Sink) {
         let g = &parsed.groups[code];
         rule_2(g, found);
         rule_2b(g, found);
+        rule_2b_blank_type(g, found);
         rule_4(parsed, g, found);
     }
 }
@@ -169,6 +176,42 @@ fn rule_2b(g: &crate::parse::ParsedGroup, found: &mut impl Sink) {
     }
 }
 
+/// Rule 2b — a heading whose TYPE cell is blank or whitespace-only (O-65,
+/// #1412). The header rows are meant to define the data fully, and a column
+/// with no type is not defined: every type-driven check (Rules 8, 11, 15, 16)
+/// skips it, so a value that would fail under its real type passes. One error
+/// per such cell, on the TYPE line, naming the heading. A TYPE row shorter than
+/// HEADING is Rule 4's finding, so only cells that are present are judged.
+// `ci` is a column index within one group, bounded far below u32::MAX.
+#[allow(clippy::cast_possible_truncation)]
+fn rule_2b_blank_type(g: &crate::parse::ParsedGroup, found: &mut impl Sink) {
+    if g.type_line.is_none() {
+        return;
+    }
+    for (ci, (heading, ty)) in g.headings.iter().zip(&g.types).enumerate() {
+        if !ty.trim().is_empty() {
+            continue;
+        }
+        add_at(
+            found,
+            RULE_2B_BLANK_TYPE,
+            g.type_line,
+            &g.code,
+            format!(
+                "{heading} has a blank TYPE cell. Every heading needs a data type, \
+                 and no type-based check can run on this column without one."
+            ),
+            Location {
+                target: Target::Heading,
+                field_index: Some(ci as u32),
+                heading: Some(heading.clone()),
+                ..Default::default()
+            },
+            Severity::Error,
+        );
+    }
+}
+
 /// Rule 4 — GROUP-row arity + UNIT/TYPE/DATA field-count == HEADING.
 fn rule_4(parsed: &ParsedFile, g: &crate::parse::ParsedGroup, found: &mut impl Sink) {
     // 4.1: the GROUP row carries only the descriptor + the group name.
@@ -265,6 +308,52 @@ mod tests {
     fn clean_group_has_no_structure_findings() {
         let f = run(CLEAN);
         assert!(f.is_empty(), "unexpected: {f:?}");
+    }
+
+    #[test]
+    fn blank_and_whitespace_type_cells_are_errors_naming_the_heading() {
+        // PROJ_NAME's TYPE is blank and PROJ_CLNT's is a single space; the TYPE
+        // row is line 4 (#1412, O-65).
+        let src = "\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\",\"PROJ_NAME\",\"PROJ_CLNT\"\r\n\
+                   \"UNIT\",\"\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"\",\" \"\r\n\
+                   \"DATA\",\"P1\",\"x\",\"y\"\r\n";
+        let f = run(src);
+        let blank = f.get(RULE_2B_BLANK_TYPE).expect("blank TYPE errors");
+        let got: Vec<_> = blank
+            .iter()
+            .map(|x| {
+                (
+                    x.line,
+                    x.group.as_str(),
+                    x.location.heading.as_deref(),
+                    x.location.field_index,
+                    x.severity,
+                )
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (Some(4), "PROJ", Some("PROJ_NAME"), Some(1), Severity::Error),
+                (Some(4), "PROJ", Some("PROJ_CLNT"), Some(2), Severity::Error),
+            ]
+        );
+        assert!(
+            blank[0]
+                .desc
+                .starts_with("PROJ_NAME has a blank TYPE cell.")
+        );
+        assert_eq!(f.len(), 1, "nothing else fires: {f:?}");
+    }
+
+    #[test]
+    fn a_short_type_row_is_rule_4_not_a_blank_type_cell() {
+        // The missing third cell is a field-count defect, not a blank cell.
+        let src = "\"GROUP\",\"PROJ\"\r\n\"HEADING\",\"PROJ_ID\",\"PROJ_NAME\"\r\n\
+                   \"UNIT\",\"\",\"\"\r\n\"TYPE\",\"ID\"\r\n\"DATA\",\"P1\",\"x\"\r\n";
+        let f = run(src);
+        assert!(!f.contains_key(RULE_2B_BLANK_TYPE), "{f:?}");
+        assert!(f.contains_key(RULE_4), "{f:?}");
     }
 
     #[test]

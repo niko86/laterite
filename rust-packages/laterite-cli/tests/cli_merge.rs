@@ -531,10 +531,11 @@ fn merge_carries_description_and_remarks_into_the_emitted_tran() {
     );
 }
 
-/// Two deliveries that validate clean leave a UNIT and TYPE blank; the merged
-/// file writes them blank and validates clean too (#1316). Before, merge
-/// filled them from the dictionary, and the merged file reported Rule 8 on
-/// values no input's TYPE judged, and Rule 17 on a `2DP` no input declared.
+/// Two deliveries leave a UNIT and TYPE blank; the merged file writes them
+/// blank and reports what its inputs did, the blank TYPE cells (#1412) and
+/// nothing more (#1316). Before, merge filled them from the dictionary, and the
+/// merged file reported Rule 8 on values no input's TYPE judged, and Rule 17 on
+/// a `2DP` no input declared.
 #[test]
 fn merge_writes_a_blank_unit_and_type_blank_and_adds_no_finding() {
     let inputs = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -544,16 +545,36 @@ fn merge_writes_a_blank_unit_and_type_blank_and_adds_no_finding() {
         inputs.join("merge_blank_type_b.ags"),
     );
     let out = scratch().join("blank_type.ags");
+    // `(rule, group, desc)` for every finding, lines aside: the merged file's
+    // rows sit on other lines than either input's.
     let validate = |p: &std::path::Path| {
-        Command::new(env!("CARGO_BIN_EXE_lat"))
-            .args(["validate", "--quiet"])
+        let o = Command::new(env!("CARGO_BIN_EXE_lat"))
+            .args(["validate", "--json"])
             .arg(p)
             .output()
-            .unwrap()
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+        let mut seen = std::collections::BTreeSet::new();
+        for (rule, items) in v["findings"].as_object().unwrap() {
+            for f in items.as_array().unwrap() {
+                seen.insert((rule.clone(), f["group"].to_string(), f["desc"].to_string()));
+            }
+        }
+        seen
     };
+    let blank = |h: &str| {
+        (
+            "Error (Related to Rule 2b)".to_string(),
+            "\"LOCA\"".to_string(),
+            format!(
+                "\"{h} has a blank TYPE cell. Every heading needs a data type, and no type-based check can run on this column without one.\""
+            ),
+        )
+    };
+    let expected: std::collections::BTreeSet<_> =
+        [blank("LOCA_NATE"), blank("LOCA_GL")].into_iter().collect();
     for input in [&a, &b] {
-        let v = validate(input);
-        assert!(v.status.success(), "{}", String::from_utf8_lossy(&v.stdout));
+        assert_eq!(validate(input), expected);
     }
     let o = Command::new(env!("CARGO_BIN_EXE_lat"))
         .args(["merge", "--quiet"])
@@ -580,10 +601,9 @@ fn merge_writes_a_blank_unit_and_type_blank_and_adds_no_finding() {
         merged.contains("\"UNIT\",\"\",\"m\",\"\"\r\n\"TYPE\",\"ID\",\"\",\"\"\r\n"),
         "{merged}"
     );
-    let v = validate(&out);
-    assert!(
-        v.status.success(),
-        "the merged file reports what its clean inputs did: {}",
-        String::from_utf8_lossy(&v.stdout)
+    assert_eq!(
+        validate(&out),
+        expected,
+        "the merged file reports what its inputs did"
     );
 }

@@ -1,9 +1,9 @@
 //! A UNIT or TYPE every input left blank is written blank (#1316).
 //!
 //! Merge used to hand such a column to emit with nothing declared, and emit
-//! filled it from the dictionary. Two inputs that validate clean, because no
-//! TYPE judged their values, then merged into a file reporting Rule 8 against
-//! a type neither declared. The assertion is the inputs' own findings: the
+//! filled it from the dictionary. Two inputs that then validated clean,
+//! because no TYPE judged their values (a blank TYPE cell is an error since
+//! #1412), merged into a file reporting Rule 8 against a type neither declared. The assertion is the inputs' own findings: the
 //! merged file reports, column for column, the union of what they report.
 
 use std::collections::BTreeSet;

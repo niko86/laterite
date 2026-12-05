@@ -31,7 +31,7 @@ Rule **normative content is unchanged across AGS 4.0.3 → 4.2** — verified by
 ## Implementation (this repo)
 > [!quote] Implemented in `repo:rust-packages/laterite-ags4-validator/src/rules/groups.rs`
 
-[[TYPE]] group defines all used field types. An empty TYPE cell is skipped by Rust; python would flag it (O-19).
+[[TYPE]] group defines all used field types. An empty TYPE cell is skipped by Rust; python would flag it (O-19). The blank cell is reported instead as an error related to Rule 2b ([[O-65]]).
 
 `laterite-ags4-merge`'s `promote` mode (the TYPE-clash lattice, [[dec-ags4-merge-semantics]]) is Rule 17-adjacent: a promoted code (e.g. `5DP`) is always one an input file already declared, so its `TYPE`-group row rides in free with merge's group union, and this rule is satisfied without merge doing anything extra for it. The exception is `widen` to `U` (#1276), which can land on a code no input declared (`2DP` + `1DP`): merge appends a `U` row to the merged `TYPE` group when it has none. A declared-but-now-unused leftover code (the coarser `2DP` row, once every cell is promoted to `5DP`) validates clean too — this rule only requires every code *used* to be *declared*, never the reverse, and there is no separate rule requiring a heading's declared TYPE to equal the *dictionary's* TYPE for that heading. That still holds; with FYIs on, an opt-in `FYI (Related to Rule 8)` reports each standard heading whose declared TYPE differs from the resolved edition's dictionary type (and each user-defined heading whose TYPE differs from its own DICT row), without making it a rule breach — see [[O-59]].
 

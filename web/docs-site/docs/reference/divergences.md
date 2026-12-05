@@ -5,7 +5,7 @@ laterite is an **independent** implementation of the AGS4 rules, calibrated agai
 (see [Cross-surface parity](../concepts/cross-surface-parity.md)). Two independent implementations of
 one specification will disagree, so every disagreement is written down rather than smoothed over.
 
-**30 of them change what you see.** They are not all the same kind of thing, which is why this
+**31 of them change what you see.** They are not all the same kind of thing, which is why this
 page is grouped by what actually happened rather than filed under one heading: some are deliberate
 differences from python-ags4, some are places the two agree and the *spec* is the outlier, and some are
 laterite's own false negatives that the comparison caught and closed.
@@ -19,6 +19,7 @@ same source, so a record cannot be resolved there and stay live here.
 | # | What you see |
 |---|---|
 | **O-2** | Rule 6 is a **no-op** in python-ags4 (its body is `return ags_errors`). laterite implements the embedded-CR check. |
+| **O-65** | A heading whose TYPE cell is blank or holds only spaces is an **error** in laterite, under `Error (Related to Rule 2b)`, naming the heading: without a type, none of the type-based checks can run on that column. python-ags4 reports the same cell under **Rule 17**, as an undefined data type `""`. `laterite.compat` leaves this finding out. |
 | **O-8** | python-ags4's `rule_7_2` can raise `IndexError` on duplicate headings; laterite bounds-guards it and reports. |
 | **O-12** | The DT/datetime validity engine is `chrono`-based and stays lenient on semantics for UNIT shapes the AGS dictionary does not define, where pandas would still attempt a parse. |
 | **O-30** | The dictionary edition is selected from `TRAN_AGS`. An AGS 3.x file is refused outright, where python-ags4 silently validates it against 4.1.1. |
