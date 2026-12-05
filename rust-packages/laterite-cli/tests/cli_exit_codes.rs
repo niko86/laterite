@@ -514,6 +514,36 @@ fn not_ags4_bytes_that_are_not_utf8_read() {
     );
 }
 
+/// A file that validates under the encoding it names, but whose bytes are not
+/// UTF-8, cannot be indexed, so it cannot be certified: 4 from both, where the
+/// facade said 6 (#1417).
+#[test]
+fn not_ags4_bytes_that_are_not_utf8_certified() {
+    let dir = scratch();
+    let f = dir.join("latin1.ags");
+    // The project name spelt with a windows-1252 `é`, so the file stays clean.
+    let (head, tail) = CLEAN.split_once("A site").unwrap();
+    let bytes = [head.as_bytes(), b"caf\xe9", tail.as_bytes()].concat();
+    std::fs::write(&f, &bytes).unwrap();
+    let doc = ags4::read(&f)
+        .encoding("windows-1252")
+        .run()
+        .expect("windows-1252 decodes every byte");
+    agree(
+        "a byte that is not UTF-8, certified under its encoding",
+        ErrorKind::NotAgs4,
+        doc.certify().to_bytes(),
+        lat([
+            "certify".as_ref(),
+            f.as_os_str(),
+            "--encoding".as_ref(),
+            "windows-1252".as_ref(),
+            "--out".as_ref(),
+            dir.join("latin1.ags.idx").as_os_str(),
+        ]),
+    );
+}
+
 /// A custom dictionary holding a byte that is not UTF-8 was read as U+FFFD,
 /// and the file judged against a definition it never held (#1385). `--dict`
 /// refuses it as a bad dictionary, exit 5, `--encoding utf-8` or not, and the

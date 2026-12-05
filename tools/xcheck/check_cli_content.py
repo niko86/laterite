@@ -70,6 +70,8 @@ _REPEAT = "rust-packages/laterite-ags4-xcheck/cases/inputs/repeated_heading.ags"
 _TAKEN = "rust-packages/laterite-ags4-xcheck/cases/inputs/suffix_taken.ags"
 #: A DATA row with one field more than its HEADING row.
 _EXCESS = "rust-packages/laterite-ags4-validator/tests/fixtures/rule4_field_count.ags"
+#: A DATA row before the first GROUP row, with a GROUP after it (#1417).
+_STRUCTURE = "rust-packages/laterite-ags4-xcheck/cases/inputs/data_before_group.ags"
 #: Two revisions of one bespoke `XTRA` test, and the custom dictionary that is
 #: the only thing giving XTRA a KEY (#1305): under it the revised row is one
 #: changed row, without it a removal and an addition.
@@ -513,6 +515,16 @@ CHECKS: list[tuple[str, str, list[str]]] = [
         "diff.truncate_excess_fields",
         "diff",
         ["diff", _EXCESS, _EXCESS, "--truncate-excess-fields"],
+    ),
+    # A structure the codec cannot walk is not AGS4 to read: exit 4, as the
+    # Rust crate numbers it (#1417). The binary said 6.
+    ("refusal.read_structure", "refusal", ["read", _STRUCTURE]),
+    # A partial transmission stamp is a bad argument: exit 5 and one text. The
+    # three launchers exited 2, 1 and 6 in three sets of words (#1417).
+    (
+        "refusal.merge_tran_incomplete",
+        "refusal",
+        ["merge", _CLEAN, _CLEAN, "--out", "never.ags", "--tran-issue", "1"],
     ),
     # Under the recovery flag the refusal must not offer the recovery flag.
     (

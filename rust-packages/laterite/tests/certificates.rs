@@ -242,7 +242,9 @@ fn bytes_that_are_not_utf8_cannot_be_certified() {
     // It reads fine, which is what makes the refusal worth documenting.
     let doc = ags4::read(&ags).encoding("windows-1252").run().unwrap();
     let err = doc.certify().to_bytes().unwrap_err();
-    assert_eq!(err.kind_str(), "error");
+    // Exit 4, as `lat certify` exits for the same bytes (#1417).
+    assert_eq!(err.kind(), laterite::ErrorKind::NotAgs4);
+    assert_eq!(err.exit_code(), 4);
     assert!(
         format!("{err:#}").contains("index"),
         "expected the indexing limit to be named, got: {err:#}"

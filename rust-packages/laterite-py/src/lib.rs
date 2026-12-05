@@ -91,6 +91,19 @@ pub(crate) fn map_cli_err(e: &CliError) -> PyErr {
     PyRuntimeError::new_err(format!("laterite error (exit {code}): {e}"))
 }
 
+/// The write mode a caller named, through `hostopts`, except that an empty
+/// one is refused as any other unknown mode is, as the launchers refuse an
+/// empty `--mode=` (#1417). `hostopts` reads it as the default, which the
+/// browser package still does. `None` is the caller naming none.
+pub(crate) fn library_write_mode(s: Option<&str>) -> Result<laterite_ags4_emit::EmitMode, String> {
+    match s {
+        Some(m) if m.trim().is_empty() => Err(format!(
+            "unknown mode {m:?}; expected autofix|report|strict"
+        )),
+        _ => laterite_ags4_hostopts::write_mode(s).map_err(|e| e.message),
+    }
+}
+
 /// Map a `--dict-version` string to the optional override. `None` /
 /// `"auto"` ⇒ no override (`TRAN_AGS` auto-pick). Unknown ⇒ `Err`.
 /// The parse is `hostopts` (#923) — one copy per workspace, not per surface.
@@ -1111,8 +1124,7 @@ fn merge_core(
         .map_err(|m: String| (5, "bad_args".to_string(), m))?;
     // The write mode `build_ags4` takes, from the same `hostopts` parser. The
     // Python default is `"report"`, the engine's for merge (#1302).
-    let emit_mode = laterite_ags4_hostopts::write_mode(Some(mode))
-        .map_err(|e| (5, "bad_args".to_string(), e.message))?;
+    let emit_mode = library_write_mode(Some(mode)).map_err(|m| (5, "bad_args".to_string(), m))?;
     let over = parse_dv(dvr).map_err(|m| (5, "bad_dict".to_string(), m))?;
     let enc = laterite_ags4_parse::resolve_encoding(encoding).ok_or_else(|| {
         (
@@ -2229,6 +2241,11 @@ fn resolve_dict(
         parse_dv(override_version.as_deref()).map_err(pyo3::exceptions::PyValueError::new_err)?;
     match laterite_ags4_validator::resolve_dict_version(over, tran_ags.as_deref()) {
         Ok((dv, res)) => Ok((dv.as_str().to_string(), res.as_str().to_string())),
+        // AGS3 is the edition `read` and `validate` refuse as unsupported, and
+        // Node's `resolveDict` throws it so (#1417).
+        Err(e) if e.kind() == "unsupported_edition" => {
+            Err(UnsupportedEdition::new_err(e.to_string()))
+        }
         Err(e) => Err(pyo3::exceptions::PyValueError::new_err(e.to_string())),
     }
 }
@@ -2337,7 +2354,13 @@ fn read_groups_raw(
             &refusal.to_string(),
         );
     }
-    let read = read.map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let read = match read {
+        Ok(read) => read,
+        // A structure the codec cannot walk, or a file too large to address:
+        // not AGS4 to read, exit 4, as the binary's `lat read` exits (#1417).
+        Err(e @ CliError::Schema(_)) => return err_dict(py, 4, "not_ags4", &e.to_string()),
+        Err(e) => return Err(pyo3::exceptions::PyValueError::new_err(e.to_string())),
+    };
     let parsed = read.sound();
     let d = PyDict::new(py);
     d.set_item("order", PyList::new(py, read.order())?)?;

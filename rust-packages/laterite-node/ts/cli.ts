@@ -1377,9 +1377,8 @@ function runDiff(p: Parsed, json: boolean): number {
 /** Fold the five `--tran-*` flags into the one object the library takes.
  *
  * CLI flags are irreducibly five independent optionals, so the flattening has to
- * happen somewhere; doing it here keeps `TranStamp`'s "all five or none" rule as
- * the single arbiter — the native side rejects a partial object by name. A flag
- * set to the empty string counts as unset, matching `from_parts`. */
+ * happen somewhere. A flag set to the empty string counts as unset, matching
+ * `from_parts`. */
 function tranFromFlags(
   flags: Record<string, string | boolean>,
 ): TranStamp | undefined {
@@ -1403,9 +1402,25 @@ function tranFromFlags(
     !remarks
   )
     return undefined;
-  // Deliberately NOT validated here: passing the partial object through means
-  // the error text comes from the one place that owns the rule, so the CLI can
-  // never disagree with the library about what a complete stamp is.
+  // Refused here, exit 5 with the binary's two lines, as the other launchers
+  // refuse it (#1417): passed through, the library's refusal exited 6, the
+  // class of a merge it could not make rather than of a bad argument. The
+  // rule mirrors `from_parts`, and the content gate holds the words equal.
+  const missing = Object.entries({ issue, date, producer, recipient, status })
+    .filter(([, v]) => !v?.trim())
+    .map(([k]) => k);
+  const optionalStated = Boolean(description?.trim() || remarks?.trim());
+  if (missing.length === 5 && !optionalStated) return undefined;
+  if (missing.length)
+    fail(
+      `incomplete TRAN: missing ${missing.join(", ")}. All five are REQUIRED ` +
+        "headings (TRAN_ISNO/DATE/PROD/RECV/STAT), so a partial stamp would " +
+        "emit a TRAN that fails Rule 10b. Supply all five, or none to omit " +
+        "TRAN and let Rule 14 report the gap.\n" +
+        "       flags: --tran-issue --tran-date --tran-producer " +
+        "--tran-recipient --tran-status",
+      5,
+    );
   return {
     issue,
     date,
@@ -1440,6 +1455,7 @@ function runMerge(p: Parsed, json: boolean): number {
   const rowOrder = mode<Modes["rowOrder"]>(p, "row-order", "input");
   const onCodeCase = mode<Modes["onCodeCase"]>(p, "on-code-case", "keep");
   const recode = readRecode(p);
+  const tran = tranFromFlags(p.flags);
 
   let res;
   try {
@@ -1454,7 +1470,7 @@ function runMerge(p: Parsed, json: boolean): number {
       encoding: str(p.flags["encoding"]),
       dictionary: str(p.flags["dict"]),
       dictReplace: !!p.flags["dict-replace"],
-      tran: tranFromFlags(p.flags),
+      tran,
       truncateExcessFields: Boolean(p.flags["truncate-excess-fields"]),
     });
   } catch (e) {

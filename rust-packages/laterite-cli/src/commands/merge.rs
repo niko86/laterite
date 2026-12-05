@@ -84,7 +84,10 @@ pub fn run(args: &MergeArgs, json: bool, quiet: bool) -> ! {
             eprintln!(
                 "       flags: --tran-issue --tran-date --tran-producer --tran-recipient --tran-status"
             );
-            exit(2); // usage, not data — the files were never the problem
+            // Usage, not data: the class every other bad argument takes, which
+            // the other two launchers give it too (#1417). It was 2, outside
+            // the documented 3 to 6.
+            exit(5);
         }
     };
 

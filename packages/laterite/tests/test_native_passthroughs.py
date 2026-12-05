@@ -162,6 +162,14 @@ def test_an_unknown_merge_mode_is_refused():
         laterite.merge(_A, _B, mode="bogus")  # ty: ignore[invalid-argument-type]
 
 
+def test_an_empty_merge_mode_is_refused():
+    """#1417: an empty mode read as `autofix`, so the merge repaired values the
+    caller never asked it to. Refused as an unknown mode, as the launchers
+    refuse an empty `--mode=`."""
+    with pytest.raises(laterite.BadDictError, match='unknown mode ""'):
+        laterite.merge(_A, _B, mode="")  # ty: ignore[invalid-argument-type]
+
+
 # --- MergeConflictError.kind --------------------------------------------------
 
 
@@ -280,3 +288,18 @@ def test_node_spells_the_kinds_as_python_does():
     assert m, "MergeConflictKind not found in ts/errors.ts"
     node = set(re.findall(r'"(\w+)"', m.group(1)))
     assert node == set(typing.get_args(laterite.MergeConflictKind))
+
+
+def test_dict_for_refuses_an_ags3_declaration_as_unsupported():
+    """#1417: a `TRAN_AGS` naming AGS3 raised a bare `ValueError`, where Node's
+    `dictFor`, `read` and `validate` raise `UnsupportedEditionError`."""
+    ags3 = _ags(
+        '"GROUP","TRAN"',
+        '"HEADING","TRAN_ISNO","TRAN_AGS"',
+        '"UNIT","",""',
+        '"TYPE","X","X"',
+        '"DATA","1","3.1"',
+    )
+    with pytest.raises(laterite.UnsupportedEditionError) as ei:
+        laterite.dict_for(text=ags3)
+    assert ei.value.exit_code == 4

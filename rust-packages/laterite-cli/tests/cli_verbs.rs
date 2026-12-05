@@ -619,6 +619,50 @@ fn diff_unparseable_file_exits_4() {
     assert_eq!(o.status.code(), Some(4), "stderr: {}", stderr(&o));
 }
 
+/// #1417. A structure the codec cannot walk is not AGS4 to read: exit 4, as
+/// the Rust crate's `read` numbers it, where `lat read` said 6.
+#[test]
+fn read_a_data_row_before_any_group_exits_4() {
+    let f = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../laterite-ags4-xcheck/cases/inputs/data_before_group.ags");
+    for argv in [vec!["read"], vec!["read", "PROJ"]] {
+        let mut argv: Vec<&std::ffi::OsStr> = argv.iter().map(std::ffi::OsStr::new).collect();
+        argv.insert(1, f.as_os_str());
+        let o = lat(&argv);
+        assert_eq!(o.status.code(), Some(4), "{argv:?}: {}", stderr(&o));
+        assert_eq!(
+            stderr(&o),
+            "error: schema error: DATA row before any GROUP\n"
+        );
+    }
+}
+
+/// #1417. A partial `--tran-*` stamp is a bad argument: exit 5, the class the
+/// other launchers give it, where this exited 2.
+#[test]
+fn merge_a_partial_tran_stamp_exits_5() {
+    let clean = fixture("clean_minimal.ags");
+    let out = scratch().join("m.ags");
+    let o = lat([
+        "merge".as_ref(),
+        clean.as_os_str(),
+        clean.as_os_str(),
+        "--out".as_ref(),
+        out.as_os_str(),
+        "--tran-issue".as_ref(),
+        "1".as_ref(),
+        "--quiet".as_ref(),
+    ]);
+    assert_eq!(o.status.code(), Some(5), "{}", stderr(&o));
+    assert!(
+        stderr(&o)
+            .starts_with("error: incomplete TRAN: missing date, producer, recipient, status. "),
+        "{}",
+        stderr(&o)
+    );
+    assert!(!out.exists());
+}
+
 /// #1423. `diff` and `merge` refuse a row with more fields than headings, exit
 /// 6 in `read`'s sentence, rather than compare or merge it without its extra
 /// values; `--truncate-excess-fields` reads it as `read` does with the flag.

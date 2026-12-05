@@ -1318,8 +1318,8 @@ pub fn merge(
         .map_err(|m: String| napi::Error::new(napi::Status::InvalidArg, m))?;
     // `buildAgs4`'s parser, with merge's own default: the engine writes a
     // merge as given (#1302), so an omitted mode must not mean `autofix`.
-    let emit_mode = laterite_ags4_hostopts::write_mode(Some(mode.as_deref().unwrap_or("report")))
-        .map_err(|e| napi::Error::new(napi::Status::InvalidArg, e.message))?;
+    let emit_mode = library_write_mode(Some(mode.as_deref().unwrap_or("report")))
+        .map_err(|m| napi::Error::new(napi::Status::InvalidArg, m))?;
     // Ordered, so the engine's plan (and any message naming an entry) does not
     // depend on JS object iteration order.
     let recode: Recode = recode
@@ -1432,7 +1432,14 @@ pub fn read_groups_raw(
     if nothing_read && let Some(refusal) = laterite_ags4_core::ags4_codec::read_refusal(&bytes) {
         return Err(refusal_thrown(&refusal));
     }
-    let read = read.map_err(|e| Error::from_reason(e.to_string()))?;
+    let read = read.map_err(|e| match e {
+        // A structure the codec cannot walk, or a file too large to address:
+        // not AGS4 to read, exit 4, as the binary's `lat read` exits (#1417).
+        laterite_ags4_core::error::CliError::Schema(_) => {
+            Error::from_reason(format!("not_ags4{SEP}4{SEP}{e}"))
+        }
+        _ => Error::from_reason(e.to_string()),
+    })?;
     let parsed = read.sound();
     let refused: Map<String, Value> = read
         .refused()
@@ -2214,7 +2221,22 @@ fn resolve_edition(s: Option<&str>) -> std::result::Result<Option<DictVersion>, 
 }
 
 fn resolve_mode(s: Option<&str>) -> Result<laterite_ags4_emit::EmitMode> {
-    laterite_ags4_hostopts::write_mode(s).map_err(|e| Error::from_reason(e.message))
+    library_write_mode(s).map_err(Error::from_reason)
+}
+
+/// The write mode a caller named, through `hostopts`, except that an empty
+/// one is refused as any other unknown mode is, as the launchers refuse an
+/// empty `--mode=` (#1417). `hostopts` reads it as the default, which the
+/// browser package still does. `None` is the caller naming none.
+fn library_write_mode(
+    s: Option<&str>,
+) -> std::result::Result<laterite_ags4_emit::EmitMode, String> {
+    match s {
+        Some(m) if m.trim().is_empty() => Err(format!(
+            "unknown mode {m:?}; expected autofix|report|strict"
+        )),
+        _ => laterite_ags4_hostopts::write_mode(s).map_err(|e| e.message),
+    }
 }
 
 // --- Excel ↔ AGS4 (laterite-ags4-excel) --------------------------------------

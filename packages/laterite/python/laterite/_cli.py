@@ -1120,11 +1120,12 @@ def _tran_from_args(args: argparse.Namespace) -> TranStamp | None:
     if len(missing) == 5 and not stated_optional:
         return None  # nothing stated: no merge-TRAN, and that is reported
     if missing:
-        raise SystemExit(
+        # The binary's two lines, word for word (#1417); the caller exits 5.
+        raise ValueError(
             f"error: incomplete TRAN: missing {', '.join(missing)}. All five are "
             "REQUIRED headings (TRAN_ISNO/DATE/PROD/RECV/STAT), so a partial "
             "stamp would emit a TRAN that fails Rule 10b. Supply all five, or "
-            "none to omit TRAN.\n"
+            "none to omit TRAN and let Rule 14 report the gap.\n"
             "       flags: --tran-issue --tran-date --tran-producer "
             "--tran-recipient --tran-status"
         )
@@ -1161,6 +1162,12 @@ def _run_merge(args: argparse.Namespace) -> int:
     recode, code = _read_recode(args.recode)
     if code is not None:
         return code
+    try:
+        tran = _tran_from_args(args)
+    except ValueError as e:
+        # A bad argument, so exit 5, as the binary exits; it was SystemExit's 1.
+        print(e, file=sys.stderr)
+        return 5
 
     dv = None if args.dict_version == "auto" else args.dict_version
     try:
@@ -1170,7 +1177,7 @@ def _run_merge(args: argparse.Namespace) -> int:
             on_missing_tran=args.on_missing_tran,
             dict_version=dv,
             encoding=args.encoding,
-            tran=_tran_from_args(args),
+            tran=tran,
             dict_rows=args.dict_rows,
             row_order=args.row_order,
             on_code_case=args.on_code_case,

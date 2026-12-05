@@ -1577,6 +1577,49 @@ describe("cli (in-process): diff", () => {
     expect(stdout).toBe("");
   });
 
+  it("merge with a partial --tran-* stamp → exit 5, in the binary's words (#1417)", () => {
+    const out = join(tmp(), "m.ags");
+    const { code, stderr } = runCli([
+      "merge",
+      CLEAN,
+      CLEAN,
+      "--out",
+      out,
+      "--tran-issue",
+      "1",
+    ]);
+    expect(code).toBe(5);
+    expect(stderr).toBe(
+      "error: incomplete TRAN: missing date, producer, recipient, status. All " +
+        "five are REQUIRED headings (TRAN_ISNO/DATE/PROD/RECV/STAT), so a " +
+        "partial stamp would emit a TRAN that fails Rule 10b. Supply all " +
+        "five, or none to omit TRAN and let Rule 14 report the gap.\n" +
+        "       flags: --tran-issue --tran-date --tran-producer " +
+        "--tran-recipient --tran-status\n",
+    );
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it("read of a DATA row before any GROUP → exit 4, as the binary (#1417)", () => {
+    const f = resolve(
+      pkgDir,
+      "..",
+      "laterite-ags4-xcheck",
+      "cases",
+      "inputs",
+      "data_before_group.ags",
+    );
+    for (const argv of [
+      ["read", f],
+      ["read", f, "PROJ"],
+    ]) {
+      const { code, stdout, stderr } = runCli(argv);
+      expect(code).toBe(4);
+      expect(stdout).toBe("");
+      expect(stderr).toBe("error: schema error: DATA row before any GROUP\n");
+    }
+  });
+
   it("diff and merge refuse excess fields, exit 6 naming the flag, unless truncated (#1423)", () => {
     const excess = resolve(
       pkgDir,

@@ -58,7 +58,13 @@ pub fn run(args: &ReadArgs, json: bool) -> ! {
         Ok(p) => p,
         Err(e) => {
             eprintln!("error: {e}");
-            exit(e.exit_code());
+            // What is left of `Schema` here (a structure the codec cannot
+            // walk, a file too large to address) is not AGS4 to read: 4, as
+            // the Rust crate's `read` numbers it, not the codec's 6 (#1417).
+            exit(match e {
+                CliError::Schema(_) => 4,
+                _ => e.exit_code(),
+            });
         }
     };
 

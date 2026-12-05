@@ -229,6 +229,44 @@ def test_merge_tran_description_and_remarks_reach_the_merged_file(
     assert "Supersedes the first issue" in merged
 
 
+def test_merge_a_partial_tran_stamp_exits_5_in_the_binarys_words(
+    capsys: Any, tmp_path: Any
+) -> None:
+    """#1417: SystemExit's 1, in words the binary does not print. Now exit 5,
+    the binary's two lines."""
+    out = tmp_path / "m.ags"
+    code, _, err = _run(
+        capsys,
+        "merge",
+        str(_CLEAN),
+        str(_CLEAN),
+        "--out",
+        str(out),
+        "--tran-issue",
+        "1",
+    )
+    assert code == 5
+    assert err == (
+        "error: incomplete TRAN: missing date, producer, recipient, status. All "
+        "five are REQUIRED headings (TRAN_ISNO/DATE/PROD/RECV/STAT), so a partial "
+        "stamp would emit a TRAN that fails Rule 10b. Supply all five, or none to "
+        "omit TRAN and let Rule 14 report the gap.\n"
+        "       flags: --tran-issue --tran-date --tran-producer --tran-recipient "
+        "--tran-status\n"
+    )
+    assert not out.exists()
+
+
+def test_read_a_data_row_before_any_group_exits_4(capsys: Any) -> None:
+    """#1417: a structure the codec cannot walk is not AGS4 to read, exit 4, as
+    the binary and the Rust crate number it. This said 6."""
+    f = str(_FIX.parents[2] / "laterite-ags4-xcheck/cases/inputs/data_before_group.ags")
+    for argv in (["read", f], ["read", f, "PROJ"]):
+        code, out, err = _run(capsys, *argv)
+        assert (code, out) == (4, ""), argv
+        assert err == "error: schema error: DATA row before any GROUP\n"
+
+
 def test_merge_revision_audit_renders_like_the_rust_binary(
     capsys: Any, tmp_path: Any
 ) -> None:
