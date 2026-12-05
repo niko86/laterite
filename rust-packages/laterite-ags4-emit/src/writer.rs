@@ -46,6 +46,17 @@ pub struct EmitGroup<'a> {
 
 /// Write an AGS4 file. Sections emitted in the order given.
 pub fn write_ags4<W: Write>(out: &mut W, groups: &[EmitGroup<'_>]) -> Result<(), EmitError> {
+    write_sections(out, groups, "X")
+}
+
+/// [`write_ags4`] with `blank_type` standing in for a missing or empty TYPE
+/// cell: `"X"` for `write_ags4`, `""` for a caller that writes a blank TYPE
+/// as it found it (the dictionary-order writer Excel import uses, #1416).
+pub(crate) fn write_sections<W: Write>(
+    out: &mut W,
+    groups: &[EmitGroup<'_>],
+    blank_type: &str,
+) -> Result<(), EmitError> {
     for (i, g) in groups.iter().enumerate() {
         if i > 0 {
             // Blank line separator (AGS4 doesn't strictly require this,
@@ -62,8 +73,11 @@ pub fn write_ags4<W: Write>(out: &mut W, groups: &[EmitGroup<'_>]) -> Result<(),
         write_row(out, &h_row)?;
         // UNIT row — pad to heading length so column count is stable
         write_row(out, &aligned_cells("UNIT", &g.units, g.headings.len(), ""))?;
-        // TYPE row — same alignment rule, default missing entries to "X"
-        write_row(out, &aligned_cells("TYPE", &g.types, g.headings.len(), "X"))?;
+        // TYPE row — same alignment rule, a missing entry filled with `blank_type`
+        write_row(
+            out,
+            &aligned_cells("TYPE", &g.types, g.headings.len(), blank_type),
+        )?;
         // DATA rows
         for row in g.rows {
             let mut cells: Vec<&str> = Vec::with_capacity(row.len() + 1);

@@ -2149,6 +2149,34 @@ fn dict_overlay_makes_a_bespoke_group_known_without_tripping_the_conflict_guard(
     );
 }
 
+/// `--dict-replace` with no `--dict` has nothing to replace the edition with,
+/// so every verb that takes it refuses it, exit 5, rather than run against the
+/// bundled edition as if the flag were not there (#1416).
+#[test]
+fn dict_replace_without_dict_is_refused_on_every_verb() {
+    let delivery = fixture("custom_dict/delivery_with_xtra.ags");
+    let d = delivery.to_str().unwrap();
+    // Refused before anything is written, so the path is never created.
+    let out = std::env::temp_dir().join("laterite-dict-replace-refused.ags");
+    let out = out.to_str().unwrap();
+    for argv in [
+        vec!["validate", "--dict-replace", d],
+        vec!["fix", "--dict-replace", d],
+        vec!["certify", "--dict-replace", d],
+        vec!["diff", "--dict-replace", d, d],
+        vec!["merge", "--dict-replace", "--out", out, d, d],
+    ] {
+        let o = lat(&argv);
+        assert_eq!(o.status.code(), Some(5), "{argv:?}: {}", stderr(&o));
+        assert_eq!(
+            stderr(&o),
+            "error: --dict-replace needs --dict (a full replacement needs a dictionary to \
+             replace the edition with)\n",
+            "{argv:?}"
+        );
+    }
+}
+
 /// `fix --dict` judges the file against the dictionary, as `validate --dict`
 /// does (#1306). The delivery writes its one XTRA row twice, and only the
 /// custom dictionary gives XTRA a KEY, so only with it is the repeat a

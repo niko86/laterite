@@ -583,6 +583,28 @@ pub fn resolve_encoding(label: Option<&str>) -> Option<&'static encoding_rs::Enc
     }
 }
 
+/// A HEADING row with the whitespace around each name trimmed, as `lat read`
+/// reads it, or `None` when no name carries any.
+///
+/// The parse keeps headings raw, because the validator judges them as written.
+/// A library read binds its columns by name, and `" LOCA_NATE "` named a column
+/// no dictionary lookup could find while `lat read` called it `LOCA_NATE`
+/// (#1416). Here, below the Python, Node and browser readers, so all three trim
+/// alike; each trims before it tests for a repeat or recovers one, so a padded
+/// name and a plain one are one name, as they are to `lat read`.
+#[must_use]
+pub fn trimmed_headings<S: AsRef<str>>(headings: &[S]) -> Option<Vec<String>> {
+    headings
+        .iter()
+        .any(|h| h.as_ref().trim().len() != h.as_ref().len())
+        .then(|| {
+            headings
+                .iter()
+                .map(|h| h.as_ref().trim().to_string())
+                .collect()
+        })
+}
+
 /// The names a reader gives a HEADING row when asked to recover a repeated
 /// heading: the 2nd..nth occurrence of a name become `NAME__2`, `NAME__3`, …,
 /// counted per distinct name, so a third `A` is `A__3`, not `A__2__2`. Names
@@ -635,6 +657,29 @@ pub fn excess_fields_refusal(
          cause is a value containing a comma that lost its quotes. Re-read with \
          {remedy} to discard them deliberately."
     )
+}
+
+/// [`excess_fields_refusal`] for the first group of `pf`, in file order, that
+/// holds a DATA row with more fields than headings, or `None` when every row
+/// fits.
+///
+/// For the readers that take a whole file at once, `diff` and `merge` in the
+/// libraries: they bind cells by heading as `read` does, so they refuse the
+/// same row in the same sentence rather than compare or merge it without its
+/// extra values (#1416).
+#[must_use]
+pub fn first_excess_fields_refusal(pf: &ParsedFile, remedy: &str) -> Option<String> {
+    pf.group_order.iter().find_map(|code| {
+        let g = pf.groups.get(code)?;
+        let row = g.excess_row(g.headings.len())?;
+        Some(excess_fields_refusal(
+            code,
+            row.line,
+            row.n_values(),
+            g.headings.len(),
+            remedy,
+        ))
+    })
 }
 
 // --- the one-pass byte+line+char walk (§3.4) ------------------------
@@ -1588,5 +1633,23 @@ mod tests {
             refusal.ends_with("Re-read with the option to discard them deliberately."),
             "{refusal}"
         );
+        // The whole-file form names the same row, and nothing for a file
+        // whose rows all fit.
+        assert_eq!(
+            super::first_excess_fields_refusal(&parsed, "the option"),
+            Some(refusal)
+        );
+        let fits =
+            super::parse_str(&src.replace(",\"EXTRA\"", "").replace(",\"A\",\"B\"", "")).unwrap();
+        assert!(super::first_excess_fields_refusal(&fits, "the option").is_none());
+    }
+
+    #[test]
+    fn trimmed_headings_trims_each_name_and_is_none_when_none_needs_it() {
+        assert_eq!(
+            super::trimmed_headings(&[" LOCA_ID", "LOCA_NATE ", "\tX"]),
+            Some(vec!["LOCA_ID".into(), "LOCA_NATE".into(), "X".into()])
+        );
+        assert!(super::trimmed_headings(&["LOCA_ID", "LOCA_NATE"]).is_none());
     }
 }

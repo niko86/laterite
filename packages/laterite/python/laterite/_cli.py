@@ -1056,6 +1056,9 @@ def _run_diff(args: argparse.Namespace) -> int:
         dict_path=args.dict,
         dict_replace=args.dict_replace,
         max_rows_per_group=args.max_rows_per_group,
+        # The binary's `lat diff` drops a row's excess fields, and the binary is
+        # the reference for every launcher; the library refuses them (#1416).
+        truncate_excess_fields=True,
     )
     if not r.get("ok"):
         print(f"error: {r.get('error')}", file=sys.stderr)
@@ -1167,6 +1170,8 @@ def _run_merge(args: argparse.Namespace) -> int:
             recode=recode,
             dictionary=args.dict,
             dict_replace=args.dict_replace,
+            # As `_run_diff`: the binary's `lat merge` drops excess fields.
+            truncate_excess_fields=True,
         )
     except laterite.MergeConflictError as e:
         # The library message already carries the full guidance (which modes settle

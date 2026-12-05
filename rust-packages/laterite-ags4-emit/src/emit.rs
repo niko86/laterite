@@ -1293,10 +1293,11 @@ fn dictionary_permutation<S: AsRef<str>>(
 /// written file against; with none, or one no edition is bundled for, the
 /// validator's fallback.
 ///
-/// Nothing else changes: no UNIT or TYPE is filled, no cell is formatted and
-/// nothing is judged. Excel import is why this exists (#1394): a sheet's
-/// columns arrive in whatever order the workbook has them, and writing them in
-/// that order failed Rule 7.
+/// Nothing else changes: no UNIT or TYPE is filled, so a blank TYPE cell is
+/// written blank where [`write_ags4`](crate::write_ags4) writes `X` (#1416), no
+/// cell is formatted and nothing is judged. Excel import is why this exists
+/// (#1394): a sheet's columns arrive in whatever order the workbook has them,
+/// and writing them in that order failed Rule 7.
 ///
 /// # Errors
 ///
@@ -1358,7 +1359,9 @@ pub fn write_ags4_in_dictionary_order<W: std::io::Write>(
             },
         })
         .collect();
-    crate::writer::write_ags4(out, &views)
+    // A blank TYPE is the producer's to fill: `X` here would declare a type
+    // the sheet never stated, and hide the cell Rule 2b's check reports.
+    crate::writer::write_sections(out, &views, "")
 }
 
 /// `cells` in `perm`'s order. A UNIT or TYPE row shorter than the headings

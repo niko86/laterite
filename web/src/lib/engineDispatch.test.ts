@@ -686,7 +686,14 @@ describe("the request → engine argument contract", () => {
       ok: true,
       kind: "parsed",
       groups: [
-        { code: "LOCA", headings: [], units: [], types: [], sql_types: [] },
+        {
+          code: "LOCA",
+          headings: [],
+          units: [],
+          types: [],
+          sql_types: [],
+          excessRowsTruncated: 0,
+        },
       ],
     });
   });

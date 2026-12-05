@@ -161,6 +161,11 @@ export function makeError(
       return new MergeConflictError(message, exitCode, kind);
     case "merge_conflict":
       return new MergeConflictError(message, exitCode);
+    // A DATA row with more fields than headings, refused by `diff` and `merge`
+    // as `read` refuses it (#1416). `read` throws the base class for that row
+    // (`Ags4File._excessRefusal`), so this does too: one refusal, one class.
+    case "excess_fields":
+      return new Ags4Error(message, exitCode);
     default:
       return new Ags4Error(message, exitCode);
   }

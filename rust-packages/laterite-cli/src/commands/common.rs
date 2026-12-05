@@ -124,14 +124,17 @@ pub fn apply_dict_args(mut opts: CheckOptions, d: &DictArgs) -> CheckOptions {
             exit(e.code);
         }
     }
-    if let Some(p) = d.dict.as_ref() {
+    // Asked whenever either flag is given, not only with `--dict`: a
+    // `--dict-replace` with nothing to replace with is refused there, never
+    // ignored (#1416).
+    if d.dict.is_some() || d.dict_replace {
         // The ladder — source arms, replace/force/auto base selection, the
         // contradiction refusal, the advisory-basename rule (laterite-dev#568
         // §2/§4) — is `hostopts` (#923). With `--dict`, `--dict-version`
         // (already folded into `opts.dict_version` above) selects the OVERLAY
         // BASE rather than a bundled edition.
         match laterite_ags4_hostopts::custom_dict(
-            Some(p),
+            d.dict.as_deref(),
             None,
             d.dict_replace,
             opts.dict_version,

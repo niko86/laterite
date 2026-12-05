@@ -102,6 +102,9 @@ pub(crate) struct DiffOptions {
     #[serde(with = "serde_bytes")]
     dictionary: Option<Vec<u8>>,
     dict_replace: Option<bool>,
+    /// Compare a row's excess fields away rather than refuse it, as `read`'s
+    /// option of the same name (#1416).
+    truncate_excess_fields: Option<bool>,
 }
 
 #[cfg(feature = "diff")]
@@ -112,6 +115,7 @@ impl WasmOptions for DiffOptions {
         "maxRowsPerGroup",
         "dictionary",
         "dictReplace",
+        "truncateExcessFields",
     ];
     const WHAT: &'static str = "diff options";
 }
@@ -142,6 +146,10 @@ export interface DiffOptions {
   /** With `dictionary`, replace the bundled base entirely rather than
    *  overlaying on it. Contradicts `dictVersion`; both is an error. */
   dictReplace?: boolean;
+  /** Compare a DATA row with more fields than its group has headings without
+   *  the extra values, as `read`'s option of the same name reads it, instead
+   *  of throwing as `read` does (default `false`). */
+  truncateExcessFields?: boolean;
 }
 "#;
 
@@ -186,6 +194,7 @@ fn diff_core(
     // not AGS4 rather than compared as U+FFFD (#1382).
     let pa = crate::read::parse_as_read(a, encoding)?;
     let pb = crate::read::parse_as_read(b, encoding)?;
+    crate::read::refuse_excess_fields(&[&pa, &pb], o.truncate_excess_fields.unwrap_or(false))?;
 
     // KEY headings come from the dictionary: a custom one when given (#1305),
     // else the edition `dictVersion` forces (#1311), else the revision's
@@ -263,6 +272,35 @@ mod tests {
             crate::testdata::refused(diff_core(LOCA_A, LOCA_B, &o)),
             ("bad_dict", 5)
         );
+    }
+
+    /// A row with more fields than headings is refused on either side, in
+    /// `read`'s words, rather than compared without its extra values (#1416);
+    /// `truncateExcessFields` compares it as `read` with that option reads it.
+    #[cfg(feature = "diff")]
+    #[test]
+    fn excess_fields_are_refused_as_read_refuses_them_unless_truncated() {
+        let excess: &[u8] =
+            include_bytes!("../../laterite-ags4-xcheck/cases/inputs/excess_fields.ags");
+        let o = DiffOptions::default();
+        for r in [diff_core(excess, LOCA_B, &o), diff_core(LOCA_A, excess, &o)] {
+            let msg = crate::testdata::err(r);
+            assert_eq!(
+                msg,
+                laterite_ags4_parse::excess_fields_refusal(
+                    "LOCA",
+                    11,
+                    3,
+                    2,
+                    "{ truncateExcessFields: true }"
+                )
+            );
+        }
+        let truncated = DiffOptions {
+            truncate_excess_fields: Some(true),
+            ..Default::default()
+        };
+        assert!(diff_core(excess, excess, &truncated).is_ok());
     }
 
     #[cfg(feature = "diff")]

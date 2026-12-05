@@ -555,27 +555,27 @@ export class Ags4File {
    * The `FixResult` (what was applied + residual findings) rides on the returned
    * handle's `.fixReport`. Safe fixes always apply; `risky` adds the intent-
    * guessing set. `encoding` defaults to this handle's read encoding.
-   * `dictionary` / `dictReplace` default to the last `.validate()` on this
-   * handle, together with the `dictVersion` that run used, so a fix answers the
-   * same dictionary as the report that prompted it. Non-destructive — the
-   * source on disk is untouched. Mirrors `laterite.Ags4File.fix()`. */
+   * `dictionary` / `dictReplace` and `dictVersion` each default to the last
+   * `.validate()` on this handle, as `certify`'s do, so a fix answers the same
+   * dictionary and edition as the report that prompted it. Non-destructive —
+   * the source on disk is untouched. Mirrors `laterite.Ags4File.fix()`. */
   fix(opts: Omit<FixOptions, "text"> = {}): Ags4File {
     const [source, base] = this.#freeSource();
-    // As `#mint` does: an explicit `dictionary` brings its own `dictReplace`.
-    // The inherited one brings the edition it was validated with too, since that
-    // edition is the overlay's base and the dictionary is not the same without it.
+    // As `#mint` does: an explicit `dictionary` brings its own `dictReplace`,
+    // and the edition falls back to the last validate's whether or not that
+    // run had a dictionary, so a fix answers the edition its report did (#1416).
     const inherited =
       opts.dictionary === undefined && this.#lastDictionary !== undefined
         ? {
             dictionary: this.#lastDictionary,
             dictReplace: (opts.dictReplace ?? false) || this.#lastDictReplace,
-            dictVersion: opts.dictVersion ?? this.#lastDictVersion,
           }
         : {};
     const result = fixFree(source, {
       ...base,
       ...opts,
       ...inherited,
+      dictVersion: opts.dictVersion ?? this.#lastDictVersion,
       encoding: opts.encoding ?? base.encoding,
     });
     // The repaired handle's source IS the repaired UTF-8 bytes (BOM-stripped).

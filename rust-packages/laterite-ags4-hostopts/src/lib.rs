@@ -150,8 +150,9 @@ pub struct DictFlags {
 ///
 /// One ladder for all four surfaces: the source arms (a path the host reads,
 /// or bytes the caller already holds — the wasm sandbox has no path arm and
-/// passes `None`), the `replace`/`force`/`auto` base selection, and the
-/// contradiction refusal (a forced base and "no base" cannot both hold). The
+/// passes `None`), the `replace`/`force`/`auto` base selection, and the two
+/// refusals (a forced base and "no base" cannot both hold; a replacement needs
+/// a dictionary to replace with). The
 /// advisory name the cert records is the path's basename or a neutral label —
 /// never a full filesystem path (laterite-dev#568 §4).
 ///
@@ -180,6 +181,17 @@ pub fn custom_dict(
         (b, name)
     } else if let Some(b) = dict_bytes {
         (b.to_vec(), "custom-dict".to_string())
+    } else if dict_replace {
+        // Asked to replace the bundled edition with nothing. Validating against
+        // the bundled edition instead would answer a question the caller did not
+        // ask, and say nothing about it (#1416).
+        return Err(OptError::bad(
+            "bad_dict",
+            format!(
+                "{} needs {} (a full replacement needs a dictionary to replace the edition with)",
+                flags.replace, flags.source
+            ),
+        ));
     } else {
         return Ok(None);
     };
@@ -342,6 +354,19 @@ mod tests {
     fn no_source_is_no_dict() {
         let got = custom_dict(None, None, false, None, encoding_rs::UTF_8, FLAGS).unwrap();
         assert!(got.is_none());
+    }
+
+    /// A replacement with nothing to replace with is refused, never read as no
+    /// dictionary at all (#1416): the flag would otherwise be silently ignored.
+    #[test]
+    fn replace_without_a_source_is_refused_in_the_surfaces_spelling() {
+        let err = custom_dict(None, None, true, None, encoding_rs::UTF_8, FLAGS).unwrap_err();
+        assert_eq!((err.code, err.kind), (5, "bad_dict"));
+        assert_eq!(
+            err.message,
+            "--dict-replace needs --dict (a full replacement needs a dictionary to replace \
+             the edition with)"
+        );
     }
 
     /// The contradiction refusal names the knobs as THIS surface spells them —

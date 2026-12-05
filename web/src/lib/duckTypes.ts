@@ -21,6 +21,9 @@ export interface GroupMeta {
    *  "TIMESTAMP", "VARCHAR", …) — drives both the schema panel and the
    *  per-column cell formatting below. */
   sql_types: string[];
+  /** DATA rows the engine read without their extra values: rows with more
+   *  fields than the group has headings (#1416). */
+  excessRowsTruncated: number;
 }
 
 /** Coerce a non-null scalar cell value to a display string. AGS cells are

@@ -610,3 +610,40 @@ fn a_findings_cap_keeps_each_rules_first_n_and_every_count() {
         assert_eq!(cut, expected, "cap {cap}: the rules named as cut");
     }
 }
+
+/// `dictionary_replace(true)` with no dictionary has nothing to replace the
+/// edition with: refused on every builder that takes it, never ignored (#1416).
+#[test]
+fn dictionary_replace_without_a_dictionary_is_refused() {
+    let src = || format!("{WITH_ATTACHMENT}{WELL_FORMED_TAIL}").into_bytes();
+    let errs = [
+        ags4::validate_bytes(src())
+            .dictionary_replace(true)
+            .run()
+            .map(drop)
+            .unwrap_err(),
+        ags4::fix_bytes(src())
+            .dictionary_replace(true)
+            .run()
+            .map(drop)
+            .unwrap_err(),
+        ags4::diff_bytes(src(), src())
+            .dictionary_replace(true)
+            .run()
+            .map(drop)
+            .unwrap_err(),
+        ags4::merge_bytes([src(), src()])
+            .dictionary_replace(true)
+            .run()
+            .map(drop)
+            .unwrap_err(),
+    ];
+    for err in errs {
+        assert_eq!(err.kind(), laterite::ErrorKind::BadDictionary, "{err}");
+        assert!(
+            err.to_string()
+                .contains("dictionary_replace needs dictionary"),
+            "{err}"
+        );
+    }
+}

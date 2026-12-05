@@ -941,6 +941,7 @@ fn diff_core(
     encoding: Option<&str>,
     custom: (Option<&str>, Option<&[u8]>, bool),
     max_rows_per_group: Option<usize>,
+    truncate_excess_fields: bool,
 ) -> Result<String, (i32, String, String)> {
     let over = parse_dv(dvr).map_err(|m| (5, "bad_dict".to_string(), m))?;
     let enc = laterite_ags4_parse::resolve_encoding(encoding).ok_or_else(|| {
@@ -958,6 +959,7 @@ fn diff_core(
     let pb = laterite_ags4_parse::parse_bytes_lossless(b, enc)
         .map_err(ValidatorError::from)
         .map_err(|e| map_err(&e))?;
+    refuse_excess_fields(&[&pa, &pb], truncate_excess_fields)?;
     // KEY headings come from the dictionary: the custom one when given, else
     // the edition from the revision (b)'s TRAN_AGS (forced by dict_version),
     // falling back to the standard.
@@ -979,11 +981,31 @@ fn diff_core(
     Ok(laterite_ags4_diff::delta_json(&delta))
 }
 
+/// Refuse the first DATA row, across `files`, with more fields than its group
+/// has headings, as `read` refuses it, unless `truncate_excess_fields`: diff
+/// and merge bind cells by heading, so they would otherwise compare or merge
+/// the row without its extra values and say nothing (#1416). The class `read`
+/// gives the row: the file is unusable as read.
+fn refuse_excess_fields(
+    files: &[&laterite_ags4_parse::ParsedFile],
+    truncate_excess_fields: bool,
+) -> Result<(), (i32, String, String)> {
+    if truncate_excess_fields {
+        return Ok(());
+    }
+    match files.iter().find_map(|pf| {
+        laterite_ags4_parse::first_excess_fields_refusal(pf, "truncate_excess_fields=True")
+    }) {
+        Some(refusal) => Err((6, "excess_fields".to_string(), refusal)),
+        None => Ok(()),
+    }
+}
+
 /// Compare two AGS4 documents (raw `a`/`b` bytes). Returns `{ok:true,
 /// delta_json}` (the serialised `RevisionDelta`, which the Python layer parses)
 /// or the `{ok:false, error_kind, exit_code, error}` failure dict.
 #[pyfunction]
-#[pyo3(signature = (a, b, dict_version=None, encoding=None, dict_path=None, dict_bytes=None, dict_replace=false, max_rows_per_group=None))]
+#[pyo3(signature = (a, b, dict_version=None, encoding=None, dict_path=None, dict_bytes=None, dict_replace=false, max_rows_per_group=None, truncate_excess_fields=false))]
 // PyO3 boundary: owns the deserialized input
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 fn diff_files(
@@ -996,6 +1018,7 @@ fn diff_files(
     dict_bytes: Option<Vec<u8>>,
     dict_replace: bool,
     max_rows_per_group: Option<usize>,
+    truncate_excess_fields: bool,
 ) -> PyResult<Bound<'_, PyDict>> {
     let custom = (dict_path.as_deref(), dict_bytes.as_deref(), dict_replace);
     match diff_core(
@@ -1005,6 +1028,7 @@ fn diff_files(
         encoding.as_deref(),
         custom,
         max_rows_per_group,
+        truncate_excess_fields,
     ) {
         Err((code, kind, msg)) => err_dict(py, code, &kind, &msg),
         Ok(delta_json) => {
@@ -1050,6 +1074,7 @@ fn merge_core(
         Option<&str>,
         Option<&str>,
     ),
+    truncate_excess_fields: bool,
 ) -> Result<(Vec<u8>, String, String), (i32, String, String)> {
     use laterite_ags4_merge::{
         CodeCaseMode, DictRows, MergeError, MergeOpts, MissingTranMode, RowOrder, TranStamp,
@@ -1106,6 +1131,7 @@ fn merge_core(
                 .map_err(|e| map_err(&e))
         })
         .collect::<Result<_, _>>()?;
+    refuse_excess_fields(&parsed.iter().collect::<Vec<_>>(), truncate_excess_fields)?;
 
     // Edition from the newest (last) file's TRAN_AGS, forced by dict_version —
     // the same resolution the CLI and diff use — unless a custom dictionary is
@@ -1196,7 +1222,7 @@ fn merge_core(
 /// warnings_json, revisions_json}` — the Python layer parses the two JSON
 /// strings — or the `{ok:false, error_kind, exit_code, error}` failure dict.
 #[pyfunction]
-#[pyo3(signature = (files, on_type_clash="error", on_missing_tran="reconcile", dict_version=None, encoding=None, tran_issue=None, tran_date=None, tran_producer=None, tran_recipient=None, tran_status=None, tran_description=None, tran_remarks=None, dict_rows="keep", row_order="input", on_code_case="keep", recode=None, dict_path=None, dict_bytes=None, dict_replace=false, mode="report"))]
+#[pyo3(signature = (files, on_type_clash="error", on_missing_tran="reconcile", dict_version=None, encoding=None, tran_issue=None, tran_date=None, tran_producer=None, tran_recipient=None, tran_status=None, tran_description=None, tran_remarks=None, dict_rows="keep", row_order="input", on_code_case="keep", recode=None, dict_path=None, dict_bytes=None, dict_replace=false, mode="report", truncate_excess_fields=false))]
 #[allow(clippy::too_many_arguments)]
 // PyO3 boundary: owns the deserialized input
 #[allow(clippy::needless_pass_by_value)]
@@ -1222,6 +1248,7 @@ fn merge_files<'py>(
     dict_bytes: Option<Vec<u8>>,
     dict_replace: bool,
     mode: &str,
+    truncate_excess_fields: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     let tran = (
         tran_issue.as_deref(),
@@ -1245,6 +1272,7 @@ fn merge_files<'py>(
         encoding.as_deref(),
         (dict_path.as_deref(), dict_bytes.as_deref(), dict_replace),
         tran,
+        truncate_excess_fields,
     ) {
         Err((code, kind, msg)) => err_dict(py, code, &kind, &msg),
         Ok((bytes, warnings_json, revisions_json)) => {
@@ -1505,9 +1533,11 @@ fn parse_compat_arrow(
 #[pyclass]
 struct Reading {
     parsed: laterite_ags4_parse::ParsedFile,
-    /// The names `read(recover_duplicate_headings=True)` gave the groups that
-    /// repeat a heading, by group. Beside the parse, not in it: `validate` and
-    /// `certify` judge the retained parse, which must stay what the file says.
+    /// The names a group is read under where they are not its HEADING row as
+    /// written, by group: trimmed, as `lat read` reads them (#1416), and the
+    /// repeats renamed under `read(recover_duplicate_headings=True)`. Beside
+    /// the parse, not in it: `validate` and `certify` judge the retained parse,
+    /// which must stay what the file says.
     recovered: std::collections::HashMap<String, Vec<String>>,
     /// The groups `read(groups=…)` kept, in file order, or `None` for all.
     /// Only what this handle shows and writes; the parse keeps every group.
@@ -1515,18 +1545,15 @@ struct Reading {
 }
 
 impl Reading {
-    /// A parse as `read` was asked to show it: the repeats renamed where the
-    /// recovery can name them apart, and only `only`'s groups listed.
+    /// A parse as `read` was asked to show it: the names trimmed, the repeats
+    /// renamed where the recovery can name them apart, and only `only`'s
+    /// groups listed.
     fn new(
         parsed: laterite_ags4_parse::ParsedFile,
         recover_duplicate_headings: bool,
         only: Option<Vec<String>>,
     ) -> Reading {
-        let recovered = if recover_duplicate_headings {
-            recovered_headings(&parsed)
-        } else {
-            std::collections::HashMap::new()
-        };
+        let recovered = read_names(&parsed, recover_duplicate_headings);
         let only = only.map(|codes| {
             parsed
                 .group_order
@@ -1542,7 +1569,8 @@ impl Reading {
         }
     }
 
-    /// The headings a group is read under: the recovered names, or the file's.
+    /// The headings a group is read under: the trimmed or recovered names, or
+    /// the file's.
     fn headings_of<'a>(
         &'a self,
         code: &str,
@@ -1557,23 +1585,30 @@ impl Reading {
     }
 }
 
-/// The recovered names of every group whose HEADING row repeats a name and
-/// whose recovery names every column apart (`lat read
-/// --recover-duplicate-headings`'s, through the same parse-leaf function). A
-/// group the recovery cannot name apart keeps its own names, and is refused.
-fn recovered_headings(
+/// The names every group is read under where they are not its HEADING row as
+/// written: each trimmed, as `lat read` reads it (#1416), and with `recover`
+/// the repeats renamed (`lat read --recover-duplicate-headings`'s names,
+/// through the same parse-leaf function) where that names every column
+/// apart. A group the recovery cannot name apart keeps its trimmed names, and
+/// is refused.
+fn read_names(
     parsed: &laterite_ags4_parse::ParsedFile,
+    recover: bool,
 ) -> std::collections::HashMap<String, Vec<String>> {
     use laterite_ags4_core::ags4_codec::repeated_heading;
     parsed
         .groups
         .iter()
-        .filter(|(_, g)| repeated_heading(&g.headings).is_some())
         .filter_map(|(code, g)| {
-            let renamed = laterite_ags4_parse::suffix_repeated_headings(&g.headings);
-            repeated_heading(&renamed)
-                .is_none()
-                .then(|| (code.clone(), renamed))
+            let trimmed = laterite_ags4_parse::trimmed_headings(&g.headings);
+            let names = trimmed.as_deref().unwrap_or(&g.headings);
+            if recover && repeated_heading(names).is_some() {
+                let renamed = laterite_ags4_parse::suffix_repeated_headings(names);
+                if repeated_heading(&renamed).is_none() {
+                    return Some((code.clone(), renamed));
+                }
+            }
+            trimmed.map(|t| (code.clone(), t))
         })
         .collect()
 }
@@ -1645,11 +1680,14 @@ impl Reading {
     fn repeated_heading(&self, code: &str, recover: bool) -> Option<String> {
         use laterite_ags4_core::ags4_codec::repeated_heading;
         let g = self.parsed.groups.get(code)?;
-        let heading = repeated_heading(&g.headings)?;
+        // Trimmed first, as the names the group is read under are (#1416).
+        let trimmed = laterite_ags4_parse::trimmed_headings(&g.headings);
+        let names = trimmed.as_deref().unwrap_or(&g.headings);
+        let heading = repeated_heading(names)?;
         if !recover {
             return Some(heading.to_string());
         }
-        let renamed = laterite_ags4_parse::suffix_repeated_headings(&g.headings);
+        let renamed = laterite_ags4_parse::suffix_repeated_headings(names);
         repeated_heading(&renamed).map(str::to_string)
     }
 

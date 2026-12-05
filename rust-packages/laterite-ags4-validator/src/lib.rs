@@ -448,18 +448,42 @@ pub fn check_parsed_with_dict(
         return Ok((found.finish(), custom.base_version, custom.resolution));
     }
 
-    let (dv, kind) = resolve_dict_version(opts.dict_version, tran_ags_of(parsed).as_deref())?;
-    let (dv, kind, upgraded_from_4_0_3) = guard_4_0_4(dv, kind, parsed);
+    let (dv, kind, upgraded_from_4_0_3) = bundled_edition(opts.dict_version, parsed)?;
     let dict = Dictionary::bundled(dv);
 
     check_parsed_into(parsed, &dict, opts, world, &mut found)?;
-    // Transparency FYI (#222 / O-42): if we resolved UP from the file's
-    // declared 4.0.3 to 4.0.4 because it uses 4.0.4-only vocabulary, say so —
-    // TRAN_AGS and the file's content disagree, and the user may want to bump
-    // TRAN_AGS (or drop the heading). Shown only with `--show-fyi`.
+    note_4_0_4_upgrade(upgraded_from_4_0_3, &mut found);
+    Ok((found.finish(), dv, kind))
+}
+
+/// The bundled edition a file is judged against, with no custom dictionary:
+/// `TRAN_AGS` resolved ([`resolve_dict_version`]), then the 4.0.3→4.0.4 content
+/// guard (`guard_4_0_4`, O-42). The third value is the heading that triggered an
+/// upgrade, for [`note_4_0_4_upgrade`].
+///
+/// One function for validation and the fix path, because each assembling the
+/// two steps itself is how they came apart: the fix path resolved without the
+/// guard, so a 4.0.3 file using a 4.0.4 heading was fixed against a different
+/// edition from the one its report named (#1416).
+pub(crate) fn bundled_edition(
+    over: Option<DictVersion>,
+    parsed: &parse::ParsedFile,
+) -> Result<(DictVersion, DictResolution, Option<&'static str>), ValidatorError> {
+    let (dv, kind) = resolve_dict_version(over, tran_ags_of(parsed).as_deref())?;
+    Ok(guard_4_0_4(dv, kind, parsed))
+}
+
+/// Transparency FYI (#222 / O-42): if [`bundled_edition`] resolved UP from the
+/// file's declared 4.0.3 to 4.0.4 because it uses 4.0.4-only vocabulary, say
+/// so — `TRAN_AGS` and the file's content disagree, and the user may want to bump
+/// `TRAN_AGS` (or drop the heading). Shown only with `--show-fyi`.
+pub(crate) fn note_4_0_4_upgrade(
+    upgraded_from_4_0_3: Option<&'static str>,
+    found: &mut findings::Collector,
+) {
     if let Some(h) = upgraded_from_4_0_3 {
         findings::add_at(
-            &mut found,
+            found,
             "FYI",
             None,
             "TRAN",
@@ -472,7 +496,6 @@ pub fn check_parsed_with_dict(
             findings::Severity::Fyi,
         );
     }
-    Ok((found.finish(), dv, kind))
 }
 
 /// Surface each override a custom overlay makes to a STANDARD group/heading

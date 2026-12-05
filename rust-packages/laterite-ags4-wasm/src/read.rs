@@ -37,9 +37,10 @@ pub struct ParsedDataset {
     /// Whether `read` was asked to drop the extra fields of a DATA row wider
     /// than its headings. Without it such a row refuses its group.
     truncated: bool,
-    /// The file's own HEADING row of each group the recovery renamed, which
-    /// is what `text` writes: a recovered name is a reading of the file, not a
-    /// heading of it, as Python's and Node's `.text` hold.
+    /// The file's own HEADING row of each group the recovery renamed or whose
+    /// names were trimmed (#1416), which is what `text` writes: a recovered or
+    /// trimmed name is a reading of the file, not a heading of it, as Python's
+    /// and Node's `.text` hold.
     own_headings: Vec<(String, Vec<String>)>,
     /// How `read(…, { xn, u })` types the columns the TYPE row declares `XN`
     /// and `U`: the one shared typing Python and Node ask too (#1255). Both
@@ -62,6 +63,10 @@ export interface GroupMeta {
   /** The DuckDB column type each heading lands as (`"DOUBLE"`, `"BIGINT"`,
    *  `"TIMESTAMP"`, `"VARCHAR"`, …) — what the table will report. */
   sql_types: string[];
+  /** How many of the group's DATA rows lost values to
+   *  `truncateExcessFields`: rows with more fields than headings. `0` when
+   *  none did, or when `read` was not asked to truncate. */
+  excessRowsTruncated: number;
 }
 "#
 }
@@ -82,6 +87,11 @@ pub(crate) struct GroupMeta {
     /// The DuckDB column type each heading lands as ("DOUBLE", "BIGINT",
     /// "TIMESTAMP", "VARCHAR", …) — what the table will report.
     pub(crate) sql_types: Vec<String>,
+    /// The DATA rows a truncating read cut down to the headings. The rows
+    /// themselves read without their extra values, so this count is the only
+    /// trace a caller has that anything was dropped (#1416).
+    #[serde(rename = "excessRowsTruncated")]
+    pub(crate) excess_rows_truncated: usize,
 }
 
 #[wasm_bindgen]
@@ -404,11 +414,19 @@ impl ParsedDataset {
             .zip(&units)
             .map(|(t, u)| self.typing.sql_type_for_unit(t, u).to_string())
             .collect();
+        // Without truncation such a row refuses the group instead, so there is
+        // nothing dropped to count.
+        let excess_rows_truncated = if self.truncated {
+            group.rows.iter().filter(|r| r.n_values() > n).count()
+        } else {
+            0
+        };
         Some(GroupMeta {
             headings: group.headings.clone(),
             units,
             sql_types,
             types,
+            excess_rows_truncated,
         })
     }
 
@@ -643,6 +661,23 @@ pub(crate) fn parse_as_read(
     parse_bytes_lossless(data, encoding).map_err(parse_refusal)
 }
 
+/// The first DATA row, across `files`, with more fields than its group has
+/// headings, refused in `read`'s words unless `truncateExcessFields`: `diff`
+/// and `merge` bind cells by heading as `read` does, so they would otherwise
+/// compare or merge the row without its extra values and say nothing (#1416).
+#[cfg(any(feature = "diff", feature = "merge"))]
+pub(crate) fn refuse_excess_fields(files: &[&ParsedFile], truncate: bool) -> Result<(), Refusal> {
+    if truncate {
+        return Ok(());
+    }
+    match files.iter().find_map(|pf| {
+        laterite_ags4_parse::first_excess_fields_refusal(pf, "{ truncateExcessFields: true }")
+    }) {
+        Some(refusal) => Err(Kind::Other.with(refusal)),
+        None => Ok(()),
+    }
+}
+
 /// The host-testable core of [`read`].
 fn read_core_with(
     data: &[u8],
@@ -656,19 +691,18 @@ fn read_core_with(
     // keeps its lossy decode, which is how it reports the byte under Rule 1.
     let mut parsed = parse_as_read(data, encoding)?;
     let mut own_headings = Vec::new();
-    if recover_duplicate_headings {
-        for (code, group) in &mut parsed.groups {
-            if repeated_heading(&group.headings).is_some() {
-                let renamed = laterite_ags4_parse::suffix_repeated_headings(&group.headings);
-                // A recovery that would still repeat a name renames nothing;
-                // the row doors refuse the group.
-                if repeated_heading(&renamed).is_none() {
-                    own_headings.push((
-                        code.clone(),
-                        std::mem::replace(&mut group.headings, renamed),
-                    ));
-                }
-            }
+    for (code, group) in &mut parsed.groups {
+        // Each name trimmed, as `lat read` reads it (#1416), before any test
+        // for a repeat, so a padded name and a plain one are one name.
+        let trimmed = laterite_ags4_parse::trimmed_headings(&group.headings);
+        let base = trimmed.as_deref().unwrap_or(&group.headings);
+        // A recovery that would still repeat a name renames nothing; the row
+        // doors refuse the group.
+        let renamed = (recover_duplicate_headings && repeated_heading(base).is_some())
+            .then(|| laterite_ags4_parse::suffix_repeated_headings(base))
+            .filter(|renamed| repeated_heading(renamed).is_none());
+        if let Some(names) = renamed.or(trimmed) {
+            own_headings.push((code.clone(), std::mem::replace(&mut group.headings, names)));
         }
     }
     Ok(ParsedDataset {
@@ -1439,6 +1473,20 @@ mod tests {
     }
 
     #[test]
+    fn meta_counts_the_rows_a_truncating_read_cut_down() {
+        // One LOCA row is a field wider than its headings; PROJ is sound.
+        let cut = read_core_with(EXCESS, None, false, true).expect("reads");
+        assert_eq!(cut.meta_core("LOCA").unwrap().excess_rows_truncated, 1);
+        assert_eq!(cut.meta_core("PROJ").unwrap().excess_rows_truncated, 0);
+        // Not truncating, the row refuses its group, so nothing was dropped.
+        let whole = read_core(EXCESS, None).expect("the file opens");
+        assert_eq!(whole.meta_core("LOCA").unwrap().excess_rows_truncated, 0);
+        // The browser sees the count under the name its TS type gives it.
+        let json = serde_json::to_value(cut.meta_core("LOCA").unwrap()).unwrap();
+        assert_eq!(json["excessRowsTruncated"], 1);
+    }
+
+    #[test]
     fn a_truncated_read_is_the_one_lat_read_gives() {
         let ds = read_core_with(EXCESS, None, false, true).expect("reads");
         let headings = ds.meta_core("LOCA").expect("LOCA is present").headings;
@@ -1476,6 +1524,27 @@ mod tests {
         let ds = read_core_with(THRICE, None, true, false).expect("reads");
         assert_eq!(ds.meta_core("LOCA").unwrap().headings[2], "LOCA_REM__2");
         assert_eq!(ds.text_core().expect("writes").as_bytes(), THRICE);
+    }
+
+    /// A heading written with spaces around it reads under its name, as
+    /// `lat read` reads it, and `text` still writes the file as it was
+    /// (#1416). A padded name and a plain one are one name, so the group
+    /// repeats it.
+    #[test]
+    fn headings_read_trimmed_and_text_writes_them_as_written() {
+        let src = b"\"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\" LOCA_NATE \"\r\n\
+\"UNIT\",\"\",\"m\"\r\n\"TYPE\",\"ID\",\"2DP\"\r\n\"DATA\",\"BH1\",\"1.00\"\r\n";
+        let ds = read_core(src, None).expect("reads");
+        assert_eq!(
+            ds.meta_core("LOCA").unwrap().headings,
+            ["LOCA_ID", "LOCA_NATE"]
+        );
+        assert_eq!(ds.text_core().expect("writes").as_bytes(), src);
+
+        let repeats = b"\"GROUP\",\"LOCA\"\r\n\"HEADING\",\"LOCA_ID\",\" LOCA_ID\"\r\n\
+\"UNIT\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"ID\"\r\n\"DATA\",\"BH1\",\"BH2\"\r\n";
+        let ds = read_core(repeats, None).expect("the file still opens");
+        assert!(err(ds.rows_json_core("LOCA")).contains("LOCA_ID"));
     }
 
     #[test]

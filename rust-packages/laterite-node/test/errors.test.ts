@@ -65,8 +65,26 @@ describe("the error-kind map is not behind its producers", () => {
     expect(kinds).toContain("key_collision");
   });
 
+  // Kinds whose class IS the base by contract, not by omission: the same
+  // refusal is thrown as the base class elsewhere, and a second class for it
+  // would make one row two errors. Each must still be produced (live).
+  const BASE_BY_CONTRACT = new Set([
+    // `read` throws the base class for the row (`Ags4File._excessRefusal`);
+    // `diff` and `merge` refuse it as `read` does (#1416).
+    "excess_fields",
+  ]);
+
+  it("names only produced kinds as the base by contract", () => {
+    const kinds = producedKinds();
+    for (const kind of BASE_BY_CONTRACT) {
+      expect(kinds).toContain(kind);
+      expect(makeError(kind, 6, "x").constructor).toBe(Ags4Error);
+    }
+  });
+
   it("maps every produced kind to a SPECIFIC class, never the base", () => {
     const unmapped = producedKinds().filter((kind) => {
+      if (BASE_BY_CONTRACT.has(kind)) return false;
       const e = makeError(kind, 1, "x");
       // The `default:` arm returns a base Ags4Error. Any real mapping returns a
       // subclass, so an exact constructor match means the kind fell through.

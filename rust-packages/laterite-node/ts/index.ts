@@ -1084,6 +1084,10 @@ export interface DiffOptions {
    *  summarised without building a record for each. Omit it to report every
    *  row. A whole number, 0 or more. */
   maxRowsPerGroup?: number;
+  /** Compare a DATA row with more fields than its group has headings without
+   *  the extra values, as `read`'s option of the same name reads it, instead
+   *  of throwing `Ags4Error` (exit 6) as `read` does (default `false`). */
+  truncateExcessFields?: boolean;
 }
 
 /** A diff input: a file path (`string`), raw bytes, or an already-read `Ags4File`. */
@@ -1131,6 +1135,8 @@ function diffBytes(x: DiffSource): Uint8Array {
  * @throws {NotAgs4Error} either side is not decodable AGS4.
  * @throws {BadDictError} an invalid `opts.dictVersion`, or an `opts.dictionary`
  *   that cannot be read or is not a dictionary.
+ * @throws {Ags4Error} a DATA row has more fields than its group has headings
+ *   and `opts.truncateExcessFields` is not set (exit 6), as `read` refuses it.
  * @throws {RangeError} `opts.maxRowsPerGroup` is not a whole number, 0 or more.
  */
 export function diff(
@@ -1162,6 +1168,7 @@ export function diff(
       dictBytes,
       opts.dictReplace,
       cap,
+      opts.truncateExcessFields,
     );
     const delta = JSON.parse(raw) as RevisionDelta;
     Object.defineProperty(delta, "toJson", {
@@ -1354,6 +1361,10 @@ export interface MergeOptions {
    *                 throwing {@link MergeConflictError} (`kind`
    *                 `"emit_error"`) and writing nothing. */
   mode?: "autofix" | "report" | "strict";
+  /** Merge a DATA row with more fields than its group has headings without
+   *  the extra values, as `read`'s option of the same name reads it, instead
+   *  of throwing `Ags4Error` (exit 6) as `read` does (default `false`). */
+  truncateExcessFields?: boolean;
 }
 
 /** A merge input: a file path (`string`), raw bytes, or an already-read `Ags4File`. */
@@ -1391,6 +1402,8 @@ export type MergeSource = string | Uint8Array | Ags4File;
  *   KEY, or the output failed to emit; its `kind` says which
  *   ({@link MergeConflictKind}).
  * @throws {NotAgs4Error} a source is not decodable AGS4.
+ * @throws {Ags4Error} a DATA row has more fields than its group has headings
+ *   and `opts.truncateExcessFields` is not set (exit 6), as `read` refuses it.
  * @throws {BadDictError} an invalid `opts.dictVersion`, an `opts.recode`
  *   entry naming a heading no source types `PA` or a code no source uses, or
  *   an `opts.dictionary` that cannot be read or is not a dictionary.
@@ -1420,6 +1433,7 @@ export function merge(
       dictBytes,
       opts.dictReplace,
       opts.mode,
+      opts.truncateExcessFields,
     );
     const bytes = new Uint8Array(out.bytes);
     return {

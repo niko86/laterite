@@ -79,7 +79,8 @@ Import does not keep a sheet's column order. It writes through
 headings, and every UNIT, TYPE and DATA cell with them, go in the order Rule 7
 checks, as a build or merge writes them: standard headings in dictionary
 order, then those the workbook's DICT sheet declares, in its order, then any
-other in the order it came (#1394). Export still writes a file's own order.
+other in the order it came (#1394). Both import doors write a TYPE cell the
+workbook left blank as blank, not `X` (#1416). Export still writes a file's own order.
 `excel_to_ags4_in_sheet_order` is the exception, and `laterite.compat` is its
 one caller: by owner ruling on #1394 the python-ags4 drop-in keeps
 python-ags4's sheet order, even where that fails Rule 7.

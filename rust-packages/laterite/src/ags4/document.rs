@@ -31,6 +31,13 @@ pub struct Document {
     /// Was this built by slicing named groups out of the source using a
     /// certificate's byte index, rather than by parsing the whole file?
     pub(crate) sliced: bool,
+    /// The file's own HEADING row of each group whose repeats
+    /// `recover_duplicate_headings` renamed, by group. A recovered name is a
+    /// reading of the file, not a heading to write, so [`super::write`] writes
+    /// these, as the Python and Node `.text` do (#1416). The group itself keeps
+    /// the recovered names its cells are keyed by; the two align by position,
+    /// because the recovery renames headings and never adds or drops one.
+    pub(crate) file_headings: std::collections::HashMap<String, Vec<String>>,
 }
 
 impl Document {
@@ -44,6 +51,7 @@ impl Document {
             source_bytes,
             encoding,
             sliced: false,
+            file_headings: std::collections::HashMap::new(),
         }
     }
 
@@ -328,6 +336,8 @@ impl std::fmt::Debug for Document {
             .field("source_bytes", &self.source_bytes.len())
             .field("encoding", &self.encoding)
             .field("sliced", &self.sliced)
+            // How many recovered groups keep their file's own headings.
+            .field("file_headings", &self.file_headings.len())
             .finish()
     }
 }

@@ -41,7 +41,9 @@ each cell as the file had it (see
 `{ warnings, fyi, checkFiles, encoding, dictVersion }`, and `validate` also takes
 `{ maxFindingsPerRule }` (see [Validate a delivery](../cookbook/validate-a-delivery.md#cap-a-large-report)).
 `diff` takes `{ maxRowsPerGroup }` to report at most that many row changes per
-group, with each group's counts still the true totals. `merge` takes `{ mode }`,
+group, with each group's counts still the true totals. `diff` and `merge`
+throw `Ags4Error` (exit code `6`) for a DATA row with more fields than its group
+has headings, as `read` does, unless given `{ truncateExcessFields: true }`. `merge` takes `{ mode }`,
 the write mode `buildAgs4` takes: `"report"` (the default for `merge`) writes
 every value as merge left it, `"autofix"` also applies the safe repairs, and
 `"strict"` refuses a merged file with an error.

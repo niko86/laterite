@@ -401,6 +401,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_parse::Span
 impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_parse::Span
 pub fn laterite_ags4_parse::excess_fields_refusal(&str, u32, usize, usize, &str) -> alloc::string::String
 pub fn laterite_ags4_parse::field_span(&str, u32) -> core::option::Option<(u32, u32)>
+pub fn laterite_ags4_parse::first_excess_fields_refusal(&laterite_ags4_parse::ParsedFile, &str) -> core::option::Option<alloc::string::String>
 pub fn laterite_ags4_parse::line_spans(&[u8]) -> laterite_ags4_parse::LineSpans<'_>
 pub fn laterite_ags4_parse::numbered_line_spans(&[u8]) -> laterite_ags4_parse::NumberedLineSpans<'_>
 pub fn laterite_ags4_parse::parse_bytes(&[u8], &'static encoding_rs::Encoding) -> core::result::Result<laterite_ags4_parse::ParsedFile, laterite_ags4_parse::ParseError>
@@ -411,3 +412,4 @@ pub fn laterite_ags4_parse::resolve_encoding(core::option::Option<&str>) -> core
 pub fn laterite_ags4_parse::split_ags_line(&str) -> alloc::vec::Vec<alloc::string::String>
 pub fn laterite_ags4_parse::split_ags_line_spans(&str, &mut alloc::vec::Vec<laterite_ags4_parse::FieldSpan>)
 pub fn laterite_ags4_parse::suffix_repeated_headings<S: core::convert::AsRef<str>>(&[S]) -> alloc::vec::Vec<alloc::string::String>
+pub fn laterite_ags4_parse::trimmed_headings<S: core::convert::AsRef<str>>(&[S]) -> core::option::Option<alloc::vec::Vec<alloc::string::String>>

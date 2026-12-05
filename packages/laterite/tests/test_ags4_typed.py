@@ -159,3 +159,28 @@ def test_read_typed_no_source_raises() -> None:
 
     with pytest.raises(TypeError):
         read_typed()
+
+
+def test_read_typed_refuses_a_repeated_heading() -> None:
+    """#1416: the tree binds cells by heading, so a repeat's values overwrote
+    the first column's without a word. Refused as `read` refuses the group,
+    without `read`'s claim that the other groups still read: here none do."""
+    import laterite
+    from laterite.ags4 import read_typed
+
+    src = _TINY_AGS.replace(
+        '"HEADING","LOCA_ID","LOCA_TYPE","LOCA_GL"',
+        '"HEADING","LOCA_ID","LOCA_GL","LOCA_GL"',
+    )
+    with pytest.raises(laterite.Ags4Error) as refused:
+        read_typed(text=src)
+    assert refused.value.exit_code == 6
+    assert str(refused.value) == (
+        "group 'LOCA' repeats the heading 'LOCA_GL' (AGS4 Rule 7), so it cannot "
+        "be read as a table: two columns would share one name. fix(risky=True) "
+        "renames the repeat."
+    )
+    # `read` refuses the same group in the same words, plus its own tail.
+    with pytest.raises(laterite.Ags4Error) as by_read:
+        laterite.read(text=src).table("LOCA")
+    assert str(by_read.value).startswith(str(refused.value)[:-1])

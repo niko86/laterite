@@ -34,7 +34,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from laterite import Ags4Error, _resolve_source, dynamic, raise_for
+from laterite import (
+    Ags4Error,
+    _repeated_heading_error,
+    _resolve_source,
+    dynamic,
+    raise_for,
+)
 from laterite import _laterite_native as _native
 from laterite.ags_types import parse_value
 from laterite.registry import GROUPS, GroupDescriptor, Heading
@@ -70,6 +76,18 @@ def _refuse_excess_fields(file_groups: dict[str, Any], order: list[str]) -> None
                 )
                 # The class `lat read` gives the row: unusable as read.
                 raise Ags4Error(refusal, exit_code=6)
+
+
+def _refuse_repeated_headings(file_groups: dict[str, Any], order: list[str]) -> None:
+    """Raise for the first group whose HEADING row names a heading twice, as
+    [`read`][laterite.read] refuses it. The tree binds cells by heading, so the
+    repeat's values would overwrite the first column's without a word (#1416)."""
+    for code in order:
+        seen: set[str] = set()
+        for heading in file_groups[code]["headings"]:
+            if heading in seen:
+                raise _repeated_heading_error(code, heading, others=False)
+            seen.add(heading)
 
 
 def read_typed(
@@ -140,7 +158,10 @@ def read_typed(
         Ags4Error: if a DATA row has more fields than its group has headings
             and ``truncate_excess_fields`` is not set (``exit_code`` 6): the
             extra values belong to no heading, so the row cannot be read
-            faithfully. [`read`][laterite.read] refuses the same row.
+            faithfully. [`read`][laterite.read] refuses the same row. Also if
+            a group's HEADING row names a heading twice (``exit_code`` 6), as
+            [`read`][laterite.read] refuses that group: two columns would
+            share one name.
     """
     p, txt, raw = _resolve_source(source, path=path, text=text, data=data)
     # Lossless, as `read` is: a byte the encoding does not decode is refused,
@@ -153,6 +174,7 @@ def read_typed(
 
     file_groups: dict[str, Any] = parsed["groups"]
     order: list[str] = parsed["group_order"]
+    _refuse_repeated_headings(file_groups, order)
     if not truncate_excess_fields:
         _refuse_excess_fields(file_groups, order)
 

@@ -608,6 +608,35 @@ fn a_stated_transmission_is_written_into_the_merge() {
     assert_eq!(tran.row(0).unwrap().cell("TRAN_PROD"), Some("Merger"));
 }
 
+/// Without `edition`, the merge resolves the edition from the newest (last)
+/// source's `TRAN_AGS`, as `lat merge` does, and a stamped TRAN records it.
+/// It used the bundled fallback whatever the files said (#1416).
+#[test]
+fn the_edition_comes_from_the_newest_sources_tran_ags() {
+    let tran = |ags: &str| {
+        format!(
+            "\"GROUP\",\"TRAN\"\r\n\
+             \"HEADING\",\"TRAN_ISNO\",\"TRAN_DATE\",\"TRAN_PROD\",\"TRAN_STAT\",\"TRAN_AGS\",\"TRAN_RECV\"\r\n\
+             \"UNIT\",\"\",\"yyyy-mm-dd\",\"\",\"\",\"\",\"\"\r\n\
+             \"TYPE\",\"X\",\"DT\",\"X\",\"X\",\"X\",\"X\"\r\n\
+             \"DATA\",\"1\",\"2026-08-05\",\"P\",\"Draft\",\"{ags}\",\"R\"\r\n"
+        )
+    };
+    let older = format!("{FIRST}{}", tran("4.1"));
+    let newer = format!("{SECOND}{}", tran("4.2"));
+    let stamped_edition = |sources: [&String; 2]| {
+        let merged = ags4::merge_bytes(sources.map(|s| s.as_bytes().to_vec()))
+            .transmission("3", "2026-08-06", "Merger", "Recipient", "Final")
+            .run()
+            .unwrap();
+        let doc = ags4::read_str(merged.text()).run().unwrap();
+        let tran = doc.group("TRAN").expect("a stated transmission is written");
+        tran.row(0).unwrap().cell("TRAN_AGS").unwrap().to_string()
+    };
+    assert_eq!(stamped_edition([&older, &newer]), "4.2");
+    assert_eq!(stamped_edition([&newer, &older]), "4.1");
+}
+
 #[test]
 fn paths_bytes_and_documents_agree() {
     let dir = scratch("doors");

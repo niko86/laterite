@@ -463,6 +463,9 @@ impl Read {
                 let parsed = laterite_ags4_core::ags4_codec::ParsedAgs4::from_groups(groups);
                 let mut doc = Document::new(parsed, raw_for_cert, self.encoding.clone());
                 doc.sliced = true;
+                if self.recover_duplicate_headings {
+                    doc.file_headings = repeating_groups_headings(&bytes);
+                }
                 return Ok(doc);
             }
         }
@@ -507,8 +510,46 @@ impl Read {
         if !self.only.is_empty() {
             doc.retain_only(&self.only);
         }
+        if self.recover_duplicate_headings {
+            doc.file_headings = repeating_groups_headings(&bytes);
+        }
         Ok(doc)
     }
+}
+
+/// The file's own HEADING row (trimmed, as the read codec reads it) of every
+/// group whose row names a heading twice, by group code: what
+/// [`write`] writes for a group `recover_duplicate_headings` renamed.
+///
+/// A second parse, paid only by a read that asked for the recovery. The read
+/// codec keeps only the names it renamed to, and those cannot be mapped back
+/// by stripping a `__n`: a file whose headings really are `A` and `A__2`
+/// recovers to the same two names as one that repeats `A`.
+fn repeating_groups_headings(bytes: &[u8]) -> std::collections::HashMap<String, Vec<String>> {
+    use laterite_ags4_core::ags4_codec::repeated_heading;
+    let Ok(pf) =
+        laterite_ags4_parse::parse_bytes_opts(bytes, laterite_ags4_parse::ParseOptions::lean())
+    else {
+        // The read this follows has already parsed these bytes.
+        return std::collections::HashMap::new();
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut out = std::collections::HashMap::new();
+    for raw_code in &pf.group_order {
+        // First-seen wins on the trimmed code, as the read codec's does.
+        let code = raw_code.trim();
+        if !seen.insert(code) {
+            continue;
+        }
+        let Some(g) = pf.groups.get(raw_code) else {
+            continue;
+        };
+        let headings: Vec<String> = g.headings.iter().map(|h| h.trim().to_string()).collect();
+        if repeated_heading(&headings).is_some() {
+            out.insert(code.to_string(), headings);
+        }
+    }
+    out
 }
 
 // --- validate -----------------------------------------------------------
@@ -1116,10 +1157,16 @@ impl<'a> Write<'a> {
             .groups()
             .iter()
             .map(|g| {
+                // Cells are keyed by the names the group is read under; the
+                // HEADING row is the file's own where `read` recovered repeats.
                 let headings = g.headings();
+                let written = self.doc.file_headings.get(g.code()).map_or_else(
+                    || headings.iter().map(|h| (*h).to_string()).collect(),
+                    Clone::clone,
+                );
                 GroupInput {
                     code: g.code().to_string(),
-                    headings: headings.iter().map(|h| (*h).to_string()).collect(),
+                    headings: written,
                     units: Some(g.units().iter().map(|u| (*u).to_string()).collect()),
                     types: Some(g.types().iter().map(|t| (*t).to_string()).collect()),
                     rows: g

@@ -216,7 +216,9 @@ read` uses. `read()` still opens the file, `meta()` still describes the group,
 and the other groups read as usual. To read the row without its extra values,
 as `lat read --truncate-excess-fields` does, pass the option
 `truncateExcessFields`: `read(data, null, { truncateExcessFields: true })`.
-`ags4_to_xlsx()` (full engine only) refuses such a row and such a group too,
+`meta().excessRowsTruncated` then counts the group's rows that lost values, so
+a caller can say that something was dropped; it is `0` when none did, and
+always `0` without the option. `ags4_to_xlsx()` (full engine only) refuses such a row and such a group too,
 and takes the same two options in its options object:
 `ags4_to_xlsx(data, { truncateExcessFields: true })`. The object also takes
 `read`'s `encoding`, `"utf-8"` (the default) or `"windows-1252"`, as `lat excel
@@ -344,7 +346,10 @@ unchecked bytes: see the
 `diff(a, b, opts)` and `merge(a, b, opts)` are in the from-source builds. Both
 read the edition from the newer file's `TRAN_AGS` unless `dictVersion` names
 one, as `lat diff` and `lat merge` do with `--dict-version`. With a custom
-`dictionary`, `dictVersion` is its base.
+`dictionary`, `dictVersion` is its base. Both throw for a DATA row with more
+fields than its group has headings, in the words `read` uses, unless
+`truncateExcessFields` is set, which compares or merges the row without its
+extra values.
 
 `merge(a, b, opts)` merges two files. `merge_all(files, opts)` merges any
 number, given as an array of byte arrays in order: a later file wins a KEY
