@@ -332,3 +332,129 @@ def test_run_reports_real_exit_codes_and_continues(monkeypatch, tmp_path, capsys
     exits = [r[0] for r in rows if len(r) > 1 and r[1] == "w.yml/j"]
     assert exits == ["0", "0", "3", "0", "0", "skip"]
     assert "1 failed" in out
+
+
+# --- --skip-job (#1426) ---------------------------------------------------------
+
+
+def test_skip_job_leaves_the_job_out_and_names_it_in_the_plan(capsys) -> None:
+    """A job left out by hand is named on every run, so a green summary cannot
+    be read as covering it."""
+    argv = ["--paths", "ags-wiki/start-here.md", "--skip-job", "repo-gates"]
+    assert lg.main(argv) == 0
+    out = capsys.readouterr().out
+    assert "skipped by --skip-job: 1 job(s): ci.yml/repo-gates" in out
+    assert "[ci.yml/repo-gates]" not in out
+
+
+def test_skip_job_is_repeatable_and_composes_with_job(workflows) -> None:
+    plans = lg.build_plan(workflows, [".github/workflows/ci.yml"], BASE, host="Linux")
+    assert lg.limit_to_jobs(plans, ["python"]) == []
+    assert lg.skip_jobs(plans, ["build-ext", "ci.yml/python"]) == []
+    kept = {
+        j.label for p in plans for j in p.jobs if not j.excluded and not j.is_filter
+    }
+    assert kept == set()
+    assert {j.label for p in plans for j in p.jobs if j.skipped_by_name} == {
+        "ci.yml/build-ext",
+        "ci.yml/python",
+    }
+    assert lg.skip_jobs(plans, ["no-such-job"]) == ["no-such-job"]
+
+
+def test_skip_job_naming_an_unknown_job_is_refused(capsys) -> None:
+    assert lg.main(["--paths", "x", "--skip-job", "no-such-job"]) == 2
+    assert "no job named ['no-such-job']" in capsys.readouterr().err
+
+
+def test_a_skipped_job_the_diff_never_selected_is_still_named(capsys) -> None:
+    argv = ["--paths", "ags-wiki/start-here.md", "--skip-job", "docs"]
+    assert lg.main(argv) == 0
+    assert "ci.yml/docs (not selected by this diff)" in capsys.readouterr().out
+
+
+def test_a_run_repeats_what_it_left_out_at_the_foot(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(lg, "OUT", tmp_path / "out")
+    workflow = {
+        "on": {"pull_request": None},
+        "jobs": {
+            "a": {"runs-on": "ubuntu-latest", "steps": [{"name": "s", "run": "true"}]},
+            "b": {
+                "runs-on": "ubuntu-latest",
+                "steps": [{"name": "s", "run": "exit 9"}],
+            },
+        },
+    }
+    plans = lg.build_plan({"w.yml": workflow}, ["x"], BASE, host="Linux")
+    assert lg.skip_jobs(plans, ["b"]) == []
+    changes = lg.Changes(base=BASE, committed=["x"], synthetic=True)
+    assert lg.execute(plans, changes) == 0  # `b` never ran, so its exit 9 never counted
+    assert "left out by --skip-job: w.yml/b" in capsys.readouterr().out
+
+
+# --- the docs toolchain pre-check (#1426) ---------------------------------------
+
+
+def _docs_workflow() -> dict:
+    return {
+        "on": {"pull_request": None},
+        "jobs": {
+            "docs": {
+                "runs-on": "ubuntu-latest",
+                "steps": [
+                    {"name": "provision", "run": "uv sync --group docs"},
+                    {"name": "build", "run": "uv run --no-sync mkdocs build --strict"},
+                ],
+            }
+        },
+    }
+
+
+def test_missing_docs_toolchain_names_the_install_command(monkeypatch) -> None:
+    monkeypatch.setattr(lg, "docs_toolchain_present", lambda: False)
+    plans = lg.build_plan({"w.yml": _docs_workflow()}, ["x"], BASE, host="Linux")
+    install, held = lg.docs_toolchain_gap(plans)
+    assert install == "uv sync --group docs"
+    assert [s.name for _, s in held] == ["build"]
+
+
+def test_a_plan_says_the_docs_toolchain_is_missing(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(lg, "docs_toolchain_present", lambda: False)
+    lg.main(["--paths", "packages/laterite/python/laterite/_cli.py", "--job", "docs"])
+    out = capsys.readouterr().out
+    assert "DOCS TOOLCHAIN MISSING" in out
+    assert "uv sync --group docs" in out
+
+
+def test_a_present_docs_toolchain_says_nothing(monkeypatch) -> None:
+    monkeypatch.setattr(lg, "docs_toolchain_present", lambda: True)
+    plans = lg.build_plan({"w.yml": _docs_workflow()}, ["x"], BASE, host="Linux")
+    assert lg.docs_toolchain_gap(plans) == ("", [])
+
+
+def test_a_run_holds_the_mkdocs_steps_instead_of_failing_on_spawn(
+    monkeypatch, tmp_path, capsys
+) -> None:
+    monkeypatch.setattr(lg, "OUT", tmp_path / "out")
+    monkeypatch.setattr(lg, "docs_toolchain_present", lambda: False)
+    plans = lg.build_plan({"w.yml": _docs_workflow()}, ["x"], BASE, host="Linux")
+    install, held = lg.docs_toolchain_gap(plans)
+    changes = lg.Changes(base=BASE, committed=["x"], synthetic=True)
+    code = lg.execute(plans, changes, hold={id(s): install for _, s in held})
+    out = capsys.readouterr().out
+    assert code == 1  # a gate that never ran is not a pass
+    assert "NOT RUN: toolchain missing; run `uv sync --group docs` first" in out
+    assert "Failed to spawn" not in out
+    assert "NOT A PASS: 1 step(s)" in out
+
+
+def test_a_skipped_docs_job_needs_no_toolchain(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(lg, "docs_toolchain_present", lambda: False)
+    argv = [
+        "--paths",
+        "packages/laterite/python/laterite/_cli.py",
+        "--skip-job",
+        "docs",
+    ]
+    lg.main(argv)
+    assert "DOCS TOOLCHAIN MISSING" not in capsys.readouterr().out

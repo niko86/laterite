@@ -20,7 +20,11 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SIBLING="$REPO_ROOT/../ags-python-library"
+# Beside the main checkout from a worktree, or $PY_AGS4_ROOT (#1426); where to
+# clone to when there is none yet stays beside this checkout.
+. "$REPO_ROOT/tools/py_ags4_root.sh"
+SIBLING="$(py_ags4_root "$REPO_ROOT")"
+SIBLING="${SIBLING:-${PY_AGS4_ROOT:-$REPO_ROOT/../ags-python-library}}"
 PY_AGS4_VERSION="${PYTHON_AGS4_VERSION:-1.2.0}"
 # The floor is 121, not 122: O-47 made test_rule_6_2 a CORRECT divergence and
 # lowered it. parity.yml was updated at the time; this default was not, and

@@ -16,7 +16,8 @@
 #
 # Prerequisites:
 #   - python-ags4 source cloned to `../ags-python-library/` (sibling
-#     of this repo). Clone with:
+#     of this repo; from a git worktree, of the MAIN checkout), or
+#     PY_AGS4_ROOT=<path> to use one elsewhere. Clone with:
 #         git clone https://gitlab.com/ags-data-format-wg/ags-python-library \
 #             ../ags-python-library
 #   - `uv` on PATH; project's .venv synced (`uv sync`).
@@ -24,17 +25,20 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PY_AGS4_ROOT="$(cd "$REPO_ROOT/../ags-python-library" 2>/dev/null && pwd || true)"
+# One answer for "where is python-ags4's source", shared with parity-coverage.sh.
+. "$REPO_ROOT/tools/py_ags4_root.sh"
+PY_AGS4_ROOT="$(py_ags4_root "$REPO_ROOT")"
 
 if [ -z "$PY_AGS4_ROOT" ] || [ ! -d "$PY_AGS4_ROOT/tests" ]; then
     cat >&2 <<'EOF'
-python-ags4 source tree not found at ../ags-python-library.
+python-ags4 source tree not found at ../ags-python-library (beside the main
+checkout of this repo), nor at $PY_AGS4_ROOT.
 
 Clone it next to this repo:
     git clone https://gitlab.com/ags-data-format-wg/ags-python-library \
         ../ags-python-library
 
-Then re-run this script.
+Or point PY_AGS4_ROOT at a checkout you already have. Then re-run this script.
 EOF
     exit 2
 fi
