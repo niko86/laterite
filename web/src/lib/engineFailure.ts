@@ -59,18 +59,22 @@ export function engineFailureMessage(
 ): string {
   if (e instanceof EngineUnavailableError)
     return e.reason === "load"
-      ? `${engine} couldn't be downloaded — the rest of the app is unaffected. ${loadRecovery}`
-      : `${engine} stopped — the rest of the app is unaffected.`;
-  // Op-level worker failures arrive as `new Error(msg.error)`, so `String(e)`
-  // would double the phrasing: "… failed: Error: <message>" (#415). Strip only
-  // the redundant plain-`Error` prefix — a named type (TypeError) keeps its
-  // name, which is half the information, and an empty message keeps `String(e)`
-  // so the line never ends at a bare colon.
-  const detail =
-    e instanceof Error && e.name === "Error" && e.message !== ""
-      ? e.message
-      : String(e);
-  return untypedFallback ?? `${engine} failed: ${detail}`;
+      ? `${engine} couldn't be downloaded. The rest of the app is unaffected. ${loadRecovery}`
+      : `${engine} stopped. The rest of the app is unaffected.`;
+  return untypedFallback ?? `${engine} failed: ${failureDetail(e)}`;
+}
+
+/** What follows "… failed: " for an error that is not an engine-availability
+ *  failure. Op-level worker failures arrive as `new Error(msg.error)`, so
+ *  `String(e)` would double the phrasing: "… failed: Error: <message>" (#415).
+ *  Strip only the redundant plain-`Error` prefix — a named type (TypeError)
+ *  keeps its name, which is half the information, and an empty message keeps
+ *  `String(e)` so the line never ends at a bare colon. Exported for the Excel
+ *  converter's own "Conversion failed" line, which had the doubled prefix. */
+export function failureDetail(e: unknown): string {
+  return e instanceof Error && e.name === "Error" && e.message !== ""
+    ? e.message
+    : String(e);
 }
 
 /** The tier-1 door onto that mapping — ValidatePane and FixPane. Same voice,

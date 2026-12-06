@@ -80,6 +80,7 @@
           "--dict-version": true,
           "--encoding": true,
           "--json": false,
+          "--mode": true,
           "--on-code-case": true,
           "--on-missing-tran": true,
           "--on-type-clash": true,
@@ -136,6 +137,7 @@
           "--import": false,
           "--no-format-numeric": false,
           "--recover-duplicate-headings": false,
+          "--truncate-excess-fields": false,
           "<input>": true,
           "<output>": true
         }
@@ -181,6 +183,11 @@
         "merge --dict-rows": [
           "keep",
           "prune"
+        ],
+        "merge --mode": [
+          "autofix",
+          "report",
+          "strict"
         ],
         "merge --on-code-case": [
           "keep",
@@ -274,6 +281,7 @@
           "--import": false,
           "--no-format-numeric": false,
           "--recover-duplicate-headings": false,
+          "--truncate-excess-fields": false,
           "<input>": true,
           "<output>": true
         },
@@ -307,6 +315,7 @@
           "--dict-version": true,
           "--encoding": true,
           "--json": false,
+          "--mode": true,
           "--on-code-case": true,
           "--on-missing-tran": true,
           "--on-type-clash": true,
@@ -409,6 +418,11 @@
         "merge --dict-rows": [
           "keep",
           "prune"
+        ],
+        "merge --mode": [
+          "autofix",
+          "report",
+          "strict"
         ],
         "merge --on-code-case": [
           "keep",
@@ -502,6 +516,7 @@
           "--import": false,
           "--no-format-numeric": false,
           "--recover-duplicate-headings": false,
+          "--truncate-excess-fields": false,
           "<input>": true,
           "<output>": true
         },
@@ -535,6 +550,7 @@
           "--dict-version": true,
           "--encoding": true,
           "--json": false,
+          "--mode": true,
           "--on-code-case": true,
           "--on-missing-tran": true,
           "--on-type-clash": true,
@@ -637,6 +653,11 @@
         "merge --dict-rows": [
           "keep",
           "prune"
+        ],
+        "merge --mode": [
+          "autofix",
+          "report",
+          "strict"
         ],
         "merge --on-code-case": [
           "keep",

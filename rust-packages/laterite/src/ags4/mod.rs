@@ -42,7 +42,9 @@ pub use document::{Document, Group, Row, Rows};
 pub use excel::{
     Converted, FromExcel, ToExcel, Workbook, from_excel, from_excel_bytes, to_excel, to_excel_bytes,
 };
-pub use fix::{DateMismatch, Fix, Fixed, Repair, fix, fix_bytes, fix_str, fixable_rules};
+pub use fix::{
+    DateMismatch, Fix, Fixed, Repair, SkippedRewrite, fix, fix_bytes, fix_str, fixable_rules,
+};
 pub use merge::{
     Merge, Merged, MissingTran, Note, Revision, TypeClash, merge, merge_bytes, merge_documents,
 };
@@ -139,6 +141,29 @@ pub(crate) fn read_refusal_kind(e: &CliError) -> ErrorKind {
     match e {
         CliError::DuplicateHeading { .. } | CliError::ExcessFields { .. } => ErrorKind::Other,
         CliError::FileNotFound(_) | CliError::Schema(_) => ErrorKind::NotAgs4,
+    }
+}
+
+/// The cause a read the codec refused carries: the codec's own sentence,
+/// except that a row with more fields than headings names this crate's option.
+/// The codec names its `ExcessFields::Truncate`, which no caller of this crate
+/// can type; `diff` and `merge` already name `truncate_excess_fields(true)`
+/// for the same row (#1417).
+pub(crate) fn read_cause(e: &CliError) -> String {
+    match e {
+        CliError::ExcessFields {
+            group,
+            line,
+            found,
+            declared,
+        } => laterite_ags4_parse::excess_fields_refusal(
+            group,
+            *line,
+            *found,
+            *declared,
+            "truncate_excess_fields(true)",
+        ),
+        _ => e.to_string(),
     }
 }
 
@@ -471,7 +496,7 @@ impl Read {
                         Error::with_source(
                             read_refusal_kind(&e),
                             format!("cannot read group `{code}` from its byte range"),
-                            e,
+                            read_cause(&e),
                         )
                     })?;
                     groups.push(group);
@@ -505,7 +530,11 @@ impl Read {
             })
         };
         let parsed = parsed.map_err(|e| {
-            Error::with_source(read_failure_kind(&bytes, &e), "cannot read as AGS4", e)
+            Error::with_source(
+                read_failure_kind(&bytes, &e),
+                "cannot read as AGS4",
+                read_cause(&e),
+            )
         })?;
         // The codec reads a file with no GROUP row as one with no groups. That
         // is no document to hand back: `validate` refuses it as not AGS4, and so

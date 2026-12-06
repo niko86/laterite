@@ -536,3 +536,35 @@ fn debug_shows_settings_not_contents() {
         assert!(rendered.contains(field), "{field} missing from {rendered}");
     }
 }
+
+/// Two SAMP rows whose KEYs differ only in `SAMP_TYPE`'s case (`U`, `u`), and
+/// a TRIG column with two spellings of one standard code.
+const RECODE_COLLISION: &[u8] = include_bytes!("fixtures/recode_key_collision.ags");
+
+/// #1419. The rewrite that would merge two SAMP rows is left undone and
+/// listed, as Python's and Node's `skipped`; the rest of the file is still
+/// rewritten. Without a rewrite asked for, nothing is listed.
+#[test]
+fn a_rewrite_that_would_give_two_rows_one_key_is_listed_as_skipped() {
+    let fixed = ags4::fix_bytes(RECODE_COLLISION)
+        .on_code_case(ags4::CodeCase::Standard)
+        .run()
+        .unwrap();
+    let [skip] = fixed.skipped() else {
+        panic!("one rewrite skipped: {:?}", fixed.skipped());
+    };
+    assert_eq!(
+        (skip.heading(), skip.codes(), skip.target(), skip.group()),
+        ("SAMP_TYPE", &["u".to_string()][..], "U", "SAMP")
+    );
+    assert_eq!(skip.key(), ["BH1", "1.00", "1", "U", "S1"]);
+    assert!(
+        fixed
+            .text()
+            .contains("\"BH1\",\"1.00\",\"1\",\"u\",\"S1\"\r\n")
+    );
+    assert!(!fixed.text().contains("\"UU\",\"Undisturbed\""));
+
+    let plain = ags4::fix_bytes(RECODE_COLLISION).run().unwrap();
+    assert!(plain.skipped().is_empty());
+}

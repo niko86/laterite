@@ -355,6 +355,11 @@ impl Fix {
             applied: outcome.applied.iter().map(Repair::from_engine).collect(),
             edition: outcome.dict_version.as_str().to_string(),
             risky_available: outcome.risky_available,
+            skipped: outcome
+                .skipped
+                .into_iter()
+                .map(SkippedRewrite::from_engine)
+                .collect(),
         })
     }
 
@@ -379,6 +384,7 @@ pub struct Fixed {
     applied: Vec<Repair>,
     edition: String,
     risky_available: usize,
+    skipped: Vec<SkippedRewrite>,
 }
 
 impl Fixed {
@@ -444,6 +450,18 @@ impl Fixed {
     #[must_use]
     pub fn edition(&self) -> &str {
         &self.edition
+    }
+
+    /// The code rewrites [`Fix::recode`] and [`Fix::on_code_case`] asked for
+    /// and left undone, because each would have given two rows of one group
+    /// the same KEY. Empty when nothing was skipped.
+    ///
+    /// Python's and Node's fix results list these as `skipped`; this crate
+    /// had no way to say a requested rewrite was not made (#1419). A skip is
+    /// not a finding, so [`Fixed::findings`] does not carry it.
+    #[must_use]
+    pub fn skipped(&self) -> &[SkippedRewrite] {
+        &self.skipped
     }
 
     /// Write the repaired bytes to `path`.
@@ -513,6 +531,59 @@ impl Repair {
     }
 }
 
+/// A set of codes under one heading that [`Fix`] was asked to rewrite and
+/// left as written, because the rewrite would have given two rows of
+/// [`group`](SkippedRewrite::group) the same [`key`](SkippedRewrite::key).
+pub struct SkippedRewrite {
+    heading: String,
+    codes: Vec<String>,
+    target: String,
+    group: String,
+    key: Vec<String>,
+}
+
+impl SkippedRewrite {
+    fn from_engine(s: laterite_ags4_validator::fixes::SkippedRewrite) -> SkippedRewrite {
+        SkippedRewrite {
+            heading: s.heading,
+            codes: s.codes,
+            target: s.target,
+            group: s.group,
+            key: s.key,
+        }
+    }
+
+    /// The heading the codes are under, as `"SAMP_TYPE"`.
+    #[must_use]
+    pub fn heading(&self) -> &str {
+        &self.heading
+    }
+
+    /// Every spelling of the set, each left as written.
+    #[must_use]
+    pub fn codes(&self) -> &[String] {
+        &self.codes
+    }
+
+    /// The code they would have become.
+    #[must_use]
+    pub fn target(&self) -> &str {
+        &self.target
+    }
+
+    /// The group in which two rows would have shared a KEY.
+    #[must_use]
+    pub fn group(&self) -> &str {
+        &self.group
+    }
+
+    /// The KEY they would have shared, one value per KEY heading.
+    #[must_use]
+    pub fn key(&self) -> &[String] {
+        &self.key
+    }
+}
+
 // --- Debug -------------------------------------------------------------
 //
 // Shape and settings, never file contents — see the note in `document.rs`.
@@ -546,7 +617,19 @@ impl std::fmt::Debug for Fixed {
             .field("applied", &self.applied.len())
             .field("edition", &self.edition)
             .field("risky_available", &self.risky_available)
+            .field("skipped", &self.skipped.len())
             .finish()
+    }
+}
+
+/// The heading and the group only: the codes and the KEY are the file's
+/// values, which `Debug` does not print.
+impl std::fmt::Debug for SkippedRewrite {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SkippedRewrite")
+            .field("heading", &self.heading)
+            .field("group", &self.group)
+            .finish_non_exhaustive()
     }
 }
 

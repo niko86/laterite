@@ -100,7 +100,7 @@ pub fn run(args: &MergeArgs, json: bool, quiet: bool) -> ! {
         row_order: args.row_order,
         on_code_case: args.on_code_case,
         recode,
-        ..Default::default()
+        emit_mode: args.mode,
     };
 
     match merge_parsed_in(&parsed, &merge_opts, &dict) {

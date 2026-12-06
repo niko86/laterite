@@ -612,6 +612,12 @@ fn a_row_with_more_fields_than_headings_is_refused_by_default() {
         msg.contains("PROJ") && msg.contains("line 5"),
         "the cause must name the group and the line: {msg}"
     );
+    // This crate's option, not the read codec's, which no caller of this
+    // crate can type (#1417).
+    assert!(
+        msg.ends_with("Re-read with truncate_excess_fields(true) to discard them deliberately."),
+        "{msg}"
+    );
 
     // The opt-out is the pre-#776 behaviour, and it is lossy on purpose: `name`
     // is gone and `PROJ_NAME` reads as a complete-looking `Old`.

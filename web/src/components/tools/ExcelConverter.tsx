@@ -10,7 +10,7 @@ import {
 } from "../../lib/validatorClient";
 import { downloadBlob, baseName } from "../../lib/download";
 import { engineFailureMessage } from "../../lib/engineFailure";
-import { repeatedHeadingExportFailure } from "../../lib/excelFailure";
+import { conversionFailure } from "../../lib/excelFailure";
 
 const XLSX_MIME =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -56,16 +56,16 @@ export const ExcelConverter: Component = () => {
   // The copy is the shared engine-failure voice — engineFailureMessage's doc
   // carries the shared rationale (#391, #414). Only the converter's own says
   // stay here: the untyped override reads "Conversion failed" because such an
-  // error is about the workbook, not the engine — and it keeps `String(e)`,
-  // #415's doubled prefix included, because #414 pinned the rendered lines
-  // byte-for-byte; the crash suffix is honest only beside this pane's Try
+  // error is about the workbook, not the engine — and it unwraps a plain
+  // Error as the shared line does, so it does not read "Conversion failed:
+  // Error: …" (#1420); the crash suffix is honest only beside this pane's Try
   // again button; and `retry` derives beside the call.
   const failed = (e: unknown) => {
     const retry = e instanceof EngineUnavailableError;
     const text = engineFailureMessage(
       e,
       "The converter's engine",
-      repeatedHeadingExportFailure(e) ?? `Conversion failed: ${String(e)}`,
+      conversionFailure(e),
     );
     setErr({
       text:

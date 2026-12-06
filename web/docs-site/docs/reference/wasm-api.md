@@ -34,8 +34,8 @@ actually needs and leaves the rest to a from-source build:
 
 <!-- END GENERATED: wasm-package -->
 
-The published package is **roughly 2–3× smaller on the wire** than the full
-from-source build; the per-release figures are in the
+The published package is **smaller on the wire** than the full from-source
+build; the per-release figures are in the
 [package README](https://www.npmjs.com/package/@laterite/ags4-wasm). The whole read → validate → **fix** → write
 chain is present; nothing shipped breaks it in the middle.
 
@@ -133,7 +133,7 @@ for people and can change.
 | `bad_dict` | 5 | An edition no build carries, or a custom dictionary that will not load. |
 | `invalid_argument` | 5 | An unknown option or encoding, a group the file does not hold, or a malformed input. |
 | `type_conflict`, `unit_conflict`, `missing_tran`, `key_collision` | 6 | The four ways `merge` refuses, each needing a different fix. |
-| `emit` | 6 | The data could not be written as AGS4, such as a line break inside a cell. |
+| `emit_error` | 6 | The data could not be written as AGS4, such as a line break inside a cell. |
 | `error` | 6 | A refusal no other token names, such as a group whose rows cannot be read as a table. |
 
 `io` and `world_check_requires_source` complete the union but are never thrown
@@ -255,9 +255,9 @@ same UUIDv8s the wheel, Node and the DuckDB extension produce, from the one
 shared keychain) so cross-group joins resolve. `keys_json()` and
 `content_hash_json()` give the same values without Arrow.
 
-It is **not in the published package**. Arrow is roughly a third of the compiled
+It is **not in the published package**. Arrow is a large part of the compiled
 engine and it exists to feed duckdb-wasm; a caller who is not doing that pays
-half a megabyte for bytes they will only parse back. If you want it, build the
+for bytes they will only parse back. If you want it, build the
 crate from source with the `arrow` feature (it is on by default; see
 [Building a bigger engine](#building-a-bigger-engine)).
 
@@ -355,6 +355,12 @@ extra values.
 number, given as an array of byte arrays in order: a later file wins a KEY
 conflict, and the edition comes from the last one. It takes the same options
 and returns the same result, and needs at least two files.
+
+Both take `mode`, as Python's and Node's `merge` do. `"report"`, the default,
+writes every value as merge left it. `"autofix"` also applies the safe repairs,
+which the result does not list; `compute_fixes` on the merged file does.
+`"strict"` throws, with `kind` `emit_error`, rather than return a merged file
+with an error.
 
 ## Keep it off the main thread
 

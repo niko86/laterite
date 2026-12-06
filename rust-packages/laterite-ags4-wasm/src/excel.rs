@@ -164,9 +164,9 @@ fn ags4_to_xlsx_core(
             // accounts of one fault.
             //
             // Both are the facade's `Other`, as `lat excel` exits 6 for them.
-            CliError::DuplicateHeading { group, heading } => {
-                Kind::Other.with(crate::read::repeated_heading_refusal(&group, &heading))
-            }
+            CliError::DuplicateHeading { group, heading } => Kind::Other.with(
+                crate::read::repeated_heading_export_refusal(&group, &heading),
+            ),
             // The codec's sentence names its Rust option; a caller here is
             // owed this function's own, which is spelled as `read`'s is.
             CliError::ExcessFields {
@@ -256,11 +256,19 @@ mod tests {
 \"UNIT\",\"\",\"\"\r\n\
 \"TYPE\",\"ID\",\"ID\"\r\n\
 \"DATA\",\"BH01\",\"BH01\"\r\n";
-        // In the words the row doors refuse the group in, not the codec's.
+        // In the words the row doors refuse the group in, not the codec's, but
+        // for what becomes of the rest of the file: here nothing is written,
+        // so it cannot say the other groups read (#1420).
+        let refused = crate::testdata::err(ags4_to_xlsx_core(dup, false, false, None));
         assert_eq!(
-            crate::testdata::err(ags4_to_xlsx_core(dup, false, false, None)),
-            crate::read::repeated_heading_refusal("LOCA", "LOCA_ID"),
+            refused,
+            crate::read::repeated_heading_export_refusal("LOCA", "LOCA_ID"),
             "duplicate headings must be fatal by default"
+        );
+        assert!(
+            refused.starts_with("group 'LOCA' repeats the heading 'LOCA_ID' (AGS4 Rule 7)")
+                && !refused.contains("other groups"),
+            "{refused}"
         );
         assert!(
             ags4_to_xlsx_core(dup, true, false, None).is_ok(),

@@ -2,6 +2,7 @@ pub mod laterite_ags4_merge
 pub use laterite_ags4_merge::CaseSet
 pub use laterite_ags4_merge::CodeCaseMode
 pub use laterite_ags4_merge::DictRows
+pub use laterite_ags4_merge::EmitMode
 pub use laterite_ags4_merge::Recode
 pub use laterite_ags4_merge::RowOrder
 pub use laterite_ags4_merge::Spelling

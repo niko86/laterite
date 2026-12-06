@@ -54,7 +54,7 @@ impl Kind {
             Kind::BadDict => "bad_dict",
             Kind::InvalidArgument => "invalid_argument",
             Kind::WorldCheckRequiresSource => "world_check_requires_source",
-            Kind::Emit => "emit",
+            Kind::Emit => "emit_error",
             Kind::TypeConflict => "type_conflict",
             Kind::UnitConflict => "unit_conflict",
             Kind::MissingTran => "missing_tran",
@@ -127,7 +127,7 @@ ts_section! {
  *  `ErrorKind` carry for the same failure. `"error"` is a refusal no other
  *  token names. */
 export type ErrorKind = "io" | "not_ags4" | "unsupported_edition" | "bad_dict"
-  | "invalid_argument" | "world_check_requires_source" | "emit"
+  | "invalid_argument" | "world_check_requires_source" | "emit_error"
   | "type_conflict" | "unit_conflict" | "missing_tran" | "key_collision"
   | "error";
 

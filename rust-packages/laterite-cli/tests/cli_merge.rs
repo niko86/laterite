@@ -607,3 +607,49 @@ fn merge_writes_a_blank_unit_and_type_blank_and_adds_no_finding() {
         "the merged file reports what its inputs did"
     );
 }
+
+/// #1419. `--mode` is the libraries' `mode`, with their default: `report`
+/// writes `300.0` under `2DP` as given, `autofix` pads it, and `strict`
+/// refuses a merged file with errors, writing nothing.
+#[test]
+fn merge_mode_is_the_write_the_merge_ends_in() {
+    let inputs = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../laterite-ags4-xcheck/cases/inputs");
+    let (a, b) = (
+        inputs.join("merge_mode_a.ags"),
+        inputs.join("merge_mode_b.ags"),
+    );
+    let dir = scratch();
+    let run = |mode: Option<&str>, out: &std::path::Path| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_lat"));
+        cmd.args(["merge", "--quiet"])
+            .args([&a, &b])
+            .arg("--out")
+            .arg(out);
+        if let Some(m) = mode {
+            cmd.args(["--mode", m]);
+        }
+        cmd.output().unwrap()
+    };
+    let written = |mode: Option<&str>| {
+        let out = dir.join(format!("{}.ags", mode.unwrap_or("default")));
+        let o = run(mode, &out);
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        std::fs::read_to_string(out).unwrap()
+    };
+    let report = written(Some("report"));
+    assert!(report.contains("\"BH03\",\"300.0\"\r\n"), "{report}");
+    assert_eq!(written(None), report, "report is the default");
+    assert!(written(Some("autofix")).contains("\"BH03\",\"300.00\"\r\n"));
+
+    let out = dir.join("strict.ags");
+    let o = run(Some("strict"), &out);
+    assert_eq!(o.status.code(), Some(6));
+    assert!(
+        String::from_utf8_lossy(&o.stderr)
+            .starts_with("error: emitting merged file: ags4 emit: strict mode rejected output"),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(!out.exists(), "a refused merge wrote a file");
+}

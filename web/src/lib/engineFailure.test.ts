@@ -39,6 +39,14 @@ describe("engineFailureMessage", () => {
     expect(msg).not.toMatch(/connection/);
   });
 
+  it("puts no em dash in front of the reader (#1420)", () => {
+    for (const reason of ["load", "crash"] as const) {
+      const e = new EngineUnavailableError("gone", reason);
+      expect(engineFailureMessage(e, "The validator")).not.toMatch(/—/);
+      expect(tier1EngineFailureMessage(e, "The validator")).not.toMatch(/—/);
+    }
+  });
+
   it("unwraps a plain Error in the fallback — no doubled prefix (#415)", () => {
     // Why plain Errors reach this branch: the comment on the fallback itself.
     expect(engineFailureMessage(new Error("boom"), "The validator")).toBe(

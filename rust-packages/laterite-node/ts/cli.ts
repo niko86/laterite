@@ -29,6 +29,7 @@ import {
 import { loadCert } from "./cert";
 import {
   Ags4Error,
+  MergeConflictError,
   NotAgs4Error,
   StaleCertError,
   UnsupportedEditionError,
@@ -55,6 +56,7 @@ import {
   rowOrderModes,
   codeCaseModes,
   dateMismatchModes,
+  writeModes,
   transportLevelRange,
   transportLogNRange,
 } from "./native";
@@ -125,6 +127,7 @@ function flagValueSets(): Record<string, readonly string[]> {
     "row-order": rowOrderModes(),
     "on-code-case": codeCaseModes(),
     "on-date-mismatch": dateMismatchModes(),
+    mode: writeModes(),
     only: fixableRules(),
     exclude: fixableRules(),
   };
@@ -253,6 +256,7 @@ const SPECS: Record<string, Spec> = {
       ...DICT_FLAGS,
       "dict-rows",
       "json",
+      "mode",
       "on-code-case",
       "on-missing-tran",
       "on-type-clash",
@@ -273,6 +277,7 @@ const SPECS: Record<string, Spec> = {
       "dict-rows",
       "dict-version",
       "encoding",
+      "mode",
       "on-code-case",
       "on-missing-tran",
       "on-type-clash",
@@ -333,6 +338,7 @@ const SPECS: Record<string, Spec> = {
       "import",
       "no-format-numeric",
       "recover-duplicate-headings",
+      "truncate-excess-fields",
     ],
     valued: ["encoding", "groups"],
     positionals: ["<input>", "<output>"],
@@ -357,6 +363,7 @@ const VALUE_NAMES: Record<string, string> = {
   "log-n": "N",
   "max-findings-per-rule": "N",
   "max-rows-per-group": "N",
+  mode: "MODE",
   only: "RULES",
   "on-code-case": "MODE",
   "on-date-mismatch": "SIDE",
@@ -529,32 +536,24 @@ function parseArgs(argv: string[], valued: Set<string>): Parsed {
   return { positionals, flags, given, lead };
 }
 
-/** Which verb is this argv running? Decided BEFORE the real parse, because the
- *  verb is what tells us its value-taking flags. Uses the union set (`ANY_VALUED`)
- *  purely to skip over `--flag <value>` pairs while looking for the first bare
- *  token. An unrecognised first token means `lat <file>` ≡ `lat validate <file>`. */
-function pickVerb(argv: string[]): string {
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === undefined) continue;
+/** Which verb is this argv running, and was it written? Decided BEFORE the
+ *  real parse, because the verb is what tells us its value-taking flags. An
+ *  unrecognised first token means `lat <file>` ≡ `lat validate <file>`.
+ *
+ *  Every leading flag is stepped over as one without a value, as the binary's
+ *  argv pre-scan does. Stepping over a valued flag's value instead read `lat
+ *  --out x validate f` as the verb `validate` behind a refused `--out`, where
+ *  the binary reads `x` as the first operand, so validate with `--out x`, and
+ *  refuses `f` as one operand too many (#1417). */
+function pickVerb(argv: string[]): { verb: string; explicit: boolean } {
+  for (const a of argv) {
     if (a === "--") break;
-    if (a.startsWith("--")) {
-      const key = a.slice(2);
-      const next = argv[i + 1];
-      // `--flag=value` carries its value; `--flag value` eats the next token.
-      if (
-        !key.includes("=") &&
-        ANY_VALUED.has(key) &&
-        next !== undefined &&
-        !next.startsWith("--")
-      ) {
-        i++;
-      }
-      continue;
-    }
-    return SUBCOMMANDS.has(a) || a === "census" ? a : "validate";
+    if (a.startsWith("--")) continue;
+    if (SUBCOMMANDS.has(a) || a === "census")
+      return { verb: a, explicit: true };
+    return { verb: "validate", explicit: false };
   }
-  return "validate";
+  return { verb: "validate", explicit: false };
 }
 
 /** Refuse a flag ahead of a written verb unless it is a global one, in clap's
@@ -586,6 +585,20 @@ function rejectUnknownFlags(p: Parsed, verb: string, spec: Spec): void {
       fail(`\`${verb}\` does not accept --${key}`, 5);
     }
   }
+}
+
+/** Refuse an operand past the ones the verb takes, in clap's words, as the
+ *  binary does. This launcher read the ones it wanted and dropped the rest,
+ *  so `lat validate a.ags b.ags` checked `a.ags` alone and passed (#1417).
+ *  `merge` takes any number. */
+function rejectExtraOperands(p: Parsed, verb: string, spec: Spec): void {
+  if (operands(spec).some((o) => o.endsWith("..."))) return;
+  const extra = p.positionals[(spec.positionals ?? []).length];
+  if (extra !== undefined)
+    usageError(
+      `unexpected argument '${extra}' found`,
+      ["lat", verb, "[OPTIONS]", ...operands(spec)].join(" "),
+    );
 }
 
 function fail(msg: string, code: number): never {
@@ -784,11 +797,13 @@ function rejectRefusedValues(p: Parsed): void {
   if (why !== null) fail(why, 5);
 }
 
-/** The library refuses this pair in its own spelling (`dictReplace`), which is
- *  not what was typed here. Asked where the binary's ladder asks it: once the
- *  dictionary has read, and before the input is opened (#1418). */
+/** The library refuses these in its own spelling (`dictReplace`), which is
+ *  not what was typed here. Asked where the binary's ladder asks them: before
+ *  the input is opened, and the pair once the dictionary has read (#1418). */
 function rejectReplaceWithForcedBase(p: Parsed): void {
   const dict = str(p.flags["dict"]);
+  if (p.flags["dict-replace"] && dict === undefined)
+    fail(DICT_REPLACE_NO_DICT, 5);
   if (
     p.flags["dict-replace"] &&
     dict !== undefined &&
@@ -804,6 +819,9 @@ function rejectReplaceWithForcedBase(p: Parsed): void {
  *  content gate. */
 const DICT_REPLACE_FORCED =
   "--dict-replace cannot be combined with --dict-version (a forced base contradicts a full replacement)";
+/** And of a full replacement with nothing to replace with, likewise (#1417). */
+const DICT_REPLACE_NO_DICT =
+  "--dict-replace needs --dict (a full replacement needs a dictionary to replace the edition with)";
 
 /** Whether `path` is a file this process can read, as the ladder needs before
  *  it gets as far as the contradiction. */
@@ -1039,6 +1057,42 @@ const STALE_CERT =
   "the certificate is stale — the file changed since it was minted";
 const CERT_WORLD_CHECKED =
   " (the on-disk FILE/ check still ran — a certificate cannot vouch for it)";
+/** Why a certificate that loaded could not answer, by the library's
+ *  `revalidateReason` token: the binary's `why`, in its words. This launcher
+ *  said nothing for any of these but staleness (#1417). */
+const CERT_WHY: Record<string, string> = {
+  format_version:
+    "the certificate is an older format — rebuild it with `lat certify`",
+  size_changed: STALE_CERT,
+  content_changed: STALE_CERT,
+  different_validator:
+    "the certificate was minted by a different validator (or the python-ags4 " +
+    "compat shim), whose verdict this one cannot inherit",
+  different_engine:
+    "the certificate was minted by a different rule engine — the rules or the " +
+    "dictionary have changed since, so its verdict may no longer hold",
+  edition_differs:
+    "the certificate judged the file against a different dictionary than this " +
+    "request asks for (--dict-version)",
+  dictionary_changed:
+    "the certificate was minted with a different custom dictionary than this " +
+    "request supplies (--dict) — the effective dictionary changed, so its " +
+    "verdict may no longer hold",
+  encoding_differs:
+    "the certificate read the file through a different decoder than this request " +
+    "asks for (--encoding) — the bytes are the same, but the text they become is " +
+    "not, and the rules judge the text",
+  tier_not_measured_errors: "the certificate never measured errors",
+  tier_not_measured_warnings: "the certificate never measured warnings",
+  tier_not_measured_fyi: "the certificate never measured FYI findings",
+  tier_not_clean_errors: "the certificate recorded errors",
+  tier_not_clean_warnings:
+    "the certificate recorded warnings — it counted them but does not carry " +
+    "their text, so they must be re-derived",
+  tier_not_clean_fyi:
+    "the certificate recorded FYI findings — it counted them but does not carry " +
+    "their text, so they must be re-derived",
+};
 
 function validateWithCert(
   file: string | Uint8Array,
@@ -1138,6 +1192,14 @@ function runValidate(p: Parsed, json: boolean, ndjson: boolean): number {
         : validateWithCert(source, index, opts);
   } catch (e) {
     fail((e as Error).message, exitCodeFor(e));
+  }
+  const reason = report.revalidateReason;
+  if (!report.certified && reason) {
+    // A token this table lacks is printed as the token: a note naming the
+    // cause badly beats none.
+    note(
+      `note: --index not used (${CERT_WHY[reason] ?? reason}); running the full check`,
+    );
   }
   if (report.certified) {
     // The rule ENGINE was skipped — not "the file was not checked". If `--check-files`
@@ -1387,12 +1449,13 @@ function runFix(p: Parsed, json: boolean): number {
 // ---- diff ------------------------------------------------------------
 /** A library refusal of a row with more fields than headings, naming the flag
  *  a launcher user types rather than the option the library takes: the
- *  sentence is the parse leaf's, and only that remedy differs (#1423). */
+ *  sentence is the parse leaf's, and only that remedy differs (#1423). The
+ *  engine's own door, which `lat excel` reaches for its flags, names the read
+ *  codec's Rust option instead (#1417). */
 function flagRemedy(message: string): string {
-  return message.replace(
-    "{ truncateExcessFields: true }",
-    "--truncate-excess-fields",
-  );
+  return message
+    .replace("{ truncateExcessFields: true }", "--truncate-excess-fields")
+    .replace("ExcessFields::Truncate", "--truncate-excess-fields");
 }
 
 function runDiff(p: Parsed, json: boolean): number {
@@ -1528,6 +1591,8 @@ function runMerge(p: Parsed, json: boolean): number {
   const dictRows = mode<Modes["dictRows"]>(p, "dict-rows", "keep");
   const rowOrder = mode<Modes["rowOrder"]>(p, "row-order", "input");
   const onCodeCase = mode<Modes["onCodeCase"]>(p, "on-code-case", "keep");
+  // The library's `mode`, with its default (#1419).
+  const writeMode = mode<Modes["mode"]>(p, "mode", "report");
   const recode = readRecode(p);
   const tran = tranFromFlags(p.flags);
 
@@ -1546,8 +1611,16 @@ function runMerge(p: Parsed, json: boolean): number {
       dictReplace: !!p.flags["dict-replace"],
       tran,
       truncateExcessFields: Boolean(p.flags["truncate-excess-fields"]),
+      mode: writeMode,
     });
   } catch (e) {
+    // A merged file the write refused, which `--mode strict` asks for: the
+    // binary's words around the emitter's sentence (#1419).
+    if (e instanceof MergeConflictError && e.kind === "emit_error")
+      fail(
+        `emitting merged file: ${e.message.replace(/^emit failed: /, "")}`,
+        6,
+      );
     fail(flagRemedy((e as Error).message), exitCodeFor(e));
   }
 
@@ -1752,7 +1825,10 @@ function runTransport(verb: string, p: Parsed): number {
       );
     }
   } catch (e) {
-    fail((e as Error).message, 6);
+    // The binary words every transport failure but a missing input, which is
+    // settled above, as a schema error; the library's message is the sentence
+    // after that label, which this launcher printed alone (#1417).
+    fail(`schema error: ${(e as Error).message}`, 6);
   }
   // The binary's verb for each, as the wheel's: unpack and unlock said
   // "restored" here (#1418).
@@ -1820,13 +1896,19 @@ function runExcel(p: Parsed): number {
       5,
     );
   const recover = Boolean(p.flags["recover-duplicate-headings"]);
+  const truncate = Boolean(p.flags["truncate-excess-fields"]);
   const groups = list(p, "groups");
   const encoding = str(p.flags["encoding"]);
   // A workbook has no encoding and is imported whole, and the recovery names
   // headings a file is read under, so on an import these would be dropped
   // without a word. The binary's sentence, and its order (#1418).
   if (!exp)
-    for (const flag of ["groups", "encoding", "recover-duplicate-headings"])
+    for (const flag of [
+      "groups",
+      "encoding",
+      "recover-duplicate-headings",
+      "truncate-excess-fields",
+    ])
       if (p.flags[flag] !== undefined)
         fail(
           `--${flag} applies only to an export (→ .xlsx), and this is an import (→ .ags)`,
@@ -1834,14 +1916,17 @@ function runExcel(p: Parsed): number {
         );
   let done: { sheetsWritten: number; rowsWritten: number; warnings: string[] };
   try {
-    if (exp && (recover || groups !== undefined || encoding !== undefined)) {
+    if (
+      exp &&
+      (recover || truncate || groups !== undefined || encoding !== undefined)
+    ) {
       // The library's `toExcel` has no recovery or encoding option; the
       // engine's bytes door has both, and is what the binary's flags reach.
       const book = ags4BytesToXlsx(
         readFileSync(input),
         groups,
         recover,
-        undefined,
+        truncate,
         encoding,
       );
       writeFileSync(output, book.bytes);
@@ -1880,7 +1965,7 @@ function runExcel(p: Parsed): number {
           "suffixed __2.",
         6,
       );
-    fail((e as Error).message, 6);
+    fail(flagRemedy((e as Error).message), 6);
   }
   // The converter's own counts and warnings, as the binary prints them: a
   // column the import dropped is named here and nowhere else.
@@ -1985,7 +2070,7 @@ export function main(argv: string[] = process.argv.slice(2)): number {
   // The verb first — it is what determines which flags take a value, and which are
   // accepted at all. (A single global flag table is what let `--encoding` and
   // `--dict` be swallowed by verbs that never used them.)
-  const verb = pickVerb(argv);
+  const { verb, explicit } = pickVerb(argv);
 
   // The census is a hidden machine door: not in SPECS, so it is not a user verb and
   // never gets `validate` spliced in front of it.
@@ -1999,10 +2084,13 @@ export function main(argv: string[] = process.argv.slice(2)): number {
 
   const p = parseArgs(argv, new Set(spec.valued ?? []));
   // Drop the verb itself from the positionals when it was written out explicitly;
-  // a bare `lat <file>` never put one there.
+  // a bare `lat <file>` never put one there, and neither did a line whose
+  // first operand only happens to spell a verb.
   let ahead: string[] = [];
-  if (p.positionals[0] === verb) {
-    p.positionals.shift();
+  if (explicit) {
+    // A valued flag ahead of the verb may have taken it as its value; that
+    // flag is refused below whatever it took.
+    if (p.positionals[0] === verb) p.positionals.shift();
     // Flags ahead of a written verb are the root command's to clap, counted
     // apart from the verb's: `lat --quiet validate f --quiet` is each once.
     ahead = p.given.splice(0, p.lead);
@@ -2012,6 +2100,7 @@ export function main(argv: string[] = process.argv.slice(2)): number {
   const json = !!p.flags["json"];
   const ndjson = !!p.flags["ndjson"];
   rejectUnknownFlags(p, verb, spec);
+  rejectExtraOperands(p, verb, spec);
   rejectMissingValues(p, spec);
   rejectRepeatedFlags(ahead, "lat [OPTIONS] <COMMAND>");
   rejectRepeatedFlags(

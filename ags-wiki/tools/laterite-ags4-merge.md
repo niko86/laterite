@@ -78,7 +78,7 @@ through [[laterite-ags4-emit]] under `EmitMode::Report`, which repairs nothing
 (#1302): every value merge was not asked to change is written as its input had
 it, and the rule that covers a value that does not fit reports it on the merged
 file. Until #1302 the default was `AutoFix`. A caller of the crate can still set
-`MergeOpts::emit_mode` to `AutoFix`; a value a `*_value_kept_verbatim` warning
+`MergeOpts::emit_mode` to `AutoFix` (`EmitMode` is re-exported here, #1419); a value a `*_value_kept_verbatim` warning
 reports as kept is spared even then, because merge names those cells to emit
 (`emit_ags4_keeping`, #1278). The list of what merge writes as given and what
 it changes is in [[dec-ags4-merge-semantics]].

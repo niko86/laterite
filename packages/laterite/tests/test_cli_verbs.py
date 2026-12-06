@@ -667,6 +667,7 @@ _VALUE_NAMES = {
     "--log-n": "N",
     "--max-findings-per-rule": "N",
     "--max-rows-per-group": "N",
+    "--mode": "MODE",
     "--only": "RULES",
     "--on-code-case": "MODE",
     "--on-date-mismatch": "SIDE",
@@ -750,6 +751,7 @@ _CLOSED_SETS = [
     ("fix", "--on-date-mismatch", "values, unit"),
     ("fix", "--only", _FIXABLE),
     ("merge", "--dict-rows", "keep, prune"),
+    ("merge", "--mode", "autofix, report, strict"),
     ("merge", "--on-code-case", "keep, standard"),
     ("merge", "--on-missing-tran", "reconcile, error"),
     ("merge", "--on-type-clash", "error, promote, coerce, widen, round"),
@@ -1889,3 +1891,121 @@ def test_the_certificate_notes_are_the_binarys(capsys: Any, tmp_path: Any) -> No
         "note: --index not used (the certificate is stale — the file changed "
         "since it was minted); running the full check\n"
     )
+
+
+# --- the last launcher gaps (#1417) -----------------------------------------
+
+
+def test_excel_names_its_truncate_flag_and_takes_it(capsys: Any, tmp_path: Any) -> None:
+    """`lat excel` refuses a row with more fields than headings naming its own
+    flag, as `lat read` does, writes the row shortened with it, and refuses it
+    on an import."""
+    excess = str(_FIX / "rule4_field_count.ags")
+    book = tmp_path / "o.xlsx"
+    code, _, err = _run(capsys, "excel", excess, str(book))
+    assert code == 6
+    assert err.endswith(
+        "Re-read with --truncate-excess-fields to discard them deliberately.\n"
+    )
+    code, _, err = _run(capsys, "excel", excess, str(book), "--truncate-excess-fields")
+    assert (code, book.is_file()) == (0, True), err
+    code, _, err = _run(
+        capsys,
+        "excel",
+        str(_CLEAN),
+        str(tmp_path / "o.ags"),
+        "--truncate-excess-fields",
+    )
+    assert (code, err) == (
+        5,
+        "error: --truncate-excess-fields applies only to an export (→ .xlsx), "
+        "and this is an import (→ .ags)\n",
+    )
+
+
+def test_a_certificate_that_cannot_answer_is_noted_with_why(
+    capsys: Any, tmp_path: Any
+) -> None:
+    """A certificate minted against another edition loads and matches the
+    bytes, and cannot answer: the binary notes why, and so does this."""
+    src = tmp_path / "c.ags"
+    shutil.copyfile(_CLEAN, src)
+    cert = tmp_path / "c.ags.idx"
+    certify = ["certify", str(src), "--out", str(cert), "--dict-version", "4.1"]
+    assert _run(capsys, *certify)[0] == 0
+    code, _, err = _run(capsys, "validate", str(src), "--index", str(cert))
+    assert code == 0
+    assert err == (
+        "note: --index not used (the certificate judged the file against a "
+        "different dictionary than this request asks for (--dict-version)); "
+        "running the full check\n"
+    )
+
+
+def test_dict_replace_without_dict_names_the_flags(capsys: Any) -> None:
+    code, _, err = _run(capsys, "validate", str(_CLEAN), "--dict-replace")
+    assert (code, err) == (
+        5,
+        "error: --dict-replace needs --dict (a full replacement needs a "
+        "dictionary to replace the edition with)\n",
+    )
+
+
+def test_a_transport_failure_exits_the_code_its_label_carries(
+    capsys: Any, tmp_path: Any, monkeypatch: Any
+) -> None:
+    """The engine labels a failure with the code the binary exits it with;
+    this exited 6 whatever the label said."""
+    from laterite import transport
+
+    def missing(*_a: Any, **_k: Any) -> None:
+        raise RuntimeError("laterite error (exit 3): file not found: gone.ags")
+
+    monkeypatch.setattr(transport, "pack", missing)
+    code, _, err = _run(capsys, "pack", str(_CLEAN), str(tmp_path / "o.zst"))
+    assert (code, err) == (3, "error: file not found: gone.ags\n")
+
+
+def test_a_valued_flag_before_the_verb_reads_as_the_binary_reads_it(
+    capsys: Any, tmp_path: Any
+) -> None:
+    """`lat --out x validate f`: `x` is the first operand, so `validate` is the
+    file and `f` one operand too many, refused in clap's words."""
+    code, out, err = _run(capsys, "--out", str(tmp_path / "x"), "validate", str(_CLEAN))
+    assert (code, out) == (5, "")
+    assert err == (
+        f"error: unexpected argument '{_CLEAN}' found\n\n"
+        f"Usage: lat validate [OPTIONS] <FILE>{_TIP}"
+    )
+    assert not (tmp_path / "x").exists()
+
+
+# --- merge --mode (#1419) ---------------------------------------------------
+
+
+def test_merge_mode_is_the_libraries_mode_with_its_default(
+    capsys: Any, tmp_path: Any
+) -> None:
+    """`report` writes `300.0` under `2DP` as given and is the default,
+    `autofix` pads it, and `strict` refuses a merged file with errors in the
+    binary's words, writing nothing."""
+    inputs = _FIX.parents[2] / "laterite-ags4-xcheck/cases/inputs"
+    a, b = str(inputs / "merge_mode_a.ags"), str(inputs / "merge_mode_b.ags")
+
+    def written(*mode: str) -> str:
+        out = tmp_path / f"{'-'.join(mode) or 'default'}.ags"
+        code, _, err = _run(capsys, "merge", a, b, "--out", str(out), *mode)
+        assert code == 0, err
+        return out.read_text()
+
+    report = written("--mode", "report")
+    assert '"BH03","300.0"\n' in report
+    assert written() == report
+    assert '"BH03","300.00"\n' in written("--mode", "autofix")
+    out = tmp_path / "strict.ags"
+    code, _, err = _run(capsys, "merge", a, b, "--out", str(out), "--mode", "strict")
+    assert code == 6
+    assert err.startswith(
+        "error: emitting merged file: ags4 emit: strict mode rejected output"
+    )
+    assert not out.exists()

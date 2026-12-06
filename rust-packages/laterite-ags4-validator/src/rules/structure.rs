@@ -40,7 +40,7 @@ use crate::findings::{Location, Severity, Sink, Target, add, add_at};
 use crate::parse::{ParsedFile, split_ags_line};
 
 const RULE_2: &str = "AGS Format Rule 2";
-const RULE_2A: &str = "AGS Format Rule 2a";
+pub(crate) const RULE_2A: &str = "AGS Format Rule 2a";
 const RULE_2B: &str = "AGS Format Rule 2b";
 // A blank TYPE cell is an error on its own label, not RULE_2B, because
 // python-ags4 reports it under Rule 17 instead (as data type `""`, O-19) and
@@ -48,7 +48,7 @@ const RULE_2B: &str = "AGS Format Rule 2b";
 // compat tell this finding from python-ags4's own Rule 2b output by its wording,
 // and make the parity classifier's presence sets unable to tell them apart (O-65).
 const RULE_2B_BLANK_TYPE: &str = "Error (Related to Rule 2b)";
-const RULE_4: &str = "AGS Format Rule 4";
+pub(crate) const RULE_4: &str = "AGS Format Rule 4";
 
 pub fn check(parsed: &ParsedFile, found: &mut impl Sink) {
     rule_2_orphan_rows(parsed, found);

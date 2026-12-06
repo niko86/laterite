@@ -63,6 +63,8 @@ _ROW_ORDER_CHOICES = tuple(_native.registry_row_order_modes())
 _CODE_CASE_CHOICES = tuple(_native.registry_code_case_modes())
 #: The `--on-date-mismatch` modes, from `DateMismatchMode::ALL` in laterite-ags4-validator (#1241).
 _DATE_MISMATCH_CHOICES = tuple(_native.registry_date_mismatch_modes())
+#: The `merge --mode` values, from `EmitMode::ALL` in laterite-ags4-emit (#1419).
+_WRITE_MODE_CHOICES = tuple(_native.registry_write_modes())
 #: The rule labels `fix --only` / `--exclude` take: the catalogue's fixable rules,
 #: which the engine gates against its own `FIXABLE_RULE_LABELS`, in its order.
 _FIXABLE_RULES = tuple(
@@ -719,12 +721,59 @@ _STALE_CERT = "the certificate is stale — the file changed since it was minted
 _CERT_WORLD_CHECKED = (
     " (the on-disk FILE/ check still ran — a certificate cannot vouch for it)"
 )
+# Why a certificate that loaded could not answer, by the library's
+# `revalidate_reason` token: the binary's `why`, in its words. The wheel said
+# nothing for any of these but staleness (#1417).
+_CERT_WHY = {
+    "format_version": "the certificate is an older format — rebuild it with `lat certify`",
+    "size_changed": _STALE_CERT,
+    "content_changed": _STALE_CERT,
+    "different_validator": (
+        "the certificate was minted by a different validator (or the python-ags4 "
+        "compat shim), whose verdict this one cannot inherit"
+    ),
+    "different_engine": (
+        "the certificate was minted by a different rule engine — the rules or the "
+        "dictionary have changed since, so its verdict may no longer hold"
+    ),
+    "edition_differs": (
+        "the certificate judged the file against a different dictionary than this "
+        "request asks for (--dict-version)"
+    ),
+    "dictionary_changed": (
+        "the certificate was minted with a different custom dictionary than this "
+        "request supplies (--dict) — the effective dictionary changed, so its "
+        "verdict may no longer hold"
+    ),
+    "encoding_differs": (
+        "the certificate read the file through a different decoder than this request "
+        "asks for (--encoding) — the bytes are the same, but the text they become is "
+        "not, and the rules judge the text"
+    ),
+    "tier_not_measured_errors": "the certificate never measured errors",
+    "tier_not_measured_warnings": "the certificate never measured warnings",
+    "tier_not_measured_fyi": "the certificate never measured FYI findings",
+    "tier_not_clean_errors": "the certificate recorded errors",
+    "tier_not_clean_warnings": (
+        "the certificate recorded warnings — it counted them but does not carry "
+        "their text, so they must be re-derived"
+    ),
+    "tier_not_clean_fyi": (
+        "the certificate recorded FYI findings — it counted them but does not carry "
+        "their text, so they must be re-derived"
+    ),
+}
 
 # The binary's refusal of a forced base beside a full replacement (`hostopts`'
 # `custom_dict`, in the flags' spelling), held equal by the content gate.
 _DICT_REPLACE_FORCED = (
     "--dict-replace cannot be combined with --dict-version "
     "(a forced base contradicts a full replacement)"
+)
+# And of a full replacement with nothing to replace with, likewise (#1417).
+_DICT_REPLACE_NO_DICT = (
+    "--dict-replace needs --dict "
+    "(a full replacement needs a dictionary to replace the edition with)"
 )
 
 
@@ -792,6 +841,15 @@ def _with_cert(args: argparse.Namespace, data: bytes | None = None) -> dict:
         code = e.exit_code if isinstance(e, Ags4Error) else 3
         return {"ok": False, "error": str(e), "exit_code": code}
 
+    reason = report.revalidate_reason
+    if not report.certified and reason is not None:
+        # A token this table lacks is printed as the token: a note naming the
+        # cause badly beats none.
+        print(
+            f"note: --index not used ({_CERT_WHY.get(reason, reason)}); "
+            "running the full check",
+            file=sys.stderr,
+        )
     if report.certified:
         # "rule engine skipped", not "file not checked": a world check (Rule 20's on-disk
         # half) runs even on a certified read — a certificate cannot vouch for a directory.
@@ -1058,10 +1116,14 @@ def _list_rules(as_json: bool) -> int:
 def _flag_remedy(message: str | None) -> str | None:
     """A library refusal of a row with more fields than headings, naming the
     flag a launcher user types rather than the keyword the library takes: the
-    sentence is the parse leaf's, and only that remedy differs (#1423)."""
+    sentence is the parse leaf's, and only that remedy differs (#1423). The
+    engine's own door, which `lat excel` reaches for its flags, names the read
+    codec's Rust option instead (#1417)."""
     if message is None:
         return None
-    return message.replace("truncate_excess_fields=True", "--truncate-excess-fields")
+    for remedy in ("truncate_excess_fields=True", "ExcessFields::Truncate"):
+        message = message.replace(remedy, "--truncate-excess-fields")
+    return message
 
 
 def _run_diff(args: argparse.Namespace) -> int:
@@ -1204,8 +1266,15 @@ def _run_merge(args: argparse.Namespace) -> int:
             dictionary=args.dict,
             dict_replace=args.dict_replace,
             truncate_excess_fields=args.truncate_excess_fields,
+            mode=args.mode,
         )
     except laterite.MergeConflictError as e:
+        if e.kind == "emit_error":
+            # A merged file the write refused, which `--mode strict` asks for:
+            # the binary's words around the emitter's sentence (#1419).
+            why = str(e).removeprefix("emit failed: ")
+            print(f"error: emitting merged file: {why}", file=sys.stderr)
+            return 6
         # The library message already carries the full guidance (which modes settle
         # this clash, and — for a UNIT clash — that none of them do, laterite-dev#501), so we do
         # NOT append CLI hints on top: that doubled the advice.
@@ -1511,7 +1580,7 @@ def _resolve_password(password_file: str | None, prompt: str) -> str:
     return getpass.getpass(prompt)
 
 
-_EXIT_LABEL = re.compile(r"^laterite error \(exit \d+\): ")
+_EXIT_LABEL = re.compile(r"^laterite error \(exit (\d+)\): ")
 
 
 def _unlabelled(e: BaseException) -> str:
@@ -1519,6 +1588,17 @@ def _unlabelled(e: BaseException) -> str:
     label the library puts on it for a Python caller: the binary prints the
     sentence alone after its `error: ` (#1418)."""
     return _EXIT_LABEL.sub("", str(e))
+
+
+def _failure_code(e: BaseException) -> int:
+    """The code the binary exits a transport or workbook failure with: the
+    one the engine's label carries, which is the binary's own, else 6. Every
+    such failure exited 6 here, whatever the label said (#1417). Not an
+    `Ags4Error`'s code: the library classes a workbook it cannot open as a
+    missing file, 3, where the binary calls it a schema error, 6."""
+    if m := _EXIT_LABEL.match(str(e)):
+        return int(m.group(1))
+    return 6
 
 
 def _run_pack(args: argparse.Namespace) -> int:
@@ -1533,7 +1613,7 @@ def _run_pack(args: argparse.Namespace) -> int:
         transport.pack(args.input, dest=args.output, level=args.level)
     except Exception as e:
         print(f"error: {_unlabelled(e)}", file=sys.stderr)
-        return 6
+        return _failure_code(e)
     print(f"packed {args.input} → {args.output}", file=sys.stderr)
     return 0
 
@@ -1550,7 +1630,7 @@ def _run_unpack(args: argparse.Namespace) -> int:
         transport.unpack(args.input, dest=args.output)
     except Exception as e:
         print(f"error: {_unlabelled(e)}", file=sys.stderr)
-        return 6
+        return _failure_code(e)
     print(f"unpacked {args.input} → {args.output}", file=sys.stderr)
     return 0
 
@@ -1574,7 +1654,7 @@ def _run_lock(args: argparse.Namespace) -> int:
         )
     except Exception as e:
         print(f"error: {_unlabelled(e)}", file=sys.stderr)
-        return 6
+        return _failure_code(e)
     print(f"locked {args.input} → {args.output}", file=sys.stderr)
     return 0
 
@@ -1592,7 +1672,7 @@ def _run_unlock(args: argparse.Namespace) -> int:
         transport.unlock(args.input, password=pw, dest=args.output)
     except Exception as e:
         print(f"error: {_unlabelled(e)}", file=sys.stderr)
-        return 6
+        return _failure_code(e)
     print(f"unlocked {args.input} → {args.output}", file=sys.stderr)
     return 0
 
@@ -1633,6 +1713,7 @@ def _run_excel(args: argparse.Namespace) -> int:
             ("--groups", args.groups),
             ("--encoding", args.encoding),
             ("--recover-duplicate-headings", args.recover_duplicate_headings or None),
+            ("--truncate-excess-fields", args.truncate_excess_fields or None),
         ):
             if given is not None:
                 print(
@@ -1642,13 +1723,19 @@ def _run_excel(args: argparse.Namespace) -> int:
                 )
                 return 5
     try:
-        if export and (args.recover_duplicate_headings or args.groups or args.encoding):
+        if export and (
+            args.recover_duplicate_headings
+            or args.truncate_excess_fields
+            or args.groups
+            or args.encoding
+        ):
             # The library's `to_excel` has no recovery or encoding option; the
             # engine's bytes door has both, and is what the binary's flags reach.
             xlsx, stats = _native.ags4_bytes_to_xlsx(
                 Path(args.input).read_bytes(),
                 args.groups,
                 args.recover_duplicate_headings,
+                args.truncate_excess_fields,
                 encoding=args.encoding,
             )
             Path(args.output).write_bytes(xlsx)
@@ -1698,8 +1785,8 @@ def _run_excel(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 6
-        print(f"error: {_unlabelled(e)}", file=sys.stderr)
-        return 6
+        print(f"error: {_flag_remedy(_unlabelled(e))}", file=sys.stderr)
+        return _failure_code(e)
     # The converter's own counts and warnings, as the binary prints them: a
     # column the import dropped is named here and nowhere else.
     done = cast("dict[str, Any]", dict(cast("Any", stats)))
@@ -1995,6 +2082,10 @@ def _build_parser() -> argparse.ArgumentParser:
     pm.add_argument("--tran-description", dest="tran_description", metavar="TEXT")
     pm.add_argument("--tran-remarks", dest="tran_remarks", metavar="TEXT")
     pm.add_argument("--truncate-excess-fields", action="store_true")
+    # The library's `mode`, with its default (#1419).
+    pm.add_argument(
+        "--mode", choices=_WRITE_MODE_CHOICES, default="report", metavar="MODE"
+    )
 
     pc = sub.add_parser("certify", add_help=False, parents=[gp, dp])
     pc.add_argument("file")
@@ -2040,8 +2131,9 @@ def _build_parser() -> argparse.ArgumentParser:
     pe.add_argument(
         "--no-format-numeric", dest="no_format_numeric", action="store_true"
     )
-    # The binary's flag, by the name `lat read` gives it.
+    # The binary's flags, by the names `lat read` gives them.
     pe.add_argument("--recover-duplicate-headings", action="store_true")
+    pe.add_argument("--truncate-excess-fields", action="store_true")
     pe.add_argument("--groups", action=_List, metavar="CODES")
     pe.add_argument("--encoding", metavar="NAME")
 
@@ -2202,6 +2294,20 @@ def main(argv: list[str] | None = None) -> int:
         return 5  # a clap-style "bad args" — argparse would exit 2 otherwise
 
     if extra:
+        if args.cmd is not None and (
+            extra[0] == _STDIN or not extra[0].startswith("-")
+        ):
+            # An operand past the ones the verb takes, in clap's words with the
+            # verb's usage line, as the binary refuses it. `lat --out x validate
+            # f` reaches here too: `x` is the first operand and `validate` the
+            # file, as on the binary (#1417).
+            try:
+                _usage_error(
+                    f"unexpected argument '{extra[0]}' found",
+                    usage=_usage(_verb_parser(p, args.cmd)),
+                )
+            except SystemExit:
+                return 5
         print(f"error: unexpected argument {extra[0]!r}", file=sys.stderr)
         return 5
     if getattr(args, "cmd", None) is None:
@@ -2236,9 +2342,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {why}", file=sys.stderr)
         return 5
 
-    # The library refuses this pair in its own spelling (`dict_replace`), which is
-    # not what was typed here. Asked where the binary's ladder asks it: once the
-    # dictionary has read, and before the input is opened (#1418).
+    # The library refuses these in its own spelling (`dict_replace`), which is
+    # not what was typed here. Asked where the binary's ladder asks them: before
+    # the input is opened, and the pair once the dictionary has read (#1418).
+    if getattr(args, "dict_replace", False) and args.dict is None:
+        print(f"error: {_DICT_REPLACE_NO_DICT}", file=sys.stderr)
+        return 5
     if (
         getattr(args, "dict_replace", False)
         and args.dict is not None

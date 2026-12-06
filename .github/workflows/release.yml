@@ -963,9 +963,10 @@ jobs:
       # build, fix, rules, dictionary — without Excel, Arrow IPC, the
       # certificate stack, diff, merge or censor — a fraction of the full
       # engine, as `check-wasm-slim.mjs` below prints on every run. The web app
-      # keeps building
-      # the full engine from source (`default = full`); this is the shape npm
-      # gets, and `check-wasm-slim.mjs` below is what proves it IS that shape.
+      # builds its own engine from source, the slim set plus
+      # `certify,diff,merge,censor` (`build:wasm` in web/package.json); this is
+      # the shape npm gets, and `check-wasm-slim.mjs` below is what proves it
+      # IS that shape.
       #
       # The cargo flags MUST follow `--`. wasm-pack forwards everything after it
       # to cargo and rejects unknown flags of its own — but the failure exits

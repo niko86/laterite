@@ -898,6 +898,7 @@ describe("cli (in-process): a refused flag value, in the binary's words", () => 
     "--log-n": "N",
     "--max-findings-per-rule": "N",
     "--max-rows-per-group": "N",
+    "--mode": "MODE",
     "--only": "RULES",
     "--on-code-case": "MODE",
     "--on-date-mismatch": "SIDE",
@@ -984,6 +985,7 @@ describe("cli (in-process): a refused flag value, in the binary's words", () => 
     ["fix", "--on-date-mismatch", "values, unit"],
     ["fix", "--only", FIXABLE],
     ["merge", "--dict-rows", "keep, prune"],
+    ["merge", "--mode", "autofix, report, strict"],
     ["merge", "--on-code-case", "keep, standard"],
     ["merge", "--on-missing-tran", "reconcile, error"],
     ["merge", "--on-type-clash", "error, promote, coerce, widen, round"],
@@ -1206,6 +1208,7 @@ describe("cli (in-process): a repeated flag and a refused pair, in the binary's 
     "--log-n": "N",
     "--max-findings-per-rule": "N",
     "--max-rows-per-group": "N",
+    "--mode": "MODE",
     "--only": "RULES",
     "--on-code-case": "MODE",
     "--on-date-mismatch": "SIDE",
@@ -2670,6 +2673,117 @@ describe("cli (in-process): the binary's words (#1418)", () => {
     expect(stdout).toContain(
       '    SAMP ["BH01", "1.50", "1", "B", "S1"]: changed ["SAMP_REM"] (from file[1])\n',
     );
+  });
+});
+
+// ---- the last launcher gaps (#1417) ----------------------------------------
+describe("cli (in-process): the binary's words, the last gaps", () => {
+  it("excel names its truncate flag, takes it, and refuses it on an import", () => {
+    const excess = join(FIX, "rule4_field_count.ags");
+    const book = join(tmp(), "o.xlsx");
+    let r = runCli(["excel", excess, book]);
+    expect(r.code).toBe(6);
+    expect(r.stderr).toMatch(
+      /Re-read with --truncate-excess-fields to discard them deliberately\.\n$/,
+    );
+    r = runCli(["excel", excess, book, "--truncate-excess-fields"]);
+    expect([r.code, existsSync(book)]).toEqual([0, true]);
+    r = runCli([
+      "excel",
+      CLEAN,
+      join(tmp(), "o.ags"),
+      "--truncate-excess-fields",
+    ]);
+    expect([r.code, r.stderr]).toEqual([
+      5,
+      "error: --truncate-excess-fields applies only to an export (→ .xlsx), " +
+        "and this is an import (→ .ags)\n",
+    ]);
+  });
+
+  it("a certificate that cannot answer is noted with why", () => {
+    const src = join(tmp(), "c.ags");
+    copyFileSync(CLEAN, src);
+    const cert = `${src}.idx`;
+    const certify = ["certify", src, "--out", cert, "--dict-version", "4.1"];
+    expect(runCli(certify).code).toBe(0);
+    const r = runCli(["validate", src, "--index", cert]);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(
+      "note: --index not used (the certificate judged the file against a " +
+        "different dictionary than this request asks for (--dict-version)); " +
+        "running the full check\n",
+    );
+  });
+
+  it("--dict-replace without --dict names the flags", () => {
+    const r = runCli(["validate", CLEAN, "--dict-replace"]);
+    expect([r.code, r.stderr]).toEqual([
+      5,
+      "error: --dict-replace needs --dict (a full replacement needs a " +
+        "dictionary to replace the edition with)\n",
+    ]);
+  });
+
+  it("a transport failure carries the binary's schema error label", () => {
+    const r = runCli(["unpack", CLEAN, join(tmp(), "o.ags")]);
+    expect(r.code).toBe(6);
+    expect(r.stderr).toMatch(/^error: schema error: zstd decode: /);
+  });
+
+  it("a valued flag before the verb reads as the binary reads it", () => {
+    const x = join(tmp(), "x");
+    const r = runCli(["--out", x, "validate", CLEAN]);
+    expect([r.code, r.stdout]).toEqual([5, ""]);
+    expect(r.stderr).toBe(
+      `error: unexpected argument '${CLEAN}' found\n\n` +
+        "Usage: lat validate [OPTIONS] <FILE>\n\n" +
+        "For more information, try '--help'.\n",
+    );
+    expect(existsSync(x)).toBe(false);
+  });
+
+  it("an operand past the ones a verb takes is refused, not dropped", () => {
+    const r = runCli(["validate", CLEAN, DIRTY]);
+    expect(r.code).toBe(5);
+    expect(r.stderr).toMatch(
+      /^error: unexpected argument '.*rule2_no_data_rows\.ags' found\n\nUsage: lat validate \[OPTIONS\] <FILE>\n/,
+    );
+  });
+});
+
+// ---- merge --mode (#1419) --------------------------------------------------
+describe("cli (in-process): merge --mode", () => {
+  const INPUTS = resolve(
+    pkgDir,
+    "..",
+    "laterite-ags4-xcheck",
+    "cases",
+    "inputs",
+  );
+  const A = join(INPUTS, "merge_mode_a.ags");
+  const B = join(INPUTS, "merge_mode_b.ags");
+
+  it("is the library's mode, with its default", () => {
+    const dir = tmp();
+    const written = (...mode: string[]): string => {
+      const out = join(dir, `${mode.join("-") || "default"}.ags`);
+      const r = runCli(["merge", A, B, "--out", out, ...mode]);
+      // The stderr rides along so a refusal shows its words in the diff.
+      expect({ code: r.code, stderr: r.stderr }).toMatchObject({ code: 0 });
+      return readFileSync(out, "utf8");
+    };
+    const report = written("--mode", "report");
+    expect(report).toContain('"BH03","300.0"\r\n');
+    expect(written()).toBe(report);
+    expect(written("--mode", "autofix")).toContain('"BH03","300.00"\r\n');
+    const out = join(dir, "strict.ags");
+    const r = runCli(["merge", A, B, "--out", out, "--mode", "strict"]);
+    expect(r.code).toBe(6);
+    expect(r.stderr).toMatch(
+      /^error: emitting merged file: ags4 emit: strict mode rejected output/,
+    );
+    expect(existsSync(out)).toBe(false);
   });
 });
 

@@ -186,6 +186,30 @@ fn a_doubled_heading_is_refused_unless_recovery_is_asked_for() {
     assert_eq!(workbook.sheets_written(), 1);
 }
 
+/// #1417. The cause names this crate's option, as `read`'s does, not the
+/// read codec's `ExcessFields::Truncate`, which no caller of this crate types.
+#[test]
+fn a_row_with_more_fields_than_headings_names_this_crates_option() {
+    const EXCESS: &str = concat!(
+        "\"GROUP\",\"PROJ\"\r\n",
+        "\"HEADING\",\"PROJ_ID\",\"PROJ_NAME\"\r\n",
+        "\"UNIT\",\"\",\"\"\r\n",
+        "\"TYPE\",\"ID\",\"X\"\r\n",
+        "\"DATA\",\"P1\",Old, name\r\n",
+    );
+    let err = ags4::to_excel_bytes(EXCESS).run().unwrap_err();
+    let cause = format!("{err:#}");
+    assert!(
+        cause.ends_with("Re-read with truncate_excess_fields(true) to discard them deliberately."),
+        "{cause}"
+    );
+    let workbook = ags4::to_excel_bytes(EXCESS)
+        .truncate_excess_fields(true)
+        .run()
+        .unwrap();
+    assert_eq!(workbook.sheets_written(), 1);
+}
+
 #[test]
 fn a_legacy_encoding_is_decoded_when_named() {
     // `°` as cp1252's 0xB0 — invalid UTF-8, the byte that makes legacy

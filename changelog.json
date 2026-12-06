@@ -14,6 +14,12 @@
       },
       {
         "text": "**The browser package says how many rows a truncating read cut down, and the web app's Explore tab says so too.** `meta(code)` gains `excessRowsTruncated`: the number of the group's DATA rows that `read(data, null, { truncateExcessFields: true })` read without their extra values, `0` when none did or when the option was off. Explore reads every file that way, and showed such a row as if it were whole; it now shows a notice above the tables naming the group and how many of its rows lost values (#1416)."
+      },
+      {
+        "text": "**`lat merge --mode` and the browser package's merge `mode` option choose the write that ends a merge, as Python's and Node's `merge(mode=)` do.** `report` (the default) writes every value as merge left it, `autofix` also applies the validator's safe repairs, and `strict` refuses a merged file with an error-severity finding, writing nothing (exit `6` on `lat`). The values and the default are the libraries'. The merge crate re-exports `EmitMode`, so a caller can set `MergeOpts::emit_mode` without depending on the emit crate (#1419)."
+      },
+      {
+        "text": "**The Rust crate's `Fixed::skipped()` lists the ABBR code rewrites a fix left undone because they would have given two rows of one group the same KEY, as Python's `FixResult.skipped` does.** Each `SkippedRewrite` names the heading, the spellings left as written, the code they would have become, and the group and KEY they would have collided on. Before, the crate dropped the list and a caller saw only that the codes were unchanged (#1419)."
       }
     ],
     "changed": [
@@ -51,6 +57,10 @@
       },
       {
         "text": "**Breaking: Python and Node refuse an empty write `mode`.** `merge(..., mode=\"\")` and `build_ags4(..., mode=\"\")` in Python, and `merge` and `buildAgs4` with `{ mode: \"\" }` in Node, read an empty mode as `autofix`, so they repaired values the caller had not asked them to. They now refuse it as an unknown mode, as every `lat` refuses an empty flag value (#1417).",
+        "breaking": true
+      },
+      {
+        "text": "**Breaking: the Rust crate and the browser package call a failed write `emit_error`, as Python and Node do.** The Rust crate's `ErrorKind::Emit` gave the token `emit` from `as_str()` and `kind_str()`, and the browser package threw `kind: \"emit\"`, so one failed write was routed under two tokens. Both now say `emit_error`, and the browser package's `ErrorKind` type names it. The exit code is still `6` (#1417).",
         "breaking": true
       }
     ],
@@ -113,6 +123,27 @@
       },
       {
         "text": "**Node `lat validate` refuses a bad flag value before it looks for the file**, as the Rust binary does. A bad `--max-findings-per-rule` beside a missing file exited `3` for the file, not `5` for the flag (#1418)."
+      },
+      {
+        "text": "**`lat excel` takes `--truncate-excess-fields`, and names it when it refuses a DATA row with more fields than its group has headings.** The refusal named a Rust API and the verb had no flag to give instead. With the flag, the export writes the row without its extra values, as `lat read --truncate-excess-fields` reads it; an import refuses the flag (exit `5`), as it refuses the other export flags. On every launcher (#1417)."
+      },
+      {
+        "text": "**The Rust crate's `read` and `to_excel` name `truncate_excess_fields(true)` when they refuse a DATA row with more fields than headings.** The error's cause named the read codec's `ExcessFields::Truncate`, which no caller of the crate can type; `diff` and `merge` already named the crate's own option (#1417)."
+      },
+      {
+        "text": "**The Python and Node `lat` say what the Rust binary says in four more places.** `lat validate --index` notes why a certificate that loads could not answer (another engine, validator, edition, encoding or tier), where the two noted only a stale one. `--dict-replace` without `--dict` is refused in the flags' spelling. The Python launcher exits a transport or workbook failure with the code the binary gives it, not `6` for all, and the Node launcher prints a transport failure after the binary's `schema error:` label (#1417)."
+      },
+      {
+        "text": "**The Python and Node `lat` read a flag ahead of the verb as the Rust binary does.** The binary takes the token after a leading flag as the first operand, so `lat --out x validate delivery.ags` is `validate` of a file named `validate`, with `delivery.ags` refused as an operand too many (exit `5`). The Node launcher refused `--out` instead, and the Python launcher said it in other words. The Node launcher also refuses an operand past the ones a verb takes, as the other two do; `lat validate a.ags b.ags` checked `a.ags` alone (#1417)."
+      },
+      {
+        "text": "**The browser package's `ags4_to_xlsx` no longer says the other groups read as usual when it refuses a file over a repeated heading.** The export refuses the whole file, so its refusal now ends at the fix; the row doors, which do read the other groups, still say so. The browser package's types name the fix risk once, as `FixRisk`, which `Fix.risk` and `AppliedFix.risk` both use (#1420)."
+      },
+      {
+        "text": "**The web app's Excel tool no longer shows a failed conversion as `Conversion failed: Error: ...`, and the Merge tool's copy and the engine-failure lines carry no em dashes** (#1420)."
+      },
+      {
+        "text": "**Docs: `laterite.dict_for` is in the Python API reference, the diff cookbook says a group with no KEY headings is matched on the whole row (an edited row there reads as one removed and one added), the browser reference states no measured sizes, and the modality register lists stdin on `lat fix` and `lat certify`** (#1420)."
       }
     ],
     "security": [

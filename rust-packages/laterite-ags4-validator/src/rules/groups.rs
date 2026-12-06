@@ -63,7 +63,7 @@ use laterite_ags4_reference::closeness::{MAX_SUGGESTIONS, nearest};
 const RULE_13: &str = "AGS Format Rule 13";
 const RULE_14: &str = "AGS Format Rule 14";
 const RULE_15: &str = "AGS Format Rule 15";
-const RULE_16: &str = "AGS Format Rule 16";
+pub(crate) const RULE_16: &str = "AGS Format Rule 16";
 const RULE_17: &str = "AGS Format Rule 17";
 const RULE_18: &str = "AGS Format Rule 18";
 // Top-level FYI bucket (no "Related to Rule N" suffix) — python-ags4

@@ -593,11 +593,11 @@ workflow run that deploys the app.
 flowchart LR
   ex["examples/{python,node,cli,duckdb}/*"] -->|--8<-- snippet| page["docs/**.md"]
   ex -->|subprocess + asserts| gate["per-surface gates: test_docs_examples.py ·<br/>docs-examples.test.ts · test_docs_cli_examples.py (.out) ·<br/>test_docs_duckdb_examples.py (nightly, published ext)"]
-  wheel["uv sync --group docs<br/>(local working-tree wheel)"] -->|mkdocstrings introspects| page
+  wheel["uv sync --group docs (editable working tree)<br/>+ build-ext's prebuilt cdylib"] -->|mkdocstrings introspects| page
   reg["laterite.registry + ags_dictionary.json (eds)"] -->|gen_groups/gen_types| page
   cd["catalogue_data.py<br/>(families, provenance, TYPE_GLOSSARY)"] --> page
   cd --> cgate["tests/test_groups_catalogue_faithful.py<br/>(dev satellite, python job)"]
-  page --> strict["mkdocs build --strict<br/>(docs job, builds the wheel)"]
+  page --> strict["mkdocs build --strict<br/>(docs job)"]
   strict --> art["web/docs-dist"]
   art -->|deploy-validator.yml| pages["docs.laterite.dev (Worker)"]
 ```
