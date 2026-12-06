@@ -41,7 +41,7 @@ export const InputPane: Component<{
     <div class="flex flex-col gap-2">
       <div class="flex items-center justify-between">
         <label class="text-sm font-medium text-fg-soft">
-          AGS4 input{props.name ? ` — ${props.name}` : ""}
+          AGS4 input{props.name ? `: ${props.name}` : ""}
         </label>
         <Button size="sm" onClick={() => fileInput?.click()}>
           Choose file…

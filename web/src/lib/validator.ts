@@ -156,20 +156,20 @@ export const SAMPLES: { name: string; file: string; blurb: string }[] = [
   {
     name: "Clean (minimal)",
     file: "clean_minimal.ags",
-    blurb: "valid — 0 findings",
+    blurb: "valid: 0 findings",
   },
   {
-    name: "Rule 8 — bad DATETIME",
+    name: "Rule 8: bad DATETIME",
     file: "rule8_dt_bad.ags",
     blurb: "typed-value error",
   },
   {
-    name: "Rule 9 — unknown heading",
+    name: "Rule 9: unknown heading",
     file: "rule9_unknown_heading.ags",
     blurb: "heading not in dictionary",
   },
   {
-    name: "Rule 10a — duplicate key",
+    name: "Rule 10a: duplicate key",
     file: "rule10a_dup_key.ags",
     blurb: "duplicate KEY row",
   },

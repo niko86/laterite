@@ -87,7 +87,7 @@ export const ExcelConverter: Component = () => {
       // the failure and the retry button exactly as they were and made the
       // click look broken.
       setErr({
-        text: "There's no file loaded any more — load one in the Validate tab and export again.",
+        text: "There's no file loaded any more: load one in the Validate tab and export again.",
         retry: false,
       });
       setBusy(null);
@@ -133,7 +133,7 @@ export const ExcelConverter: Component = () => {
   return (
     <div class="flex min-w-0 flex-col gap-4">
       <p class="text-sm text-fg-soft">
-        Convert between AGS4 and Excel (<code class="mono">.xlsx</code>) — one
+        Convert between AGS4 and Excel (<code class="mono">.xlsx</code>): one
         worksheet per group, python-ags4's layout (HEADING / UNIT / TYPE / DATA
         rows). Fully in-browser; nothing is uploaded.
       </p>

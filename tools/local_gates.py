@@ -67,6 +67,7 @@ Usage:
     uv run --no-sync python tools/local_gates.py --list-filters   # what the diff trips
     uv run --no-sync python tools/local_gates.py --run            # run it
     uv run --no-sync python tools/local_gates.py --run --job repo-gates
+    uv run --no-sync python tools/local_gates.py --run --skip-job semver --skip-job wasm-size
     uv run --no-sync python tools/local_gates.py --paths rust-packages/laterite-ags4-core/src/lib.rs
 
 `--run` logs each step to `output/local-gates/` (gitignored), prints its real
@@ -805,7 +806,8 @@ class Job:
     ci_os: str = "Linux"
     job_env: dict[str, str] = field(default_factory=dict)
     env_unavailable: dict[str, str] = field(default_factory=dict)
-    excluded: bool = False  # by --job
+    excluded: bool = False  # by --job, or by --skip-job
+    skipped_by_name: bool = False  # by --skip-job: named on every run
 
     @property
     def label(self) -> str:
@@ -1135,6 +1137,30 @@ def limit_to_jobs(plans: list[WorkflowPlan], names: list[str]) -> list[str]:
     return unknown
 
 
+def skip_jobs(plans: list[WorkflowPlan], names: list[str]) -> list[str]:
+    """Leave the named jobs out (`--skip-job`); returns the names that match none.
+
+    Unlike `--job`, no `needs:` closure is touched: a skipped producer's output
+    is whatever is already on disk, which is the point (a size gate that needs a
+    release build is skipped, not rebuilt). Dependents still see it as passed,
+    as they do for any job that is selected. Applied after `limit_to_jobs`, so
+    the two compose. Each skipped job is named by `print_skips` on every run.
+    """
+    unknown = []
+    for name in names:
+        hits = [
+            j
+            for p in plans
+            for j in p.jobs
+            if name in (j.key, j.label) and not j.is_filter
+        ]
+        if not hits:
+            unknown.append(name)
+        for j in hits:
+            j.excluded = j.skipped_by_name = True
+    return unknown
+
+
 def audit(plans: list[WorkflowPlan]) -> list[str]:
     """Every shape this tool could not read. Empty, or the plan is incomplete."""
     problems = [f"{p.name}: {p.unreadable}" for p in plans if p.unreadable]
@@ -1294,10 +1320,75 @@ def print_skips(plans: list[WorkflowPlan]) -> int:
     print(f"not selected by this diff: {len(unselected)} job(s)")
     for j in unselected:
         print(f"  {j.label}: {j.why}")
-    excluded = [j for p in plans for j in p.jobs if j.excluded and j.selected]
+    excluded = [
+        j
+        for p in plans
+        for j in p.jobs
+        if j.excluded and j.selected and not j.skipped_by_name
+    ]
     if excluded:
         print(f"excluded by --job: {', '.join(j.label for j in excluded)}")
+    named = [j for p in plans for j in p.jobs if j.skipped_by_name]
+    if named:
+        # Every run, pass or fail: a job left out by hand is a scope cut the
+        # reader of a green summary must be able to see. One this diff did not
+        # select is named too, so a typo'd or stale skip is visible as such.
+        print(
+            f"skipped by --skip-job: {len(named)} job(s): "
+            + ", ".join(
+                j.label if j.selected else f"{j.label} (not selected by this diff)"
+                for j in named
+            )
+        )
     return len(skipped)
+
+
+#: The one command a docs job's `mkdocs` steps need. Read from the job's own
+#: provisioning step when it has one (that step is skipped here, never run), so
+#: this is a fallback and not a second copy of the workflow.
+DOCS_INSTALL = "uv sync --group docs"
+
+
+def docs_toolchain_present() -> bool:
+    """Can `uv run --no-sync mkdocs` spawn? The docs jobs run it without syncing."""
+    try:
+        return (
+            subprocess.run(
+                ["uv", "run", "--no-sync", "mkdocs", "--version"],
+                cwd=REPO,
+                capture_output=True,
+                check=False,
+            ).returncode
+            == 0
+        )
+    except OSError:
+        return False
+
+
+def docs_toolchain_gap(
+    plans: list[WorkflowPlan],
+) -> tuple[str, list[tuple[Job, Step]]]:
+    """The command that installs mkdocs, and the runnable steps that need it,
+    when it is missing; `("", [])` when nothing runs mkdocs or it is there.
+
+    CI provisions it with a `uv sync` step this tool skips, so without a check
+    the docs job fails on `Failed to spawn: mkdocs` and the reader has to work
+    out what was never run. Steps held back are named in `--run`'s summary.
+    """
+    needing = [
+        (job, step)
+        for job, step in _runnable(plans)
+        if re.search(r"\bmkdocs\b", step.script)
+    ]
+    if not needing or docs_toolchain_present():
+        return "", []
+    install = DOCS_INSTALL
+    for job, _ in needing:
+        for step in job.steps:
+            run = str(step.raw.get("run", "")).strip()
+            if step.kind == "skip" and "uv sync" in run and "docs" in run:
+                install = run.splitlines()[0]
+    return install, needing
 
 
 # --- running ----------------------------------------------------------------
@@ -1398,12 +1489,20 @@ def _untracked() -> set[str]:
     return set(_lines(_git("ls-files", "--others", "--exclude-standard")))
 
 
-def execute(plans: list[WorkflowPlan], changes: Changes) -> int:
+def execute(
+    plans: list[WorkflowPlan],
+    changes: Changes,
+    hold: dict[int, str] | None = None,
+) -> int:
+    """Run the plan. `hold` maps a step (by `id`) to the command that would let
+    it run: those steps are not spawned, and a run that held any is not a pass."""
+    hold = hold or {}
     if OUT.exists():
         shutil.rmtree(OUT)
     (OUT / "runner-temp").mkdir(parents=True)
     before = _untracked()
     results: list[Result] = []
+    held_run: list[str] = []
     total = len(_runnable(plans)) + 1
     n = 0
 
@@ -1458,6 +1557,12 @@ def execute(plans: list[WorkflowPlan], changes: Changes) -> int:
                     continue
                 n += 1
                 ctx.env = {**env, **s.env}
+                if id(s) in hold:
+                    why = f"toolchain missing; run `{hold[id(s)]}` first"
+                    print(f"[{n:>3}/{total}] {job.label}: {s.name} ... NOT RUN: {why}")
+                    results.append(Result(job.label, s.name, None, None, why))
+                    held_run.append(s.name)
+                    continue
                 try:
                     if "if" in s.raw and not ctx.condition(s.raw["if"]):
                         print(
@@ -1519,7 +1624,16 @@ def execute(plans: list[WorkflowPlan], changes: Changes) -> int:
     left = sorted(_untracked() - before)
     if left:
         print(f"  the run left {len(left)} new untracked path(s): {_few(left, 8)}")
-    return 1 if failed else 0
+    named = [j.label for p in plans for j in p.jobs if j.skipped_by_name]
+    if named:
+        # Repeated at the foot, where the verdict is read.
+        print(f"  left out by --skip-job: {', '.join(named)}")
+    if held_run:
+        print(
+            f"  NOT A PASS: {len(held_run)} step(s) never ran for want of the docs "
+            "toolchain."
+        )
+    return 1 if failed or held_run else 0
 
 
 # --- main -------------------------------------------------------------------
@@ -1544,6 +1658,14 @@ def main(argv: list[str] | None = None) -> int:
         help="limit to this job (`repo-gates` or `ci.yml/repo-gates`) and its needs; repeatable",
     )
     ap.add_argument(
+        "--skip-job",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="leave this job out, however the diff selects it (`ci.yml/docs` or `docs`); "
+        "repeatable; named in the output of every run",
+    )
+    ap.add_argument(
         "--list-filters", action="store_true", help="show which filters the diff trips"
     )
     ap.add_argument(
@@ -1564,6 +1686,11 @@ def main(argv: list[str] | None = None) -> int:
         if unknown:
             print(f"local_gates: no job named {unknown}", file=sys.stderr)
             return 2
+    if args.skip_job:
+        unknown = skip_jobs(plans, args.skip_job)
+        if unknown:
+            print(f"local_gates: --skip-job: no job named {unknown}", file=sys.stderr)
+            return 2
 
     print_header(changes)
     print_filters(plans)
@@ -1582,10 +1709,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {problem}", file=sys.stderr)
     runnable = len(_runnable(plans))
     print(f"\n{runnable} runnable step(s) + the changelog prelude.")
+    install, held = docs_toolchain_gap(plans)
+    if held:
+        print(
+            f"\nDOCS TOOLCHAIN MISSING: {len(held)} step(s) run mkdocs, which `uv run "
+            f"--no-sync` cannot find here. Install it first:\n    {install}"
+        )
     if not args.run:
         print("Plan only; `--run` runs it.")
         return EXIT_UNREADABLE if problems else 0
-    code = execute(plans, changes)
+    code = execute(plans, changes, hold={id(s): install for _, s in held})
     return EXIT_UNREADABLE if problems else code
 
 

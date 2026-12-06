@@ -224,7 +224,7 @@ export const Anonymiser: Component = () => {
           <p class="text-lg font-medium text-fg-soft">Anonymiser</p>
           <p class="mx-auto mt-2 max-w-prose text-sm text-fg-faint">
             Load an AGS4 file in the Validate tab, then strip identifying data
-            here before sharing it — IDs pseudonymised, coordinates blanked,
+            here before sharing it: IDs pseudonymised, coordinates blanked,
             names tokenised. Nothing is uploaded.
           </p>
         </div>

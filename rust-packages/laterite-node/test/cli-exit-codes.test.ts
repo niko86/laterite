@@ -208,7 +208,7 @@ describe("the severity dials", () => {
   it("hides the warning under --no-warnings, and still exits 0", () => {
     const { code, stdout } = runCli(["validate", WARN_ONLY, "--no-warnings"]);
     expect(code).toBe(0);
-    expect(stdout).toContain("clean — no findings");
+    expect(stdout).toContain("clean: no findings");
   });
 
   it("refuses both dials at once rather than picking a winner", () => {

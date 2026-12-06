@@ -42,7 +42,7 @@ export const CoordinateMap: Component<{
       const ll: [number, number] = [p.lat, p.lon];
       latlngs.push(ll);
       const popup = document.createElement("div");
-      popup.textContent = `${p.id || "(no id)"} — ${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`;
+      popup.textContent = `${p.id || "(no id)"}: ${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`;
       L.circleMarker(ll, {
         radius: 6,
         color: marker,

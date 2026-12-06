@@ -62,7 +62,7 @@ export const DownloadReport: Component<{
         {busy() ? "Preparing…" : "Download full report (.json.gz)"}
       </Button>
       <span class="text-xs text-fg-faint">
-        Every finding, uncapped — gzipped JSON.
+        Every finding, uncapped: gzipped JSON.
       </span>
       <Show when={props.report.finding_count > HUGE}>
         <span class="basis-full text-xs text-warn">

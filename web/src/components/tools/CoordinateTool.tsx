@@ -244,7 +244,7 @@ export const CoordinateTool: Component = () => {
           <p class="text-lg font-medium text-fg-soft">Coordinate converter</p>
           <p class="mx-auto mt-2 max-w-prose text-sm text-fg-faint">
             Load an AGS4 file in the Validate tab to convert its LOCA grid
-            coordinates to latitude / longitude. No map, no tiles — nothing
+            coordinates to latitude / longitude. No map, no tiles: nothing
             leaves your browser.
           </p>
         </div>
@@ -254,9 +254,9 @@ export const CoordinateTool: Component = () => {
         <p class="text-sm text-fg-soft">
           Convert <span class="mono">LOCA_NATE</span> /{" "}
           <span class="mono">LOCA_NATN</span> to WGS84 lat/lon, then export CSV
-          or GeoJSON. An OpenStreetMap basemap is available on request — it's
-          off by default because map tiles reveal the site location to a
-          third-party server.
+          or GeoJSON. An OpenStreetMap basemap is available on request: it's off
+          by default because map tiles reveal the site location to a third-party
+          server.
         </p>
 
         <Show
@@ -339,7 +339,7 @@ export const CoordinateTool: Component = () => {
             </span>
             <Show when={!effPrecise() && preciseSupported()}>
               {" "}
-              — tick <span class="text-fg-soft">Precise</span> for survey-grade
+              Tick <span class="text-fg-soft">Precise</span> for survey-grade
               output (recommended when the GeoJSON will be used as data).
             </Show>
             <Show when={effPrecise()}>
@@ -351,7 +351,7 @@ export const CoordinateTool: Component = () => {
           <Show when={converted()?.gridError}>
             {(err) => (
               <p class="rounded-sm border border-warn/45 bg-warn-quiet px-3 py-2 text-xs text-warn">
-                Couldn't load the OSTN15 grid ({err()}) — showing ~5 m Helmert
+                Couldn't load the OSTN15 grid ({err()}): showing ~5 m Helmert
                 results instead. The grid ships at{" "}
                 <span class="mono">grids/{GRID_FILE}</span>.
               </p>
@@ -388,7 +388,7 @@ export const CoordinateTool: Component = () => {
             <div class="flex flex-col gap-2">
               <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-fg-muted">
                 <span>
-                  Basemap © OpenStreetMap — only tile requests leave your
+                  Basemap © OpenStreetMap: only tile requests leave your
                   browser.
                 </span>
                 <span class="flex gap-3">
@@ -441,18 +441,18 @@ export const CoordinateTool: Component = () => {
                   <For each={points()}>
                     {(r) => (
                       <tr class="border-t border-line-subtle hover:bg-surface-raised">
-                        <td class="px-3 py-1 text-accent">{r.id || "—"}</td>
+                        <td class="px-3 py-1 text-accent">{r.id || "n/a"}</td>
                         <td class="px-3 py-1 text-right text-fg-soft">
-                          {r.e || "—"}
+                          {r.e || "n/a"}
                         </td>
                         <td class="px-3 py-1 text-right text-fg-soft">
-                          {r.n || "—"}
+                          {r.n || "n/a"}
                         </td>
                         <td class="px-3 py-1 text-right text-fg-soft">
-                          {r.lat?.toFixed(6) ?? "—"}
+                          {r.lat?.toFixed(6) ?? "n/a"}
                         </td>
                         <td class="px-3 py-1 text-right text-fg-soft">
-                          {r.lon?.toFixed(6) ?? "—"}
+                          {r.lon?.toFixed(6) ?? "n/a"}
                         </td>
                       </tr>
                     )}

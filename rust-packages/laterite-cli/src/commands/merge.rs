@@ -164,7 +164,7 @@ pub fn run(args: &MergeArgs, json: bool, quiet: bool) -> ! {
             );
             eprintln!(
                 "hint: --on-type-clash widen    always finishes: U when every code is a number \
-                 type, X (free text) otherwise — no value is rewritten"
+                 type, X (free text) otherwise; no value is rewritten"
             );
             eprintln!(
                 "hint: --on-type-clash round    takes the coarsest precision when every code is \
@@ -187,7 +187,7 @@ pub fn run(args: &MergeArgs, json: bool, quiet: bool) -> ! {
             }
             eprintln!(
                 "hint: --on-type-clash widen    always finishes: U when every code is a number \
-                 type, X (free text) otherwise — no value is rewritten"
+                 type, X (free text) otherwise; no value is rewritten"
             );
             exit(6);
         }
@@ -200,7 +200,7 @@ pub fn run(args: &MergeArgs, json: bool, quiet: bool) -> ! {
             // Deliberately NO mode hint here: no mode absorbs a unit clash.
             // Offering one here would send the user in a circle (see laterite-dev#501).
             eprintln!(
-                "hint: merge will not convert units, and no mode can absorb this — picking one \
+                "hint: merge will not convert units, and no mode can absorb this; picking one \
                  would silently mislabel the other file's values. Reconcile the UNIT row in the \
                  source files, then merge."
             );
@@ -220,7 +220,7 @@ pub fn run(args: &MergeArgs, json: bool, quiet: bool) -> ! {
                  are recorded in TRAN_REM)"
             );
             eprintln!(
-                "hint: --on-missing-tran reconcile  merge TRAN like any other group and warn — \
+                "hint: --on-missing-tran reconcile  merge TRAN like any other group and warn; \
                  each delivery's TRAN row survives, which is more than Rule 14 permits"
             );
             exit(6);

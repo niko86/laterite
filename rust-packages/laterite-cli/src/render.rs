@@ -46,7 +46,7 @@ pub fn report_table(
     // `dict`/`resolution` ride the head line: which dictionary judged the file
     // is a launcher-contract FACT, not decoration (#542).
     println!(
-        "{}: {n} finding(s) — dictionary {dict} ({resolution})",
+        "{}: {n} finding(s), dictionary {dict} ({resolution})",
         path.display()
     );
     if !found.is_empty() {
@@ -61,7 +61,7 @@ pub fn report_table(
 pub fn truncated_lines(cut: &Truncated) -> String {
     use std::fmt::Write as _;
     cut.iter().fold(String::new(), |mut s, (rule, t)| {
-        let _ = writeln!(s, "truncated: {rule} — {} of {} shown", t.shown, t.total);
+        let _ = writeln!(s, "truncated: {rule} ({} of {} shown)", t.shown, t.total);
         s
     })
 }
@@ -102,7 +102,7 @@ pub fn plain_string(
 ) -> String {
     if n == 0 {
         return format!(
-            "{}: clean (0 findings) — dictionary {dict} ({resolution})\n",
+            "{}: clean (0 findings), dictionary {dict} ({resolution})\n",
             path.display()
         );
     }
@@ -112,7 +112,7 @@ pub fn plain_string(
         format!("{}\n", findings_table(found, false))
     };
     format!(
-        "{}: {n} finding(s) — dictionary {dict} ({resolution})\n{table}{}",
+        "{}: {n} finding(s), dictionary {dict} ({resolution})\n{table}{}",
         path.display(),
         truncated_lines(cut)
     )
@@ -183,7 +183,7 @@ mod tests {
         );
         assert!(clean.contains("clean (0 findings)"));
         assert!(
-            clean.contains("— dictionary 4.1.1 (exact)"),
+            clean.contains(", dictionary 4.1.1 (exact)"),
             "the judging dictionary is a launcher-contract fact (#542)"
         );
         let p = plain_string(
@@ -195,7 +195,7 @@ mod tests {
             "fallback",
         );
         assert!(p.contains("2 finding(s)") && p.contains("LOCA"));
-        assert!(p.contains("— dictionary 4.0.4 (fallback)"));
+        assert!(p.contains(", dictionary 4.0.4 (fallback)"));
         assert!(!p.contains("truncated"), "nothing was cut: {p}");
     }
 
@@ -212,8 +212,8 @@ mod tests {
         let p = plain_string(Path::new("x.ags"), &findings, &truncated, 2, "4.1", "exact");
         assert_eq!(
             p,
-            "x.ags: 2 finding(s) — dictionary 4.1 (exact)\n\
-             truncated: AGS Format Rule 2a — 0 of 2 shown\n"
+            "x.ags: 2 finding(s), dictionary 4.1 (exact)\n\
+             truncated: AGS Format Rule 2a (0 of 2 shown)\n"
         );
     }
 }

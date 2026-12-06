@@ -76,7 +76,7 @@ test("python-ags4 .ags corpus through the wasm validator (opt-in)", async ({
     await page.locator('input[type="file"]').setInputFiles(f.path);
 
     const findings = page.getByText(/showing \d+ of \d+ findings/);
-    const clean = page.getByText(/Clean — 0 findings/);
+    const clean = page.getByText(/Clean: 0 findings/);
     let outcome = "no-report"; // AGS3 refusal / empty / unrecognised
     try {
       await expect(findings.or(clean)).toBeVisible({ timeout: 20_000 });

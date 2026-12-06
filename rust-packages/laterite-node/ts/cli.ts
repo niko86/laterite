@@ -1054,43 +1054,43 @@ function readTable(headings: string[], rows: string[][]): string {
 /** The binary's two certificate notes (`laterite-cli`'s `commands/cert.rs`),
  *  held equal across the launchers by `tools/xcheck/check_cli_content.py`. */
 const STALE_CERT =
-  "the certificate is stale — the file changed since it was minted";
+  "the certificate is stale: the file changed since it was minted";
 const CERT_WORLD_CHECKED =
-  " (the on-disk FILE/ check still ran — a certificate cannot vouch for it)";
+  " (the on-disk FILE/ check still ran: a certificate cannot vouch for it)";
 /** Why a certificate that loaded could not answer, by the library's
  *  `revalidateReason` token: the binary's `why`, in its words. This launcher
  *  said nothing for any of these but staleness (#1417). */
 const CERT_WHY: Record<string, string> = {
   format_version:
-    "the certificate is an older format — rebuild it with `lat certify`",
+    "the certificate is an older format: rebuild it with `lat certify`",
   size_changed: STALE_CERT,
   content_changed: STALE_CERT,
   different_validator:
     "the certificate was minted by a different validator (or the python-ags4 " +
     "compat shim), whose verdict this one cannot inherit",
   different_engine:
-    "the certificate was minted by a different rule engine — the rules or the " +
+    "the certificate was minted by a different rule engine: the rules or the " +
     "dictionary have changed since, so its verdict may no longer hold",
   edition_differs:
     "the certificate judged the file against a different dictionary than this " +
     "request asks for (--dict-version)",
   dictionary_changed:
     "the certificate was minted with a different custom dictionary than this " +
-    "request supplies (--dict) — the effective dictionary changed, so its " +
+    "request supplies (--dict): the effective dictionary changed, so its " +
     "verdict may no longer hold",
   encoding_differs:
     "the certificate read the file through a different decoder than this request " +
-    "asks for (--encoding) — the bytes are the same, but the text they become is " +
+    "asks for (--encoding): the bytes are the same, but the text they become is " +
     "not, and the rules judge the text",
   tier_not_measured_errors: "the certificate never measured errors",
   tier_not_measured_warnings: "the certificate never measured warnings",
   tier_not_measured_fyi: "the certificate never measured FYI findings",
   tier_not_clean_errors: "the certificate recorded errors",
   tier_not_clean_warnings:
-    "the certificate recorded warnings — it counted them but does not carry " +
+    "the certificate recorded warnings: it counted them but does not carry " +
     "their text, so they must be re-derived",
   tier_not_clean_fyi:
-    "the certificate recorded FYI findings — it counted them but does not carry " +
+    "the certificate recorded FYI findings: it counted them but does not carry " +
     "their text, so they must be re-derived",
 };
 
@@ -1210,7 +1210,7 @@ function runValidate(p: Parsed, json: boolean, ndjson: boolean): number {
     const v = loadCert(index as string);
     const world = opts.checkFiles ? CERT_WORLD_CHECKED : "";
     note(
-      `note: certified clean by ${v.validator} at ${v.checkedAt} — rule engine skipped${world}`,
+      `note: certified clean by ${v.validator} at ${v.checkedAt}: rule engine skipped${world}`,
     );
   }
   const out = str(p.flags["out"]);
@@ -1235,15 +1235,15 @@ function runValidate(p: Parsed, json: boolean, ndjson: boolean): number {
   } else if (ndjson) {
     put(report.toNdjson());
   } else {
-    const head = `${label} — ${report.dictVersion} (${report.resolution})`;
+    const head = `${label}: ${report.dictVersion} (${report.resolution})`;
     // What the report SHOWS is a question about findings, not about the verdict
     // — since #321 a file can pass with warnings on it, and printing
-    // "clean — no findings" over a listed warning would be a lie. The verdict
+    // "clean: no findings" over a listed warning would be a lie. The verdict
     // leaves by `report.exitCode` alone.
     const lines = [
       head,
       report.count === 0
-        ? "  clean — no findings"
+        ? "  clean: no findings"
         : `  ${report.count} finding(s)`,
     ];
     if (report.findings.length !== 0) {
@@ -1263,7 +1263,7 @@ function runValidate(p: Parsed, json: boolean, ndjson: boolean): number {
       }
     }
     for (const [rule, t] of Object.entries(report.truncated))
-      lines.push(`  truncated: ${rule} — ${t.shown} of ${t.total} shown`);
+      lines.push(`  truncated: ${rule} (${t.shown} of ${t.total} shown)`);
     put(`${lines.join("\n")}\n`);
   }
   return report.exitCode;
@@ -1777,13 +1777,31 @@ function runRules(json: boolean): number {
 // ---- transport -------------------------------------------------------
 function resolvePassword(p: Parsed, prompt: string): string {
   const file = str(p.flags["password-file"]);
-  if (file) return readFileSync(file, "utf8").replace(/[\r\n]+$/, "");
+  if (file) {
+    try {
+      return readFileSync(file, "utf8").replace(/[\r\n]+$/, "");
+    } catch (e) {
+      // The binary's own line, exit 3 (#1426): its `{e}` is libc's text plus the
+      // errno, which Node spells as a code, so the common ones are written out.
+      const err = e as NodeJS.ErrnoException;
+      const libc: Record<string, string> = {
+        ENOENT: "No such file or directory",
+        EACCES: "Permission denied",
+        EISDIR: "Is a directory",
+        ENOTDIR: "Not a directory",
+        EPERM: "Operation not permitted",
+      };
+      const why = libc[err.code ?? ""] ?? err.message;
+      const n = err.errno === undefined ? "" : ` (os error ${-err.errno})`;
+      fail(`--password-file ${file}: ${why}${n}`, 3);
+    }
+  }
   const env = process.env.LAT_TRANSPORT_PASSWORD;
   if (env) return env;
   // No TTY prompt library in the Node package; require a file/env so we never
   // read a passphrase from argv.
   fail(
-    `${prompt} — set $LAT_TRANSPORT_PASSWORD or pass --password-file <path>`,
+    `${prompt}: set $LAT_TRANSPORT_PASSWORD or pass --password-file <path>`,
     5,
   );
 }
@@ -1804,25 +1822,23 @@ function runTransport(verb: string, p: Parsed): number {
   const factors = transportLogNRange();
   const logN = intFlag(p, "log-n", I64, factors);
   if (!existsSync(input)) fail(`${input}: not found`, 3);
+  // Outside the `try`: its `catch` would turn the unreadable file's exit 3 into
+  // a schema error, 6 (#1426).
+  const password =
+    verb === "lock"
+      ? resolvePassword(p, "passphrase to lock with")
+      : verb === "unlock"
+        ? resolvePassword(p, "passphrase to unlock")
+        : "";
   try {
     if (verb === "pack") {
       transport.pack(input, output, level);
     } else if (verb === "unpack") {
       transport.unpack(input, output);
     } else if (verb === "lock") {
-      transport.lock(
-        input,
-        output,
-        resolvePassword(p, "passphrase to lock with"),
-        level,
-        logN,
-      );
+      transport.lock(input, output, password, level, logN);
     } else {
-      transport.unlock(
-        input,
-        output,
-        resolvePassword(p, "passphrase to unlock"),
-      );
+      transport.unlock(input, output, password);
     }
   } catch (e) {
     // The binary words every transport failure but a missing input, which is
@@ -1892,7 +1908,7 @@ function runExcel(p: Parsed): number {
   else if (output.toLowerCase().endsWith(".ags")) exp = false;
   else
     fail(
-      `can't infer direction from output ${output} — pass --export (→ .xlsx) or --import (→ .ags)`,
+      `can't infer direction from output ${output}; pass --export (→ .xlsx) or --import (→ .ags)`,
       5,
     );
   const recover = Boolean(p.flags["recover-duplicate-headings"]);

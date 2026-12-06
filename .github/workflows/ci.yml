@@ -502,6 +502,13 @@ jobs:
       - name: no em dash in docs-site prose (source pre-check)
         run: uv run --no-project python tools/check_docs_em_dash.py
 
+      # The same policy over the other two places the project talks to a reader
+      # (#1426): the web app's copy and what the `lat` launchers print. It reads
+      # source, reports what it exempts on every run, and `repo-gates` has no
+      # path filter, so editing a string or the tool always re-runs it.
+      - name: no em dash in app and CLI strings
+        run: uv run --no-project python tools/check_string_em_dash.py
+
       # The #950 convention ratchet: a NEW spelled-out crate count in tracked
       # prose fails; existing ones are counted, reported and never judged. On a
       # PR the base ref is the ratchet's floor; on schedule/dispatch runs

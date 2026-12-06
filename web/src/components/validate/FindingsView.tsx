@@ -211,10 +211,10 @@ const FindingRow: Component<{
           {severity()}
         </Chip>
         <span class="text-fg-faint">
-          {props.f.line != null ? `line ${props.f.line}` : "—"}
+          {props.f.line != null ? `line ${props.f.line}` : "n/a"}
         </span>
         <span class="rounded-xs bg-chip px-1.5 py-0.5 text-xs text-fg-soft">
-          {props.f.group || "—"}
+          {props.f.group || "n/a"}
         </span>
         <span class="text-fg">{props.f.desc}</span>
       </div>

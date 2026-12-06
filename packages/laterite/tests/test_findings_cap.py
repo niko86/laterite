@@ -152,7 +152,7 @@ def test_lat_validate_plain_names_each_cut_rule(lf, capsys):
     out = capsys.readouterr().out
     total = lat.validate(lf).count
     assert out.splitlines()[0].startswith(f"{lf}: {total} finding(s)")
-    assert f"truncated: {RULE_2A} — 0 of " in out
+    assert f"truncated: {RULE_2A} (0 of " in out
 
 
 def test_lat_validate_refuses_a_negative_cap(lf, capsys):

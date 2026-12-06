@@ -269,7 +269,7 @@ export const FixPane: Component = () => {
         <div class="rounded-lg border border-dashed border-line-strong bg-surface p-10 text-center">
           <p class="text-lg font-medium text-fg-soft">Auto-fix</p>
           <p class="mx-auto mt-2 max-w-prose text-sm text-fg-faint">
-            Load an AGS4 file in the Validate tab — the safe automatic fixes for
+            Load an AGS4 file in the Validate tab: the safe automatic fixes for
             it appear here, with a before/after diff. Nothing is uploaded.
           </p>
           <Button
@@ -325,7 +325,7 @@ export const FixPane: Component = () => {
               when={report.error !== undefined && (fixList()?.length ?? 0) > 0}
             >
               <p class="text-sm text-fg-muted">
-                Severity labels are unavailable while the fix engine is down —
+                Severity labels are unavailable while the fix engine is down:
                 the fixes below are still correct.
               </p>
             </Show>
@@ -382,7 +382,7 @@ export const FixPane: Component = () => {
               Heads-up: a fix changes the file itself, so applying one can also
               clear a related <span class="text-info">FYI</span> advisory tied
               to the same issue (e.g. stripping a Rule 1 BOM). The Validate
-              severity filter only controls what's <em>listed</em> there — it
+              severity filter only controls what's <em>listed</em> there: it
               doesn't limit what gets fixed. Each fix is badged with the
               severity it addresses.
             </p>
@@ -391,7 +391,7 @@ export const FixPane: Component = () => {
           <Show when={looksMojibake()}>
             <div class="rounded-lg border border-warn/45 bg-warn-quiet p-3 text-sm">
               <p class="text-warn">
-                This file has replacement characters (�) — it looks like
+                This file has replacement characters (�): it looks like
                 Windows-1252 / Latin-1 read as UTF-8. Those non-ASCII bytes are
                 Rule 1 errors with <strong>no per-character fix</strong>; the
                 remedy is an encoding switch, not the Fix tab.

@@ -67,7 +67,7 @@ export const FilterBar: Component<{
     const counts = new Map<string, number>();
     for (const g of props.report.findings) {
       for (const f of g.items) {
-        const k = f.group || "—";
+        const k = f.group || "n/a";
         counts.set(k, (counts.get(k) ?? 0) + 1);
       }
     }

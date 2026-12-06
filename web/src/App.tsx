@@ -128,7 +128,7 @@ const App: Component = () => {
             </div>
           </div>
           <p class="mt-1 text-xs text-fg-faint">
-            Runs entirely in your browser — your file never leaves your machine.
+            Runs entirely in your browser: your file never leaves your machine.
             No server, nothing uploaded.
           </p>
         </div>
@@ -176,7 +176,7 @@ const App: Component = () => {
             >
               laterite
             </a>
-            , a Rust AGS4 engine compiled to WebAssembly — the same engine runs
+            , a Rust AGS4 engine compiled to WebAssembly: the same engine runs
             this app.
           </span>
           <span class="whitespace-nowrap">

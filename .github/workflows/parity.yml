@@ -105,6 +105,7 @@ jobs:
               - 'rust-packages/laterite-py/**'
               - 'packages/laterite/python/laterite/**'
               - 'tools/run_python_ags4_tests.sh'
+              - 'tools/py_ags4_root.sh'
               - 'tools/check_parity.py'
               - 'parity-known-failures.json'
               - '.github/workflows/parity.yml'

@@ -114,7 +114,7 @@ const RICard: Component<{ links: number; orphans: OrphanResult[] }> = (
       when={props.orphans.length > 0}
       fallback={
         <p class="mt-2 text-sm text-ok">
-          ✓ All referential links intact — every child row resolves to a parent.
+          ✓ All referential links intact: every child row resolves to a parent.
         </p>
       }
     >
@@ -234,7 +234,7 @@ const CompletenessCard: Component<{ groups: GroupCompleteness[] }> = (
                           <tr class="border-t border-line-subtle">
                             <td class="px-3 py-1 text-fg-soft">{c.heading}</td>
                             <td class="px-3 py-1 text-fg-muted">
-                              {c.type || "—"}
+                              {c.type || "n/a"}
                               <span class="ml-1 text-fg-dim">
                                 ({typeDescription(c.type)})
                               </span>
@@ -276,7 +276,7 @@ const CoverageCard: Component<{ cov: Coverage }> = (props) => {
     <section class="rounded-lg border border-line bg-surface p-3">
       <h3 class="text-sm font-semibold text-fg">Coverage (LOCA × group)</h3>
       <p class="mt-0.5 text-xs text-fg-dim">
-        Which boreholes appear in which groups — {missing()} gap
+        Which boreholes appear in which groups: {missing()} gap
         {missing() === 1 ? "" : "s"} (a borehole with no rows in that group).
       </p>
       <div class="scroll-region mt-2 rounded-sm border border-line-subtle">

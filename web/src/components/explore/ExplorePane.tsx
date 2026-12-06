@@ -212,7 +212,7 @@ export const ExplorePane: Component = () => {
       // here and not a branch of the shared helper.
       navigator.onLine
         ? undefined
-        : "The data engine isn't cached for offline use yet — open Explore once while online, and it'll work offline after. (Validate & Fix already work offline.)",
+        : "The data engine isn't cached for offline use yet: open Explore once while online, and it'll work offline after. (Validate & Fix already work offline.)",
     );
 
   const totalRows = () => parsed()?.reduce((n, g) => n + g.rows, 0) ?? 0;
@@ -260,7 +260,7 @@ export const ExplorePane: Component = () => {
         <div class="rounded-lg border border-dashed border-line-strong bg-surface p-10 text-center">
           <p class="text-lg font-medium text-fg-soft">Data explorer</p>
           <p class="mx-auto mt-2 max-w-prose text-sm text-fg-faint">
-            Load an AGS4 file in the Validate tab — it's parsed into typed,
+            Load an AGS4 file in the Validate tab: it's parsed into typed,
             in-browser DuckDB tables you can browse here. Nothing is uploaded.
           </p>
           <Button
@@ -503,7 +503,7 @@ const Dashboard: Component<{
         <div class="text-fg-muted">data rows</div>
       </div>
       <p class="ml-auto max-w-xs text-xs text-fg-faint">
-        Overview of the parsed file — pick a group (from the list or the table
+        Overview of the parsed file: pick a group (from the list or the table
         below) to see its rows.
       </p>
     </Card>
