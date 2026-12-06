@@ -27,10 +27,10 @@ validate_facts_npx = _mod.validate_facts_npx
 
 # --- validate ----------------------------------------------------------------
 
-BINARY_CLEAN = "f.ags: clean (0 findings) — dictionary 4.2 (exact)\n"
-BINARY_FINDINGS = "f.ags: 5 finding(s) — dictionary 4.1.1 (fallback)\n┌table┐\n"
-NPX_CLEAN = "f.ags — 4.2 (exact)\n  clean — no findings\n"
-NPX_FINDINGS = "f.ags — 4.1.1 (fallback)\n  5 finding(s)\n    8 (line 5, LOCA): bad\n"
+BINARY_CLEAN = "f.ags: clean (0 findings), dictionary 4.2 (exact)\n"
+BINARY_FINDINGS = "f.ags: 5 finding(s), dictionary 4.1.1 (fallback)\n┌table┐\n"
+NPX_CLEAN = "f.ags: 4.2 (exact)\n  clean: no findings\n"
+NPX_FINDINGS = "f.ags: 4.1.1 (fallback)\n  5 finding(s)\n    8 (line 5, LOCA): bad\n"
 #: The binary's output BEFORE #542 — no dictionary stated. Extracts to None
 #: facts, which must not equal the npx extraction: that split was the finding.
 BINARY_CLEAN_PRE_542 = "f.ags: clean (0 findings)\n"

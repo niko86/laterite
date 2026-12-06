@@ -54,7 +54,7 @@ export const SummaryBanner: Component<{
       : plural(props.report.finding_count, "finding");
   };
   const against = () =>
-    `Validated against AGS ${props.report.dict_version} — ${
+    `Validated against AGS ${props.report.dict_version}: ${
       RESOLUTION_BLURB[props.report.resolution] ?? props.report.resolution
     }`;
   // The banner dresses the report by what it FOUND, never by `report.ok` —
@@ -87,12 +87,12 @@ export const SummaryBanner: Component<{
       <Banner
         kind={kind()}
         headline={
-          <Show when={found()} fallback="Clean — 0 findings">
+          <Show when={found()} fallback="Clean: 0 findings">
             <Show
               when={!onlyFyi()}
               fallback={`${props.report.finding_count.toLocaleString()} informational (FYI) finding${
                 props.report.finding_count === 1 ? "" : "s"
-              } — no errors or warnings`}
+              }: no errors or warnings`}
             >
               {headline()}
             </Show>
@@ -114,7 +114,7 @@ export const SummaryBanner: Component<{
               </Show>
             }
           >
-            FYI findings are hidden by default — switch on{" "}
+            FYI findings are hidden by default: switch on{" "}
             <span class="mono">fyi</span> in the severity filter to see them.
           </Show>
         }

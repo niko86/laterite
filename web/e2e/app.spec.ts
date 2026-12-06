@@ -30,7 +30,7 @@ test("app loads with all five tabs", async ({ page }) => {
 test("clean sample validates with no findings", async ({ page }) => {
   await ready(page);
   await page.getByRole("button", { name: /Clean \(minimal\)/ }).click();
-  await expect(page.getByText(/Clean — 0 findings/)).toBeVisible();
+  await expect(page.getByText(/Clean: 0 findings/)).toBeVisible();
 });
 
 test("unknown-heading sample surfaces a Rule 9 finding", async ({ page }) => {
@@ -304,7 +304,7 @@ test("Tools → Excel brings the second engine worker up; validating never does"
   await ready(page);
   // A full validate, end to end, in the always-on worker.
   await page.getByRole("button", { name: /Clean \(minimal\)/ }).click();
-  await expect(page.getByText(/Clean — 0 findings/)).toBeVisible();
+  await expect(page.getByText(/Clean: 0 findings/)).toBeVisible();
   expect(tier2Workers(page)).toHaveLength(0);
 
   // Tools itself doesn't count — Dictionary is served by the same worker.
@@ -619,7 +619,7 @@ test("PWA: the app loads and validates fully offline after first visit", async (
     // And the engine genuinely runs offline: the precached tier-1 wasm boots in
     // its worker and validates a precached sample with no network.
     await page.getByRole("button", { name: /Clean \(minimal\)/ }).click();
-    await expect(page.getByText(/Clean — 0 findings/)).toBeVisible();
+    await expect(page.getByText(/Clean: 0 findings/)).toBeVisible();
 
     // Tools works offline too — the other half of the "Validate, Fix, Export &
     // Tools now work offline" notice (#355). The validate above is the ENGINE
@@ -1263,11 +1263,11 @@ test("first paint doesn't wait on the engine, and a file loaded in that window s
     // loading state — no error, no new UI state.
     await sample.click();
     await expect(page.getByText(/Validating…/)).toBeVisible();
-    await expect(page.getByText(/Clean — 0 findings/)).toHaveCount(0);
+    await expect(page.getByText(/Clean: 0 findings/)).toHaveCount(0);
 
     // Engine lands → the queued request produces the normal result.
     release();
-    await expect(page.getByText(/Clean — 0 findings/)).toBeVisible();
+    await expect(page.getByText(/Clean: 0 findings/)).toBeVisible();
   } finally {
     release();
     await ctx.close();
@@ -1333,7 +1333,7 @@ test("Tools → Excel reports an engine it can't fetch, and converts once a retr
   try {
     await page.goto(APP);
     await page.getByRole("button", { name: /Clean \(minimal\)/ }).click();
-    await expect(page.getByText(/Clean — 0 findings/)).toBeVisible();
+    await expect(page.getByText(/Clean: 0 findings/)).toBeVisible();
 
     await tab(page, "Tools").click();
     await page.getByRole("button", { name: /^Excel$/ }).click();
@@ -1451,7 +1451,7 @@ test("a dead engine worker is not reused: Explore reports, and the always-on wor
   try {
     await page.goto(APP);
     await page.getByRole("button", { name: /Clean \(minimal\)/ }).click();
-    await expect(page.getByText(/Clean — 0 findings/)).toBeVisible();
+    await expect(page.getByText(/Clean: 0 findings/)).toBeVisible();
 
     await tab(page, "Explore").click();
     const failure = page.getByText(/engine (stopped|couldn't be downloaded)/);
@@ -1552,7 +1552,7 @@ test("a validate the engine cannot serve is reported on the pane, not frozen ove
   try {
     await page.goto(APP);
     await page.getByRole("button", { name: /Clean \(minimal\)/ }).click();
-    await expect(page.getByText(/Clean — 0 findings/)).toBeVisible();
+    await expect(page.getByText(/Clean: 0 findings/)).toBeVisible();
 
     respawn.armed = true;
     await killWorker(page, "validator.worker");
@@ -1570,7 +1570,7 @@ test("a validate the engine cannot serve is reported on the pane, not frozen ove
     // rejection is a crash, so it carries the pane's noun — the old
     // "Validator error:" prefix moved here with the copy, deliberately.
     await expect(page.getByText(/The validator stopped/)).toBeVisible();
-    await expect(page.getByText(/Clean — 0 findings/)).toHaveCount(0);
+    await expect(page.getByText(/Clean: 0 findings/)).toHaveCount(0);
     await expect(page.getByText(/Validating…/)).toHaveCount(0);
     expect(respawn.blocked).toBeGreaterThan(0); // the respawn + its block are real
     // …and it is the pane's failure, not the page's: tier 1 booted fine.
@@ -1601,7 +1601,7 @@ test("a fix computation the engine cannot serve is reported, not shown as a clea
   try {
     await page.goto(APP);
     await page.getByRole("button", { name: /Clean \(minimal\)/ }).click();
-    await expect(page.getByText(/Clean — 0 findings/)).toBeVisible();
+    await expect(page.getByText(/Clean: 0 findings/)).toBeVisible();
 
     respawn.armed = true;
     await killWorker(page, "validator.worker");
@@ -1642,7 +1642,7 @@ test("an Excel conversion the engine cannot serve is reported, and trying again 
   try {
     await page.goto(APP);
     await page.getByRole("button", { name: /Clean \(minimal\)/ }).click();
-    await expect(page.getByText(/Clean — 0 findings/)).toBeVisible();
+    await expect(page.getByText(/Clean: 0 findings/)).toBeVisible();
 
     // Opening the tool is what starts the tier-2 worker; wait until it exists
     // so the kill has a worker to reach.
@@ -1711,7 +1711,7 @@ test("Tools → Transport reports a dead worker, and the plain retry gets a fres
   try {
     await page.goto(APP);
     await page.getByRole("button", { name: /Clean \(minimal\)/ }).click();
-    await expect(page.getByText(/Clean — 0 findings/)).toBeVisible();
+    await expect(page.getByText(/Clean: 0 findings/)).toBeVisible();
 
     await tab(page, "Tools").click();
     await page.getByRole("button", { name: /^Transport$/ }).click();

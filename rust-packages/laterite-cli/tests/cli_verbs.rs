@@ -267,7 +267,7 @@ fn validate_max_findings_per_rule_caps_what_is_shown_and_not_what_is_counted() {
     assert_eq!(head(&zero), head(&plain));
     assert!(
         stdout(&zero).contains(&format!(
-            "truncated: AGS Format Rule 2a — 0 of {total} shown"
+            "truncated: AGS Format Rule 2a (0 of {total} shown)"
         )),
         "{}",
         stdout(&zero)
@@ -2973,7 +2973,7 @@ fn validate_reads_stdin_and_names_it() {
     let o = lat_stdin(&["-", "--quiet"], &bytes, &dir);
     assert_eq!(o.status.code(), Some(1), "stderr: {}", stderr(&o));
     assert!(
-        stdout(&o).starts_with("<stdin>: 5 finding(s) — dictionary"),
+        stdout(&o).starts_with("<stdin>: 5 finding(s), dictionary"),
         "{}",
         stdout(&o)
     );

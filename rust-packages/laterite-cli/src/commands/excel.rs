@@ -45,7 +45,7 @@ pub fn run(args: &ExcelArgs) -> ! {
     }
     let Some(export) = direction(args) else {
         eprintln!(
-            "error: can't infer direction from output {} — pass --export (→ .xlsx) or --import (→ .ags)",
+            "error: can't infer direction from output {}; pass --export (→ .xlsx) or --import (→ .ags)",
             args.output.display()
         );
         exit(5);

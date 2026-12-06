@@ -465,7 +465,7 @@ describe("lat node CLI — stdin", () => {
     // A bare `-` is the default verb's file, as a bare path is.
     const bare = piped(["-"], readFileSync(RULE8));
     expect(bare.code).toBe(1);
-    expect(bare.stdout.startsWith("<stdin> — ")).toBe(true);
+    expect(bare.stdout.startsWith("<stdin>: ")).toBe(true);
   });
 
   it("read decodes stdin with --encoding as it decodes a file", () => {

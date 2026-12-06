@@ -141,7 +141,9 @@ describe("lat validate --max-findings-per-rule", () => {
 
   it("states each cut rule in the plain report", () => {
     const r = runCli(["validate", "--max-findings-per-rule", "0", lfFile()]);
-    expect(r.stdout).toMatch(/truncated: AGS Format Rule 2a — 0 of \d+ shown/);
+    expect(r.stdout).toMatch(
+      /truncated: AGS Format Rule 2a \(0 of \d+ shown\)/,
+    );
   });
 
   it("refuses a value that is not a count", () => {

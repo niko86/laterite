@@ -641,11 +641,11 @@ def _plain(
     resolution: str,
     truncated: dict | None = None,
 ) -> str:
-    # `— dictionary <ed> (<res>)` rides the head line on the binary and here in
+    # `, dictionary <ed> (<res>)` rides the head line on the binary and here in
     # the same bytes (the two share a hand-kept layout the byte-parity test
     # pins); the judging dictionary is a launcher-contract FACT npx already
     # stated and these two omitted (#542).
-    dict_note = f" — dictionary {dict_version} ({resolution})"
+    dict_note = f", dictionary {dict_version} ({resolution})"
     if n == 0:
         return f"{file}: clean (0 findings){dict_note}\n"
     rows = [
@@ -673,7 +673,7 @@ def _truncated_lines(truncated: dict | None) -> str:
     """One line per rule `--max-findings-per-rule` cut, in the binary's bytes. Empty
     when nothing was cut, so an uncapped report is unchanged."""
     return "".join(
-        f"truncated: {rule} — {t['shown']} of {t['total']} shown\n"
+        f"truncated: {rule} ({t['shown']} of {t['total']} shown)\n"
         for rule, t in sorted((truncated or {}).items())
     )
 
@@ -1467,7 +1467,7 @@ def _emit(body: str, out: str | None) -> int:
 `render_read_csv` / `render_read_json` call core's single writers, the same ones
 the `lat` binary and Node use. This module used to hand-port RFC-4180 quoting
 and reach for Python's `json.dumps` while the binary used `serde_json` and Node
-used `JSON.stringify` — three libraries held byte-identical by discipline, with
+used `JSON.stringify`: three libraries held byte-identical by discipline, with
 no gate on `read` output (laterite-dev#530). """
 
 
@@ -1719,7 +1719,7 @@ def _run_excel(args: argparse.Namespace) -> int:
             export = False
         else:
             print(
-                f"error: can't infer direction from output {args.output} — "
+                f"error: can't infer direction from output {args.output}; "
                 "pass --export (→ .xlsx) or --import (→ .ags)",
                 file=sys.stderr,
             )

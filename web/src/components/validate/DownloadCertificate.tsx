@@ -46,7 +46,7 @@ export const DownloadCertificate: Component<{
         {busy() ? "Minting…" : "Download certificate (.ags.idx)"}
       </Button>
       <span class="text-xs text-fg-faint">
-        A validity certificate for this clean file — the same{" "}
+        A validity certificate for this clean file: the same{" "}
         <code class="mono">.ags.idx</code> the CLI and libraries mint, so a
         later re-check can skip an unchanged file.
       </span>

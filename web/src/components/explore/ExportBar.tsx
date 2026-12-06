@@ -37,7 +37,7 @@ export const ExportBar: Component<{
     } catch (e) {
       setNote(
         format === "parquet"
-          ? "Parquet needs an extension that may be unavailable offline — use CSV or JSON."
+          ? "Parquet needs an extension that may be unavailable offline: use CSV or JSON."
           : `Export failed: ${String(e)}`,
       );
     } finally {
@@ -79,7 +79,7 @@ export const ExportBar: Component<{
       </For>
       <Button
         size="sm"
-        title="The whole keyed database — every group with its _id/_parent_id keys, not just this query"
+        title="The whole keyed database: every group with its _id/_parent_id keys, not just this query"
         disabled={busy() !== null}
         onClick={() => void doExportDb()}
       >

@@ -150,7 +150,7 @@ export async function run(sql: string): Promise<Table> {
     timer = setTimeout(() => {
       reject(
         new Error(
-          `Query exceeded ${QUERY_TIMEOUT_MS / 1000}s — it likely hit an ` +
+          `Query exceeded ${QUERY_TIMEOUT_MS / 1000}s: it likely hit an ` +
             `error the engine couldn't report (e.g. comparing a number or ` +
             `date column to text). The engine was reset; adjust the query ` +
             `and run again.`,
@@ -240,9 +240,7 @@ export async function exportQuery(
 export async function exportDuckdb(): Promise<Uint8Array> {
   const { db, conn } = await getDuckDb();
   if (ingested.size === 0) {
-    throw new Error(
-      "No tables loaded to export — open the Explore pane first.",
-    );
+    throw new Error("No tables loaded to export: open the Explore pane first.");
   }
   const file = `__export_${exportSeq++}.duckdb`;
   try {

@@ -600,7 +600,7 @@ describe("cli (in-process): validate", () => {
     const out = join(tmp(), "summary.txt");
     const clean = runCli(["validate", CLEAN, "--no-warnings", "--out", out]);
     expect(clean.code).toBe(0);
-    expect(readFileSync(out, "utf8")).toContain("clean — no findings");
+    expect(readFileSync(out, "utf8")).toContain("clean: no findings");
     expect(clean.stdout).toBe(`wrote 0 finding(s) to ${out}\n`);
     expect(clean.stderr).toBe("");
 

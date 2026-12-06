@@ -493,7 +493,7 @@ export const ChartBuilder: Component<{
           <p class="text-xs text-fg-faint">
             Depth-band join: <span class="mono">{rp().baseCol}</span> within{" "}
             <span class="mono">{rp().top}</span>…
-            <span class="mono">{rp().base}</span> ({rp().level}-level) — colour
+            <span class="mono">{rp().base}</span> ({rp().level}-level): colour
             by a {joinCode()} column to band the plot by stratum.
           </p>
         )}
@@ -514,7 +514,7 @@ export const ChartBuilder: Component<{
             looking for a fault in a query that never ran. */}
         <Show when={failed()}>
           <p class="text-sm text-err">
-            {rankFailed() ? "Colour ranking" : "Chart"} query error — no chart
+            {rankFailed() ? "Colour ranking" : "Chart"} query error: no chart
             drawn: {String(rankFailed() ? ranked.error : rows.error)}
           </p>
         </Show>

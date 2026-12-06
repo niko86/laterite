@@ -72,7 +72,7 @@ export const Formatter: Component = () => {
         <div class="rounded-lg border border-dashed border-line-strong bg-surface p-10 text-center">
           <p class="text-lg font-medium text-fg-soft">Formatter</p>
           <p class="mx-auto mt-2 max-w-prose text-sm text-fg-faint">
-            Load an AGS4 file in the Validate tab to tidy its bytes — CRLF line
+            Load an AGS4 file in the Validate tab to tidy its bytes: CRLF line
             endings, a trailing newline, trailing-whitespace strip, and BOM
             removal. Nothing is uploaded.
           </p>

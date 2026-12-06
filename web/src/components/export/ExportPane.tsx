@@ -11,9 +11,9 @@ import { downloadBlob } from "../../lib/download";
 import type { EmitMode, ExportResult } from "../../lib/validator";
 import { EDITIONS, type Edition } from "../../lib/editions"; // generated SSOT (laterite-dev#529)
 const MODES: { id: EmitMode; label: string }[] = [
-  { id: "autofix", label: "AutoFix — apply safe fixes" },
-  { id: "report", label: "Report — emit as-is + findings" },
-  { id: "strict", label: "Strict — reject if invalid" },
+  { id: "autofix", label: "AutoFix: apply safe fixes" },
+  { id: "report", label: "Report: emit as-is + findings" },
+  { id: "strict", label: "Strict: reject if invalid" },
 ];
 
 // A working example so the tab does something useful on first load: columns
@@ -131,7 +131,7 @@ export const ExportPane: Component = () => {
           Build &amp; export AGS4
         </h2>
         <p class="mb-3 text-sm text-fg-muted">
-          Produce a valid AGS4 file from your own per-group data — entirely in
+          Produce a valid AGS4 file from your own per-group data: entirely in
           your browser, nothing uploaded. Each group's column headings are the
           AGS headings; UNIT/TYPE fill from the chosen edition's dictionary.
         </p>
@@ -164,7 +164,7 @@ export const ExportPane: Component = () => {
         </div>
 
         <label class="mt-3 flex flex-col gap-1 text-xs text-fg-muted">
-          Group data (JSON) — an array of{" "}
+          Group data (JSON): an array of{" "}
           <code>{"{ code, headings, rows }"}</code>
           <textarea
             class="h-64 w-full rounded-xs border border-line bg-surface px-2 py-1 font-mono text-xs text-fg"
@@ -226,7 +226,7 @@ export const ExportPane: Component = () => {
                 <For each={r().findings.slice(0, 50)}>
                   {(f) => (
                     <li>
-                      <span class="text-fg-soft">{f.rule}</span> — {f.group}:{" "}
+                      <span class="text-fg-soft">{f.rule}</span>: {f.group}:{" "}
                       {f.desc}
                     </li>
                   )}

@@ -60,7 +60,7 @@ export const DataTable: Component<{
         <summary class="flex cursor-pointer list-none select-none items-center gap-2 px-3 py-2 text-sm font-medium text-fg-soft [&::-webkit-details-marker]:hidden">
           <Chevron />
           <span class="min-w-0">
-            {props.code} schema — {props.meta.headings.length} columns
+            {props.code} schema: {props.meta.headings.length} columns
           </span>
         </summary>
         <div class="overflow-x-auto border-t border-line-subtle">
@@ -79,10 +79,10 @@ export const DataTable: Component<{
                   <tr class="border-t border-line-subtle">
                     <td class="mono px-3 py-1 text-fg">{h}</td>
                     <td class="px-3 py-1 text-fg-faint">
-                      {props.meta.units[i()] || "—"}
+                      {props.meta.units[i()] || "n/a"}
                     </td>
                     <td class="px-3 py-1 text-fg-soft">
-                      {props.meta.types[i()] || "—"}
+                      {props.meta.types[i()] || "n/a"}
                     </td>
                     <td class="mono px-3 py-1 text-accent">
                       {props.meta.sql_types[i()] || "VARCHAR"}

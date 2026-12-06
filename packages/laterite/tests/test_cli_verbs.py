@@ -1564,7 +1564,7 @@ def test_validate_reads_stdin_and_names_it(capsys: Any, monkeypatch: Any) -> Non
     # A bare `-` is the default verb's file, as a bare path is.
     code, out, _ = _piped(capsys, monkeypatch, _RULE8.read_bytes(), "-")
     assert code == 1
-    assert out.startswith("<stdin>: 5 finding(s) — dictionary")
+    assert out.startswith("<stdin>: 5 finding(s), dictionary")
 
 
 def test_read_stdin_decodes_with_encoding_as_a_file(

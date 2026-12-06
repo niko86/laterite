@@ -24,6 +24,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 | [Unreleased](#unreleased) | Python and Node refuse an empty write `mode`. |
 | [Unreleased](#unreleased) | the Rust crate and the browser package call a failed write `emit_error`, as Python and Node do. |
 | [Unreleased](#unreleased) | the browser package refuses an empty write `mode`. |
+| [Unreleased](#unreleased) | `lat validate` and the web app no longer put an em dash in what they print. |
 | [0.18.0](#0180--2026-12-03) | `.at()` matches a date or time key as a date or time. |
 | [0.18.0](#0180--2026-12-03) | plain `fix` no longer rewrites a lone odd date. |
 | [0.18.0](#0180--2026-12-03) | `nan`, `inf` and `infinity` now fail validation in a `TYPE U` column. |
@@ -106,6 +107,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **Breaking: Python and Node refuse an empty write `mode`.** `merge(..., mode="")` and `build_ags4(..., mode="")` in Python, and `merge` and `buildAgs4` with `{ mode: "" }` in Node, read an empty mode as `autofix`, so they repaired values the caller had not asked them to. They now refuse it as an unknown mode, as every `lat` refuses an empty flag value (#1417).
 - **Breaking: the Rust crate and the browser package call a failed write `emit_error`, as Python and Node do.** The Rust crate's `ErrorKind::Emit` gave the token `emit` from `as_str()` and `kind_str()`, and the browser package threw `kind: "emit"`, so one failed write was routed under two tokens. Both now say `emit_error`, and the browser package's `ErrorKind` type names it. The exit code is still `6` (#1417).
 - **Breaking: the browser package refuses an empty write `mode`.** `build_ags4` and its `build_ags4_ipc` sibling read an empty (or blank) `mode` as `autofix`, so they repaired values the caller had not asked them to. They now refuse it as an unknown mode, as Python and Node do. Leave `mode` out to get the default (#1426).
+- **Breaking: `lat validate` and the web app no longer put an em dash in what they print.** The head line of `lat validate` now reads `delivery.ags: 4 finding(s), dictionary 4.1.1 (fallback)` on the Rust binary and the wheel, and `delivery.ags: 4.1.1 (fallback)` with `  clean: no findings` on Node. A findings cap says `truncated: AGS Format Rule 2a (0 of 12 shown)`. The `lat excel` and `lat merge` messages, the Node passphrase message and the web app's labels and notices use a colon, a semicolon or brackets. A script that matched the old head line must match the new one (#1426).
 
 ### Fixed
 

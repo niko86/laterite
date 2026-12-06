@@ -66,6 +66,10 @@
       {
         "text": "**Breaking: the browser package refuses an empty write `mode`.** `build_ags4` and its `build_ags4_ipc` sibling read an empty (or blank) `mode` as `autofix`, so they repaired values the caller had not asked them to. They now refuse it as an unknown mode, as Python and Node do. Leave `mode` out to get the default (#1426).",
         "breaking": true
+      },
+      {
+        "text": "**Breaking: `lat validate` and the web app no longer put an em dash in what they print.** The head line of `lat validate` now reads `delivery.ags: 4 finding(s), dictionary 4.1.1 (fallback)` on the Rust binary and the wheel, and `delivery.ags: 4.1.1 (fallback)` with `  clean: no findings` on Node. A findings cap says `truncated: AGS Format Rule 2a (0 of 12 shown)`. The `lat excel` and `lat merge` messages, the Node passphrase message and the web app's labels and notices use a colon, a semicolon or brackets. A script that matched the old head line must match the new one (#1426).",
+        "breaking": true
       }
     ],
     "deprecated": [],

@@ -329,7 +329,7 @@ export function createEngineDispatch(engine: EngineApi, reply: Reply) {
   // from inside a wasm shim, which names neither the op nor the reason.
   const absent = (op: string) =>
     new Error(
-      `this engine build has no ${op}() — it is tier 1, which drops arrow + excel (#355)`,
+      `this engine build has no ${op}(): it is tier 1, which drops arrow + excel (#355)`,
     );
 
   // The most-recently parsed dataset (the Explore/Tools typed-data path).
@@ -391,7 +391,7 @@ export function createEngineDispatch(engine: EngineApi, reply: Reply) {
     }
 
     if (req.kind === "arrowIpc") {
-      if (!dataset) throw new Error("no parsed dataset — call parse first");
+      if (!dataset) throw new Error("no parsed dataset: call parse first");
       // keys (default false): include the content-addressed _id/_parent_id
       // columns. The Explore ingest passes true so duckdb-wasm carries them and
       // cross-group joins resolve; the group grid strips them for display. (#303)

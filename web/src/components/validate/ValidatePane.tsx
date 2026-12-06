@@ -143,7 +143,7 @@ export const ValidatePane: Component = () => {
     const ruleKeys = r.findings.map((g) => g.rule);
     const groupKeys = new Set<string>();
     for (const g of r.findings)
-      for (const f of g.items) groupKeys.add(f.group || "—");
+      for (const f of g.items) groupKeys.add(f.group || "n/a");
     setSelectedRules(new Set(ruleKeys));
     setSelectedGroups(groupKeys);
     setOpenRules(
@@ -181,7 +181,7 @@ export const ValidatePane: Component = () => {
         total: g.total,
         items: g.items.filter((f) => {
           if (!sevs.has(severityOf(f))) return false;
-          if (!groups.has(f.group || "—")) return false;
+          if (!groups.has(f.group || "n/a")) return false;
           if (q) {
             const src = f.line != null ? (lines[f.line - 1] ?? "") : "";
             const hay =
@@ -251,7 +251,7 @@ export const ValidatePane: Component = () => {
           <div class="rounded-lg border border-warn/45 bg-warn-quiet px-3 py-2 text-sm">
             <p class="text-warn">
               {replacementChars()} replacement character
-              {replacementChars() === 1 ? "" : "s"} (�) — this file looks like
+              {replacementChars() === 1 ? "" : "s"} (�): this file looks like
               Windows-1252 / Latin-1, not UTF-8, so those bytes show as Rule 1
               errors.
             </p>

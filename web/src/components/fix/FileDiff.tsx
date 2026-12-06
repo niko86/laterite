@@ -51,7 +51,7 @@ export const FileDiff: Component<{
           when={r().added > 0 || r().removed > 0}
           fallback={
             <div class="rounded-lg border border-line bg-surface p-6 text-sm text-fg-muted">
-              No changes — the current file is identical to the original.
+              No changes: the current file is identical to the original.
             </div>
           }
         >
@@ -62,7 +62,7 @@ export const FileDiff: Component<{
               <span class="text-fg-dim">vs. the originally-loaded file</span>
               <Show when={r().capped}>
                 <span class="rounded-xs bg-warn-quiet px-1.5 py-0.5 text-warn">
-                  large change — shown as a block replace
+                  large change: shown as a block replace
                 </span>
               </Show>
             </div>

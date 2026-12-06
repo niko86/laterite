@@ -137,7 +137,7 @@ export const TransportTool: Component = () => {
               {fmtSize(src().size)})
               <Show when={overCap(src().size)}>
                 <span class="ml-2 text-warn">
-                  · over {CAP_MB} MB — encryption may be slow / memory-heavy on
+                  · over {CAP_MB} MB: encryption may be slow / memory-heavy on
                   this device
                 </span>
               </Show>

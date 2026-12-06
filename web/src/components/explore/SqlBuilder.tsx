@@ -250,7 +250,7 @@ export const SqlBuilder: Component<{
     s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s;
   const groupLabel = (code: string) => {
     const c = props.dict?.get(code)?.contents ?? "";
-    return c ? `${code} — ${trunc(c, nameCap())}` : code;
+    return c ? `${code}: ${trunc(c, nameCap())}` : code;
   };
 
   // The four field controls share the app-wide standard control look; the
@@ -330,7 +330,7 @@ export const SqlBuilder: Component<{
                     }
                   }}
                 >
-                  <option value="">(none — single table)</option>
+                  <option value="">(none: single table)</option>
                   <For each={related()}>
                     {(r) => (
                       <option value={r.code}>
@@ -349,7 +349,7 @@ export const SqlBuilder: Component<{
             <p class="text-xs text-fg-faint">
               Depth-band join: <span class="mono">{rp().baseCol}</span> within{" "}
               <span class="mono">{rp().top}</span>…
-              <span class="mono">{rp().base}</span> ({rp().level}-level) — each
+              <span class="mono">{rp().base}</span> ({rp().level}-level): each
               row gets the stratum it sits in.
             </p>
           )}
@@ -359,7 +359,7 @@ export const SqlBuilder: Component<{
           <p class={caption}>
             Columns{" "}
             <span class="font-normal normal-case tracking-normal text-fg-dim">
-              — none ticked ⇒ <span class="mono">SELECT *</span>
+              (none ticked ⇒ <span class="mono">SELECT *</span>)
             </span>
           </p>
           <div class="flex flex-wrap gap-x-3 gap-y-1">

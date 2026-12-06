@@ -110,10 +110,10 @@ _MONTH_FIRST = "rust-packages/laterite-ags4-xcheck/cases/inputs/month_first_date
 
 def validate_facts_binary(stdout: str) -> dict:
     """The `lat` binary and the wheel launcher (byte-identical layouts):
-    `<file>: clean (0 findings) — dictionary <ed> (<res>)` or
-    `<file>: <n> finding(s) — dictionary <ed> (<res>)` + a table."""
+    `<file>: clean (0 findings), dictionary <ed> (<res>)` or
+    `<file>: <n> finding(s), dictionary <ed> (<res>)` + a table."""
     head = stdout.splitlines()[0] if stdout else ""
-    m = re.search(r"— dictionary (\S+) \((\w+)\)", head)
+    m = re.search(r", dictionary (\S+) \((\w+)\)", head)
     n = None
     if "clean (0 findings)" in head:
         n = 0
@@ -127,14 +127,14 @@ def validate_facts_binary(stdout: str) -> dict:
 
 
 def validate_facts_npx(stdout: str) -> dict:
-    """npx: `<file> — <ed> (<res>)` head, then `  clean — no findings` or
+    """npx: `<file>: <ed> (<res>)` head, then `  clean: no findings` or
     `  <n> finding(s)` + finding lines."""
     lines = stdout.splitlines()
     head = lines[0] if lines else ""
-    m = re.search(r" — (\S+) \((\w+)\)$", head)
+    m = re.search(r": (\S+) \((\w+)\)$", head)
     body = lines[1] if len(lines) > 1 else ""
     n = None
-    if "clean — no findings" in body:
+    if "clean: no findings" in body:
         n = 0
     elif cm := re.search(r"(\d+) finding\(s\)", body):
         n = int(cm.group(1))

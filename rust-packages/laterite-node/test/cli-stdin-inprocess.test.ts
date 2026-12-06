@@ -93,7 +93,7 @@ describe("lat - (in-process)", () => {
     expect((JSON.parse(json.stdout) as { file: string }).file).toBe("<stdin>");
     const plain = runPiped(["-"], RULE8);
     expect(plain.code).toBe(1);
-    expect(plain.stdout.startsWith("<stdin> — ")).toBe(true);
+    expect(plain.stdout.startsWith("<stdin>: ")).toBe(true);
     const out = join(tmp(), "r.json");
     const tee = runPiped(["validate", "-", "--json-out", out], CLEAN);
     expect(tee.code).toBe(0);

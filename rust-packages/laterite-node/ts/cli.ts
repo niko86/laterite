@@ -1235,15 +1235,15 @@ function runValidate(p: Parsed, json: boolean, ndjson: boolean): number {
   } else if (ndjson) {
     put(report.toNdjson());
   } else {
-    const head = `${label} — ${report.dictVersion} (${report.resolution})`;
+    const head = `${label}: ${report.dictVersion} (${report.resolution})`;
     // What the report SHOWS is a question about findings, not about the verdict
     // — since #321 a file can pass with warnings on it, and printing
-    // "clean — no findings" over a listed warning would be a lie. The verdict
+    // "clean: no findings" over a listed warning would be a lie. The verdict
     // leaves by `report.exitCode` alone.
     const lines = [
       head,
       report.count === 0
-        ? "  clean — no findings"
+        ? "  clean: no findings"
         : `  ${report.count} finding(s)`,
     ];
     if (report.findings.length !== 0) {
@@ -1263,7 +1263,7 @@ function runValidate(p: Parsed, json: boolean, ndjson: boolean): number {
       }
     }
     for (const [rule, t] of Object.entries(report.truncated))
-      lines.push(`  truncated: ${rule} — ${t.shown} of ${t.total} shown`);
+      lines.push(`  truncated: ${rule} (${t.shown} of ${t.total} shown)`);
     put(`${lines.join("\n")}\n`);
   }
   return report.exitCode;
@@ -1801,7 +1801,7 @@ function resolvePassword(p: Parsed, prompt: string): string {
   // No TTY prompt library in the Node package; require a file/env so we never
   // read a passphrase from argv.
   fail(
-    `${prompt} — set $LAT_TRANSPORT_PASSWORD or pass --password-file <path>`,
+    `${prompt}: set $LAT_TRANSPORT_PASSWORD or pass --password-file <path>`,
     5,
   );
 }
@@ -1908,7 +1908,7 @@ function runExcel(p: Parsed): number {
   else if (output.toLowerCase().endsWith(".ags")) exp = false;
   else
     fail(
-      `can't infer direction from output ${output} — pass --export (→ .xlsx) or --import (→ .ags)`,
+      `can't infer direction from output ${output}; pass --export (→ .xlsx) or --import (→ .ags)`,
       5,
     );
   const recover = Boolean(p.flags["recover-duplicate-headings"]);

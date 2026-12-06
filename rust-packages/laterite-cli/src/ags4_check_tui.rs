@@ -361,7 +361,7 @@ fn ui(f: &mut ratatui::Frame, app: &mut App) {
         ])
     });
     let title = format!(
-        " {} — {} finding(s){} ",
+        " {}: {} finding(s){} ",
         app.file,
         app.total,
         if app.filter.is_empty() {
@@ -464,7 +464,7 @@ fn ui(f: &mut ratatui::Frame, app: &mut App) {
             .block(
                 Block::default()
                     .borders(Borders::ALL)
-                    .title(" Finding — Esc/Enter close · ↑↓ scroll "),
+                    .title(" Finding: Esc/Enter close · ↑↓ scroll "),
             );
         f.render_widget(Clear, area);
         f.render_widget(popup, area);

@@ -405,7 +405,7 @@ export const FixesPanel: Component<{
           <Show when={riskyOrdered().length > 0}>
             <div class="rounded-lg border border-warn/45 bg-warn-quiet px-3 py-2">
               <p class="text-sm font-medium text-warn">
-                Risky fixes ({riskyOrdered().length}) — opt-in
+                Risky fixes ({riskyOrdered().length}): opt-in
               </p>
               <p class="mt-0.5 text-xs text-fg-dim">
                 These guess intent (a lossy or surprising rewrite) and are{" "}

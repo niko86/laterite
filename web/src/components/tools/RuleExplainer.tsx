@@ -79,7 +79,7 @@ export const RuleExplainer: Component = () => {
       />
       <p class="text-xs text-fg-dim">
         The AGS Format Rules are stable across editions 4.0.3–4.2, so there's no
-        edition to pick here — only the group/heading/type definitions change.
+        edition to pick here: only the group/heading/type definitions change.
         For those, use the{" "}
         <span class="font-medium text-fg-soft">Dictionary</span> tool's edition
         selector.

@@ -25,7 +25,7 @@ export const ResultsGrid: Component<{
       <Show when={props.result.total > props.result.rows.length}>
         <p class="text-xs text-fg-faint">
           Showing the first {props.result.rows.length.toLocaleString()} of{" "}
-          {props.result.total.toLocaleString()} rows — add a LIMIT to narrow it,
+          {props.result.total.toLocaleString()} rows: add a LIMIT to narrow it,
           or Export for the full result.
         </p>
       </Show>
@@ -55,7 +55,7 @@ export const ResultsGrid: Component<{
                   <For each={row}>
                     {(cell) => (
                       <td class="whitespace-nowrap px-3 py-1 text-fg-soft">
-                        {cell || "—"}
+                        {cell || "n/a"}
                       </td>
                     )}
                   </For>

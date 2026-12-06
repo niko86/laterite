@@ -57,7 +57,7 @@ export const RevisionDiff: Component = () => {
       <p class="text-sm text-fg-soft">
         Compare two AGS4 files. Rows are matched by their dictionary{" "}
         <span class="mono text-fg">KEY</span> headings and cells compared
-        type-aware — a re-formatted value (<span class="mono">1.0</span> →{" "}
+        type-aware: a re-formatted value (<span class="mono">1.0</span> →{" "}
         <span class="mono">1.00</span>) is not reported as a change. Both files
         stay in your browser.
       </p>
@@ -156,7 +156,7 @@ const DeltaView: Component<{
       when={!unchanged()}
       fallback={
         <div class="rounded-lg border border-line bg-surface p-6 text-sm text-fg-muted">
-          No data differences — the two files are equivalent (any formatting
+          No data differences: the two files are equivalent (any formatting
           differences are not data changes).
         </div>
       }
