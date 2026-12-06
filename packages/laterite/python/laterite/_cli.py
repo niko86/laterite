@@ -717,15 +717,15 @@ def _pin(args: argparse.Namespace) -> Edition | None:
 
 # The binary's two certificate notes (`laterite-cli`'s `commands/cert.rs`), held
 # equal across the launchers by `tools/xcheck/check_cli_content.py`.
-_STALE_CERT = "the certificate is stale — the file changed since it was minted"
+_STALE_CERT = "the certificate is stale: the file changed since it was minted"
 _CERT_WORLD_CHECKED = (
-    " (the on-disk FILE/ check still ran — a certificate cannot vouch for it)"
+    " (the on-disk FILE/ check still ran: a certificate cannot vouch for it)"
 )
 # Why a certificate that loaded could not answer, by the library's
 # `revalidate_reason` token: the binary's `why`, in its words. The wheel said
 # nothing for any of these but staleness (#1417).
 _CERT_WHY = {
-    "format_version": "the certificate is an older format — rebuild it with `lat certify`",
+    "format_version": "the certificate is an older format: rebuild it with `lat certify`",
     "size_changed": _STALE_CERT,
     "content_changed": _STALE_CERT,
     "different_validator": (
@@ -733,7 +733,7 @@ _CERT_WHY = {
         "compat shim), whose verdict this one cannot inherit"
     ),
     "different_engine": (
-        "the certificate was minted by a different rule engine — the rules or the "
+        "the certificate was minted by a different rule engine: the rules or the "
         "dictionary have changed since, so its verdict may no longer hold"
     ),
     "edition_differs": (
@@ -742,12 +742,12 @@ _CERT_WHY = {
     ),
     "dictionary_changed": (
         "the certificate was minted with a different custom dictionary than this "
-        "request supplies (--dict) — the effective dictionary changed, so its "
+        "request supplies (--dict): the effective dictionary changed, so its "
         "verdict may no longer hold"
     ),
     "encoding_differs": (
         "the certificate read the file through a different decoder than this request "
-        "asks for (--encoding) — the bytes are the same, but the text they become is "
+        "asks for (--encoding): the bytes are the same, but the text they become is "
         "not, and the rules judge the text"
     ),
     "tier_not_measured_errors": "the certificate never measured errors",
@@ -755,11 +755,11 @@ _CERT_WHY = {
     "tier_not_measured_fyi": "the certificate never measured FYI findings",
     "tier_not_clean_errors": "the certificate recorded errors",
     "tier_not_clean_warnings": (
-        "the certificate recorded warnings — it counted them but does not carry "
+        "the certificate recorded warnings: it counted them but does not carry "
         "their text, so they must be re-derived"
     ),
     "tier_not_clean_fyi": (
-        "the certificate recorded FYI findings — it counted them but does not carry "
+        "the certificate recorded FYI findings: it counted them but does not carry "
         "their text, so they must be re-derived"
     ),
 }
@@ -857,7 +857,7 @@ def _with_cert(args: argparse.Namespace, data: bytes | None = None) -> dict:
         v = _load_cert(args.index)
         world = _CERT_WORLD_CHECKED if args.check_files else ""
         print(
-            f"note: certified clean by {v.validator} at {v.checked_at} — rule engine skipped{world}",
+            f"note: certified clean by {v.validator} at {v.checked_at}: rule engine skipped{world}",
             file=sys.stderr,
         )
     return report._r
@@ -1563,6 +1563,10 @@ def _run_read(args: argparse.Namespace) -> int:
     return _emit(body, args.out)
 
 
+class _PasswordFileError(Exception):
+    """A `--password-file` that cannot be read; the verbs exit 3 with its text."""
+
+
 def _resolve_password(password_file: str | None, prompt: str) -> str:
     """Passphrase precedence — `--password-file` → `$LAT_TRANSPORT_PASSWORD` → an
     interactive prompt (never echoed). NEVER a `--password` flag: argv leaks into
@@ -1571,7 +1575,14 @@ def _resolve_password(password_file: str | None, prompt: str) -> str:
     from pathlib import Path
 
     if password_file:
-        return Path(password_file).read_text(encoding="utf-8").rstrip("\r\n")
+        try:
+            return Path(password_file).read_text(encoding="utf-8").rstrip("\r\n")
+        except OSError as e:
+            # The binary's own line, exit 3: a file it cannot read is a missing
+            # input, not a crash (#1426). Its `{e}` is the OS text plus the errno.
+            raise _PasswordFileError(
+                f"--password-file {password_file}: {e.strerror} (os error {e.errno})"
+            ) from e
     env = os.environ.get("LAT_TRANSPORT_PASSWORD")
     if env:
         return env
@@ -1643,7 +1654,11 @@ def _run_lock(args: argparse.Namespace) -> int:
     if not Path(args.input).exists():
         print(f"error: {args.input}: not found", file=sys.stderr)
         return 3
-    pw = _resolve_password(args.password_file, "Passphrase to lock with: ")
+    try:
+        pw = _resolve_password(args.password_file, "Passphrase to lock with: ")
+    except _PasswordFileError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 3
     try:
         transport.lock(
             args.input,
@@ -1667,7 +1682,11 @@ def _run_unlock(args: argparse.Namespace) -> int:
     if not Path(args.input).exists():
         print(f"error: {args.input}: not found", file=sys.stderr)
         return 3
-    pw = _resolve_password(args.password_file, "Passphrase to unlock: ")
+    try:
+        pw = _resolve_password(args.password_file, "Passphrase to unlock: ")
+    except _PasswordFileError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 3
     try:
         transport.unlock(args.input, password=pw, dest=args.output)
     except Exception as e:

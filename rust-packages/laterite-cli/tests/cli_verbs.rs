@@ -1779,6 +1779,32 @@ fn lock_refuses_a_log_n_scrypt_cannot_use_as_an_invalid_value() {
 }
 
 #[test]
+fn a_missing_password_file_exits_3_with_the_os_reason() {
+    // The wheel and Node are held to this line by the launcher content gate (#1426).
+    let dir = scratch();
+    let src = fixture("clean_minimal.ags");
+    let pw = dir.join("no-such.pw");
+    let out = dir.join("o.out");
+    for verb in ["lock", "unlock"] {
+        let o = lat([
+            verb,
+            src.to_str().unwrap(),
+            out.to_str().unwrap(),
+            "--password-file",
+            pw.to_str().unwrap(),
+        ]);
+        assert_eq!(o.status.code(), Some(3), "{verb}: {}", stderr(&o));
+        assert_eq!(
+            stderr(&o),
+            format!(
+                "error: --password-file {}: No such file or directory (os error 2)\n",
+                pw.display()
+            )
+        );
+    }
+}
+
+#[test]
 fn lock_then_unlock_round_trips_with_a_passphrase() {
     // The age passphrase envelope: unlock(lock(x, pw), pw) == x. --log-n 2 keeps
     // the scrypt KDF fast for the test (18 is the shipped default).

@@ -142,7 +142,15 @@ fn emit_edition(s: Option<&str>) -> Result<DictVersion, Refusal> {
     laterite_ags4_hostopts::edition_or_fallback(s).map_err(|e| Kind::BadDict.with(e.message))
 }
 
+// An empty or blank mode is refused as any other unknown one is, as Python and
+// Node refuse it (#1417, #1426): the shared parse reads it as `autofix`, a
+// repair the caller did not ask for. Absent is still the caller naming none.
 fn emit_mode(s: Option<&str>) -> Result<laterite_ags4_emit::EmitMode, Refusal> {
+    if let Some(m) = s.filter(|m| m.trim().is_empty()) {
+        return Err(Kind::InvalidArgument.with(format!(
+            "unknown mode {m:?}; expected autofix|report|strict"
+        )));
+    }
     laterite_ags4_hostopts::write_mode(s).map_err(|e| Kind::InvalidArgument.with(e.message))
 }
 
@@ -1252,9 +1260,20 @@ mod tests {
                 "documented mode {mode:?} was rejected"
             );
         }
-        // Absent and empty both mean "the default", not "an unknown mode".
+        // Absent means "the default"; an empty mode is an unknown one, as it is
+        // on Python and Node (#1426).
         assert!(emit_mode(None).is_ok());
-        assert!(emit_mode(Some("")).is_ok());
+        for blank in ["", "  "] {
+            let o = BuildOptions {
+                mode: Some(blank.into()),
+                ..Default::default()
+            };
+            let msg = err(build_ags4_core("[]", o));
+            assert!(
+                msg.contains("unknown mode") && msg.contains("autofix|report|strict"),
+                "a blank mode {blank:?} must be refused, got: {msg}"
+            );
+        }
         // Case-insensitively, since the browser passes user-facing strings.
         assert!(emit_mode(Some("AutoFix")).is_ok());
     }

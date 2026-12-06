@@ -958,6 +958,26 @@ def test_lock_missing_file_exits_3(capsys: Any, tmp_path: Any) -> None:
     assert code == 3
 
 
+def test_missing_password_file_exits_3_in_the_binarys_words(
+    capsys: Any, tmp_path: Any
+) -> None:
+    """#1426: a traceback and exit 1 here, exit 6 on Node; the binary's exit 3."""
+    pw = tmp_path / "no-such.pw"
+    for verb in ("lock", "unlock"):
+        code, _, err = _run(
+            capsys,
+            verb,
+            str(_CLEAN),
+            str(tmp_path / "o.out"),
+            "--password-file",
+            str(pw),
+        )
+        assert code == 3
+        assert err == (
+            f"error: --password-file {pw}: No such file or directory (os error 2)\n"
+        )
+
+
 # --- excel round-trip + direction inference -------------------------------
 
 
@@ -1873,14 +1893,14 @@ def test_the_certificate_notes_are_the_binarys(capsys: Any, tmp_path: Any) -> No
     code, _, err = _run(capsys, "validate", str(src), "--index", str(cert))
     assert code == 0
     assert err == (
-        f"note: certified clean by {v['validator']} at {v['checked_at']} "
-        "— rule engine skipped\n"
+        f"note: certified clean by {v['validator']} at {v['checked_at']}"
+        ": rule engine skipped\n"
     )
     code, _, err = _run(
         capsys, "validate", str(src), "--index", str(cert), "--check-files"
     )
     assert err.endswith(
-        "rule engine skipped (the on-disk FILE/ check still ran — a certificate "
+        "rule engine skipped (the on-disk FILE/ check still ran: a certificate "
         "cannot vouch for it)\n"
     )
     with src.open("ab") as f:
@@ -1888,7 +1908,7 @@ def test_the_certificate_notes_are_the_binarys(capsys: Any, tmp_path: Any) -> No
     code, _, err = _run(capsys, "validate", str(src), "--index", str(cert))
     assert code == 0
     assert err == (
-        "note: --index not used (the certificate is stale — the file changed "
+        "note: --index not used (the certificate is stale: the file changed "
         "since it was minted); running the full check\n"
     )
 

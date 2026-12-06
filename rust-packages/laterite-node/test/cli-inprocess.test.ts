@@ -2644,17 +2644,17 @@ describe("cli (in-process): the binary's words (#1418)", () => {
     let r = runCli(["validate", src, "--index", cert]);
     expect(r.code).toBe(0);
     expect(r.stderr).toBe(
-      `note: certified clean by ${v.validator} at ${v.checked_at} — rule engine skipped\n`,
+      `note: certified clean by ${v.validator} at ${v.checked_at}: rule engine skipped\n`,
     );
     r = runCli(["validate", src, "--index", cert, "--check-files"]);
     expect(r.stderr).toMatch(
-      /rule engine skipped \(the on-disk FILE\/ check still ran — a certificate cannot vouch for it\)\n$/,
+      /rule engine skipped \(the on-disk FILE\/ check still ran: a certificate cannot vouch for it\)\n$/,
     );
     writeFileSync(src, `${readFileSync(CLEAN, "utf8")}\r\n`);
     r = runCli(["validate", src, "--index", cert]);
     expect(r.code).toBe(0);
     expect(r.stderr).toBe(
-      "note: --index not used (the certificate is stale — the file changed " +
+      "note: --index not used (the certificate is stale: the file changed " +
         "since it was minted); running the full check\n",
     );
   });
@@ -2729,6 +2729,23 @@ describe("cli (in-process): the binary's words, the last gaps", () => {
     const r = runCli(["unpack", CLEAN, join(tmp(), "o.ags")]);
     expect(r.code).toBe(6);
     expect(r.stderr).toMatch(/^error: schema error: zstd decode: /);
+  });
+
+  it("a --password-file that is not there exits 3 in the binary's words", () => {
+    const pw = join(tmp(), "no-such.pw");
+    for (const verb of ["lock", "unlock"]) {
+      const r = runCli([
+        verb,
+        CLEAN,
+        join(tmp(), "o.out"),
+        "--password-file",
+        pw,
+      ]);
+      expect(r.code).toBe(3);
+      expect(r.stderr).toBe(
+        `error: --password-file ${pw}: No such file or directory (os error 2)\n`,
+      );
+    }
   });
 
   it("a valued flag before the verb reads as the binary reads it", () => {

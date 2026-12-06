@@ -23,6 +23,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 | [Unreleased](#unreleased) | the Rust crate's `certify()` refuses a file that is not UTF-8 as `ErrorKind::NotAgs4`, exit code `4`, as `lat certify` exits. |
 | [Unreleased](#unreleased) | Python and Node refuse an empty write `mode`. |
 | [Unreleased](#unreleased) | the Rust crate and the browser package call a failed write `emit_error`, as Python and Node do. |
+| [Unreleased](#unreleased) | the browser package refuses an empty write `mode`. |
 | [0.18.0](#0180--2026-12-03) | `.at()` matches a date or time key as a date or time. |
 | [0.18.0](#0180--2026-12-03) | plain `fix` no longer rewrites a lone odd date. |
 | [0.18.0](#0180--2026-12-03) | `nan`, `inf` and `infinity` now fail validation in a `TYPE U` column. |
@@ -104,6 +105,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **Breaking: the Rust crate's `certify()` refuses a file that is not UTF-8 as `ErrorKind::NotAgs4`, exit code `4`, as `lat certify` exits.** A file that validates under the encoding it names but whose bytes are not UTF-8 cannot be indexed, so it cannot be certified; the crate called that `ErrorKind::Other`, exit code `6` (#1417).
 - **Breaking: Python and Node refuse an empty write `mode`.** `merge(..., mode="")` and `build_ags4(..., mode="")` in Python, and `merge` and `buildAgs4` with `{ mode: "" }` in Node, read an empty mode as `autofix`, so they repaired values the caller had not asked them to. They now refuse it as an unknown mode, as every `lat` refuses an empty flag value (#1417).
 - **Breaking: the Rust crate and the browser package call a failed write `emit_error`, as Python and Node do.** The Rust crate's `ErrorKind::Emit` gave the token `emit` from `as_str()` and `kind_str()`, and the browser package threw `kind: "emit"`, so one failed write was routed under two tokens. Both now say `emit_error`, and the browser package's `ErrorKind` type names it. The exit code is still `6` (#1417).
+- **Breaking: the browser package refuses an empty write `mode`.** `build_ags4` and its `build_ags4_ipc` sibling read an empty (or blank) `mode` as `autofix`, so they repaired values the caller had not asked them to. They now refuse it as an unknown mode, as Python and Node do. Leave `mode` out to get the default (#1426).
 
 ### Fixed
 
@@ -133,6 +135,8 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **The browser package's `ags4_to_xlsx` no longer says the other groups read as usual when it refuses a file over a repeated heading.** The export refuses the whole file, so its refusal now ends at the fix; the row doors, which do read the other groups, still say so. The browser package's types name the fix risk once, as `FixRisk`, which `Fix.risk` and `AppliedFix.risk` both use (#1420).
 - **The web app's Excel tool no longer shows a failed conversion as `Conversion failed: Error: ...`, and the Merge tool's copy and the engine-failure lines carry no em dashes** (#1420).
 - **Docs: `laterite.dict_for` is in the Python API reference, the diff cookbook says a group with no KEY headings is matched on the whole row (an edited row there reads as one removed and one added), the browser reference states no measured sizes, and the modality register lists stdin on `lat fix` and `lat certify`** (#1420).
+- **`lat lock` and `lat unlock` exit `3` with one message when `--password-file` names a file that cannot be read, on every launcher.** The Python launcher stopped with a traceback and exit code `1`, and the Node launcher exited `6` as a schema error. Both now print the binary's line, `error: --password-file PATH: No such file or directory (os error 2)`, and exit `3` (#1426).
+- **The certificate notes on every `lat` launcher no longer use an em dash.** The notes for a stale or older-format certificate, one minted by a different engine or with a different dictionary or encoding, and the line that says the rule engine was skipped now use a colon, in the same words on all three launchers (#1426).
 
 ### Security
 

@@ -50,17 +50,17 @@ pub fn write(sidecar: &Sidecar, path: &Path, out: Option<&Path>) -> Result<PathB
 pub fn why(reason: RevalidateReason) -> &'static str {
     match reason {
         RevalidateReason::FormatVersion => {
-            "the certificate is an older format — rebuild it with `lat certify`"
+            "the certificate is an older format: rebuild it with `lat certify`"
         }
         RevalidateReason::SizeChanged | RevalidateReason::ContentChanged => {
-            "the certificate is stale — the file changed since it was minted"
+            "the certificate is stale: the file changed since it was minted"
         }
         RevalidateReason::DifferentValidator => {
             "the certificate was minted by a different validator (or the python-ags4 \
              compat shim), whose verdict this one cannot inherit"
         }
         RevalidateReason::DifferentEngine => {
-            "the certificate was minted by a different rule engine — the rules or the \
+            "the certificate was minted by a different rule engine: the rules or the \
              dictionary have changed since, so its verdict may no longer hold"
         }
         RevalidateReason::EditionDiffers => {
@@ -69,12 +69,12 @@ pub fn why(reason: RevalidateReason) -> &'static str {
         }
         RevalidateReason::DictionaryChanged => {
             "the certificate was minted with a different custom dictionary than this \
-             request supplies (--dict) — the effective dictionary changed, so its \
+             request supplies (--dict): the effective dictionary changed, so its \
              verdict may no longer hold"
         }
         RevalidateReason::EncodingDiffers => {
             "the certificate read the file through a different decoder than this request \
-             asks for (--encoding) — the bytes are the same, but the text they become is \
+             asks for (--encoding): the bytes are the same, but the text they become is \
              not, and the rules judge the text"
         }
         // Deliberately distinct messages: "I never looked" and "I looked and there was
@@ -88,11 +88,11 @@ pub fn why(reason: RevalidateReason) -> &'static str {
         RevalidateReason::TierNotClean(t) => match t {
             Tier::Errors => "the certificate recorded errors",
             Tier::Warnings => {
-                "the certificate recorded warnings — it counted them but \
+                "the certificate recorded warnings: it counted them but \
                               does not carry their text, so they must be re-derived"
             }
             Tier::Fyi => {
-                "the certificate recorded FYI findings — it counted them but \
+                "the certificate recorded FYI findings: it counted them but \
                           does not carry their text, so they must be re-derived"
             }
         },
@@ -107,12 +107,12 @@ pub fn why(reason: RevalidateReason) -> &'static str {
 pub fn report_certified_skip(sidecar: &Sidecar, world_checked: bool) {
     let v = &sidecar.validation;
     let world = if world_checked {
-        " (the on-disk FILE/ check still ran — a certificate cannot vouch for it)"
+        " (the on-disk FILE/ check still ran: a certificate cannot vouch for it)"
     } else {
         ""
     };
     eprintln!(
-        "note: certified clean by {} at {} — rule engine skipped{world}",
+        "note: certified clean by {} at {}: rule engine skipped{world}",
         v.validator, v.checked_at
     );
 }
@@ -170,5 +170,11 @@ mod tests {
         let mut uniq = texts.to_vec();
         uniq.dedup();
         assert_eq!(uniq.len(), count, "reason messages are not distinct");
+        // The reader-facing house style has no em dash, and the wheel and Node
+        // copy these words verbatim, so the source of the words is held to it.
+        assert!(
+            texts.iter().all(|t| !t.contains('\u{2014}')),
+            "a certificate note carries an em dash"
+        );
     }
 }

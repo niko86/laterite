@@ -62,6 +62,10 @@
       {
         "text": "**Breaking: the Rust crate and the browser package call a failed write `emit_error`, as Python and Node do.** The Rust crate's `ErrorKind::Emit` gave the token `emit` from `as_str()` and `kind_str()`, and the browser package threw `kind: \"emit\"`, so one failed write was routed under two tokens. Both now say `emit_error`, and the browser package's `ErrorKind` type names it. The exit code is still `6` (#1417).",
         "breaking": true
+      },
+      {
+        "text": "**Breaking: the browser package refuses an empty write `mode`.** `build_ags4` and its `build_ags4_ipc` sibling read an empty (or blank) `mode` as `autofix`, so they repaired values the caller had not asked them to. They now refuse it as an unknown mode, as Python and Node do. Leave `mode` out to get the default (#1426).",
+        "breaking": true
       }
     ],
     "deprecated": [],
@@ -144,6 +148,12 @@
       },
       {
         "text": "**Docs: `laterite.dict_for` is in the Python API reference, the diff cookbook says a group with no KEY headings is matched on the whole row (an edited row there reads as one removed and one added), the browser reference states no measured sizes, and the modality register lists stdin on `lat fix` and `lat certify`** (#1420)."
+      },
+      {
+        "text": "**`lat lock` and `lat unlock` exit `3` with one message when `--password-file` names a file that cannot be read, on every launcher.** The Python launcher stopped with a traceback and exit code `1`, and the Node launcher exited `6` as a schema error. Both now print the binary's line, `error: --password-file PATH: No such file or directory (os error 2)`, and exit `3` (#1426)."
+      },
+      {
+        "text": "**The certificate notes on every `lat` launcher no longer use an em dash.** The notes for a stale or older-format certificate, one minted by a different engine or with a different dictionary or encoding, and the line that says the rule engine was skipped now use a colon, in the same words on all three launchers (#1426)."
       }
     ],
     "security": [

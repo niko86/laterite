@@ -563,6 +563,18 @@ CHECKS: list[tuple[str, str, list[str]]] = [
     ("refusal.dict_replace_no_dict", "refusal", ["validate", _CLEAN, "--dict-replace"]),
     # A transport failure: the binary's `schema error:` label and its code.
     ("refusal.unpack_not_zstd", "refusal", ["unpack", _CLEAN, "never.ags"]),
+    # A `--password-file` that is not there: exit 3 and the binary's line. The
+    # wheel crashed with a traceback and Node exited 6 (#1426).
+    (
+        "refusal.lock_password_file_missing",
+        "refusal",
+        ["lock", _CLEAN, "never.age", "--password-file", "no-such.pw"],
+    ),
+    (
+        "refusal.unlock_password_file_missing",
+        "refusal",
+        ["unlock", _CLEAN, "never.ags", "--password-file", "no-such.pw"],
+    ),
     # A valued flag ahead of a written verb takes the next token as the first
     # operand, so the verb is the file and the real file one operand too many.
     (
