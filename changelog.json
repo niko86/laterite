@@ -158,6 +158,9 @@
       },
       {
         "text": "**The certificate notes on every `lat` launcher no longer use an em dash.** The notes for a stale or older-format certificate, one minted by a different engine or with a different dictionary or encoding, and the line that says the rule engine was skipped now use a colon, in the same words on all three launchers (#1426)."
+      },
+      {
+        "text": "**The `cannot certify` message no longer uses an em dash.** `lat certify`, Python's `certify()` and the Rust crate's `MintError::NotCertifiable` now say `cannot certify: 3 error-severity finding(s): a certificate asserts an error-clean validation` (`laterite-ags4-trust` 0.23.1, #1426)."
       }
     ],
     "security": [

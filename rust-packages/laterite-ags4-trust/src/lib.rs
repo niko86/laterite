@@ -786,7 +786,7 @@ impl std::fmt::Display for MintError {
             MintError::Validate(e) => write!(f, "{e}"),
             MintError::NotCertifiable { errors } => write!(
                 f,
-                "cannot certify: {errors} error-severity finding(s) — a certificate \
+                "cannot certify: {errors} error-severity finding(s): a certificate \
                  asserts an error-clean validation"
             ),
             MintError::NotIndexable(why) => write!(f, "cannot index the source: {why}"),

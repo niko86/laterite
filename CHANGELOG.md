@@ -139,6 +139,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **Docs: `laterite.dict_for` is in the Python API reference, the diff cookbook says a group with no KEY headings is matched on the whole row (an edited row there reads as one removed and one added), the browser reference states no measured sizes, and the modality register lists stdin on `lat fix` and `lat certify`** (#1420).
 - **`lat lock` and `lat unlock` exit `3` with one message when `--password-file` names a file that cannot be read, on every launcher.** The Python launcher stopped with a traceback and exit code `1`, and the Node launcher exited `6` as a schema error. Both now print the binary's line, `error: --password-file PATH: No such file or directory (os error 2)`, and exit `3` (#1426).
 - **The certificate notes on every `lat` launcher no longer use an em dash.** The notes for a stale or older-format certificate, one minted by a different engine or with a different dictionary or encoding, and the line that says the rule engine was skipped now use a colon, in the same words on all three launchers (#1426).
+- **The `cannot certify` message no longer uses an em dash.** `lat certify`, Python's `certify()` and the Rust crate's `MintError::NotCertifiable` now say `cannot certify: 3 error-severity finding(s): a certificate asserts an error-clean validation` (`laterite-ags4-trust` 0.23.1, #1426).
 
 ### Security
 
