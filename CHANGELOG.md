@@ -140,10 +140,12 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **`lat lock` and `lat unlock` exit `3` with one message when `--password-file` names a file that cannot be read, on every launcher.** The Python launcher stopped with a traceback and exit code `1`, and the Node launcher exited `6` as a schema error. Both now print the binary's line, `error: --password-file PATH: No such file or directory (os error 2)`, and exit `3` (#1426).
 - **The certificate notes on every `lat` launcher no longer use an em dash.** The notes for a stale or older-format certificate, one minted by a different engine or with a different dictionary or encoding, and the line that says the rule engine was skipped now use a colon, in the same words on all three launchers (#1426).
 - **The `cannot certify` message no longer uses an em dash.** `lat certify`, Python's `certify()` and the Rust crate's `MintError::NotCertifiable` now say `cannot certify: 3 error-severity finding(s): a certificate asserts an error-clean validation` (`laterite-ags4-trust` 0.23.1, #1426).
+- **`lat validate --tui` shows each finding's rule label as the engine reports it.** The detail pane put `AGS Format Rule` in front of every label, so `FYI (Related to Rule 8)` showed as `AGS Format Rule FYI (Related to Rule 8)`, and the same for the `Warning` and `Error` labels (#1415).
 
 ### Security
 
 - **`calamine` moves to 0.39, clearing RUSTSEC-2026-0628** (`laterite-ags4-excel` 0.17.2). Its `.xls`, `.xlsb` and `.ods` readers trusted offsets and lengths read from the file, so a crafted workbook could panic or exhaust memory. This reaches laterite: the Excel import detects the workbook format from its bytes, so a crafted file of any of those formats handed to `lat excel`, Python `from_excel`, Node `fromExcel` or the browser Excel tool reached the affected readers.
+- **`serde_json` moves to 1.0.157, clearing three advisories (RUSTSEC-2026-0649, -0650, -0659).** None reaches laterite. The first two are in `RawValue` handling, which only exists with `serde_json`'s `raw_value` feature, and no laterite build turns it on. The third is in reading a map keyed by `bool`, and laterite reads no such map.
 
 ## [0.18.0] — 2026-12-03
 
