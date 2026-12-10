@@ -1531,13 +1531,15 @@ jobs:
         # default-off (dec-facade-parity decision 4), and only laterite-cli's
         # dev-dependency enables them in-workspace. Named here so that
         # tests/excel.rs is not an empty test binary the day that one goes.
+        # `laterite-cli/tui` because the check view's tests sit behind that
+        # default-off feature, and only clippy compiled them before (#1415).
         run: |
           cargo test --workspace \
             --exclude laterite-ags4-wasm \
             --exclude laterite-ags4-tokenizer-wasm \
             --exclude laterite-py \
             --exclude laterite-node \
-            --features laterite-ags4-emit/arrow,laterite-ags4-types/arrow,laterite/excel
+            --features laterite-ags4-emit/arrow,laterite-ags4-types/arrow,laterite/excel,laterite-cli/tui
 
       - name: sccache stats
         if: always()

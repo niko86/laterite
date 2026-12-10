@@ -140,6 +140,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **`lat lock` and `lat unlock` exit `3` with one message when `--password-file` names a file that cannot be read, on every launcher.** The Python launcher stopped with a traceback and exit code `1`, and the Node launcher exited `6` as a schema error. Both now print the binary's line, `error: --password-file PATH: No such file or directory (os error 2)`, and exit `3` (#1426).
 - **The certificate notes on every `lat` launcher no longer use an em dash.** The notes for a stale or older-format certificate, one minted by a different engine or with a different dictionary or encoding, and the line that says the rule engine was skipped now use a colon, in the same words on all three launchers (#1426).
 - **The `cannot certify` message no longer uses an em dash.** `lat certify`, Python's `certify()` and the Rust crate's `MintError::NotCertifiable` now say `cannot certify: 3 error-severity finding(s): a certificate asserts an error-clean validation` (`laterite-ags4-trust` 0.23.1, #1426).
+- **`lat validate --tui` shows each finding's rule label as the engine reports it.** The detail pane put `AGS Format Rule` in front of every label, so `FYI (Related to Rule 8)` showed as `AGS Format Rule FYI (Related to Rule 8)`, and the same for the `Warning` and `Error` labels (#1415).
 
 ### Security
 

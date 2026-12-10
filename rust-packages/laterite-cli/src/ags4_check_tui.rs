@@ -35,7 +35,12 @@ use ratatui::widgets::{
 /// strings is irrelevant next to validation; owning sidesteps borrow/
 /// lifetime gymnastics through the event loop + `TableState`.
 struct FRow {
+    /// The list column's short form: `AGS Format Rule ` stripped.
     rule: String,
+    /// The label as the engine reported it, for the detail pane. Not
+    /// every label carries the prefix (`FYI (Related to Rule 8)`), so
+    /// the short form cannot be widened back (#1415).
+    label: String,
     line: String,
     group: String,
     desc: String,
@@ -105,6 +110,7 @@ impl App {
             for f in items {
                 rows.push(FRow {
                     rule: short.clone(),
+                    label: rule.clone(),
                     line: f.line.map_or_else(|| "-".into(), |l| l.to_string()),
                     group: f.group.clone(),
                     desc: f.desc.clone(),
@@ -448,10 +454,7 @@ fn ui(f: &mut ratatui::Frame, app: &mut App) {
             )
         };
         let lines = vec![
-            Line::from(vec![
-                label("Rule   "),
-                Span::raw(format!("AGS Format Rule {}", r.rule)),
-            ]),
+            Line::from(vec![label("Rule   "), Span::raw(r.label.clone())]),
             Line::from(vec![label("Line   "), Span::raw(r.line.clone())]),
             Line::from(vec![label("Group  "), Span::raw(r.group.clone())]),
             Line::from(""),
@@ -485,4 +488,68 @@ fn centered_rect(px: u16, py: u16, area: Rect) -> Rect {
         Constraint::Percentage((100 - px) / 2),
     ])
     .split(vert[1])[1]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use laterite_ags4_validator::findings::{Finding, Location, Severity};
+    use ratatui::backend::TestBackend;
+
+    fn finding() -> Finding {
+        Finding {
+            line: Some(3),
+            group: "PROJ".into(),
+            desc: "a finding".into(),
+            location: Location::default(),
+            severity: Severity::default(),
+        }
+    }
+
+    /// Draw the detail pane for row `row` and return the screen, one
+    /// string per terminal line.
+    fn detail_screen(found: &Findings, row: usize) -> Vec<String> {
+        let mut app = App::new(found, "x.ags", None);
+        app.state.select(Some(row));
+        app.detail = true;
+        let mut term = Terminal::new(TestBackend::new(120, 40)).unwrap();
+        term.draw(|f| ui(f, &mut app)).unwrap();
+        let buf = term.backend().buffer();
+        (0..buf.area.height)
+            .map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect())
+            .collect()
+    }
+
+    // The list column strips `AGS Format Rule ` to stay narrow; the detail
+    // pane must show the label the engine reported, and only some labels
+    // carry that prefix (#1415).
+    #[test]
+    fn detail_pane_shows_the_engine_label_verbatim() {
+        let found: Findings = [
+            ("AGS Format Rule 8".to_string(), vec![finding()]),
+            ("FYI (Related to Rule 8)".to_string(), vec![finding()]),
+        ]
+        .into_iter()
+        .collect();
+
+        let prefixed = detail_screen(&found, 0);
+        assert!(
+            prefixed
+                .iter()
+                .any(|l| l.contains("Rule   AGS Format Rule 8 ")),
+            "{prefixed:#?}"
+        );
+
+        let plain = detail_screen(&found, 1);
+        assert!(
+            plain
+                .iter()
+                .any(|l| l.contains("Rule   FYI (Related to Rule 8)")),
+            "{plain:#?}"
+        );
+        assert!(
+            !plain.iter().any(|l| l.contains("AGS Format Rule FYI")),
+            "{plain:#?}"
+        );
+    }
 }

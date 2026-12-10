@@ -161,6 +161,9 @@
       },
       {
         "text": "**The `cannot certify` message no longer uses an em dash.** `lat certify`, Python's `certify()` and the Rust crate's `MintError::NotCertifiable` now say `cannot certify: 3 error-severity finding(s): a certificate asserts an error-clean validation` (`laterite-ags4-trust` 0.23.1, #1426)."
+      },
+      {
+        "text": "**`lat validate --tui` shows each finding's rule label as the engine reports it.** The detail pane put `AGS Format Rule` in front of every label, so `FYI (Related to Rule 8)` showed as `AGS Format Rule FYI (Related to Rule 8)`, and the same for the `Warning` and `Error` labels (#1415)."
       }
     ],
     "security": [
