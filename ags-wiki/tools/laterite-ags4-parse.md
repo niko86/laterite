@@ -236,6 +236,16 @@ browser) take the read side of that split through `parse_bytes_lossless`: the
 validating walk with `Reject`, so a byte the named encoding does not decode is
 refused as not AGS4 on every `read` (#1377).
 
+## The one repeated-heading test
+
+`repeated_heading` answers "does this HEADING row name a heading twice?" for
+every reader and for the validator's Rule 7 check (#1440). It lives here, below
+all of them, so no two can disagree about which groups are refused; core
+re-exports it under its old path, `laterite_ags4_core::ags4_codec`, and the
+Python binding exposes it to `read_typed`. A source scan,
+`tests/test_one_repeated_heading_detector.py`, fails on any other copy; the
+browser engine's local copy is the one exception (see [[laterite-ags4-wasm]]).
+
 ## Where it lives
 
 `repo:rust-packages/laterite-ags4-parse` — `src/lib.rs` (the walk, the legacy

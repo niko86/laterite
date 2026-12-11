@@ -154,7 +154,8 @@ two, so the verb ran. Both now refuse it. Empty TEXT is a value to clap
 `--dict-version` is text to clap too, and its refusal is the engine's sentence
 behind the flag's name on every launcher. The two refusals left unconverged are
 accepted, and are written down for readers in
-`web/docs-site/docs/reference/surface-differences.md`, with one this change
+`web/docs-site/docs/reference/surface-differences.md` (rendered since #1440 from
+the rows of `repo:surface-differences.json`), with one this change
 exposed: a command line with two mistakes reports whichever its parser meets
 first, so the three can name different ones. Not examined then: a flag given
 twice, which clap refuses and the other two resolved to the last (see below).

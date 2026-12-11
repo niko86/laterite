@@ -70,6 +70,30 @@ A refusal case must account for all seven legs. A leg that cannot run it (the
 browser has no filesystem, so no missing path) is named in `cannot_run` with the
 reason; a leg left off with no reason fails the comparator.
 
+### Library legs on the file verbs' value cases
+
+The value cases of `read`, `validate`, `diff`, `merge` and `fix` (#1440) run the
+`python`, `node` and `wasm-engine` legs beside the three launchers. A library's
+return value is not a launcher's rendering of it, so a library leg drives the
+door its verb's refusal cases use and reports the call's outcome, held to the
+case's `expect` on refusal kind and exit code; the launcher legs are still
+compared by value. The map from value op to door is `library_door` in
+`xcheck_shared.rs`, mirrored in `repo:tools/xcheck/emit_py.py` and
+`repo:tools/xcheck/emit_js.mjs`. Each such case runs or excuses all three
+library legs, as a refusal case does its seven.
+
+### The register of differences
+
+Surfaces agree by default. A split passes only when a row of
+`repo:surface-differences.json` records it: the row names the case, pins each
+differing leg's full observation in `outcomes`, and carries a verdict. The leg is
+still compared, to the pinned value instead of the reference, so a row can never
+hide a *new* wrong value. A row whose difference is gone fails the run too, so a
+fix forces the deletion of its own row. The comparator reads only the rows held
+by `xcheck` and prints how many it left to other gates. The register's schema,
+its known-bug budget and the docs page it renders are
+`repo:tools/gen_surface_differences.py`'s; see [[dec-register-of-differences]].
+
 ### The two anti-rot switches
 
 Both are **CI-only**, and both exist because the same silence means different
@@ -80,6 +104,10 @@ things locally and on a runner:
 | `--require-legs all` | a leg with no built artefact self-skips | a skipped leg is a **FAILURE** |
 | `--require-engines all` | a leg that cannot name its engine is warned about | an unreported engine is a **FAILURE** |
 
+On a pull request `--leg-plan` stands in for `--require-legs all`: it requires
+the legs the plan says should have run, and prints each skipped leg with its
+reason, pass or fail.
+
 The second is the newer half. Every leg reports the engine digest it is
 *actually* running, and the comparator holds each to the authority's before any
 case is compared — but a leg that stops reporting would otherwise degrade to a
@@ -87,10 +115,9 @@ warning printed above a green run. On your machine that is a fact about your
 working tree; on a runner it means a surface dropped out of the identity check
 while the gate still said OK.
 
-Neither `engine-mismatch` nor `engine-unreported` is allowlistable. There is no
-finding to triage: the comparison an entry would excuse did not happen between
-the things it claims. Adding an entry for one does not silence it — it fails
-*twice*, since the entry then trips the allowlist's own staleness check.
+Neither `engine-mismatch` nor `engine-unreported` can be a register row. There
+is no finding to triage: the comparison a row would excuse did not happen
+between the things it claims.
 
 ### Where it runs: nightly, and a tagged subset on PRs
 
@@ -104,10 +131,18 @@ producers already make, so the subset adds no job and no path filter of its own:
 
 | producer job | legs it emits | built from |
 |---|---|---|
-| `build-ext` | `python`, `cli-uvx`, `cli-native` | the cdylib it compiles; `cli-uvx` is `python -m laterite._cli` in that venv; a release `lat` |
+| `build-ext` | `python`, `cli-uvx` | the cdylib it compiles; `cli-uvx` is `python -m laterite._cli` in that venv |
 | `node` | `node`, `cli-npx` | the napi addon and tsup dist it builds; `cli-npx` is this checkout's `bin.mjs` |
 | `ts-lint` | `wasm-engine` | the tier-1 wasm build in `web/src/wasm` |
-| `compliance` | `rust-leaf`, `rust-facade` | the workspace, then compares |
+| `compliance` | `rust-leaf`, `rust-facade`, `cli-native` | the workspace and a release `lat` it builds itself, then compares |
+
+On a pull request each producer emits only the legs its binding owes (#1440).
+`repo:tools/xcheck/leg_plan.py`, run in the `changes` job over the
+`compliance` filter's changed files, says which: a binding's own paths wake its
+legs; any other path, the engine crates, the binary, the cases, the comparator,
+the emitters, the register, the workflow, or a path no binding claims, wakes
+every leg; and a run that is not a pull request runs every leg. The comparator
+reads the same plan.
 
 None of these legs runs a published package. The browser leg on a PR is the
 tier-1 build the app ships. Nightly builds the full-feature engine instead, so
@@ -122,13 +157,13 @@ comparator:
 - always loads the `rust-leaf` file, because no tagged case lists that leg and
   every other leg's engine is checked against it. Under
   `--require-engines all`, a missing `rust-leaf` file fails the run;
-- does not call an allowlist entry stale if its case was skipped, since that
-  case never ran. Entries for tagged cases are still staleness-checked;
+- does not call a register row stale if its case was skipped, or its leg was
+  skipped by the plan, since that case never ran. Rows for tagged cases are
+  still staleness-checked;
 - fails a tagged case whose `equivalent_to` sibling is untagged, because that
   comparison would otherwise pass without being made;
-- prints one line, pass or fail, with the number of tagged cases checked, the
-  number of untagged cases skipped, and the number of allowlist entries left to
-  the nightly run.
+- prints, pass or fail, the number of tagged cases checked and of untagged
+  cases skipped, and the number of register outcomes left unjudged.
 
 `--leg` on `repo:tools/xcheck/emit_cli.py` and `repo:tools/xcheck/emit_js.mjs`
 lets a producer run only the legs it built. A leg asked for by name that cannot

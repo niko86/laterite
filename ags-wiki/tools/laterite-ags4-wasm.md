@@ -147,7 +147,10 @@ none. [[tech-stack-wasm]] carries the split and the measurements:
   `read`'s words.
   The check is local to this crate (`read.rs`), the file still opens, and the
   app's Explore tab leaves that one group out with a notice rather than
-  failing the tab. `read`'s options object (its third argument,
+  failing the tab. That local check is the one allowed copy of the parse
+  leaf's `repeated_heading` (#1440): `tests/test_one_repeated_heading_detector.py`
+  fails on any other, and the `refuse_read` xcheck cases over the
+  repeated-heading fixtures hold this one to the rest on the `wasm-engine` leg. `read`'s options object (its third argument,
   `ReadOptions`) carries `recoverDuplicateHeadings` (#1308), which renames the
   repeats `NAME__2`, … in `meta` and both row doors, through the parse leaf's
   `suffix_repeated_headings` — the function core's codec uses, so the names

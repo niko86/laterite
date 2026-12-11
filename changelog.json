@@ -20,6 +20,9 @@
       },
       {
         "text": "**The Rust crate's `Fixed::skipped()` lists the ABBR code rewrites a fix left undone because they would have given two rows of one group the same KEY, as Python's `FixResult.skipped` does.** Each `SkippedRewrite` names the heading, the spellings left as written, the code they would have become, and the group and KEY they would have collided on. Before, the crate dropped the list and a caller saw only that the codes were unchanged (#1419)."
+      },
+      {
+        "text": "**`laterite-ags4-parse` has `repeated_heading`, the one test of a HEADING row that names a heading twice.** It returns the first name that comes round again, or `None`. The readers, the validator's Rule 7 check and Python's `read_typed` now all ask it, so they cannot disagree about which groups repeat a heading; `laterite_ags4_core::ags4_codec::repeated_heading` stays, as a re-export of it (#1441)."
       }
     ],
     "changed": [
@@ -73,6 +76,9 @@
       },
       {
         "text": "**`serde` moves to 1.0.230 and `pin-project-lite` to 0.2.19, off releases their authors yanked.** The lock file pinned `serde`, `serde_core` and `serde_derive` 1.0.229 and `pin-project-lite` 0.2.17, so every build from it used versions withdrawn from crates.io, and `cargo deny` warned on all four. `pin-project-lite` yanked its earlier releases because they accepted `pin_project!` input that breaks its pinning guarantees (taiki-e/pin-project-lite#100); `serde`'s release notes give no reason for its yank. No other dependency moves (#1438)."
+      },
+      {
+        "text": "**The docs page of differences between surfaces is generated from a register.** Each accepted difference between the Python, Node, Rust, browser and `lat` surfaces is a row of `surface-differences.json`, and the gates that compare the surfaces fail on a difference with no row and on a row whose difference is gone. The page's entries are unchanged, and a difference that is fixed now leaves the page with its row (#1441)."
       }
     ],
     "deprecated": [],
