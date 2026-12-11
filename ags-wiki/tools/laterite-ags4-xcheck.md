@@ -94,6 +94,15 @@ by `xcheck` and prints how many it left to other gates. The register's schema,
 its known-bug budget and the docs page it renders are
 `repo:tools/gen_surface_differences.py`'s; see [[dec-register-of-differences]].
 
+Some ops exist only to hold a row (#1441). `cli_stderr` records a launcher's
+exit code and one line of its stderr, for the rows about how the three `lat`
+word a refusal. `refusal_shape` records the class and attributes a library
+throws. `sql_rows` records what `sql()` hands back. `excel_encoding` runs each
+surface's Excel export on a file that is not UTF-8. The Excel import order row
+is held by the `python-compat` leg of `emit.excel_roundtrip.excel_order`. The
+one row with no case is the `with_group` door, which a surface without it cannot
+run.
+
 ### The two anti-rot switches
 
 Both are **CI-only**, and both exist because the same silence means different

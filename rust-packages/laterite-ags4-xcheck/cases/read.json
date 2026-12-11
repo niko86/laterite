@@ -30,6 +30,22 @@
       "legs": ["cli-native", "cli-uvx", "cli-npx", "python", "node", "wasm-engine"],
       "expect": { "refused": false, "kind": null, "exit_code": null },
       "spec_ref": "`lat read <file> --json` with NO group lists the file's group codes — the one read path laterite-dev#530 deliberately left un-converged, on the argument that AGS group codes are four ASCII uppercase letters so three JSON libraries cannot diverge on `[\"LOCA\"]`. That argument is sound but unproven; this case proves it, and turns the day someone widens the list's shape (a code plus a row count, say) into a failure instead of a silent split."
+    },
+    {
+      "id": "read.refusal_shape.empty",
+      "op": "refusal_shape",
+      "pr": true,
+      "input": { "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/refuse_empty.ags" },
+      "legs": ["python", "node", "wasm-engine"],
+      "spec_ref": "What `read` throws for an empty file, as a caller catching it sees it. The refusal itself (not_ags4, exit code 4) is refuse.read.empty's; this case holds the shape each host throws it in, which surface-differences.json records (refusal-shape-by-host)."
+    },
+    {
+      "id": "read.sql.several_statements",
+      "op": "sql_rows",
+      "pr": true,
+      "input": { "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/diff_base.ags", "sql": "SELECT 1 AS a; SELECT 2 AS b" },
+      "legs": ["python", "node"],
+      "spec_ref": "Two statements in one `sql()` call. Both surfaces run them; each hands back a different one's result, which surface-differences.json records (sql-several-statements)."
     }
   ]
 }

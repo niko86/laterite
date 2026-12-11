@@ -236,13 +236,16 @@
         "ops": [
           "read_csv",
           "read_json",
-          "refuse_read"
+          "refusal_shape",
+          "refuse_read",
+          "sql_rows"
         ]
       },
       {
         "capability": "validate",
         "status": "covered",
         "ops": [
+          "cli_stderr",
           "refuse_validate",
           "validate_json",
           "validate_ndjson"
@@ -287,6 +290,7 @@
         "capability": "merge",
         "status": "covered",
         "ops": [
+          "cli_stderr",
           "merge_json",
           "merge_out",
           "refuse_merge"
@@ -319,6 +323,7 @@
         "capability": "to_excel",
         "status": "covered",
         "ops": [
+          "excel_encoding",
           "excel_roundtrip"
         ]
       },

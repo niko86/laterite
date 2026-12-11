@@ -60,6 +60,30 @@
       "legs": ["cli-native", "cli-uvx", "cli-npx", "python", "node", "wasm-engine"],
       "expect": { "refused": false, "kind": null, "exit_code": null },
       "spec_ref": "#1243 / O-64: the same file under `lat fix --risky` applies one `insert_tran_rcon` fix under Rule 16, risk `risky`, which declares TRAN_DLIM and TRAN_RCON with their defaults, and the repaired file is clean: exit 0. Each launcher wires `--risky` by hand, so a launcher that dropped it would split here against the other two."
+    },
+    {
+      "id": "cli.stderr.unknown_flag",
+      "op": "cli_stderr",
+      "pr": true,
+      "input": { "argv": ["validate", "rust-packages/laterite-ags4-xcheck/cases/inputs/diff_base.ags", "--bogus"] },
+      "legs": ["cli-native", "cli-uvx", "cli-npx"],
+      "spec_ref": "A flag `validate` does not take. Every `lat` exits 5 and words the refusal its own way, which surface-differences.json records (unknown-flag-wording)."
+    },
+    {
+      "id": "cli.stderr.two_mistakes",
+      "op": "cli_stderr",
+      "pr": true,
+      "input": { "argv": ["merge", "rust-packages/laterite-ags4-xcheck/cases/inputs/merge_mode_a.ags", "rust-packages/laterite-ags4-xcheck/cases/inputs/merge_mode_b.ags", "--out", "{tmp}/merged.ags", "--dict-version", "9.9", "--on-type-clash", "bogus"] },
+      "legs": ["cli-native", "cli-uvx", "cli-npx"],
+      "spec_ref": "Two bad flag values in one command line. Every `lat` exits 5 and reports one of them, not always the same one, which surface-differences.json records (two-mistakes-one-reported)."
+    },
+    {
+      "id": "cli.stderr.index_unreadable",
+      "op": "cli_stderr",
+      "pr": true,
+      "input": { "argv": ["validate", "rust-packages/laterite-ags4-xcheck/cases/inputs/diff_base.ags", "--index", "rust-packages/laterite-ags4-xcheck/cases/inputs"], "stderr_from": "note:" },
+      "legs": ["cli-native", "cli-uvx", "cli-npx"],
+      "spec_ref": "`--index` naming a directory, a certificate that is there but cannot be read. Every `lat` notes it and runs the full check; the reason inside the note is the host's own text, which surface-differences.json records (index-unreadable-os-reason)."
     }
   ]
 }

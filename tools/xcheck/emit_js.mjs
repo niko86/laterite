@@ -23,7 +23,8 @@
 // for a CI job that has built one artifact and not the other; a named leg that
 // cannot load fails the run instead of skipping.
 
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 function loadCases(casesDir, prSubset) {
@@ -78,6 +79,42 @@ async function runNode(cases, repoRoot) {
       } catch (e) {
         return { err: (e?.name ?? "Error").replace(/Error$/, "") };
       }
+    }
+    if (op === "excel_encoding") {
+      // The free `toExcel(path, out)` on a file that is not UTF-8 (#1440). Its
+      // options take no encoding, so none is passed: what it does with such
+      // a file is the case.
+      const dir = mkdtempSync(join(tmpdir(), "xcheck-"));
+      try {
+        mod.toExcel(join(repoRoot, aCase.input.fixture), join(dir, "out.xlsx"));
+      } catch (e) {
+        return { ok: nodeRefusalOf(e, mod) };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+      return { ok: NOT_REFUSED };
+    }
+    if (op === "sql_rows") {
+      // `sql` resolves to row objects; the columns are the first row's keys,
+      // the shape emit_py.py's `sql_rows` reports (#1440).
+      return mod
+        .read(join(repoRoot, aCase.input.fixture))
+        .sql(aCase.input.sql)
+        .then((rows) => ({
+          ok: {
+            columns: rows.length ? Object.keys(rows[0]) : [],
+            rows: rows.map((r) => Object.values(r).map((v) => (typeof v === "bigint" ? Number(v) : v))),
+          },
+        }))
+        .catch((e) => ({ err: (e?.name ?? "Error").replace(/Error$/, "") }));
+    }
+    if (op === "refusal_shape") {
+      try {
+        mod.read(join(repoRoot, aCase.input.fixture));
+      } catch (e) {
+        return { ok: refusalShape(e, e instanceof mod.Ags4Error) };
+      }
+      return { ok: null };
     }
     if (op.startsWith("refuse_")) return { ok: nodeRefusal(mod, aCase, repoRoot) };
     if (op in LIBRARY_DOORS) return { ok: nodeRefusal(mod, libraryCase(aCase), repoRoot) };
@@ -156,6 +193,21 @@ const NATIVE_TO_FACADE = { not_utf8: "not_ags4", bad_args: "invalid_argument" };
 const facadeToken = (kind) => NATIVE_TO_FACADE[kind] ?? kind;
 
 const NOT_REFUSED = { refused: false, kind: null, exit_code: null };
+
+/** The attributes a refusal might carry, in every host's spelling: which of
+ *  them a thrown refusal has is its shape (`REFUSAL_FIELDS` in emit_py.py). */
+const REFUSAL_FIELDS = ["exit_code", "exitCode", "kind"];
+
+/** What a surface throws for a file it refuses, as a caller catching it sees
+ *  it, for the `refusal_shape` op (#1440): the class, whether it is the
+ *  surface's `Ags4Error`, and which of `REFUSAL_FIELDS` it carries. */
+function refusalShape(e, isAgs4Error) {
+  return {
+    class: e?.name ?? typeof e,
+    is_ags4_error: isAgs4Error,
+    fields: REFUSAL_FIELDS.filter((f) => e?.[f] !== undefined),
+  };
+}
 
 /** A thrown Node error as a refusal. A class outside laterite's is reported as
  *  itself, never as a guessed token, so the comparator shows what was thrown. */
@@ -316,6 +368,15 @@ async function runWasm(cases, repoRoot) {
   const wasmBytes = readFileSync(new URL("../../web/src/wasm/ags4_wasm_bg.wasm", import.meta.url));
   await glue.default({ module_or_path: wasmBytes });
   const observe = (aCase) => {
+    if (aCase.op === "refusal_shape") {
+      try {
+        glue.read(readFileSync(join(repoRoot, aCase.input.fixture)));
+      } catch (e) {
+        // The browser package exports no error class to be one of.
+        return { ok: refusalShape(e, false) };
+      }
+      return { ok: null };
+    }
     if (aCase.op.startsWith("refuse_")) return { ok: wasmRefusal(glue, aCase, repoRoot) };
     if (aCase.op in LIBRARY_DOORS) return { ok: wasmRefusal(glue, libraryCase(aCase), repoRoot) };
     if (aCase.op === "build_typed") {
@@ -355,11 +416,13 @@ async function runWasm(cases, repoRoot) {
 // stale while every case still matches, because a stale engine and a current one
 // usually agree. Without this the run would report N-way identity across a surface
 // compiled some time ago; the comparator holds it to the authority's.
-function collect(leg, engine, cases, observe) {
+async function collect(leg, engine, cases, observe) {
   const observations = {};
   for (const aCase of cases) {
     if (!aCase.legs.includes(leg)) continue;
-    const obs = observe(aCase);
+    // Awaited: a door that answers asynchronously (Node's `sql`) hands back
+    // a promise, and the rest hand back their observation.
+    const obs = await observe(aCase);
     if (obs != null) observations[aCase.id] = obs;
   }
   return { schema: 1, leg, engine, cases: observations };

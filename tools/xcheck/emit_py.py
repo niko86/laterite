@@ -71,8 +71,63 @@ def excel_roundtrip(fixture: Path) -> dict:
         return {"ok": back.read_bytes().decode("utf-8")}
 
 
+#: The attributes a refusal might carry, in every host's spelling, for the
+#: `refusal_shape` op: which of them a thrown refusal has is its shape.
+REFUSAL_FIELDS = ("exit_code", "exitCode", "kind")
+
+
+def refusal_shape(fixture: Path) -> dict:
+    """What `laterite.read` throws for a file it refuses, as a caller catching
+    it sees it: the class, whether it is this surface's `Ags4Error`, and which
+    of `REFUSAL_FIELDS` it carries (#1440). Each host throws in its own idiom,
+    and this is the shape of that idiom, not the refusal's kind."""
+    try:
+        laterite.read(fixture)
+    except Exception as e:
+        return {
+            "ok": {
+                "class": type(e).__name__,
+                "is_ags4_error": isinstance(e, laterite.Ags4Error),
+                "fields": [f for f in REFUSAL_FIELDS if hasattr(e, f)],
+            }
+        }
+    return {"ok": None}
+
+
+def sql_rows(fixture: Path, query: str) -> dict:
+    """`laterite.read(path).sql(query)`, fetched: the columns and the rows, for
+    the `sql_rows` op (#1440). A case with several statements shows which
+    statement's result each surface hands back."""
+    rel = laterite.read(fixture).sql(query)
+    return {
+        "ok": {"columns": list(rel.columns), "rows": [list(r) for r in rel.fetchall()]}
+    }
+
+
+def excel_encoding(fixture: Path) -> dict:
+    """The free `laterite.to_excel(path, out)` on a file that is not UTF-8,
+    for the `excel_encoding` op (#1440), as `{refused, kind, exit_code}`. The
+    door takes no encoding, so none is passed: what it does with such a file
+    is the case."""
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            laterite.to_excel(fixture, Path(tmp) / "out.xlsx")
+        except Exception as e:
+            return {"ok": refusal_of(e)}
+    return {"ok": {"refused": False, "kind": None, "exit_code": None}}
+
+
 def observe_python(case: dict, repo_root: Path) -> dict | None:
     op = case["op"]
+    if op == "excel_encoding":
+        return excel_encoding(repo_root / case["input"]["fixture"])
+    if op == "sql_rows":
+        try:
+            return sql_rows(repo_root / case["input"]["fixture"], case["input"]["sql"])
+        except Exception as e:
+            return {"err": type(e).__name__}
+    if op == "refusal_shape":
+        return refusal_shape(repo_root / case["input"]["fixture"])
     if op == "reemit_canonical":
         fixture = case["input"].get("fixture")
         if fixture is None:
@@ -347,12 +402,34 @@ def emit_typed_verbatim(groups: list[dict]) -> dict:
         return {"ok": out.read_bytes().decode("utf-8")}
 
 
+def compat_excel_roundtrip(fixture: Path) -> dict:
+    """`laterite.to_excel` → the drop-in's `excel_to_AGS4` → the AGS4 bytes:
+    the same workbook as the `python` leg's, imported through python-ags4's
+    door, which keeps the sheet's column order (#1440)."""
+    from laterite import compat
+
+    with tempfile.TemporaryDirectory() as tmp:
+        xlsx = Path(tmp) / "x.xlsx"
+        back = Path(tmp) / "back.ags"
+        laterite.to_excel(fixture, xlsx)
+        compat.excel_to_AGS4(str(xlsx), str(back))
+        return {"ok": back.read_bytes().decode("utf-8")}
+
+
 def observe_compat(case: dict, repo_root: Path) -> dict | None:
     if case["op"] == "emit_typed_verbatim":
         groups = case["input"].get("groups")
         if groups is None:
             return None
         return emit_typed_verbatim(groups)
+    if case["op"] == "excel_roundtrip":
+        fixture = case["input"].get("fixture")
+        if fixture is None:
+            return None
+        try:
+            return compat_excel_roundtrip(repo_root / fixture)
+        except Exception as e:
+            return {"err": type(e).__name__}
     return None
 
 
