@@ -426,6 +426,13 @@ jobs:
       - name: modality drift gate (modality-register.md == modality.json render)
         run: uv run --no-project python tools/gen_modality.py --check
 
+      # The register of differences (#1440): its row schema, the known-bug
+      # budget, and the docs page rendered from its user-facing rows. The rows
+      # themselves are held by the gates that reproduce them (xcheck in
+      # `compliance`, the census in `python`).
+      - name: surface differences drift gate (surface-differences.md == surface-differences.json render)
+        run: uv run --no-project python tools/gen_surface_differences.py --check
+
       # Not a drift gate over a render: the two sides are modality.json's duckdb
       # cells and a PINNED copy of the extension's own function manifest, which
       # nothing compared. A function renamed upstream leaves a cell naming a

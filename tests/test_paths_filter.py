@@ -436,6 +436,8 @@ BUILDLESS_SSOTS = [
     "observations.json",
     "OBSERVATIONS.md",
     "web/docs-site/docs/reference/divergences.md",
+    "surface-differences.json",
+    "web/docs-site/docs/reference/surface-differences.md",
     "web/docs-site/docs/stylesheets/laterite.css",
     "RELEASING.md",
     "CONTRIBUTING.md",
@@ -816,6 +818,7 @@ BUILDLESS_TOOLS = [
     "tools/gen_install_channels.py",  # repo-gates
     "tools/gen_modality.py",  # repo-gates
     "tools/gen_observations.py",  # repo-gates
+    "tools/gen_surface_differences.py",  # repo-gates
     "tools/release/trusted_publishing.py",  # no CI job at all — run by hand, once
     # The first tools added after `code` stopped listing `tools/**` (#271's
     # measurement harnesses). Under the old glob a bench script nobody runs in
