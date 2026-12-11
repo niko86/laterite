@@ -813,7 +813,7 @@ pub fn quote_field(value: &str) -> String {
 // it, so a validator could have judged a value by a different formatter than
 // the one that WRITES it (laterite-dev#528). laterite-ags4-excel keeps its own, deliberately
 // divergent formatter (uppercase `E`, bare `"0"` for SF-of-zero) — that
-// divergence is by design and pinned in xcheck-allow.json.
+// divergence is by design and pinned in surface-differences.json.
 
 /// Numeric TYPE counts (the `n` in "3DP" / "3SF" / "3SCI") are read straight
 /// from a file's TYPE spec with no upper bound, and each `format_*` below feeds

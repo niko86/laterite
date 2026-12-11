@@ -29,17 +29,24 @@
 //! (strip a trailing CRLF "for robustness" and you have blinded the gate to the
 //! very drift it exists to catch). Exits non-zero on any unexplained split.
 //!
-//!   xcheck --check <out-dir> --allow <file> [--cases <dir>] [--repo-root <dir>]
-//!          [--require-legs all|present] [--require-engines all] [--pr-subset]
+//!   xcheck --check <out-dir> [--register <file>] [--cases <dir>] [--repo-root <dir>]
+//!          [--require-legs all|present | --leg-plan <file>] [--require-engines all]
+//!          [--pr-subset]
 //!
-//! The two `--require-*` switches are the anti-rot pair, and both are CI-only:
+//! A split passes only when a row of the register of differences
+//! (`surface-differences.json`, #1440) pins it, and a row whose difference is
+//! gone fails the run too, so the register cannot hold a stale claim.
+//!
+//! The `--require-*` switches are the anti-rot set, and all are CI-only:
 //! locally a missing leg or an unreported engine is a fact about your working
 //! tree, but on a runner each means a surface silently dropped out of the
-//! comparison while the run still printed OK.
+//! comparison while the run still printed OK. `--leg-plan` is the pull-request
+//! form of `--require-legs all`: it requires the legs the plan says should have
+//! run and prints each skipped leg with its reason, pass or fail.
 //!
 //! `--pr-subset` compares only the cases tagged `pr: true` (#1379), each held
 //! to every rule a full run holds it to. It prints how many cases it skipped,
-//! pass or fail, and it does not call an allowlist entry for a skipped case
+//! pass or fail, and it does not call a register row for a skipped case
 //! stale, since the run never looked at that case.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -200,48 +207,86 @@ fn judge_refusal(case: &Case, leg: &str, obs: &Observation) -> Result<(), String
     Ok(())
 }
 
-// --- the value allowlist (xcheck-allow.json) -------------------------
+// --- the register of differences (surface-differences.json) ----------
+//
+// Surfaces agree by default, so a split is a failure unless a row records it.
+// The register is shared by every gate that compares surfaces; this one reads
+// only the rows it holds (`held_by: "xcheck"`), says how many it left to the
+// others, and leaves the schema and the known-bug budget to
+// `tools/gen_surface_differences.py --check`, which runs on every PR.
+
+/// The gate this comparator is, in the register's `held_by` vocabulary.
+const HELD_BY: &str = "xcheck";
 
 #[derive(Deserialize, Debug, Default)]
-struct Allowlist {
-    #[allow(dead_code)]
-    format_version: u32,
+struct Register {
     #[serde(default)]
-    known_bug_budget: u32,
-    #[serde(default)]
-    entries: Vec<AllowEntry>,
+    rows: Vec<Row>,
 }
 
 #[derive(Deserialize, Debug)]
-struct AllowEntry {
-    case: String,
-    leg: String,
-    /// `by-design` | `host-idiom` | `oracle-parity` | `known-bug`.
+struct Row {
+    id: String,
+    held_by: String,
+    /// The case that reproduces the difference; `None` only on a row no gate
+    /// holds yet.
+    #[serde(default)]
+    case: Option<String>,
+    /// Leg → the FULL observation this row pins (`{"ok": …}` / `{"err": …}`),
+    /// or the refusal a leg reports. The leg is still COMPARED, just to this
+    /// second value instead of the reference, so a row can never hide a *new*
+    /// wrong value.
+    #[serde(default)]
+    outcomes: BTreeMap<String, serde_json::Value>,
     verdict: String,
-    /// The FULL observation this entry pins (`{"ok": …}` / `{"err": …}`) — the
-    /// leg is still COMPARED, just to this second value instead of the authority.
-    /// An entry can therefore never hide a *new* wrong value.
-    #[serde(default)]
-    value: serde_json::Value,
-    #[serde(default)]
-    #[allow(dead_code)]
-    issue: Option<u64>,
-    #[serde(default)]
-    #[allow(dead_code)]
-    reason: Option<String>,
 }
 
-impl Allowlist {
+impl Register {
     fn load(path: &Path) -> Result<Self, String> {
         let text =
             std::fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))?;
         serde_json::from_str(&text).map_err(|e| format!("parse {}: {e}", path.display()))
     }
-    fn find(&self, case: &str, leg: &str) -> Option<usize> {
-        self.entries
-            .iter()
-            .position(|e| e.case == case && e.leg == leg)
+
+    /// The row of this gate that pins `leg` of `case`, as (row index, outcome).
+    fn find(&self, case: &str, leg: &str) -> Option<(usize, &serde_json::Value)> {
+        self.rows.iter().enumerate().find_map(|(i, r)| {
+            (r.held_by == HELD_BY && r.case.as_deref() == Some(case))
+                .then(|| r.outcomes.get(leg).map(|v| (i, v)))
+                .flatten()
+        })
     }
+}
+
+// --- which legs should have run (#1440) ------------------------------
+//
+// A pull request runs the legs whose own paths it changed, and every leg when
+// a shared path changed (`tools/xcheck/leg_plan.py`). The plan says which, and
+// why, so a leg that was not built reads as skipped-with-a-reason on every run
+// rather than as a pass, and a leg that should have run and did not is a
+// failure.
+
+#[derive(Deserialize, Debug, Clone)]
+struct PlannedLeg {
+    run: bool,
+    why: String,
+}
+
+#[derive(Deserialize, Debug, Clone, Default)]
+struct LegPlan {
+    legs: BTreeMap<String, PlannedLeg>,
+}
+
+/// What the run requires of a declared leg that produced no observation.
+#[derive(Debug, Clone, Default)]
+enum Required {
+    /// Local runs: a missing leg is a fact about your working tree.
+    #[default]
+    Present,
+    /// `--require-legs all`: every declared leg.
+    All,
+    /// `--leg-plan`: the legs the plan says should have run.
+    Plan(LegPlan),
 }
 
 // --- failures --------------------------------------------------------
@@ -300,75 +345,52 @@ fn split_detail(leg: &str, obs: &Observation, ref_leg: &str, ref_obs: &Observati
     )
 }
 
-fn main() {
-    let mut out_dir = PathBuf::from("output/xcheck");
-    let mut allow_path = PathBuf::from("xcheck-allow.json");
-    let mut cases_dir = PathBuf::from("rust-packages/laterite-ags4-xcheck/cases");
-    let mut repo_root = PathBuf::from(".");
-    let mut require_all = false;
-    let mut require_engines = false;
-    let mut pr_subset = false;
-    let mut args = std::env::args().skip(1);
-    while let Some(a) = args.next() {
-        match a.as_str() {
-            "--check" => out_dir = args.next().map(PathBuf::from).expect("--check <dir>"),
-            "--allow" => allow_path = args.next().map(PathBuf::from).expect("--allow <file>"),
-            "--cases" => cases_dir = args.next().map(PathBuf::from).expect("--cases <dir>"),
-            "--repo-root" => repo_root = args.next().map(PathBuf::from).expect("--repo-root <dir>"),
-            "--require-legs" => {
-                require_all = args.next().as_deref() == Some("all");
-            }
-            "--require-engines" => {
-                require_engines = args.next().as_deref() == Some("all");
-            }
-            PR_SUBSET_FLAG => pr_subset = true,
-            other => {
-                eprintln!("unknown arg: {other}");
-                std::process::exit(2);
-            }
-        }
-    }
+/// How a run is configured, beyond its inputs.
+#[derive(Debug, Clone, Default)]
+struct Opts {
+    required: Required,
+    require_engines: bool,
+    pr_subset: bool,
+    repo_root: PathBuf,
+}
 
-    let fail = |msg: String| -> ! {
-        eprintln!("xcheck: {msg}");
-        std::process::exit(2);
-    };
-    let every_case = load_manifests(&cases_dir).unwrap_or_else(|e| fail(e));
-    let allow = Allowlist::load(&allow_path).unwrap_or_else(|e| fail(e));
-    let (cases, skipped_cases) = select_cases(every_case.clone(), pr_subset);
+/// What a run found: the failures, and the lines it prints pass or fail
+/// (what it skipped, and why), so a narrow run cannot read like a full one.
+#[derive(Default)]
+struct Verdict {
+    failures: Vec<Failure>,
+    notes: Vec<String>,
+    cases: usize,
+}
+
+/// Compare every leg's observations of the selected cases, holding each split
+/// to the register. Pure over its inputs, so the gate's failure modes can be
+/// planted in a test.
+#[allow(clippy::too_many_lines)]
+fn judge(
+    every_case: &[Case],
+    legs: &BTreeMap<String, LegObservations>,
+    register: &Register,
+    opts: &Opts,
+) -> Verdict {
+    let (cases, skipped_cases) = select_cases(every_case.to_vec(), opts.pr_subset);
     let selected: BTreeSet<&str> = cases.iter().map(|c| c.id.as_str()).collect();
     // The cases this run did not look at. Only a case that exists and was left
-    // out is here: an allowlist entry naming a case nobody has stays
-    // staleness-checked in either mode, since no run could ever use it.
+    // out is here: a row naming a case nobody has stays staleness-checked in
+    // either mode, since no run could ever use it.
     let skipped_ids: BTreeSet<&str> = every_case
         .iter()
         .map(|c| c.id.as_str())
         .filter(|id| !selected.contains(id))
         .collect();
 
-    // Load every leg's observation file that exists. A leg's file is looked up
-    // once, by the set of leg names any case declares — plus the authority,
-    // always: every leg's engine is held to its fingerprint, and no tagged
-    // case lists it, so a PR run would otherwise lose that check without a word.
-    let mut all_legs: BTreeSet<String> =
-        cases.iter().flat_map(|c| c.legs.iter().cloned()).collect();
-    all_legs.insert(AUTHORITY.to_string());
-    let mut legs: BTreeMap<String, LegObservations> = BTreeMap::new();
-    for leg in &all_legs {
-        let p = out_dir.join(format!("{leg}.json"));
-        if let Ok(text) = std::fs::read_to_string(&p) {
-            match serde_json::from_str::<LegObservations>(&text) {
-                Ok(o) => {
-                    legs.insert(leg.clone(), o);
-                }
-                Err(e) => fail(format!("parse {}: {e}", p.display())),
-            }
-        } else { /* absent file: handled per-case below */
-        }
-    }
-
-    let mut failures: Vec<Failure> = Vec::new();
-    let mut used_entries: BTreeSet<usize> = BTreeSet::new();
+    let mut v = Verdict {
+        cases: cases.len(),
+        ..Verdict::default()
+    };
+    let failures = &mut v.failures;
+    // (row index, leg) of every pinned outcome a split actually used.
+    let mut used: BTreeSet<(usize, String)> = BTreeSet::new();
 
     // --- were these legs even comparable? --------------------------------
     //
@@ -379,7 +401,7 @@ fn main() {
     // an installed wheel), and a stale one usually agrees. The identity is what
     // separates "the surfaces agree" from "the surfaces were rebuilt".
     //
-    // A MISMATCH is a hard failure and is never allowlistable: there is no
+    // A MISMATCH is a hard failure and is never a register row: there is no
     // finding to triage, because the comparison it would appear in did not
     // happen between the things it claims.
     let reference_engine = legs.get(AUTHORITY).and_then(|o| o.engine.clone());
@@ -397,7 +419,7 @@ fn main() {
                          leg is compared against it, so there is nothing to compare to"
                     ),
                 });
-            } else if require_engines {
+            } else if opts.require_engines {
                 // A full run would also report the authority's cases missing,
                 // but a PR subset lists none of them, so this is the only line
                 // that says no leg's engine was checked.
@@ -412,7 +434,7 @@ fn main() {
             }
         }
         Some(reference) => {
-            for (name, obs) in &legs {
+            for (name, obs) in legs {
                 match &obs.engine {
                     Some(got) if got == reference => {}
                     Some(got) => failures.push(Failure {
@@ -421,8 +443,8 @@ fn main() {
                         detail: format!(
                             "leg {name:?} is running engine {got} but {AUTHORITY} is running \
                              {reference} — every case this leg agreed on was compared against \
-                             a different build. Rebuild the leg's artefact; do NOT allowlist \
-                             this, an allowlist entry would record agreement that was never tested"
+                             a different build. Rebuild the leg's artefact; do NOT add a \
+                             register row, it would record agreement that was never tested"
                         ),
                     }),
                     None => silent_legs.push(name.as_str()),
@@ -433,11 +455,11 @@ fn main() {
     if !silent_legs.is_empty() {
         // Named, not swallowed. A gate that quietly checked five of eight legs
         // looks exactly like one that checked all eight.
-        eprintln!(
-            "xcheck: {} leg(s) reported no engine fingerprint and were NOT identity-checked: {}",
+        v.notes.push(format!(
+            "{} leg(s) reported no engine fingerprint and were NOT identity-checked: {}",
             silent_legs.len(),
             silent_legs.join(", ")
-        );
+        ));
         // ...and in CI, naming it is not enough. `--require-engines all` is the
         // same anti-rot switch as `--require-legs all`, one level down: locally a
         // leg that cannot answer is a fact about your working tree, but on a runner
@@ -445,7 +467,7 @@ fn main() {
         // never actually held to the authority's build. Silence there is the exact
         // shape of a gate disarming itself, which is what the warning above is for
         // and what this makes fatal.
-        if require_engines {
+        if opts.require_engines {
             for name in &silent_legs {
                 failures.push(Failure {
                     case: "(engine)".into(),
@@ -454,58 +476,62 @@ fn main() {
                         "leg {name:?} reported no engine fingerprint — its cases were \
                          compared but never identity-checked, so this run cannot say \
                          they were compared against the same build. Give the leg a door \
-                         to report through; do NOT allowlist this, an allowlist entry \
-                         would record agreement that was never tested"
+                         to report through; do NOT add a register row, it would record \
+                         agreement that was never tested"
                     ),
                 });
             }
         }
     }
+
+    // The legs the plan skipped, printed pass or fail: a leg that was not
+    // built must read as skipped, never as agreeing.
+    if let Required::Plan(plan) = &opts.required {
+        for (leg, p) in &plan.legs {
+            if !p.run {
+                v.notes.push(format!("leg {leg} skipped: {}", p.why));
+            }
+        }
+    }
+
     // Each case's reference observation, kept for the cross-path equivalence pass
     // (`equivalent_to`): two DIFFERENT ops that should produce the same bytes
     // (e.g. `build_ags4` vs an Excel round-trip).
     let mut case_ref: BTreeMap<String, Observation> = BTreeMap::new();
-
-    // known-bug budget ratchet.
-    // Count of a hand-maintained allowlist file's entries — nowhere near u32::MAX.
-    #[allow(clippy::cast_possible_truncation)]
-    let known_bugs = allow
-        .entries
-        .iter()
-        .filter(|e| e.verdict == "known-bug")
-        .count() as u32;
-    if known_bugs > allow.known_bug_budget {
-        failures.push(Failure {
-            case: "(allowlist)".into(),
-            kind: "budget",
-            detail: format!(
-                "{known_bugs} known-bug entries exceed known_bug_budget={}",
-                allow.known_bug_budget
-            ),
-        });
-    }
 
     for case in &cases {
         // Gather each declared leg's observation (if the leg's file is present
         // and it recorded this case).
         let mut present: BTreeMap<&str, &Observation> = BTreeMap::new();
         for leg in &case.legs {
-            match legs.get(leg).and_then(|o| o.cases.get(&case.id)) {
-                Some(obs) => {
-                    present.insert(leg.as_str(), obs);
-                }
-                None => {
-                    // Under --require-legs all a declared leg that produced no
-                    // observation is a HARD failure — that is what stops a leg
-                    // silently self-skipping in CI (the ags4-perf fate).
-                    if require_all {
-                        failures.push(Failure {
-                            case: case.id.clone(),
-                            kind: "missing-leg",
-                            detail: format!("leg {leg:?} produced no observation"),
-                        });
-                    }
-                }
+            if let Some(obs) = legs.get(leg).and_then(|o| o.cases.get(&case.id)) {
+                present.insert(leg.as_str(), obs);
+                continue;
+            }
+            // A declared leg that should have produced an observation and did
+            // not is a HARD failure — that is what stops a leg silently
+            // self-skipping in CI (the ags4-perf fate).
+            let missing = match &opts.required {
+                Required::Present => None,
+                Required::All => Some(format!("leg {leg:?} produced no observation")),
+                Required::Plan(plan) => match plan.legs.get(leg) {
+                    Some(p) if p.run => Some(format!(
+                        "leg {leg:?} should have run ({}) and produced no observation",
+                        p.why
+                    )),
+                    Some(_) => None,
+                    None => Some(format!(
+                        "the leg plan does not say whether leg {leg:?} runs, so its \
+                         absence cannot be told from a skip"
+                    )),
+                },
+            };
+            if let Some(detail) = missing {
+                failures.push(Failure {
+                    case: case.id.clone(),
+                    kind: "missing-leg",
+                    detail,
+                });
             }
         }
         if is_refusal_op(&case.op) {
@@ -535,14 +561,17 @@ fn main() {
                 let Err(why) = judge_refusal(case, leg, obs) else {
                     continue;
                 };
-                match allow.find(&case.id, leg) {
-                    Some(i) if allow.entries[i].value == obs_json(obs) => {
-                        used_entries.insert(i);
+                match register.find(&case.id, leg) {
+                    Some((i, pinned)) if *pinned == obs_json(obs) => {
+                        used.insert((i, (*leg).to_string()));
                     }
                     _ => failures.push(Failure {
                         case: case.id.clone(),
                         kind: "refusal",
-                        detail: format!("{leg}: {why} — observed {}", obs_json(obs)),
+                        detail: format!(
+                            "{leg}: {why} — observed {}; no register row records it",
+                            obs_json(obs)
+                        ),
                     }),
                 }
             }
@@ -567,26 +596,29 @@ fn main() {
             if *leg == ref_leg || *obs == ref_obs {
                 continue;
             }
-            // A split. Is it a PINNED divergence in the allowlist?
-            match allow.find(&case.id, leg) {
-                Some(i) if allow.entries[i].value == obs_json(obs) => {
-                    used_entries.insert(i);
+            // A split. Does a register row record it?
+            match register.find(&case.id, leg) {
+                Some((i, pinned)) if *pinned == obs_json(obs) => {
+                    used.insert((i, (*leg).to_string()));
                 }
                 _ => failures.push(Failure {
                     case: case.id.clone(),
                     kind: "split",
-                    detail: split_detail(leg, obs, ref_leg, ref_obs),
+                    detail: format!(
+                        "{}; no register row records it",
+                        split_detail(leg, obs, ref_leg, ref_obs)
+                    ),
                 }),
             }
         }
 
-        // (iii) absolute invariants. Not allowlistable in this cut.
+        // (iii) absolute invariants. Never a register row.
         for inv in &case.invariants {
             if inv == "emit_reparses" {
                 let Some(fixture) = case.input.fixture.as_ref() else {
                     continue;
                 };
-                let input_bytes = std::fs::read(repo_root.join(fixture)).unwrap_or_default();
+                let input_bytes = std::fs::read(opts.repo_root.join(fixture)).unwrap_or_default();
                 let input_text = String::from_utf8_lossy(&input_bytes);
                 let expected = match canonical(&input_text) {
                     Ok(c) => c,
@@ -655,63 +687,179 @@ fn main() {
         if a == b {
             continue;
         }
-        match allow.find(&case.id, "@equivalent_to") {
-            Some(i) if allow.entries[i].value == obs_json(b) => {
-                used_entries.insert(i);
+        match register.find(&case.id, "@equivalent_to") {
+            Some((i, pinned)) if *pinned == obs_json(b) => {
+                used.insert((i, "@equivalent_to".to_string()));
             }
             _ => failures.push(Failure {
                 case: case.id.clone(),
                 kind: "equivalence",
                 detail: format!(
-                    "output differs from `{target}` (declared equivalent): {}",
+                    "output differs from `{target}` (declared equivalent): {}; no register \
+                     row records it",
                     split_detail("this", b, target, a)
                 ),
             }),
         }
     }
 
-    // Staleness: an allowlist entry that never pinned a real divergence is dead
-    // weight — a fix PR is FORCED to delete its own entry (a visible burn-down).
-    // An entry for a case this run skipped had no chance to pin anything, so it
-    // is left to the full run rather than called stale here.
-    let mut unjudged_entries = 0usize;
-    for (i, e) in allow.entries.iter().enumerate() {
-        if skipped_ids.contains(e.case.as_str()) {
-            unjudged_entries += 1;
+    // Staleness: a row whose difference is gone is dead weight, and a false
+    // statement on the docs page if it is user-facing — so a fix PR is FORCED to
+    // delete its own row (a visible burn-down). An outcome for a case this run
+    // skipped, or for a leg the plan skipped, had no chance to pin anything, so
+    // it is left to a run that took it rather than called stale here.
+    let mut unjudged = 0usize;
+    let mut elsewhere: BTreeMap<&str, usize> = BTreeMap::new();
+    for (i, row) in register.rows.iter().enumerate() {
+        if row.held_by != HELD_BY {
+            *elsewhere.entry(row.held_by.as_str()).or_default() += 1;
             continue;
         }
-        if !used_entries.contains(&i) {
+        let Some(case) = row.case.as_deref() else {
             failures.push(Failure {
-                case: e.case.clone(),
-                kind: "stale-allowlist",
-                detail: format!(
-                    "entry (leg {:?}, verdict {:?}) did not reproduce — delete it or fix its value",
-                    e.leg, e.verdict
-                ),
+                case: format!("(row {})", row.id),
+                kind: "stale-row",
+                detail: "an xcheck row names no case, so nothing can reproduce it".into(),
             });
+            continue;
+        };
+        for leg in row.outcomes.keys() {
+            let leg_skipped = matches!(
+                &opts.required,
+                Required::Plan(plan) if plan.legs.get(leg).is_some_and(|p| !p.run)
+            );
+            if skipped_ids.contains(case) || leg_skipped {
+                unjudged += 1;
+                continue;
+            }
+            if !used.contains(&(i, leg.clone())) {
+                failures.push(Failure {
+                    case: case.to_string(),
+                    kind: "stale-row",
+                    detail: format!(
+                        "register row {:?} (leg {leg:?}, verdict {:?}) did not reproduce — \
+                         the difference is gone: delete the row, or fix its outcome",
+                        row.id, row.verdict
+                    ),
+                });
+            }
+        }
+    }
+    // Printed pass or fail: the rows this gate does not read are held by
+    // another gate, or by none.
+    let others: Vec<String> = elsewhere.iter().map(|(g, n)| format!("{g} {n}")).collect();
+    v.notes.push(format!(
+        "register: {} row outcome(s) held here not judged this run (case or leg skipped); \
+         rows held elsewhere, not read here: {}",
+        unjudged,
+        if others.is_empty() {
+            "none".to_string()
+        } else {
+            others.join(", ")
+        }
+    ));
+
+    if opts.pr_subset {
+        // Printed pass or fail: a subset run that hid how much it left out
+        // would read exactly like a full one.
+        v.notes.push(format!(
+            "{PR_SUBSET_FLAG}: {} tagged case(s) checked, {skipped_cases} untagged case(s) skipped",
+            cases.len()
+        ));
+    }
+    v
+}
+
+fn main() {
+    let mut out_dir = PathBuf::from("output/xcheck");
+    let mut register_path = PathBuf::from("surface-differences.json");
+    let mut cases_dir = PathBuf::from("rust-packages/laterite-ags4-xcheck/cases");
+    let mut opts = Opts {
+        repo_root: PathBuf::from("."),
+        ..Opts::default()
+    };
+    let mut plan_path: Option<PathBuf> = None;
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--check" => out_dir = args.next().map(PathBuf::from).expect("--check <dir>"),
+            "--register" => {
+                register_path = args.next().map(PathBuf::from).expect("--register <file>");
+            }
+            "--cases" => cases_dir = args.next().map(PathBuf::from).expect("--cases <dir>"),
+            "--repo-root" => {
+                opts.repo_root = args.next().map(PathBuf::from).expect("--repo-root <dir>");
+            }
+            "--require-legs" => {
+                if args.next().as_deref() == Some("all") {
+                    opts.required = Required::All;
+                }
+            }
+            "--leg-plan" => plan_path = args.next().map(PathBuf::from),
+            "--require-engines" => {
+                opts.require_engines = args.next().as_deref() == Some("all");
+            }
+            PR_SUBSET_FLAG => opts.pr_subset = true,
+            other => {
+                eprintln!("unknown arg: {other}");
+                std::process::exit(2);
+            }
         }
     }
 
-    if pr_subset {
-        // Printed pass or fail: a subset run that hid how much it left out
-        // would read exactly like a full one.
-        eprintln!(
-            "xcheck: {PR_SUBSET_FLAG}: {} tagged case(s) checked, {skipped_cases} untagged \
-             case(s) skipped, {unjudged_entries} allowlist entry(ies) for skipped cases not \
-             staleness-checked",
-            cases.len()
-        );
+    let fail = |msg: String| -> ! {
+        eprintln!("xcheck: {msg}");
+        std::process::exit(2);
+    };
+    if let Some(p) = plan_path {
+        if matches!(opts.required, Required::All) {
+            fail("--leg-plan and --require-legs all name two different requirements".into());
+        }
+        let text = std::fs::read_to_string(&p)
+            .unwrap_or_else(|e| fail(format!("read {}: {e}", p.display())));
+        let plan: LegPlan = serde_json::from_str(&text)
+            .unwrap_or_else(|e| fail(format!("parse {}: {e}", p.display())));
+        opts.required = Required::Plan(plan);
+    }
+    let every_case = load_manifests(&cases_dir).unwrap_or_else(|e| fail(e));
+    let register = Register::load(&register_path).unwrap_or_else(|e| fail(e));
+
+    // Load every leg's observation file that exists. A leg's file is looked up
+    // once, by the set of leg names any case declares — plus the authority,
+    // always: every leg's engine is held to its fingerprint, and no tagged
+    // case lists it, so a PR run would otherwise lose that check without a word.
+    let mut all_legs: BTreeSet<String> = every_case
+        .iter()
+        .flat_map(|c| c.legs.iter().cloned())
+        .collect();
+    all_legs.insert(AUTHORITY.to_string());
+    let mut legs: BTreeMap<String, LegObservations> = BTreeMap::new();
+    for leg in &all_legs {
+        let p = out_dir.join(format!("{leg}.json"));
+        if let Ok(text) = std::fs::read_to_string(&p) {
+            match serde_json::from_str::<LegObservations>(&text) {
+                Ok(o) => {
+                    legs.insert(leg.clone(), o);
+                }
+                Err(e) => fail(format!("parse {}: {e}", p.display())),
+            }
+        } // an absent file is judged per case
     }
 
-    if failures.is_empty() {
-        let n_cases = cases.len();
-        let n_legs = legs.len();
-        eprintln!("xcheck: OK — {n_cases} case(s) across {n_legs} leg(s), no unexplained split");
+    let verdict = judge(&every_case, &legs, &register, &opts);
+    for note in &verdict.notes {
+        eprintln!("xcheck: {note}");
+    }
+    if verdict.failures.is_empty() {
+        eprintln!(
+            "xcheck: OK — {} case(s) across {} leg(s), no unexplained split",
+            verdict.cases,
+            legs.len()
+        );
         return;
     }
-
-    eprintln!("xcheck: {} FAILURE(S)", failures.len());
-    for f in &failures {
+    eprintln!("xcheck: {} FAILURE(S)", verdict.failures.len());
+    for f in &verdict.failures {
         eprintln!("  [{}] {}: {}", f.kind, f.case, f.detail);
     }
     std::process::exit(1);
@@ -854,6 +1002,145 @@ mod tests {
         assert!(refusal_case_problems(&no_expect)[0].contains("needs an `expect`"));
         let both = refusal_case(&serde_json::json!({"cannot_run": {"python": "why"}}));
         assert!(refusal_case_problems(&both)[0].contains("both run and excused"));
+    }
+
+    // --- the register gate, planted (#1440) --------------------------------
+
+    /// One value case over two CLI legs, and the legs' observation files.
+    fn value_case() -> Vec<Case> {
+        vec![
+            serde_json::from_value(serde_json::json!({
+                "id": "read.json.x", "op": "read_json", "input": {"fixture": "x.ags"},
+                "legs": ["cli-native", "cli-npx"]
+            }))
+            .expect("a case"),
+        ]
+    }
+
+    fn observed(pairs: &[(&str, &str)]) -> BTreeMap<String, LegObservations> {
+        pairs
+            .iter()
+            .map(|(leg, value)| {
+                let obs: LegObservations = serde_json::from_value(serde_json::json!({
+                    "schema": 1, "leg": leg,
+                    "cases": {"read.json.x": {"ok": value}}
+                }))
+                .expect("observations");
+                ((*leg).to_string(), obs)
+            })
+            .collect()
+    }
+
+    fn register(rows: &serde_json::Value) -> Register {
+        serde_json::from_value(serde_json::json!({"rows": rows})).expect("a register")
+    }
+
+    fn kinds(v: &Verdict) -> Vec<&str> {
+        v.failures.iter().map(|f| f.kind).collect()
+    }
+
+    #[test]
+    fn a_difference_with_no_row_fails() {
+        let legs = observed(&[("cli-native", "A"), ("cli-npx", "B")]);
+        let v = judge(
+            &value_case(),
+            &legs,
+            &register(&serde_json::json!([])),
+            &Opts::default(),
+        );
+        assert_eq!(kinds(&v), ["split"]);
+        assert!(v.failures[0].detail.contains("no register row"));
+    }
+
+    #[test]
+    fn a_row_that_pins_the_difference_passes_and_one_whose_difference_is_gone_fails() {
+        let row = serde_json::json!([{
+            "id": "npx-says-b", "held_by": "xcheck", "case": "read.json.x",
+            "outcomes": {"cli-npx": {"ok": "B"}}, "verdict": "by-design"
+        }]);
+        let split = observed(&[("cli-native", "A"), ("cli-npx", "B")]);
+        let held = judge(&value_case(), &split, &register(&row), &Opts::default());
+        assert!(held.failures.is_empty(), "{:?}", kinds(&held));
+        // The surfaces now agree: the row's difference is gone.
+        let agreed = observed(&[("cli-native", "A"), ("cli-npx", "A")]);
+        let stale = judge(&value_case(), &agreed, &register(&row), &Opts::default());
+        assert_eq!(kinds(&stale), ["stale-row"]);
+        // A row pinning a different wrong value does not hide a new one.
+        let other = observed(&[("cli-native", "A"), ("cli-npx", "C")]);
+        let new_wrong = judge(&value_case(), &other, &register(&row), &Opts::default());
+        assert_eq!(kinds(&new_wrong), ["split", "stale-row"]);
+    }
+
+    #[test]
+    fn rows_held_by_another_gate_are_counted_not_read() {
+        let rows = serde_json::json!([
+            {"id": "a", "held_by": "census", "case": "cli-verbs:x",
+             "outcomes": {"cli-npx": "d"}, "verdict": "by-design"},
+            {"id": "b", "held_by": "none", "case": null, "verdict": "by-design"}
+        ]);
+        let legs = observed(&[("cli-native", "A"), ("cli-npx", "A")]);
+        let v = judge(&value_case(), &legs, &register(&rows), &Opts::default());
+        assert!(v.failures.is_empty(), "{:?}", kinds(&v));
+        assert!(
+            v.notes.iter().any(|n| n.contains("census 1, none 1")),
+            "{:?}",
+            v.notes
+        );
+    }
+
+    fn plan(legs: &serde_json::Value) -> Opts {
+        Opts {
+            required: Required::Plan(
+                serde_json::from_value(serde_json::json!({"legs": legs})).expect("a plan"),
+            ),
+            ..Opts::default()
+        }
+    }
+
+    #[test]
+    fn a_leg_the_plan_runs_must_report_and_a_skipped_one_says_why() {
+        let only_native = observed(&[("cli-native", "A")]);
+        let reg = register(&serde_json::json!([]));
+        let skipped = plan(&serde_json::json!({
+            "cli-native": {"run": true, "why": "every leg: rust-packages/laterite-cli changed"},
+            "cli-npx": {"run": false, "why": "nothing under rust-packages/laterite-node changed"}
+        }));
+        let v = judge(&value_case(), &only_native, &reg, &skipped);
+        assert!(v.failures.is_empty(), "{:?}", kinds(&v));
+        assert!(
+            v.notes
+                .iter()
+                .any(|n| n
+                    == "leg cli-npx skipped: nothing under rust-packages/laterite-node changed"),
+            "{:?}",
+            v.notes
+        );
+        let required = plan(&serde_json::json!({
+            "cli-native": {"run": true, "why": "w"},
+            "cli-npx": {"run": true, "why": "rust-packages/laterite-node/ts/cli.ts changed"}
+        }));
+        let v = judge(&value_case(), &only_native, &reg, &required);
+        assert_eq!(kinds(&v), ["missing-leg"]);
+        assert!(v.failures[0].detail.contains("should have run"));
+        let unplanned = plan(&serde_json::json!({"cli-native": {"run": true, "why": "w"}}));
+        let v = judge(&value_case(), &only_native, &reg, &unplanned);
+        assert_eq!(kinds(&v), ["missing-leg"]);
+        assert!(v.failures[0].detail.contains("does not say"));
+    }
+
+    #[test]
+    fn a_row_for_a_leg_the_plan_skipped_is_not_called_stale() {
+        let row = serde_json::json!([{
+            "id": "npx-says-b", "held_by": "xcheck", "case": "read.json.x",
+            "outcomes": {"cli-npx": {"ok": "B"}}, "verdict": "by-design"
+        }]);
+        let only_native = observed(&[("cli-native", "A")]);
+        let skipped = plan(&serde_json::json!({
+            "cli-native": {"run": true, "why": "w"},
+            "cli-npx": {"run": false, "why": "not built"}
+        }));
+        let v = judge(&value_case(), &only_native, &register(&row), &skipped);
+        assert!(v.failures.is_empty(), "{:?}", kinds(&v));
     }
 
     #[test]

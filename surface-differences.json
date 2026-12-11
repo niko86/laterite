@@ -1,0 +1,174 @@
+{
+  "format_version": 1,
+  "_doc": "The register of differences between surfaces (#1440). Surfaces agree by default; a row exists only where they differ, and records the accepted difference. Each row names the gate that holds it (`held_by`) and the case there that reproduces it, each surface's outcome, and a verdict: `by-design`, or `known-bug` naming its `issue`. A gate fails on a difference with no row and on a row whose difference is gone. `held_by: none` marks a row no gate reproduces yet; tools/gen_surface_differences.py counts them on every run. A row with a `user_facing` block is rendered into web/docs-site/docs/reference/surface-differences.md; never hand-edit that page. `known_bug_budget` is a RATCHET: it may only decrease without an explicit reviewed +1. An xcheck row RE-POINTS a check at its pinned outcome, it never mutes one.",
+  "known_bug_budget": 0,
+  "rows": [
+    {
+      "id": "excel-roundtrip-3sf-zero",
+      "held_by": "xcheck",
+      "case": "numeric.excel_roundtrip.grat_3sf_zero",
+      "outcomes": {
+        "@equivalent_to": {
+          "ok": "\"GROUP\",\"GRAT\"\r\n\"HEADING\",\"LOCA_ID\",\"SAMP_TOP\",\"SAMP_REF\",\"SAMP_TYPE\",\"SAMP_ID\",\"SPEC_REF\",\"SPEC_DPTH\",\"GRAT_SIZE\",\"GRAT_PERP\",\"GRAT_TYPE\",\"GRAT_REM\",\"FILE_FSET\"\r\n\"UNIT\",\"\",\"m\",\"\",\"\",\"\",\"\",\"m\",\"mm\",\"%\",\"\",\"\",\"\"\r\n\"TYPE\",\"ID\",\"2DP\",\"X\",\"PA\",\"ID\",\"X\",\"2DP\",\"3SF\",\"0DP\",\"PA\",\"X\",\"X\"\r\n\"DATA\",\"S1\",\"0.00\",\"x\",\"X\",\"S1\",\"x\",\"0.00\",\"0\",\"0\",\"X\",\"x\",\"x\"\r\n\r\n\"GROUP\",\"TRAN\"\r\n\"HEADING\",\"TRAN_ISNO\",\"TRAN_DATE\",\"TRAN_PROD\",\"TRAN_STAT\",\"TRAN_AGS\",\"TRAN_RECV\",\"TRAN_DLIM\",\"TRAN_RCON\"\r\n\"UNIT\",\"\",\"yyyy-mm-dd\",\"\",\"\",\"\",\"\",\"\",\"\"\r\n\"TYPE\",\"X\",\"DT\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\"\r\n\"DATA\",\"1\",\"1900-01-01\",\"TBC\",\"TBC\",\"4.1.1\",\"TBC\",\"|\",\"+\"\r\n\r\n\"GROUP\",\"UNIT\"\r\n\"HEADING\",\"UNIT_UNIT\",\"UNIT_DESC\"\r\n\"UNIT\",\"\",\"\"\r\n\"TYPE\",\"X\",\"X\"\r\n\"DATA\",\"%\",\"%\"\r\n\"DATA\",\"m\",\"m\"\r\n\"DATA\",\"mm\",\"mm\"\r\n\"DATA\",\"yyyy-mm-dd\",\"yyyy-mm-dd\"\r\n\r\n\"GROUP\",\"TYPE\"\r\n\"HEADING\",\"TYPE_TYPE\",\"TYPE_DESC\"\r\n\"UNIT\",\"\",\"\"\r\n\"TYPE\",\"X\",\"X\"\r\n\"DATA\",\"0DP\",\"0DP\"\r\n\"DATA\",\"2DP\",\"2DP\"\r\n\"DATA\",\"3SF\",\"3SF\"\r\n\"DATA\",\"DT\",\"DT\"\r\n\"DATA\",\"ID\",\"ID\"\r\n\"DATA\",\"PA\",\"PA\"\r\n\"DATA\",\"X\",\"X\"\r\n\r\n\"GROUP\",\"ABBR\"\r\n\"HEADING\",\"ABBR_HDNG\",\"ABBR_CODE\",\"ABBR_DESC\"\r\n\"UNIT\",\"\",\"\",\"\"\r\n\"TYPE\",\"X\",\"X\",\"X\"\r\n\"DATA\",\"GRAT_TYPE\",\"X\",\"X\"\r\n\"DATA\",\"SAMP_TYPE\",\"X\",\"X\"\r\n"
+        }
+      },
+      "verdict": "by-design",
+      "reason": "Excel is the python-ags4 import canonicaliser; to_excel/from_excel renders 3SF-of-zero \"0\" where the AGS4 canonical ags4_str renders \"0.00\" (NumericFormat::format vs ags4_str). Owner ruling 2026-07-15: leave Excel. The roundtrip's single-cell lossiness is documented and accepted, and the formatter divergence itself is gated at the Rust level by laterite-dev#517's formatter-authority matrix. Pinning it here keeps the cross-path equivalence check green while making the exact divergence visible and staleness-checked."
+    },
+    {
+      "id": "unknown-flag-wording",
+      "held_by": "none",
+      "case": null,
+      "outcomes": {
+        "cli-native": "error: unexpected argument '--bogus' found",
+        "cli-uvx": "error: unexpected argument '--bogus'",
+        "cli-npx": "error: `validate` does not accept --bogus"
+      },
+      "verdict": "by-design",
+      "reason": "Each launcher parses its own command line, and the wording of clap's own refusals is not ported to the wheel and Node launchers. The exit code, 5, is the same on all three.",
+      "user_facing": {
+        "section": "At the shell",
+        "title": "An unknown flag or a missing operand is worded three ways",
+        "body": "Every `lat` refuses the command line and exits `5`. Each prints its own message.\n\nExample: `lat validate delivery.ags --bogus`\n\n| Launcher | Message                                        |\n| -------- | ---------------------------------------------- |\n| Binary   | `error: unexpected argument '--bogus' found`   |\n| Python   | `error: unexpected argument '--bogus'`         |\n| Node     | ``error: `validate` does not accept --bogus`` |\n\nA missing operand is the same. `lat pack delivery.ags` exits `5` on all three, in\nthree sets of words.\n\n**Do this instead:** test the exit code, not the text. `5` always means bad\narguments.\n\nA refused flag *value* is not on this list. A value that is not a number, is out\nof range, is not one of the modes a flag takes, or is missing or empty gets the\nsame message from every launcher. So does a flag given twice, and so do two\nflags that cannot be used together, such as `--json` with `--ndjson`."
+      }
+    },
+    {
+      "id": "two-mistakes-one-reported",
+      "held_by": "none",
+      "case": null,
+      "outcomes": {
+        "cli-native": "reports the --on-type-clash value",
+        "cli-uvx": "reports the --dict-version value",
+        "cli-npx": "reports the --dict-version value"
+      },
+      "verdict": "by-design",
+      "reason": "Each launcher validates its arguments in its own order and stops at the first mistake. The exit code, 5, is the same on all three.",
+      "user_facing": {
+        "section": "At the shell",
+        "title": "Two mistakes in one command line",
+        "body": "Each `lat` reports one mistake and stops. With two mistakes, it may not be the\nsame one. The exit code is `5` either way.\n\nExample: `lat merge a.ags b.ags --out m.ags --dict-version 9.9 --on-type-clash bogus`\n\nThe binary reports the `--on-type-clash` value. The Python `lat` and the Node `lat`\nreport the `--dict-version` value.\n\n**Do this instead:** fix the mistake that is reported and run the command again."
+      }
+    },
+    {
+      "id": "index-unreadable-os-reason",
+      "held_by": "none",
+      "case": null,
+      "outcomes": {
+        "cli-native": "Is a directory (os error 21)",
+        "cli-uvx": "Is a directory",
+        "cli-npx": "EISDIR: illegal operation on a directory, read"
+      },
+      "verdict": "by-design",
+      "reason": "The reason is the operating system's text as each host runtime reports it. The note's start and the exit code are the same on all three.",
+      "user_facing": {
+        "section": "At the shell",
+        "title": "A certificate that is there but cannot be read",
+        "body": "`lat validate --index` takes a certificate. When the path exists but cannot be\nread, every `lat` prints a note and runs the full check. The exit code is the\nfile's own. The reason inside the note is the operating system's text, and each\nlauncher passes it on in its own form.\n\nExample: `lat validate delivery.ags --index certs/`, where `certs/` is a directory.\n\n| Launcher | Reason in the note                              |\n| -------- | ----------------------------------------------- |\n| Binary   | `Is a directory (os error 21)`                  |\n| Python   | `Is a directory`                                |\n| Node     | `EISDIR: illegal operation on a directory, read` |\n\nA file you have no permission to read differs in the same way.\n\n**Do this instead:** match on the start of the line, `note: --index not used`. Do\nnot match on the reason.\n\nA certificate that does not exist reads `not found` on all three."
+      }
+    },
+    {
+      "id": "refusal-shape-by-host",
+      "held_by": "none",
+      "case": null,
+      "outcomes": {
+        "python": "an Ags4Error subclass with exit_code",
+        "node": "an Ags4Error subclass with exitCode",
+        "wasm-engine": "a plain Error with kind and exitCode"
+      },
+      "verdict": "by-design",
+      "reason": "Each host raises in its own idiom. The refusal kind and the exit code are compared across every surface by the xcheck refusal cases.",
+      "user_facing": {
+        "section": "In code",
+        "title": "Catching a refusal",
+        "body": "Every surface tells its refusals apart, in a different shape. Python and Node\nraise an `Ags4Error` subclass you catch by class, such as `NotAgs4Error`, with\nthe exit code on it: `exit_code` in Python, `exitCode` in Node. The browser has\nno classes. It throws a plain `Error` with two fields set on it: `kind`, the\ntoken the Rust crate's `ErrorKind` gives the same failure, and `exitCode`.\n\nExample: reading an empty file raises `NotAgs4Error` in Python and Node, and\nthrows an `Error` whose `kind` is `not_ags4` in the browser. All three carry\nexit code `4`.\n\n**Do this instead:** in the browser, route on `kind`, never on the message. The\nexit code is the same on every surface, so code shared between them can route\non that. See [When a call fails](wasm-api.md#when-a-call-fails)."
+      }
+    },
+    {
+      "id": "sql-several-statements",
+      "held_by": "none",
+      "case": null,
+      "outcomes": {
+        "python": "the result of the last statement",
+        "node": "the result of the first statement"
+      },
+      "verdict": "by-design",
+      "reason": "Each surface hands the text to its own DuckDB client, and the two clients return different statements' results.",
+      "user_facing": {
+        "section": "In code",
+        "title": "Several SQL statements in one `sql()` call",
+        "body": "Python and Node both run every statement. Python returns the result of the last\none. Node returns the result of the first.\n\nExample: `ags.sql(\"SELECT 1 AS a; SELECT 2 AS b\")` gives `2` in Python and `1` in\nNode.\n\n**Do this instead:** send one statement per call. The result is then the same on\nboth. See [SQL across groups](../cookbook/sql-across-groups.md)."
+      }
+    },
+    {
+      "id": "excess-fields-refusal-scope",
+      "held_by": "none",
+      "case": null,
+      "outcomes": {
+        "cli-native": "refuses the whole file",
+        "rust-facade": "refuses the whole file",
+        "python": "refuses the group that holds the row",
+        "node": "refuses the group that holds the row",
+        "wasm-engine": "refuses the group that holds the row"
+      },
+      "verdict": "by-design",
+      "reason": "The libraries open a file lazily and refuse a group when its rows are read; `lat read` and the Rust crate read the whole file up front.",
+      "user_facing": {
+        "section": "In code",
+        "title": "A row with more fields than its group has headings",
+        "body": "Every surface refuses such a row by default, and reads it without the extra\nvalues when asked. `lat` exits `6`, and the Python, Node, browser and Rust crate\nerrors carry exit code `6`. They differ in how much they refuse.\n`lat read` and the Rust crate refuse the whole file. The Python, Node and\nbrowser libraries open the file and refuse only the group that holds the row:\nits rows, and any write that includes it.\n\nExample: `delivery.ags` has an extra field in one `LOCA` row.\n\n| Surface               | Reading `PROJ` | Reading `LOCA` |\n| --------------------- | -------------- | -------------- |\n| `lat read`, Rust crate | refused        | refused        |\n| Python, Node, browser | read           | refused        |\n\nThe free `to_excel` (Python, from a path to a path) and `toExcel` (Node) refuse\nthe row in any group, as `lat` does.\n\n`diff` and `merge` refuse the row in any input file on every surface, and take\nthe same option.\n\n**Do this instead:** repair the row, or pass the option to read it without the\nextra values: `--truncate-excess-fields`, Python `truncate_excess_fields=True`,\n`{ truncateExcessFields: true }` in Node and as the browser `read()`'s,\n`diff()`'s and `merge()`'s options, and the Rust crate's\n`truncate_excess_fields(true)`."
+      }
+    },
+    {
+      "id": "to-excel-no-encoding",
+      "held_by": "none",
+      "case": null,
+      "outcomes": {
+        "python": "the free to_excel takes no encoding",
+        "node": "the free toExcel takes no encoding",
+        "cli-native": "lat excel --encoding",
+        "wasm-engine": "ags4_to_xlsx takes the encoding"
+      },
+      "verdict": "by-design",
+      "reason": "The free path-to-path converters predate the encoding option; reading the file in its encoding first gives the same workbook.",
+      "user_facing": {
+        "section": "In code",
+        "title": "Converting a file that is not UTF-8 to Excel",
+        "body": "`lat excel --encoding` and the browser's `ags4_to_xlsx()` take the file's\nencoding. The free `to_excel` (Python) and `toExcel` (Node) do not, so a\n`windows-1252` file is refused there as not UTF-8.\n\n**Do this instead:** read the file in its encoding and convert the file you\nread: `laterite.read(\"delivery.ags\", encoding=\"windows-1252\").to_excel(\"out.xlsx\")`\nin Python, and `read(\"delivery.ags\", { encoding: \"windows-1252\" }).toExcel(\"out.xlsx\")`\nin Node."
+      }
+    },
+    {
+      "id": "compat-excel-column-order",
+      "held_by": "none",
+      "case": null,
+      "outcomes": {
+        "python": "from_excel writes Rule 7 order",
+        "python-compat": "excel_to_AGS4 writes the sheet's order"
+      },
+      "verdict": "by-design",
+      "reason": "The drop-in keeps python-ags4's behaviour, which writes the sheet's column order.",
+      "user_facing": {
+        "section": "In code",
+        "title": "Importing a workbook whose columns are out of order",
+        "body": "`laterite.from_excel`, Node's `fromExcel`, the browser's `xlsx_to_ags4()` and\n`lat excel` write each group's headings in the order Rule 7 checks: standard\nheadings in dictionary order, then the ones the DICT sheet declares, in its order.\n`laterite.compat.excel_to_AGS4` writes them in the sheet's order, as python-ags4\ndoes, so a sheet with `LOCA_GL` ahead of `LOCA_ID` writes a file that fails Rule 7\nthere.\n\n**Do this instead:** import with `laterite.from_excel(xlsx, out)` when the file\nhas to validate, or put the sheet's columns in order before converting it with\nthe drop-in."
+      }
+    },
+    {
+      "id": "with-group-not-everywhere",
+      "held_by": "none",
+      "case": null,
+      "outcomes": {
+        "python": "Ags4File.with_group",
+        "node": "Ags4File.withGroup",
+        "wasm-engine": "no such call",
+        "rust-facade": "no such call; laterite_ags4_emit::with_group with the arrow feature"
+      },
+      "verdict": "by-design",
+      "reason": "The call takes Arrow data. The browser package has not gained it, and the facade crate does not expose Arrow.",
+      "user_facing": {
+        "section": "In code",
+        "title": "Replacing one group of a file you read",
+        "body": "Python's `Ags4File.with_group` and Node's `Ags4File.withGroup` replace one group\nand copy every other group byte for byte. The browser package has no such call\nyet, and `lat` has no verb for it. The `laterite` Rust crate has none by design:\nthe call takes Arrow data, which that crate does not expose, so Rust callers use\n`laterite_ags4_emit::with_group` from the `laterite-ags4-emit` crate with its\n`arrow` feature.\n\nExample: `ags.with_group(\"ABBR\", abbr)` in Python returns the whole file with\nonly `ABBR` rewritten.\n\n**Do this instead:** in the browser, rebuild the file with `build_ags4`,\npassing every group's own `UNIT` and `TYPE` rows. Every group is then written\nafresh, so compare by value, not byte for byte. See\n[Edit one group and write the file back](../cookbook/edit-one-group.md)."
+      }
+    }
+  ]
+}

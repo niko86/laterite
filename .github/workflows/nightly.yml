@@ -1369,7 +1369,7 @@ jobs:
           node                    tools/xcheck/emit_js.mjs --out "$O"
           uv run --no-sync python tools/xcheck/emit_cli.py --out "$O"
           cargo run -q --manifest-path "$M" -p laterite-ags4-xcheck --bin xcheck -- \
-            --check "$O" --allow xcheck-allow.json --require-legs all --require-engines all
+            --check "$O" --register surface-differences.json --require-legs all --require-engines all
       # The human tier of the launcher contract (#542): same FACTS from every
       # launcher, layout each one's own — the byte comparator above cannot hold
       # this tier, and all three launchers are already built in this job.

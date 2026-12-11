@@ -352,11 +352,11 @@ jobs:
               - 'packages/**'
               - 'tools/compliance/**'
               # The xcheck PR subset (#1379) rides the same producers: its
-              # emitters run in build-ext, node and ts-lint, and its allowlist
-              # is read in `compliance`. The cases and the comparator are under
+              # emitters run in build-ext, node and ts-lint, and the register of
+              # differences is read in `compliance`. The cases and the comparator are under
               # rust-packages/** above.
               - 'tools/xcheck/**'
-              - 'xcheck-allow.json'
+              - 'surface-differences.json'
               - '.github/workflows/ci.yml'
               - '.github/actions/build-accel/**'
 
@@ -1646,7 +1646,7 @@ jobs:
           run() { cargo run -q --manifest-path rust-packages/Cargo.toml -p laterite-ags4-xcheck --bin "$@"; }
           run emit-cases -- --pr-subset --out "$O"
           run emit-facade -- --pr-subset --out "$O"
-          run xcheck -- --check "$O" --allow xcheck-allow.json \
+          run xcheck -- --check "$O" --register surface-differences.json \
             --require-legs all --require-engines all --pr-subset
 
       - name: sccache stats
