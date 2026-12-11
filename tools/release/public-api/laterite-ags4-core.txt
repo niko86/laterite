@@ -1,6 +1,7 @@
 pub mod laterite_ags4_core
 pub use laterite_ags4_core::ags_types
 pub mod laterite_ags4_core::ags4_codec
+pub use laterite_ags4_core::ags4_codec::repeated_heading
 pub enum laterite_ags4_core::ags4_codec::DuplicateHeadings
 pub laterite_ags4_core::ags4_codec::DuplicateHeadings::Error
 pub laterite_ags4_core::ags4_codec::DuplicateHeadings::Recover
@@ -160,7 +161,6 @@ pub fn laterite_ags4_core::ags4_codec::read_ags4_bytes_with(&[u8], laterite_ags4
 pub fn laterite_ags4_core::ags4_codec::read_ags4_partial(&std::path::Path, laterite_ags4_core::ags4_codec::ReadOptions) -> core::result::Result<laterite_ags4_core::ags4_codec::PartialAgs4, laterite_ags4_core::error::CliError>
 pub fn laterite_ags4_core::ags4_codec::read_ags4_with(&std::path::Path, laterite_ags4_core::ags4_codec::ReadOptions) -> core::result::Result<laterite_ags4_core::ags4_codec::ParsedAgs4, laterite_ags4_core::error::CliError>
 pub fn laterite_ags4_core::ags4_codec::read_refusal(&[u8]) -> core::option::Option<laterite_ags4_core::ags4_codec::ReadRefusal>
-pub fn laterite_ags4_core::ags4_codec::repeated_heading<S: core::convert::AsRef<str>>(&[S]) -> core::option::Option<&str>
 pub mod laterite_ags4_core::effective_dict
 pub use laterite_ags4_core::effective_dict::<<laterite_ags4_reference::effective_dict::*>>
 pub use laterite_ags4_core::effective_dict::DictVersion
