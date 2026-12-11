@@ -204,9 +204,12 @@ launcher content gate, `tools/xcheck/check_cli_content.py`.
 None — every launcher matches the authority on every table.
 
 A divergence must be **fixed or declared**, and a declaration that stops being
-true fails the gate too — so the allowlist cannot quietly rot into a list of
-things we have stopped noticing. `known-bug` is a promise to fix and must cite
-an issue; `by-design` is a deliberate, reasoned difference.
+true fails the gate too — so the register cannot quietly rot into a list of
+things we have stopped noticing. Declarations are the rows of the register of
+differences, `surface-differences.json`, held by `census`: its `case` is
+`<table>:<key>`, and each surface in its `outcomes` is one declaration.
+`known-bug` is a promise to fix and must cite an issue; `by-design` is a
+deliberate, reasoned difference.
 
 ## Scope
 
