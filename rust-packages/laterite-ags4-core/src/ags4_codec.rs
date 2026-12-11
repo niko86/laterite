@@ -451,23 +451,9 @@ pub fn read_ags4_bytes_with(bytes: &[u8], read_opts: ReadOptions) -> Result<Pars
     }
 }
 
-/// The first heading a HEADING row names a second time, or `None` when every
-/// name is its own (AGS4 Rule 7).
-///
-/// The one test of "this group cannot be a table": two columns would share a
-/// name. The readers here ask it, and a surface holding only a group's
-/// heading list can ask it too, so no two of them can disagree about which
-/// groups are refused. Names are compared as given; trim them first, as the
-/// readers do.
-#[must_use]
-pub fn repeated_heading<S: AsRef<str>>(headings: &[S]) -> Option<&str> {
-    let mut seen: std::collections::HashSet<&str> =
-        std::collections::HashSet::with_capacity(headings.len());
-    headings
-        .iter()
-        .map(AsRef::as_ref)
-        .find(|heading| !seen.insert(heading))
-}
+/// The one repeated-heading test, from the parse leaf (#1440), where every
+/// reader and the validator can ask it. Re-exported under its old path.
+pub use laterite_ags4_parse::repeated_heading;
 
 /// A file read group by group: the groups that can be tables, and beside them
 /// the ones that cannot because their HEADING row repeats a name.
@@ -1032,18 +1018,6 @@ mod tests {
 \"GROUP\",\" LOCA\"\n\
 \"HEADING\",\"LOCA_ID\"\n\
 \"DATA\",\"LATER\"\n";
-
-    #[test]
-    fn repeated_heading_names_the_first_name_given_twice() {
-        assert_eq!(repeated_heading(&["A", "B", "C"]), None);
-        assert_eq!(repeated_heading::<&str>(&[]), None);
-        // B is the first to come round again, though A is the first repeated name.
-        assert_eq!(repeated_heading(&["A", "B", "B", "A"]), Some("B"));
-        assert_eq!(
-            repeated_heading(&["A".to_string(), "A".to_string()]),
-            Some("A")
-        );
-    }
 
     #[test]
     fn a_partial_read_sets_the_group_aside_and_reads_the_rest() {

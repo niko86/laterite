@@ -605,6 +605,24 @@ pub fn trimmed_headings<S: AsRef<str>>(headings: &[S]) -> Option<Vec<String>> {
         })
 }
 
+/// The first heading a HEADING row names a second time, or `None` when every
+/// name is its own (AGS4 Rule 7).
+///
+/// The one test of "this group cannot be a table": two columns would share a
+/// name. Here, below every reader and the validator, so that no two of them
+/// can disagree about which groups repeat a heading; a source scan
+/// (`tests/test_one_repeated_heading_detector.py`) fails on any other copy.
+/// Names are compared as given; trim them first, as the readers do.
+#[must_use]
+pub fn repeated_heading<S: AsRef<str>>(headings: &[S]) -> Option<&str> {
+    let mut seen: std::collections::HashSet<&str> =
+        std::collections::HashSet::with_capacity(headings.len());
+    headings
+        .iter()
+        .map(AsRef::as_ref)
+        .find(|heading| !seen.insert(heading))
+}
+
 /// The names a reader gives a HEADING row when asked to recover a repeated
 /// heading: the 2nd..nth occurrence of a name become `NAME__2`, `NAME__3`, …,
 /// counted per distinct name, so a third `A` is `A__3`, not `A__2__2`. Names
@@ -1547,8 +1565,20 @@ mod readme_doctests {}
 
 #[cfg(test)]
 mod tests {
-    use super::{embedded_newlines, numbered_line_spans};
+    use super::{embedded_newlines, numbered_line_spans, repeated_heading};
     use proptest::prelude::*;
+
+    #[test]
+    fn repeated_heading_names_the_first_name_given_twice() {
+        assert_eq!(repeated_heading(&["A", "B", "C"]), None);
+        assert_eq!(repeated_heading::<&str>(&[]), None);
+        // B is the first to come round again, though A is the first repeated name.
+        assert_eq!(repeated_heading(&["A", "B", "B", "A"]), Some("B"));
+        assert_eq!(
+            repeated_heading(&["A".to_string(), "A".to_string()]),
+            Some("A")
+        );
+    }
 
     proptest! {
         /// The walk counts embedded newlines as it goes; the builder counts a

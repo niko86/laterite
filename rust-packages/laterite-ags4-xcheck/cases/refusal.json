@@ -190,6 +190,38 @@
       "spec_ref": "A LOCA HEADING row that names LOCA_ID twice (AGS4 Rule 7). The case reads LOCA's rows, where every surface refuses it."
     },
     {
+      "id": "refuse.read.repeated_heading_thrice",
+      "op": "refuse_read",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/repeated_heading_thrice.ags",
+        "group": "LOCA"
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "expect": {
+        "refused": true,
+        "kind": "error",
+        "exit_code": 6
+      },
+      "spec_ref": "One of the edge cases that hold the browser engine's own repeated-heading test to the parse leaf's (#1440): LOCA_REM named three times, the second and third apart. Every surface refuses LOCA."
+    },
+    {
+      "id": "refuse.read.repeated_heading_padded",
+      "op": "refuse_read",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/repeated_heading_padded.ags",
+        "group": "LOCA"
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "expect": {
+        "refused": true,
+        "kind": "error",
+        "exit_code": 6
+      },
+      "spec_ref": "An edge case for the browser engine's own repeated-heading test (#1440): LOCA_ID written once plain and once padded with spaces. Every reader trims a heading before the test, so the two are one name and every surface refuses LOCA."
+    },
+    {
       "id": "refuse.validate.dictionary_missing",
       "op": "refuse_validate",
       "pr": true,

@@ -1313,6 +1313,15 @@ fn excess_fields_refusal(group: &str, line: u32, found: usize, declared: usize) 
     )
 }
 
+/// The first heading `headings` names a second time, or `None`: the parse
+/// leaf's one repeated-heading test (#1440), for `read_typed`, which binds
+/// the primitives below in Python and so cannot ask a reader.
+#[pyfunction]
+#[allow(clippy::needless_pass_by_value)] // PyO3 extracts a list into an owned Vec
+fn repeated_heading(headings: Vec<String>) -> Option<String> {
+    laterite_ags4_parse::repeated_heading(&headings).map(str::to_string)
+}
+
 /// The shared `ReadTyping` `read(..., xn=, u=)` names. The Python wrapper
 /// checks the names first, with its own message; this refuses one that slips
 /// past it rather than reading it as the default.
@@ -2482,6 +2491,7 @@ fn _laterite_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(merge_files, m)?)?;
     m.add_function(wrap_pyfunction!(parse_primitives, m)?)?;
     m.add_function(wrap_pyfunction!(excess_fields_refusal, m)?)?;
+    m.add_function(wrap_pyfunction!(repeated_heading, m)?)?;
     m.add_function(wrap_pyfunction!(parse_arrow, m)?)?;
     m.add_function(wrap_pyfunction!(parse_compat_arrow, m)?)?;
     m.add_function(wrap_pyfunction!(read_groups_raw, m)?)?;

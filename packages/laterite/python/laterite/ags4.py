@@ -83,11 +83,10 @@ def _refuse_repeated_headings(file_groups: dict[str, Any], order: list[str]) -> 
     [`read`][laterite.read] refuses it. The tree binds cells by heading, so the
     repeat's values would overwrite the first column's without a word (#1416)."""
     for code in order:
-        seen: set[str] = set()
-        for heading in file_groups[code]["headings"]:
-            if heading in seen:
-                raise _repeated_heading_error(code, heading, others=False)
-            seen.add(heading)
+        # The parse leaf's one test (#1440), never a copy of it here.
+        heading = _native.repeated_heading(file_groups[code]["headings"])
+        if heading is not None:
+            raise _repeated_heading_error(code, heading, others=False)
 
 
 def read_typed(
