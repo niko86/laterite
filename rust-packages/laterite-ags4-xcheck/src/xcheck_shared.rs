@@ -29,6 +29,24 @@ pub fn is_refusal_op(op: &str) -> bool {
     op.starts_with("refuse_")
 }
 
+/// The file verbs' value ops whose cases also run the library legs (#1440),
+/// and the refusal op whose door each library leg drives for one. A library's
+/// return value is not a launcher's rendering of it, so those legs report the
+/// call's outcome, and are compared on refusal kind and exit code, not bytes.
+pub fn library_door(op: &str) -> Option<&'static str> {
+    match op {
+        "read_json" | "read_csv" => Some("refuse_read"),
+        "validate_json" | "validate_ndjson" => Some("refuse_validate"),
+        "diff_json" => Some("refuse_diff"),
+        "merge_out" | "merge_json" => Some("refuse_merge"),
+        "fix_dest" | "fix_json" => Some("refuse_fix"),
+        _ => None,
+    }
+}
+
+/// The library legs every file-verb value case runs or excuses in `cannot_run`.
+pub const VALUE_LIBRARY_LEGS: [&str; 3] = ["python", "node", "wasm-engine"];
+
 // --- the case manifest (cases/*.json) --------------------------------
 
 #[derive(Deserialize, Debug, Clone)]
@@ -57,9 +75,10 @@ pub struct Case {
     pub equivalent_to: Option<String>,
     #[serde(default)]
     pub spec_ref: Option<String>,
-    /// What a `refuse_*` case expects every leg to report (#1372). Required on
-    /// those ops and read by no other: the comparator refuses a refusal case
-    /// without one rather than guessing a reference from whichever leg ran.
+    /// What a `refuse_*` case expects every leg to report (#1372), and what a
+    /// file verb's value case expects its library legs to report (#1440).
+    /// Required on those and read on no other case: the comparator refuses
+    /// one without it rather than guessing a reference from whichever leg ran.
     #[serde(default)]
     pub expect: Option<Refusal>,
     /// Leg → why it cannot run this case at all: the verb or the input form does

@@ -57,8 +57,8 @@ use serde::Deserialize;
 #[path = "../xcheck_shared.rs"]
 mod shared;
 use shared::{
-    AUTHORITY, Case, FACADE, LegObservations, Observation, PR_SUBSET_FLAG, Refusal, canonical,
-    is_refusal_op, load_manifests, select_cases,
+    AUTHORITY, Case, FACADE, LegObservations, Observation, PR_SUBSET_FLAG, Refusal,
+    VALUE_LIBRARY_LEGS, canonical, is_refusal_op, library_door, load_manifests, select_cases,
 };
 
 // --- refusal cases (#1372) -------------------------------------------
@@ -142,6 +142,38 @@ fn refusal_case_problems(case: &Case) -> Vec<String> {
             problems.push(format!(
                 "`cannot_run` names {leg:?}, which is not a refusal leg"
             ));
+        }
+    }
+    problems
+}
+
+/// What is wrong with a file-verb value case's library legs (#1440): the same
+/// two ways out of the comparison a refusal case guards, for the library legs
+/// alone. Its launcher legs are compared by value, as before.
+fn library_case_problems(case: &Case) -> Vec<String> {
+    let mut problems = Vec::new();
+    let runs_library = case
+        .legs
+        .iter()
+        .any(|l| leg_class(l) == Some(LegClass::Library));
+    if runs_library && case.expect.is_none() {
+        problems.push(
+            "a value case run by library legs needs an `expect` for their outcome".to_string(),
+        );
+    }
+    for leg in VALUE_LIBRARY_LEGS {
+        let runs = case.legs.iter().any(|l| l == leg);
+        match case.cannot_run.get(leg) {
+            Some(_) if runs => problems.push(format!(
+                "leg {leg:?} is both run and excused in `cannot_run`; drop one"
+            )),
+            Some(reason) if reason.trim().is_empty() => problems.push(format!(
+                "leg {leg:?} is in `cannot_run` with an empty reason"
+            )),
+            None if !runs => problems.push(format!(
+                "leg {leg:?} neither runs this case nor says why in `cannot_run`"
+            )),
+            _ => {}
         }
     }
     problems
@@ -578,6 +610,40 @@ fn judge(
             continue;
         }
 
+        // A file verb's value case: its library legs are held to the case's
+        // `expect` through what they report (kind and exit code), and only its
+        // launcher legs go on to the value comparison below.
+        if library_door(&case.op).is_some() {
+            for problem in library_case_problems(case) {
+                failures.push(Failure {
+                    case: case.id.clone(),
+                    kind: "library-case",
+                    detail: problem,
+                });
+            }
+            present.retain(|leg, obs| {
+                if leg_class(leg) != Some(LegClass::Library) {
+                    return true;
+                }
+                if let Err(why) = judge_refusal(case, leg, obs) {
+                    match register.find(&case.id, leg) {
+                        Some((i, pinned)) if *pinned == obs_json(obs) => {
+                            used.insert((i, (*leg).to_string()));
+                        }
+                        _ => failures.push(Failure {
+                            case: case.id.clone(),
+                            kind: "library",
+                            detail: format!(
+                                "{leg}: {why} — observed {}; no register row records it",
+                                obs_json(obs)
+                            ),
+                        }),
+                    }
+                }
+                false
+            });
+        }
+
         if present.is_empty() {
             continue;
         }
@@ -1006,11 +1072,12 @@ mod tests {
 
     // --- the register gate, planted (#1440) --------------------------------
 
-    /// One value case over two CLI legs, and the legs' observation files.
+    /// One value case over two CLI legs, and the legs' observation files. Its
+    /// op is not a file verb's, so no library leg is owed.
     fn value_case() -> Vec<Case> {
         vec![
             serde_json::from_value(serde_json::json!({
-                "id": "read.json.x", "op": "read_json", "input": {"fixture": "x.ags"},
+                "id": "read.json.x", "op": "rules_json", "input": {},
                 "legs": ["cli-native", "cli-npx"]
             }))
             .expect("a case"),
@@ -1141,6 +1208,94 @@ mod tests {
         }));
         let v = judge(&value_case(), &only_native, &register(&row), &skipped);
         assert!(v.failures.is_empty(), "{:?}", kinds(&v));
+    }
+
+    // --- library legs on the file verbs' value cases (#1440) ----------------
+
+    fn library_value_case(expect: &serde_json::Value) -> Vec<Case> {
+        vec![
+            serde_json::from_value(serde_json::json!({
+                "id": "read.json.x", "op": "read_json", "input": {"fixture": "x.ags"},
+                "legs": ["cli-native", "cli-npx", "python", "node", "wasm-engine"],
+                "expect": expect
+            }))
+            .expect("a case"),
+        ]
+    }
+
+    fn with_library(
+        mut legs: BTreeMap<String, LegObservations>,
+        python: &Observation,
+    ) -> BTreeMap<String, LegObservations> {
+        let ok = said(false, None, None);
+        for (leg, obs) in [("python", python), ("node", &ok), ("wasm-engine", &ok)] {
+            let mut o: LegObservations =
+                serde_json::from_value(serde_json::json!({"schema": 1, "leg": leg, "cases": {}}))
+                    .expect("observations");
+            o.cases.insert("read.json.x".into(), obs.clone());
+            legs.insert(leg.to_string(), o);
+        }
+        legs
+    }
+
+    #[test]
+    fn a_library_leg_on_a_value_case_is_held_to_its_outcome_not_the_bytes() {
+        let accepted = serde_json::json!({"refused": false, "kind": null, "exit_code": null});
+        let cli = observed(&[("cli-native", "A"), ("cli-npx", "A")]);
+        let reg = register(&serde_json::json!([]));
+        let agree = with_library(cli.clone(), &said(false, None, None));
+        let v = judge(
+            &library_value_case(&accepted),
+            &agree,
+            &reg,
+            &Opts::default(),
+        );
+        assert!(
+            v.failures.is_empty(),
+            "{:?}",
+            v.failures.iter().map(|f| &f.detail).collect::<Vec<_>>()
+        );
+        // The Python binding refuses a file every launcher reads.
+        let refused = with_library(cli, &said(true, Some("not_ags4"), Some(4)));
+        let v = judge(
+            &library_value_case(&accepted),
+            &refused,
+            &reg,
+            &Opts::default(),
+        );
+        assert_eq!(kinds(&v), ["library"]);
+        assert!(v.failures[0].detail.starts_with("python:"));
+    }
+
+    #[test]
+    fn a_value_case_with_library_legs_needs_an_expectation_and_every_library_leg() {
+        let mut no_expect = library_value_case(&serde_json::json!(null));
+        no_expect[0].expect = None;
+        let legs = with_library(observed(&[("cli-native", "A")]), &said(false, None, None));
+        let v = judge(
+            &no_expect,
+            &legs,
+            &register(&serde_json::json!([])),
+            &Opts::default(),
+        );
+        assert!(kinds(&v).contains(&"library-case"), "{:?}", kinds(&v));
+        let mut dropped = library_value_case(
+            &serde_json::json!({"refused": false, "kind": null, "exit_code": null}),
+        );
+        dropped[0].legs.retain(|l| l != "wasm-engine");
+        let v = judge(
+            &dropped,
+            &legs,
+            &register(&serde_json::json!([])),
+            &Opts::default(),
+        );
+        assert!(
+            v.failures
+                .iter()
+                .any(|f| f.detail.contains("\"wasm-engine\" neither runs")),
+            "{:?}",
+            v.failures.iter().map(|f| &f.detail).collect::<Vec<_>>()
+        );
     }
 
     #[test]

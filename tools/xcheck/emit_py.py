@@ -107,6 +107,8 @@ def observe_python(case: dict, repo_root: Path) -> dict | None:
             return {"err": type(e).__name__}
     if op.startswith("refuse_"):
         return {"ok": refusal(case, repo_root)}
+    if op in LIBRARY_DOORS:
+        return {"ok": refusal(library_case(case), repo_root)}
     if op == "registry_abbreviations":
         # Only the knobs the case sets are passed, so an absent one exercises
         # this surface's own default rather than one restated here.
@@ -229,6 +231,39 @@ def refusal(case: dict, repo_root: Path) -> dict:
     except Exception as e:
         return refusal_of(e)
     return {"refused": False, "kind": None, "exit_code": None}
+
+
+#: The file verbs' value ops, and the refusal door the library leg drives for
+#: one (#1440): `library_door` in xcheck_shared.rs, which the comparator reads.
+#: A library's return value is not a launcher's rendering of it, so this leg
+#: reports the call's outcome, compared on refusal kind and exit code.
+LIBRARY_DOORS = {
+    "read_json": "refuse_read",
+    "read_csv": "refuse_read",
+    "validate_json": "refuse_validate",
+    "validate_ndjson": "refuse_validate",
+    "diff_json": "refuse_diff",
+    "merge_out": "refuse_merge",
+    "merge_json": "refuse_merge",
+    "fix_dest": "refuse_fix",
+    "fix_json": "refuse_fix",
+}
+
+
+def library_case(case: dict) -> dict:
+    """A value case in the shape its refusal door reads. The launcher-only
+    inputs are left behind: `flags`, `as` and `out` change what a launcher
+    prints or where it writes, never whether the library call refuses."""
+    inp = case["input"]
+    out = {k: inp[k] for k in ("fixture", "group", "files") if k in inp}
+    if "base" in inp:
+        out["files"] = [inp["base"], inp["rev"]]
+    opts = dict(inp.get("opts", {}))
+    if "on_type_clash" in inp:
+        opts["on_type_clash"] = inp["on_type_clash"]
+    if opts:
+        out["opts"] = opts
+    return {**case, "op": LIBRARY_DOORS[case["op"]], "input": out}
 
 
 def build_typed(groups: list[dict], opts: dict | None = None) -> dict:

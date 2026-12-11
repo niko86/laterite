@@ -80,6 +80,7 @@ async function runNode(cases, repoRoot) {
       }
     }
     if (op.startsWith("refuse_")) return { ok: nodeRefusal(mod, aCase, repoRoot) };
+    if (op in LIBRARY_DOORS) return { ok: nodeRefusal(mod, libraryCase(aCase), repoRoot) };
     if (op === "registry_abbreviations") {
       // Only the knobs the case sets are passed, so an absent one exercises
       // this surface's own default rather than one restated here.
@@ -106,6 +107,36 @@ async function runNode(cases, repoRoot) {
 // (#1360). The mapping is by error CLASS, the thing a caller can catch, so a
 // class that stands for two facade kinds reports the one it is named for and
 // the comparator shows the split. `MergeConflictError` carries its own `kind`.
+
+/** The file verbs' value ops, and the refusal door a library leg drives for
+ *  one (#1440): `library_door` in xcheck_shared.rs, which the comparator reads.
+ *  A library's return value is not a launcher's rendering of it, so these legs
+ *  report the call's outcome, compared on refusal kind and exit code. */
+const LIBRARY_DOORS = {
+  read_json: "refuse_read",
+  read_csv: "refuse_read",
+  validate_json: "refuse_validate",
+  validate_ndjson: "refuse_validate",
+  diff_json: "refuse_diff",
+  merge_out: "refuse_merge",
+  merge_json: "refuse_merge",
+  fix_dest: "refuse_fix",
+  fix_json: "refuse_fix",
+};
+
+/** A value case in the shape its refusal door reads. The launcher-only inputs
+ *  are left behind: `flags`, `as` and `out` change what a launcher prints or
+ *  where it writes, never whether the library call refuses. */
+function libraryCase(aCase) {
+  const inp = aCase.input;
+  const input = {};
+  for (const k of ["fixture", "group", "files"]) if (k in inp) input[k] = inp[k];
+  if ("base" in inp) input.files = [inp.base, inp.rev];
+  const opts = { ...(inp.opts ?? {}) };
+  if ("on_type_clash" in inp) opts.on_type_clash = inp.on_type_clash;
+  if (Object.keys(opts).length) input.opts = opts;
+  return { ...aCase, op: LIBRARY_DOORS[aCase.op], input };
+}
 
 /** Node's error classes → the facade's `ErrorKind` tokens. */
 const NODE_KIND = {
@@ -286,6 +317,7 @@ async function runWasm(cases, repoRoot) {
   await glue.default({ module_or_path: wasmBytes });
   const observe = (aCase) => {
     if (aCase.op.startsWith("refuse_")) return { ok: wasmRefusal(glue, aCase, repoRoot) };
+    if (aCase.op in LIBRARY_DOORS) return { ok: wasmRefusal(glue, libraryCase(aCase), repoRoot) };
     if (aCase.op === "build_typed") {
       const build = aCase.input?.build;
       if (build == null) return null;
