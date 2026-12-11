@@ -97,6 +97,7 @@ import yaml
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
+    from types import ModuleType
 
 REPO = Path(__file__).resolve().parents[1]
 WORKFLOWS = REPO / ".github" / "workflows"
@@ -978,7 +979,7 @@ def plan_workflow(
 _LEG_PLAN = "tools/xcheck/leg_plan.py"
 
 
-def _load_leg_plan():
+def _load_leg_plan() -> ModuleType:
     """The leg-plan tool, imported by path (`tools/` is not a package)."""
     spec = importlib.util.spec_from_file_location("leg_plan", REPO / _LEG_PLAN)
     if spec is None or spec.loader is None:

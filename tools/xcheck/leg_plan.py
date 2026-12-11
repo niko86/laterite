@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 
 #: Each binding, the path prefixes it owns, and the legs it produces. A path
 #: under one of these prefixes wakes that binding's legs and no others.
@@ -85,12 +86,12 @@ def plan_from_json(event: str, changed_json: str) -> dict:
     every leg: the safe side of not knowing is to compare everything."""
     try:
         changed = json.loads(changed_json or "[]")
-        if not isinstance(changed, list) or not all(
-            isinstance(p, str) for p in changed
-        ):
-            raise TypeError("not a list of paths")
-    except (ValueError, TypeError) as e:
+    except ValueError as e:
         return _all(f"every leg: the changed-file list could not be read ({e})")
+    if not isinstance(changed, list) or not all(isinstance(p, str) for p in changed):
+        return _all(
+            "every leg: the changed-file list could not be read (not a list of paths)"
+        )
     return plan(event, changed)
 
 
@@ -116,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"leg_plan: {leg}: {'run' if d['run'] else 'skip'} ({d['why']})")
     lines = [f"{k}={v}" for k, v in outputs(p).items()]
     if args.github_output:
-        with open(args.github_output, "a", encoding="utf-8") as fh:
+        with Path(args.github_output).open("a", encoding="utf-8") as fh:
             fh.write("\n".join(lines) + "\n")
     else:
         print("\n".join(lines))
