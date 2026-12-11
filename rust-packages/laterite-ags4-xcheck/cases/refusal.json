@@ -190,6 +190,22 @@
       "spec_ref": "A LOCA HEADING row that names LOCA_ID twice (AGS4 Rule 7). The case reads LOCA's rows, where every surface refuses it."
     },
     {
+      "id": "refuse.read.repeated_heading_beside",
+      "op": "refuse_read",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/repeated_heading.ags",
+        "group": "SAMP"
+      },
+      "legs": ["rust-facade", "python", "node", "wasm-engine", "cli-native", "cli-uvx", "cli-npx"],
+      "expect": {
+        "refused": false,
+        "kind": null,
+        "exit_code": null
+      },
+      "spec_ref": "The file of refuse.read.repeated_heading, reading SAMP, which sits after a LOCA that names LOCA_ID twice (#1440). The refusal is LOCA's alone, so SAMP's rows read on every surface."
+    },
+    {
       "id": "refuse.read.repeated_heading_thrice",
       "op": "refuse_read",
       "pr": true,

@@ -93,9 +93,11 @@ writer can make up on your behalf.
 **A duplicate heading is refused, not silently survived.** AGS4 forbids a group
 declaring the same heading twice; rows are keyed by heading name, so read
 naively the second column overwrites the first and you get a column that looks
-fully populated and is not. Pass `.recover_duplicate_headings(true)` to rescue
-the data instead, at the cost of a document that is deliberately no longer valid
-AGS4.
+fully populated and is not. The read sets that group aside and reads the rest,
+as the Python and Node reads do: `Document::refused` lists it,
+`Document::refusal` says why, and a write refuses the document until you remove
+the group. Pass `.recover_duplicate_headings(true)` to rescue the data instead,
+at the cost of a document that is deliberately no longer valid AGS4.
 
 ## Stability
 

@@ -476,6 +476,8 @@ pub fn laterite::ags4::Document::groups(&self) -> alloc::vec::Vec<laterite::ags4
 pub fn laterite::ags4::Document::is_empty(&self) -> bool
 pub fn laterite::ags4::Document::len(&self) -> usize
 pub fn laterite::ags4::Document::push_row(&mut self, &str, &[(&str, &str)]) -> core::result::Result<(), laterite::Error>
+pub fn laterite::ags4::Document::refusal(&self, &str) -> core::option::Option<laterite::Error>
+pub fn laterite::ags4::Document::refused(&self) -> alloc::vec::Vec<&str>
 pub fn laterite::ags4::Document::remove_group(&mut self, &str) -> bool
 pub fn laterite::ags4::Document::set_cell(&mut self, &str, usize, &str, impl core::convert::Into<alloc::string::String>) -> core::result::Result<(), laterite::Error>
 pub fn laterite::ags4::Document::sliced(&self) -> bool

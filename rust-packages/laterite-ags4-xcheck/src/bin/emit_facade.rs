@@ -41,15 +41,22 @@ fn outcome<T>(r: Result<T, laterite::Error>) -> Refusal {
     }
 }
 
-/// `ags4::read(path).run()`. The facade parses the whole file before it hands
-/// back a document, so a group-level refusal is a whole-file one here (as
-/// `surface-differences.md` records); a case's `group` changes nothing.
-fn read(fixture: &Path, opts: &RefusalOpts) -> Refusal {
+/// `ags4::read(path).run()`, then the case's `group`, as the library legs
+/// read its rows. A group the read set aside answers with its
+/// `Document::refusal` (#1440); a row with more fields than headings still
+/// refuses the whole file here, as `surface-differences.json` records.
+fn read(fixture: &Path, opts: &RefusalOpts, group: Option<&str>) -> Refusal {
     let mut r = ags4::read(fixture);
     if let Some(label) = &opts.encoding {
         r = r.encoding(label);
     }
-    outcome(r.run())
+    outcome(
+        r.run()
+            .and_then(|doc| match group.and_then(|code| doc.refusal(code)) {
+                Some(refusal) => Err(refusal),
+                None => Ok(()),
+            }),
+    )
 }
 
 fn validate(repo_root: &Path, fixture: &Path, opts: &RefusalOpts) -> Refusal {
@@ -164,7 +171,7 @@ fn observe(case: &Case, repo_root: &Path) -> Option<Observation> {
     let opts = case.input.opts.clone().unwrap_or_default();
     let fixture = case.input.fixture.as_ref().map(|f| repo_root.join(f));
     let refusal = match case.op.as_str() {
-        "refuse_read" => read(&fixture?, &opts),
+        "refuse_read" => read(&fixture?, &opts, case.input.group.as_deref()),
         "refuse_validate" => validate(repo_root, &fixture?, &opts),
         "refuse_merge" => merge(repo_root, case.input.files.as_ref()?, &opts),
         "refuse_fix" => fix(&fixture?, &opts),
