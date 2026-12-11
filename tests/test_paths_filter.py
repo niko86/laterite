@@ -142,6 +142,12 @@ agreement without it):
                           Falsified first the #786 way: a planted `_matches`
                           inversion on `.rs` paths produced 14690
                           mismatches. `dot: true`, as above.
+  #1415 (feature gate)  2064 paths x 66 patterns = 136224 pairs, exact agreement
+                        — `tools/check_feature_coverage.py` joined the
+                          `code` filter: the `rust` job runs it. Falsified
+                          first the #786 way: a planted `_matches`
+                          inversion on `.rs` paths produced 14916
+                          mismatches. `dot: true`, as above.
 
 Only the PATTERN COUNT in the newest entry is gated, by
 `test_cross_check_series_is_current`. The path count and the pair total are

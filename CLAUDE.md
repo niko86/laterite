@@ -308,6 +308,9 @@ cannot judge a new one, and says so on every run.
 - **Branch hygiene.** Reconcile in one read-only pass at session start and after
   PR merges: `git fetch --all --prune`, fast-forward `main`, delete merged local
   branches; surface stale remote branches for the owner rather than deleting.
+  At session start, also read `gh issue list --label tracking --state open`: a red
+  nightly opens or updates one (`tools/issue_tracker.py`), and that issue is the
+  only place it says so (#1433 sat three days unread).
 
 ## Agent skills
 
