@@ -110,6 +110,24 @@ describe.each(BUILDS)(
         expect(JSON.parse(ds.rows_json("PROJ"))).toEqual([["P1", "Demo"]]);
       });
 
+      it("meta() names the repeated heading, and null where there is none (#1440)", () => {
+        const ds = glue.read(BYTES, "utf-8");
+        expect(ds.meta("LOCA").repeatedHeading).toBe("LOCA_ID");
+        expect(ds.meta("PROJ").repeatedHeading).toBeNull();
+        // A padded repeat is the same name: the engine trims before it asks.
+        const padded = new TextEncoder().encode(
+          TWICE.replace('"LOCA_ID","LOCA_ID"', '"LOCA_ID"," LOCA_ID "'),
+        );
+        expect(glue.read(padded, "utf-8").meta("LOCA").repeatedHeading).toBe(
+          "LOCA_ID",
+        );
+        // The recovery names the repeat apart, so nothing stops the group.
+        const recovered = glue.read(BYTES, "utf-8", {
+          recoverDuplicateHeadings: true,
+        });
+        expect(recovered.meta("LOCA").repeatedHeading).toBeNull();
+      });
+
       it("validates the file as before", () => {
         const report = glue.validate(BYTES, {});
         expect(report.error).toBeNull();

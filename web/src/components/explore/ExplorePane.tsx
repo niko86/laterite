@@ -46,12 +46,6 @@ interface Loaded {
   skipped: string[];
 }
 
-/** The heading a HEADING row names a second time, if it names one twice. The
- *  engine refuses such a group (two columns would share one name), and that
- *  must cost this tab the one group, not the file. */
-const repeatedHeading = (headings: string[]): string | undefined =>
-  headings.find((h, i) => headings.indexOf(h) < i);
-
 // The Explore tab: parse the loaded file into typed DuckDB tables (Rust wasm
 // → Arrow IPC → DuckDB-wasm), then browse them. A left sidebar lists the
 // groups (with row counts); the main panel shows either the per-file
@@ -136,11 +130,14 @@ export const ExplorePane: Component = () => {
         setStage(
           `Loading tables… ${out.length + skipped.length + 1}/${groups.length} (${g.code})`,
         );
-        // Asked of the schema rather than read off the engine's refusal: an
-        // op-level failure crosses the worker as a bare message, and matching
-        // on its words would be the only way to tell this one from the rest.
-        const repeat = repeatedHeading(g.headings);
-        if (repeat !== undefined) {
+        // A group whose HEADING row names a heading twice cannot be a table,
+        // and that must cost this tab the one group, not the file. The
+        // engine's answer comes with the schema (#1440), rather than being
+        // read off its refusal: an op-level failure crosses the worker as a
+        // bare message, and matching on its words would be the only way to
+        // tell this one from the rest.
+        const repeat = g.repeatedHeading;
+        if (repeat != null) {
           skipped.push(
             `${g.code} is not shown: its HEADING row names ${repeat} twice (AGS4 Rule 7), so it cannot be read as a table. The Fix tab offers a rename as a risky fix. The other groups are loaded as usual.`,
           );

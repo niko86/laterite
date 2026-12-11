@@ -8,11 +8,11 @@ and everything else asks it: core re-exports it, the validator calls it, the
 Python binding exposes it to `read_typed`.
 
 This scan fails on any other predicate of that shape in the shipped sources, in
-the style of `test_error_domain_parity.py`. The browser build's copy is the one
-exception: the wasm engine is held to the others by the `refuse_read` xcheck
-cases, which run the `wasm-engine` leg. Every allowance must still match, so a
-deleted copy cannot leave a stale excuse behind, and the scan prints what it did
-not read, since a filter nobody can see is a blind spot with a green tick.
+the style of `test_error_domain_parity.py`. There is no exception (#1440): the
+browser engine asks the parse leaf too, and the web app reads the engine's
+answer from `meta()`. The `refuse_read` xcheck cases over the repeated-heading
+fixtures still run the `wasm-engine` leg. The scan prints what it did not read,
+since a filter nobody can see is a blind spot with a green tick.
 """
 
 from __future__ import annotations
@@ -63,19 +63,10 @@ SHAPES = (
 #: A shape counts as the predicate when a heading is named this near it.
 WINDOW = 4
 
-#: The files allowed a copy, and why. Each must still hold one.
-ALLOWED = {
-    "rust-packages/laterite-ags4-parse/src/lib.rs": "the one detector",
-    "rust-packages/laterite-ags4-wasm/src/read.rs": (
-        "the browser build's copy, the one exception: it does not link core, "
-        "and the refuse_read xcheck cases hold it to the others on the "
-        "wasm-engine leg"
-    ),
-    "web/src/components/explore/ExplorePane.tsx": (
-        "the browser app's Explore tab asks it of a group's headings before "
-        "loading the group; whether it may stay is the owner's call (#1440)"
-    ),
-}
+#: The one detector. Every other match is a copy, and none is allowed: the
+#: browser engine and the web app ask it too, the app through the engine's
+#: `meta()` (#1440).
+CANONICAL = "rust-packages/laterite-ags4-parse/src/lib.rs"
 
 
 @dataclass
@@ -128,20 +119,19 @@ def test_every_tree_was_read(repo_scan: Scan) -> None:
 
 
 def test_no_other_repeated_heading_predicate(repo_scan: Scan) -> None:
-    extra = {f: lines for f, lines in repo_scan.hits.items() if f not in ALLOWED}
+    extra = {f: lines for f, lines in repo_scan.hits.items() if f != CANONICAL}
     assert not extra, (
         "a repeated-heading test outside the parse leaf. Ask "
-        "laterite_ags4_parse::repeated_heading (or its binding) instead of "
-        f"writing another: {extra}. {repo_scan.summary()}"
+        "laterite_ags4_parse::repeated_heading (or its binding, or the browser "
+        f"engine's `meta()`) instead of writing another: {extra}. "
+        f"{repo_scan.summary()}"
     )
 
 
-def test_every_allowance_is_live(repo_scan: Scan) -> None:
-    stale = sorted(set(ALLOWED) - set(repo_scan.hits))
-    assert not stale, (
-        f"allowed a copy that is no longer there: {stale}. Delete the allowance "
-        "with the copy, or this gate excuses a copy nobody can see"
-    )
+def test_the_scan_still_sees_the_one_detector(repo_scan: Scan) -> None:
+    """A scan that no longer matches the canonical shape would pass over a
+    copy written the same way."""
+    assert CANONICAL in repo_scan.hits, repo_scan.summary()
 
 
 PLANTED = {
@@ -199,10 +189,10 @@ def test_a_scan_of_an_empty_tree_reads_nothing(tmp_path: Path) -> None:
     assert set(scan(tmp_path).read.values()) == {0}
 
 
-def test_the_browser_copy_is_held_by_refuse_read_cases_on_the_wasm_leg() -> None:
-    """The exception is allowed only because cases hold it: each `refuse_read`
-    case over a repeated-heading fixture runs `wasm-engine`, never excusing it,
-    and they cover more than the plain repeat."""
+def test_the_browser_is_held_by_refuse_read_cases_on_the_wasm_leg() -> None:
+    """Each `refuse_read` case over a repeated-heading fixture runs
+    `wasm-engine`, never excusing it, and they cover more than the plain
+    repeat, so the browser is held to the other surfaces on this rule."""
     cases = json.loads(
         (REPO / "rust-packages/laterite-ags4-xcheck/cases/refusal.json").read_text(
             encoding="utf-8"

@@ -23,6 +23,9 @@
       },
       {
         "text": "**`laterite-ags4-parse` 0.18.0 has `repeated_heading`, the one test of a HEADING row that names a heading twice.** It returns the first name that comes round again, or `None`. The readers, the validator's Rule 7 check and Python's `read_typed` now all ask it, so they cannot disagree about which groups repeat a heading; `laterite_ags4_core::ags4_codec::repeated_heading` stays, as a re-export of it (#1441)."
+      },
+      {
+        "text": "**The browser package's `meta()` names the heading that stops a group being a table.** `meta(code).repeatedHeading` is the heading the group's HEADING row names twice, which `rows_json()` and `arrow_ipc()` refuse the group for, or `null` when nothing does; under `recoverDuplicateHeadings` it is the name the recovery would still repeat. The web app's Explore tab now reads it there instead of testing the headings itself (#1441)."
       }
     ],
     "changed": [

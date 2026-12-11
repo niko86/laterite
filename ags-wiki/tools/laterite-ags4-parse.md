@@ -242,9 +242,10 @@ refused as not AGS4 on every `read` (#1377).
 every reader and for the validator's Rule 7 check (#1440). It lives here, below
 all of them, so no two can disagree about which groups are refused; core
 re-exports it under its old path, `laterite_ags4_core::ags4_codec`, and the
-Python binding exposes it to `read_typed`. A source scan,
-`tests/test_one_repeated_heading_detector.py`, fails on any other copy; the
-browser engine's local copy is the one exception (see [[laterite-ags4-wasm]]).
+Python binding exposes it to `read_typed`, and the browser engine asks it and
+reports the answer in `meta()` for the web app (see [[laterite-ags4-wasm]]). A
+source scan, `tests/test_one_repeated_heading_detector.py`, fails on any other
+copy, with no exception.
 
 ## Where it lives
 
