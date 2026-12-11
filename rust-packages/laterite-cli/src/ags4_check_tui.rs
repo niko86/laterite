@@ -117,13 +117,15 @@ impl App {
                 });
             }
         }
+        // `R8` only for a label that carried the prefix: `FYI (Related to
+        // Rule 8)` is shown as reported, not as `RFYI …` (#1436).
         let by_rule = findings::count_by_rule(found)
             .into_iter()
             .map(|(r, n)| {
-                (
-                    r.strip_prefix("AGS Format Rule ").unwrap_or(r).to_string(),
-                    n,
-                )
+                let shown = r
+                    .strip_prefix("AGS Format Rule ")
+                    .map_or_else(|| r.to_string(), |num| format!("R{num}"));
+                (shown, n)
             })
             .collect();
         let mut app = App {
@@ -407,7 +409,7 @@ fn ui(f: &mut ratatui::Frame, app: &mut App) {
     let per_rule = app
         .by_rule
         .iter()
-        .map(|(r, n)| format!("R{r}:{n}"))
+        .map(|(r, n)| format!("{r}:{n}"))
         .collect::<Vec<_>>()
         .join("  ");
     let stats = Paragraph::new(vec![
@@ -512,8 +514,12 @@ mod tests {
         let mut app = App::new(found, "x.ags", None);
         app.state.select(Some(row));
         app.detail = true;
+        screen(&mut app)
+    }
+
+    fn screen(app: &mut App) -> Vec<String> {
         let mut term = Terminal::new(TestBackend::new(120, 40)).unwrap();
-        term.draw(|f| ui(f, &mut app)).unwrap();
+        term.draw(|f| ui(f, app)).unwrap();
         let buf = term.backend().buffer();
         (0..buf.area.height)
             .map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect())
@@ -551,5 +557,29 @@ mod tests {
             !plain.iter().any(|l| l.contains("AGS Format Rule FYI")),
             "{plain:#?}"
         );
+    }
+
+    // The summary's short `R` form is for numbered rules only; a label
+    // the engine did not prefix is shown as reported (#1436).
+    #[test]
+    fn summary_shortens_only_numbered_rule_labels() {
+        let found: Findings = [
+            ("AGS Format Rule 8".to_string(), vec![finding()]),
+            ("FYI (Related to Rule 8)".to_string(), vec![finding()]),
+        ]
+        .into_iter()
+        .collect();
+
+        let shown = screen(&mut App::new(&found, "x.ags", None));
+        let per_rule = shown
+            .iter()
+            .find(|l| l.contains("Per rule:"))
+            .unwrap_or_else(|| panic!("{shown:#?}"));
+        assert!(per_rule.contains("R8:1"), "{per_rule}");
+        assert!(
+            per_rule.contains(" FYI (Related to Rule 8):1"),
+            "{per_rule}"
+        );
+        assert!(!per_rule.contains("RFYI"), "{per_rule}");
     }
 }

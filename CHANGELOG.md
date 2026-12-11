@@ -141,6 +141,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **The certificate notes on every `lat` launcher no longer use an em dash.** The notes for a stale or older-format certificate, one minted by a different engine or with a different dictionary or encoding, and the line that says the rule engine was skipped now use a colon, in the same words on all three launchers (#1426).
 - **The `cannot certify` message no longer uses an em dash.** `lat certify`, Python's `certify()` and the Rust crate's `MintError::NotCertifiable` now say `cannot certify: 3 error-severity finding(s): a certificate asserts an error-clean validation` (`laterite-ags4-trust` 0.23.1, #1426).
 - **`lat validate --tui` shows each finding's rule label as the engine reports it.** The detail pane put `AGS Format Rule` in front of every label, so `FYI (Related to Rule 8)` showed as `AGS Format Rule FYI (Related to Rule 8)`, and the same for the `Warning` and `Error` labels (#1415).
+- **The `lat validate --tui` summary panel shows each rule label as the engine reports it.** Its per-rule counts put `R` in front of every label, so `FYI (Related to Rule 8)` showed as `RFYI (Related to Rule 8):1`, and the same for the `Warning` and `Error` labels. `AGS Format Rule 8` still shows as `R8:1` (#1436).
 
 ### Security
 
