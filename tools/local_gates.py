@@ -607,7 +607,11 @@ def _filter_step(job: dict) -> dict | None:
 
 def dorny_filters(step: dict) -> dict[str, list[str]]:
     options = step.get("with") or {}
-    extra = set(options) - {"filters"}
+    # `list-files: json` is modelled: each filter's matched paths become its
+    # `<filter>_files` output. Any other value would change that shape.
+    extra = set(options) - {"filters", "list-files"}
+    if options.get("list-files", "json") != "json":
+        extra.add(f"list-files: {options['list-files']}")
     if extra:
         msg = f"dorny/paths-filter options this tool does not model: {sorted(extra)}"
         raise Unreadable(msg)
@@ -971,6 +975,20 @@ def plan_workflow(
     return plan
 
 
+_LEG_PLAN = "tools/xcheck/leg_plan.py"
+
+
+def _load_leg_plan():
+    """The leg-plan tool, imported by path (`tools/` is not a package)."""
+    spec = importlib.util.spec_from_file_location("leg_plan", REPO / _LEG_PLAN)
+    if spec is None or spec.loader is None:
+        msg = f"cannot load {_LEG_PLAN}"
+        raise Unreadable(msg)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def _plan_filter(
     planned: Job,
     job: dict,
@@ -986,12 +1004,24 @@ def _plan_filter(
     if not sid:
         msg = "the dorny/paths-filter step has no `id:`, so nothing can read it"
         raise Unreadable(msg)
-    ctx.steps = {
-        sid: {
-            "outcome": "success",
-            "outputs": {k: text_of(bool(v)) for k, v in plan.filters.items()},
-        }
-    }
+    filter_outputs = {k: text_of(bool(v)) for k, v in plan.filters.items()}
+    # `list-files: json` adds each filter's matched paths as `<filter>_files`.
+    filter_outputs.update(
+        {f"{k}_files": json.dumps(v) for k, v in plan.filters.items()}
+    )
+    ctx.steps = {sid: {"outcome": "success", "outputs": filter_outputs}}
+    # The xcheck leg plan (#1440) is a `run:` step whose outputs gate jobs, so
+    # it is evaluated here, in-process, over the same paths, rather than left
+    # unknown: an unknown output would read every gated step as unplannable.
+    for later in job.get("steps") or []:
+        lid = later.get("id")
+        if lid and _LEG_PLAN in str(later.get("run", "")):
+            changed = ctx.interpolate(str((later.get("env") or {}).get("CHANGED", "")))
+            tool = _load_leg_plan()
+            ctx.steps[lid] = {
+                "outcome": "success",
+                "outputs": tool.outputs(tool.plan_from_json("pull_request", changed)),
+            }
     # An output wired to a filter that does not exist reads as the empty
     # string on GitHub: every job gated on it silently never runs (#207).
     for out, expr in (job.get("outputs") or {}).items():

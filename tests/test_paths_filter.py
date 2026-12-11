@@ -560,6 +560,7 @@ def test_buildless_ssots_need_no_heavy_job(
 
 OUTPUT_REF = re.compile(r"needs\.changes\.outputs\.([A-Za-z0-9_-]+)")
 FILTER_REF = re.compile(r"steps\.filter\.outputs\.([A-Za-z0-9_-]+)")
+LEGS_REF = re.compile(r"steps\.legs\.outputs\.([A-Za-z0-9_-]+)")
 
 
 @pytest.fixture(scope="module")
@@ -587,7 +588,9 @@ def mentioned() -> set[str]:
 
 @pytest.fixture(scope="module")
 def consumed(workflow: dict) -> set[str]:
-    """Outputs read by a real condition — job `if:` or step `if:`, nothing else.
+    """Outputs read by a real condition — job `if:` or step `if:` — or by a
+    step's `env:`, which is how a value (the xcheck leg plan) reaches a
+    `run:` line. Nothing else.
 
     The strict end, and it has to be strict: "is this output read by anybody?"
     asserts an ABSENCE, and a scan that counts a mention in a YAML comment or a
@@ -598,6 +601,7 @@ def consumed(workflow: dict) -> set[str]:
     for job in workflow["jobs"].values():
         conditions = [job.get("if", "")]
         conditions += [step.get("if", "") for step in job.get("steps") or []]
+        conditions += [step.get("env", "") for step in job.get("steps") or []]
         for condition in conditions:
             out.update(OUTPUT_REF.findall(str(condition)))
     return out
@@ -702,6 +706,8 @@ def test_declared_outputs_are_wired_to_real_filters(
     right and whose value is always empty. Both tests above pass on it.
     """
     for name, expression in declared.items():
+        if LEGS_REF.search(str(expression)):
+            continue  # the leg plan's outputs: held by the test below
         referenced = FILTER_REF.findall(str(expression))
         assert referenced, (
             f"`changes.outputs.{name}` does not read `steps.filter.outputs.*` "
@@ -713,6 +719,34 @@ def test_declared_outputs_are_wired_to_real_filters(
             f"does not define — it can only ever be empty. Declared: "
             f"{sorted(filters)}"
         )
+
+
+def test_the_leg_plan_outputs_are_wired_to_the_plan_step(
+    workflow: dict, declared: dict[str, str], filters: dict[str, list[str]]
+) -> None:
+    """The xcheck leg plan (#1440) is a `run:` step, not a filter, so the
+    middle hop above cannot vouch for it. Its outputs resolve only if the step
+    exists under that id, runs the plan tool, and reads a real filter's file
+    list, which exists only with `list-files: json`."""
+    reads = {
+        n: LEGS_REF.findall(str(e))
+        for n, e in declared.items()
+        if LEGS_REF.search(str(e))
+    }
+    assert reads, "no `changes` output reads the leg plan"
+    steps = workflow["jobs"]["changes"]["steps"]
+    legs = next((st for st in steps if st.get("id") == "legs"), None)
+    assert legs is not None, "the `changes` job has no step with `id: legs`"
+    assert "tools/xcheck/leg_plan.py" in str(legs.get("run", ""))
+    produced = {"python", "node", "wasm", "plan"}
+    for name, refs in reads.items():
+        assert set(refs) <= produced, f"`{name}` reads {refs}, not one of {produced}"
+    changed = str((legs.get("env") or {}).get("CHANGED", ""))
+    files = re.findall(r"steps\.filter\.outputs\.([A-Za-z0-9_-]+)_files", changed)
+    assert files == ["compliance"], changed
+    assert files[0] in filters
+    filter_step = next(st for st in steps if st.get("id") == "filter")
+    assert filter_step["with"].get("list-files") == "json"
 
 
 def test_every_filter_reaches_a_job(
