@@ -206,6 +206,7 @@ jobs:
               # care: `test_every_executed_tool_fires_its_job` reads ci.yml's own
               # `run:` blocks and fails if a filtered job invokes a tool no rule
               # here reaches — a narrowing cannot quietly disarm a gate.
+              - 'tools/check_feature_coverage.py'  # rust
               - 'tools/check_msrv.py'              # publish-gates
               - 'tools/check_package_contents.py'  # rust + publish-gates
               - 'tools/check_public_api.py'        # publish-gates
@@ -921,6 +922,12 @@ jobs:
           enable-cache: false
       - name: cargo package contents (crates.io allowlist)
         run: uv run --no-project python tools/check_package_contents.py --verify-buildable
+
+      # A declared feature no test step turns on leaves the tests behind it
+      # unbuilt, as laterite-cli's `tui` tests were until #1415. Reads the
+      # `cargo test (workspace)` step of the `test` job and prints what it exempts.
+      - name: every declared feature is on in the workspace tests
+        run: uv run --no-project python tools/check_feature_coverage.py
 
       # sccache hit/miss visibility (no-op if sccache isn't on this runner).
       - name: sccache stats
