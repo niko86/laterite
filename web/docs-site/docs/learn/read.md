@@ -36,4 +36,41 @@ the file came from.
 Curious _how_ the dtype gets fixed from the AGS TYPE row? See
 [how this works → born-typed](../concepts/born-typed.md).
 
+## As a typed graph
+
+`read_typed` reads the whole file as one object graph instead: the PROJ row is
+the root, and each group hangs off its parent under a list named for it
+(`proj.locas`, a LOCA's `samps`).
+
+```python
+--8<-- "python/ex10_read_typed.py:code"
+```
+
+```text
+--8<-- "python/ex10_read_typed.out"
+```
+
+The two reads type cells differently. `read` follows the file's TYPE row. The
+typed read follows the **dictionary**: a `LOCA_GL` is a `float` whatever the
+TYPE row declares, and a cell whose text does not read as that type is `None`.
+A group the dictionary does not know has no dictionary type, so its TYPE row
+decides, and it hangs off LOCA.
+
+Pass `with_report=True` for three things: the root, a report of what the
+graph leaves out, and the other roots. The report lists, per group, headings
+the dictionary does not give it, cells that became `None`, rows merged into
+an identical earlier one, and rows whose parent could not be found. A group
+the dictionary gives no parent has none to find, so its rows are never in the
+report.
+
+The other roots are those parentless groups: LBSG, PREM and STND, each with
+its children (an LBSG's `lbsts`). `roots` maps each code to its rows, or to an
+empty list. TRAN, UNIT, TYPE, ABBR, DICT and FILE have no parent either, but
+they describe the file rather than the project, so they are not in the graph.
+A file with no PROJ row raises `NoProjError`.
+
+Node has the same read as `readTyped`, and the Rust crate has it behind its
+`typed` feature as `ags4::read_typed`. All three build from one shared tree,
+so they agree on every row and every cell.
+
 Next → [Validate in Python](./validate.md)

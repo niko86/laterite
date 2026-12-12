@@ -9,6 +9,7 @@ use laterite_ags4_core::ags4_codec::{
 };
 use laterite_ags4_core::error::CliError;
 use laterite_ags4_core::read_render;
+use laterite_ags4_hostopts::Refusal;
 use laterite_cliutil::{colour_enabled, styled_table, write_atomic};
 
 use crate::cli::ReadArgs;
@@ -23,7 +24,8 @@ pub fn run(args: &ReadArgs, json: bool) -> ! {
     // `read_ags4` maps a missing file to a Schema error (exit 4); a genuine I/O
     // miss should be exit 3, so pre-check existence.
     if !is_stdin(&args.file) && !path.exists() {
-        eprintln!("error: {}: not found", path.display());
+        let path = path.display().to_string();
+        eprintln!("error: {}", Refusal::NotFound { path: &path });
         exit(3);
     }
     let read_opts =
@@ -95,9 +97,9 @@ pub fn run(args: &ReadArgs, json: bool) -> ! {
                 eprintln!(
                     "error: {}",
                     if args.recover_duplicate_headings {
-                        suffix_taken_refusal(group, heading)
+                        Refusal::ReadSuffixTaken { group, heading }
                     } else {
-                        repeated_heading_refusal(group, heading)
+                        Refusal::ReadRepeatedHeading { group, heading }
                     }
                 );
                 // The class the read codec gives a duplicate heading.
@@ -111,10 +113,13 @@ pub fn run(args: &ReadArgs, json: bool) -> ! {
                 } else {
                     read.order().join(", ")
                 };
-                eprintln!(
-                    "error: group {code:?} not found in {} (present: {present})",
-                    path.display()
-                );
+                let file = path.display().to_string();
+                let missing = Refusal::ReadGroupNotFound {
+                    group: code,
+                    file: &file,
+                    present: &present,
+                };
+                eprintln!("error: {missing}");
                 exit(4);
             }
         }
@@ -130,34 +135,6 @@ pub fn run(args: &ReadArgs, json: bool) -> ! {
         print!("{body}");
     }
     exit(0);
-}
-
-/// Why a group that repeats a heading is not printed, in the libraries' words
-/// for it but for what follows: the two things this launcher offers. The
-/// wheel's and the Node launcher's `lat read` print the same sentence, held
-/// equal by `tools/xcheck/check_cli_content.py`.
-fn repeated_heading_refusal(group: &str, heading: &str) -> String {
-    format!(
-        "group '{group}' repeats the heading '{heading}' (AGS4 Rule 7), so it \
-         cannot be read as a table: two columns would share one name. `lat fix \
-         --risky` renames the repeat, and --recover-duplicate-headings reads the \
-         group with the repeat suffixed __2; the other groups in this file read \
-         as usual."
-    )
-}
-
-/// Why a group is refused although the recovery flag was given: the name the
-/// flag gives a repeat is a heading of the group already, so `heading` is that
-/// suffixed name. The sentence above would offer the flag already in use, so
-/// this one offers only the repair. Held equal across the launchers as it is.
-fn suffix_taken_refusal(group: &str, heading: &str) -> String {
-    format!(
-        "group '{group}' cannot be read as a table even with \
-         --recover-duplicate-headings: the name that flag gives a repeated \
-         heading, '{heading}', is already a heading of the group (AGS4 Rule 7). \
-         `lat fix --risky` renames the repeat; the other groups in this file read \
-         as usual."
-    )
 }
 
 /// No group named → the file's group codes in source order (one per line, or a

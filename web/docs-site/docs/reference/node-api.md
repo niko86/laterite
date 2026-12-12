@@ -53,6 +53,17 @@ When `merge` refuses, it throws `MergeConflictError`, and its `kind` says why:
 `"emit_error"`. Every kind is that one class with `exitCode` `6`, so a
 `catch` that tests `instanceof MergeConflictError` still catches all of them.
 
+`readTyped(source, options)` reads a file as the generated typed classes and
+returns its `PROJ`, each group under its parent (`proj.locas`, a LOCA's
+`samps`). It takes a path, bytes or `{ text }` as `read` does, plus
+`encoding` and `truncateExcessFields`; `{ withReport: true }` returns
+`{ root, report, roots }`. The report names per group what the graph leaves
+out, and `roots` maps LBSG, PREM and STND, the groups with no parent beside
+PROJ, to their rows, each with its children. Its
+cells follow the dictionary's type for each heading, where `read` follows the
+file's TYPE row. A group the dictionary does not know comes back as an
+`AgsGroup`, and a file with no PROJ row throws `NoProjError` (`exitCode` `6`).
+
 ```js
 import { read, validate, buildAgs4 } from "laterite";
 ```
@@ -105,7 +116,10 @@ chained verbs return something you keep working on.
 | `bytes`                  | `Buffer`                  | the AGS4 bytes                                        |
 | `save(path)`             | `string`                  | write to disk                                         |
 | `sql(query, { arrow? })` | `Promise<Row[] \| Table>` | SQL across groups (loads the `@duckdb/node-api` peer) |
-| `at(group, values)`      | `AgsSubset`               | a group filtered to KEY values                        |
+| `at(group, values)`      | `AgsQuery`                | a group filtered to KEY values                        |
+| `query(sql)`             | `AgsQuery`                | a lazy single-result query: `filter`, `select`, `frame` |
+| `pipe(fn, ...args)`      | what `fn` returns         | your own step in a chain                              |
+| `register(name, data)`   | `Promise<void>`           | your rows or Arrow `Table` as a table to join against |
 | `toExcel(xlsxPath?, { groups?, recoverDuplicateHeadings?, truncateExcessFields? })` | `ExcelStats \| Buffer`   | one worksheet per group; omit the path for the `.xlsx` bytes |
 | `toDuckdb(path, { groups? })` | `Promise<DuckdbStats>`  | one born-typed, keyed table per group (the peer again) |
 | `close()`                | `void`                    | drop caches + close the DuckDB engine; `using f = read(…)` runs it automatically |

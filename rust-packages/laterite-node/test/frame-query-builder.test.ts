@@ -1,4 +1,5 @@
-// `_filteredRows` — the SQL that backs `AgsSubset.table()`.
+// The fan-out statement behind `AgsQuery.table()`, built by
+// `laterite_ags4_core::query` (#1444).
 //
 // Two of its decisions are invisible from the outside until they are wrong:
 //

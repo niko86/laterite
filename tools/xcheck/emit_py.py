@@ -28,6 +28,7 @@ import argparse
 import json
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import laterite
 
@@ -71,8 +72,281 @@ def excel_roundtrip(fixture: Path) -> dict:
         return {"ok": back.read_bytes().decode("utf-8")}
 
 
+#: The attributes a refusal might carry, in every host's spelling, for the
+#: `refusal_shape` op: which of them a thrown refusal has is its shape.
+REFUSAL_FIELDS = ("exit_code", "exitCode", "kind")
+
+
+def refusal_shape(fixture: Path) -> dict:
+    """What `laterite.read` throws for a file it refuses, as a caller catching
+    it sees it: the class, whether it is this surface's `Ags4Error`, and which
+    of `REFUSAL_FIELDS` it carries (#1440). Each host throws in its own idiom,
+    and this is the shape of that idiom, not the refusal's kind."""
+    try:
+        laterite.read(fixture)
+    except Exception as e:
+        return {
+            "ok": {
+                "class": type(e).__name__,
+                "is_ags4_error": isinstance(e, laterite.Ags4Error),
+                "fields": [f for f in REFUSAL_FIELDS if hasattr(e, f)],
+            }
+        }
+    return {"ok": None}
+
+
+def sql_rows(fixture: Path, query: str) -> dict:
+    """`laterite.read(path).sql(query)`, fetched: the columns and the rows, for
+    the `sql_rows` op (#1440). A case with several statements shows which
+    statement's result each surface hands back."""
+    rel = laterite.read(fixture).sql(query)
+    return {
+        "ok": {"columns": list(rel.columns), "rows": [list(r) for r in rel.fetchall()]}
+    }
+
+
+# The parts of a query sentence each surface spells its own way, Python's
+# spelling first and the neutral one the comparator sees second (#1444). The
+# sentences are rendered once, in `laterite_ags4_core::query`, from exactly
+# these spellings; emit_js.mjs maps Node's onto the same neutral ones.
+QUERY_SPELLINGS = [
+    (".frame()/.to_polars()/.to_pandas()/.relation()", "<terminals>"),
+    ("q[code]/.frames()", "<fanout>"),
+    ("q[code] / q.frames()", "<fanout>"),
+    (".query('SELECT … FROM …')", "<query>"),
+    ('by="_id"', "<by_id>"),
+    (" by= takes", " by takes"),
+    (" or None (got ", " or <absent> (got "),
+    ("a None in ", "a <null> in "),
+    (".at(", "at("),
+    (".query()", "query()"),
+    (".filter()", "filter()"),
+]
+
+
+def _neutral(sentence: str, literals: list, values: list) -> str:
+    """`sentence` with Python's spelling of a call made neutral: each literal
+    the case names (a group, a `by`) as JSON, and each value a not-found list
+    names as its position in the case, `<v3>`."""
+    for literal in literals:
+        sentence = sentence.replace(repr(literal), json.dumps(literal))
+    sentence = sentence.replace(" in the file first", " present first")
+    for spelling, neutral in QUERY_SPELLINGS:
+        sentence = sentence.replace(spelling, neutral)
+    head, sep, tail = sentence.partition(" values matched no row ")
+    if not sep:
+        return sentence
+    where, colon, named = tail.partition(": ")
+    rendered = [repr(v) for v in values]
+    out: list[str] = []
+    start = 0
+    for i, r in enumerate(rendered):
+        if named.startswith(r, start) and named[start + len(r) :][:2] in ("", ", "):
+            out.append(f"<v{i}>")
+            start += len(r) + 2
+    rest = named[start:] if start < len(named) else ""
+    return f"{head}{sep}{where}{colon}{', '.join(out)}{', ' + rest if rest else ''}"
+
+
+def _query_error(exc: BaseException) -> str:
+    """The kind of error a query step raised, in words both surfaces share:
+    a call the caller wrote wrong (`misuse`), a group that cannot be a table
+    (`refused`), a group not in the file (`unknown`), or a value refused
+    (`value`)."""
+    if isinstance(exc, TypeError):
+        return "misuse"
+    if isinstance(exc, laterite.Ags4Error):
+        return "refused"
+    if isinstance(exc, KeyError):
+        return "unknown"
+    return "value"
+
+
+def _plain(v: object) -> object:
+    """A cell as plain JSON both legs agree on: a whole float as an int."""
+    return int(v) if isinstance(v, float) and v.is_integer() else v
+
+
+def query(fixture: Path, inp: dict) -> dict:
+    """An `AgsQuery` chain, for the `query` op (#1444): the steps the case
+    lists, then its terminal. The observation is the rows (or groups) it
+    gives, the warnings it raised and the error it stopped on, each sentence
+    with the call made neutral (see `_neutral`). A `found` terminal asks
+    `.at(group, [v])` of each value alone and records whether it warned and
+    how many rows it selected across every group the filter reaches."""
+    import warnings
+
+    h = laterite.read(fixture, **inp.get("read", {}))
+    literals: list = []
+    values: list = []
+    for step in inp.get("steps", []):
+        if "at" in step:
+            literals.append(step["at"])
+            values = step["values"]
+            if "by" in step:
+                literals.append(step["by"])
+    out: dict = {}
+
+    def rows(frame: Any) -> dict:
+        return {
+            "columns": list(frame.columns),
+            "rows": [[_plain(v) for v in r] for r in frame.rows()],
+        }
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            # The file, then whatever each step returns: an `AgsQuery`.
+            q: Any = h
+            for step in inp.get("steps", []):
+                if "at" in step:
+                    kw = {k: step[k] for k in ("by", "strict") if k in step}
+                    q = q.at(step["at"], step["values"], **kw)
+                elif "query" in step:
+                    q = q.query(step["query"])
+                elif "filter" in step:
+                    q = q.filter(step["filter"])
+                elif "select" in step:
+                    q = q.select(*step["select"])
+            term = inp["terminal"]
+            if "table" in term:
+                out["result"] = rows(q[term["table"]])
+            elif "frame" in term:
+                out["result"] = rows(q.to_polars())
+            elif "groups" in term:
+                out["result"] = q.groups
+            elif "found" in term:
+                group = term["found"]
+                literals.append(group)
+                values = term["values"]
+                found = []
+                for v in values:
+                    with warnings.catch_warnings(record=True) as one:
+                        warnings.simplefilter("always")
+                        q1 = h.at(group, [v])
+                        selected = sum(q1[g].height for g in q1.groups)
+                    found.append({"warned": bool(one), "rows": selected})
+                out["found"] = found
+                h.at(group, values)
+        except Exception as e:
+            out["error"] = {"kind": _query_error(e)}
+            if out["error"]["kind"] in ("misuse", "value"):
+                out["error"]["sentence"] = _neutral(str(e), literals, values)
+    out["warnings"] = [
+        _neutral(str(w.message), literals, values)
+        for w in caught
+        if issubclass(w.category, UserWarning)
+    ]
+    return {"ok": out}
+
+
+def excel_encoding(fixture: Path) -> dict:
+    """The free `laterite.to_excel(path, out)` on a file that is not UTF-8,
+    for the `excel_encoding` op (#1440), as `{refused, kind, exit_code}`. The
+    door takes no encoding, so none is passed: what it does with such a file
+    is the case."""
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            laterite.to_excel(fixture, Path(tmp) / "out.xlsx")
+        except Exception as e:
+            return {"ok": refusal_of(e)}
+    return {"ok": {"refused": False, "kind": None, "exit_code": None}}
+
+
+def _typed_value(v: object) -> object:
+    """A typed cell in the `read_typed` op's shared JSON (#1443): a date as
+    `YYYY-MM-DDTHH:MM:SS` with a fraction only when it has one, a whole float
+    as an integer (`xcheck_shared.rs` says why)."""
+    import datetime as dt
+
+    if isinstance(v, dt.datetime):
+        text = v.isoformat(timespec="microseconds")
+        head, frac = text.split(".")
+        frac = frac.rstrip("0")
+        return f"{head}.{frac}" if frac else head
+    if isinstance(v, float) and v.is_integer():
+        return int(v)
+    return v
+
+
+def _typed_node(inst: object) -> dict:
+    """One instance of the typed graph, as the `read_typed` op writes it:
+    the cells under the headings' own names, and each non-empty child list
+    under its group's code. Read off the classes, never the native tree."""
+    from laterite.registry import GROUPS, child_groups
+
+    code = getattr(type(inst), "_ags_code", type(inst).__name__)
+    if code in GROUPS:
+        names = [h.name for h in GROUPS[code].headings]
+        kids = [c.code for c in child_groups(code)]
+    else:
+        # A custom group's class is made at read time, so its specs are
+        # invisible to a checker that only sees `object`.
+        custom: Any = type(inst)
+        names = [name for name, _ in custom._ags_heading_specs]
+        kids = []
+    cells = {n: _typed_value(getattr(inst, n.lower())) for n in names}
+    children: dict[str, list] = {}
+    for kid in kids:
+        rows = getattr(inst, f"{kid.lower()}s")
+        if rows:
+            children[kid] = [_typed_node(r) for r in rows]
+    # A custom group hangs off its parent through an attribute of its own.
+    for value in getattr(inst, "__dict__", {}).values():
+        if isinstance(value, list) and value:
+            kid = type(value[0])._ags_code
+            children[kid] = [_typed_node(r) for r in value]
+    return {"group": code, "cells": cells, "children": children}
+
+
+def read_typed(fixture: Path, truncate: bool) -> dict:
+    """`laterite.ags4.read_typed(path, with_report=True)`, for the
+    `read_typed` op (#1443), in the shape `xcheck_shared.rs` describes."""
+    from laterite.ags4 import read_typed as door
+
+    try:
+        root, report, roots = door(
+            fixture, truncate_excess_fields=truncate, with_report=True
+        )
+    except Exception as e:
+        return {"ok": {"refusal": refusal_of(e)}}
+    return {
+        "ok": {
+            "tree": _typed_node(root),
+            "report": report,
+            "roots": {
+                code: [_typed_node(r) for r in rows]
+                for code, rows in roots.items()
+                if rows
+            },
+        }
+    }
+
+
 def observe_python(case: dict, repo_root: Path) -> dict | None:
     op = case["op"]
+    if op == "read_typed":
+        return read_typed(
+            repo_root / case["input"]["fixture"],
+            case["input"].get("truncate_excess_fields", False),
+        )
+    if op == "group_codes":
+        # The groups a read hands back, for the `group_codes` op (#1441).
+        try:
+            return {"ok": laterite.read(repo_root / case["input"]["fixture"]).groups}
+        except Exception as e:
+            return {"err": type(e).__name__}
+    if op == "excel_encoding":
+        return excel_encoding(repo_root / case["input"]["fixture"])
+    if op == "query":
+        return query(repo_root / case["input"]["fixture"], case["input"])
+    if op == "sql_rows":
+        try:
+            return sql_rows(repo_root / case["input"]["fixture"], case["input"]["sql"])
+        except Exception as e:
+            return {"err": type(e).__name__}
+    if op == "refusal_shape":
+        return refusal_shape(repo_root / case["input"]["fixture"])
     if op == "reemit_canonical":
         fixture = case["input"].get("fixture")
         if fixture is None:
@@ -107,6 +381,8 @@ def observe_python(case: dict, repo_root: Path) -> dict | None:
             return {"err": type(e).__name__}
     if op.startswith("refuse_"):
         return {"ok": refusal(case, repo_root)}
+    if op in LIBRARY_DOORS:
+        return {"ok": refusal(library_case(case), repo_root)}
     if op == "registry_abbreviations":
         # Only the knobs the case sets are passed, so an absent one exercises
         # this surface's own default rather than one restated here.
@@ -132,6 +408,7 @@ _REFUSAL_KIND: dict[type, str] = {
     laterite.BadDictError: "bad_dict",
     laterite.StaleCertError: "stale_cert",
     laterite.WorldCheckRequiresSourceError: "world_check_requires_source",
+    laterite.NoProjError: "no_proj",
     # The base class is what this surface raises for a refusal it gives no
     # class of its own — the facade's `Other`, whose token is `error`.
     laterite.Ags4Error: "error",
@@ -231,6 +508,40 @@ def refusal(case: dict, repo_root: Path) -> dict:
     return {"refused": False, "kind": None, "exit_code": None}
 
 
+#: The file verbs' value ops, and the refusal door the library leg drives for
+#: one (#1440): `library_door` in xcheck_shared.rs, which the comparator reads.
+#: A library's return value is not a launcher's rendering of it, so this leg
+#: reports the call's outcome, compared on refusal kind and exit code.
+#: `tests/test_xcheck_library_doors.py` holds this copy to that one.
+LIBRARY_DOORS = {
+    "read_json": "refuse_read",
+    "read_csv": "refuse_read",
+    "validate_json": "refuse_validate",
+    "validate_ndjson": "refuse_validate",
+    "diff_json": "refuse_diff",
+    "merge_out": "refuse_merge",
+    "merge_json": "refuse_merge",
+    "fix_dest": "refuse_fix",
+    "fix_json": "refuse_fix",
+}
+
+
+def library_case(case: dict) -> dict:
+    """A value case in the shape its refusal door reads. The launcher-only
+    inputs are left behind: `flags`, `as` and `out` change what a launcher
+    prints or where it writes, never whether the library call refuses."""
+    inp = case["input"]
+    out = {k: inp[k] for k in ("fixture", "group", "files") if k in inp}
+    if "base" in inp:
+        out["files"] = [inp["base"], inp["rev"]]
+    opts = dict(inp.get("opts", {}))
+    if "on_type_clash" in inp:
+        opts["on_type_clash"] = inp["on_type_clash"]
+    if opts:
+        out["opts"] = opts
+    return {**case, "op": LIBRARY_DOORS[case["op"]], "input": out}
+
+
 def build_typed(groups: list[dict], opts: dict | None = None) -> dict:
     """`laterite.build_ags4` — the data→AGS4 door. Construct a polars frame per
     group from the typed inline rows (columns = headings, cells = the JSON
@@ -312,12 +623,34 @@ def emit_typed_verbatim(groups: list[dict]) -> dict:
         return {"ok": out.read_bytes().decode("utf-8")}
 
 
+def compat_excel_roundtrip(fixture: Path) -> dict:
+    """`laterite.to_excel` → the drop-in's `excel_to_AGS4` → the AGS4 bytes:
+    the same workbook as the `python` leg's, imported through python-ags4's
+    door, which keeps the sheet's column order (#1440)."""
+    from laterite import compat
+
+    with tempfile.TemporaryDirectory() as tmp:
+        xlsx = Path(tmp) / "x.xlsx"
+        back = Path(tmp) / "back.ags"
+        laterite.to_excel(fixture, xlsx)
+        compat.excel_to_AGS4(str(xlsx), str(back))
+        return {"ok": back.read_bytes().decode("utf-8")}
+
+
 def observe_compat(case: dict, repo_root: Path) -> dict | None:
     if case["op"] == "emit_typed_verbatim":
         groups = case["input"].get("groups")
         if groups is None:
             return None
         return emit_typed_verbatim(groups)
+    if case["op"] == "excel_roundtrip":
+        fixture = case["input"].get("fixture")
+        if fixture is None:
+            return None
+        try:
+            return compat_excel_roundtrip(repo_root / fixture)
+        except Exception as e:
+            return {"err": type(e).__name__}
     return None
 
 

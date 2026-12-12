@@ -463,8 +463,12 @@ fn a_duplicate_heading_is_refused_by_default_and_recoverable_on_request() {
         "\"TYPE\",\"ID\",\"ID\"\r\n",
         "\"DATA\",\"BH01\",\"BH02\"\r\n",
     );
+    // The group is refused rather than read with a column silently dropped;
+    // the file still opens (#1440).
+    let doc = ags4::read_bytes(DUPED.as_bytes()).run().unwrap();
+    assert!(doc.group("LOCA").is_none());
     assert!(
-        ags4::read_bytes(DUPED.as_bytes()).run().is_err(),
+        doc.refusal("LOCA").is_some(),
         "read must refuse rather than silently drop a column"
     );
 
@@ -519,29 +523,35 @@ fn write_puts_a_recovered_group_back_under_the_files_own_headings() {
     );
 }
 
+/// A file whose LOCA repeats a heading between two groups that do not.
+const MIXED: &str = concat!(
+    "\"GROUP\",\"PROJ\"\r\n",
+    "\"HEADING\",\"PROJ_ID\",\"PROJ_NAME\"\r\n",
+    "\"UNIT\",\"\",\"\"\r\n",
+    "\"TYPE\",\"ID\",\"X\"\r\n",
+    "\"DATA\",\"P1\",\"Demo\"\r\n",
+    "\"GROUP\",\"LOCA\"\r\n",
+    "\"HEADING\",\"LOCA_ID\",\"LOCA_ID\"\r\n",
+    "\"UNIT\",\"\",\"\"\r\n",
+    "\"TYPE\",\"ID\",\"ID\"\r\n",
+    "\"DATA\",\"BH01\",\"BH02\"\r\n",
+    "\"GROUP\",\"SAMP\"\r\n",
+    "\"HEADING\",\"LOCA_ID\",\"SAMP_TOP\"\r\n",
+    "\"UNIT\",\"\",\"m\"\r\n",
+    "\"TYPE\",\"ID\",\"2DP\"\r\n",
+    "\"DATA\",\"BH01\",\"0.50\"\r\n",
+);
+
 /// #1296. `only` names the groups the caller wants, so a HEADING row repeated in
 /// a group it did not name is no reason to withhold the ones it did. Naming the
-/// bad group is still refused, as the same error.
+/// bad group is still refused, as the same error a whole read gives for it.
 #[test]
 fn only_reads_the_named_groups_beside_one_that_repeats_a_heading() {
-    const MIXED: &str = concat!(
-        "\"GROUP\",\"PROJ\"\r\n",
-        "\"HEADING\",\"PROJ_ID\",\"PROJ_NAME\"\r\n",
-        "\"UNIT\",\"\",\"\"\r\n",
-        "\"TYPE\",\"ID\",\"X\"\r\n",
-        "\"DATA\",\"P1\",\"Demo\"\r\n",
-        "\"GROUP\",\"LOCA\"\r\n",
-        "\"HEADING\",\"LOCA_ID\",\"LOCA_ID\"\r\n",
-        "\"UNIT\",\"\",\"\"\r\n",
-        "\"TYPE\",\"ID\",\"ID\"\r\n",
-        "\"DATA\",\"BH01\",\"BH02\"\r\n",
-        "\"GROUP\",\"SAMP\"\r\n",
-        "\"HEADING\",\"LOCA_ID\",\"SAMP_TOP\"\r\n",
-        "\"UNIT\",\"\",\"m\"\r\n",
-        "\"TYPE\",\"ID\",\"2DP\"\r\n",
-        "\"DATA\",\"BH01\",\"0.50\"\r\n",
-    );
-    let whole = ags4::read_str(MIXED).run().unwrap_err();
+    let whole = ags4::read_str(MIXED)
+        .run()
+        .unwrap()
+        .refusal("LOCA")
+        .expect("LOCA repeats a heading");
 
     let doc = ags4::read_str(MIXED)
         .only(["SAMP", "PROJ"])
@@ -557,6 +567,58 @@ fn only_reads_the_named_groups_beside_one_that_repeats_a_heading() {
         .unwrap_err();
     assert_eq!(named.kind(), whole.kind());
     assert_eq!(format!("{named:#}"), format!("{whole:#}"));
+}
+
+/// #1440. A whole read refuses only the group that repeats a heading, as the
+/// Python and Node reads do: the others read, and `refusal` says why the one
+/// set aside was. Writing the document back would drop that group without a
+/// word, so every writer refuses it until the caller removes the group.
+#[test]
+fn a_whole_read_sets_aside_only_the_group_that_repeats_a_heading() {
+    let mut doc = ags4::read_str(MIXED)
+        .run()
+        .expect("only LOCA repeats a heading");
+    assert_eq!(doc.codes(), ["PROJ", "SAMP"], "file order, LOCA set aside");
+    assert_eq!(doc.refused(), ["LOCA"]);
+    assert!(doc.group("LOCA").is_none());
+    let samp = doc.group("SAMP").unwrap();
+    assert_eq!(samp.row(0).unwrap().cell("SAMP_TOP"), Some("0.50"));
+
+    let why = doc.refusal("LOCA").expect("LOCA was set aside");
+    assert_eq!(why.kind(), laterite::ErrorKind::Other);
+    assert_eq!(why.exit_code(), 6, "as `lat read` exits for it");
+    let msg = format!("{why:#}");
+    assert!(msg.contains("LOCA") && msg.contains("LOCA_ID"), "{msg}");
+    assert!(doc.refusal("SAMP").is_none());
+    assert!(doc.refusal("GEOL").is_none(), "not in the file at all");
+
+    for (door, err) in [
+        (
+            "write",
+            ags4::write(&doc).to_bytes().map(|_| ()).unwrap_err(),
+        ),
+        (
+            "build_document",
+            ags4::build_document(&doc).run().map(|_| ()).unwrap_err(),
+        ),
+        (
+            "build_unchecked_document",
+            ags4::build_unchecked_document(&doc)
+                .run()
+                .map(|_| ())
+                .unwrap_err(),
+        ),
+    ] {
+        assert_eq!(format!("{err:#}"), msg, "{door}");
+    }
+
+    assert!(doc.remove_group("LOCA"), "the file held it");
+    assert!(doc.refused().is_empty());
+    assert!(doc.refusal("LOCA").is_none());
+    ags4::write(&doc)
+        .mode(ags4::WriteMode::Report)
+        .to_bytes()
+        .expect("LOCA was removed deliberately");
 }
 
 /// A file with no repeated heading reads through `only` as it reads whole and

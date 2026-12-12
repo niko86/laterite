@@ -772,7 +772,7 @@ pub(super) fn dt_moment(value: &str, unit: &str) -> Option<chrono::NaiveDateTime
 // is the never-scientific fixed-point form python-ags4 expects (`0.002` @3SF →
 // "0.00200"). The format↔validate inverse proptests below now guard the LEAF's
 // formatters against this crate's grammar. (laterite-ags4-excel keeps a
-// deliberately divergent formatter — by-design, pinned in xcheck-allow.json.)
+// deliberately divergent formatter — by-design, pinned in surface-differences.json.)
 pub(crate) use laterite_ags4_types::{format_ndp, format_nsci, format_nsf};
 
 #[cfg(test)]

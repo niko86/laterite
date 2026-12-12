@@ -39,6 +39,8 @@ import { FixResult } from "./fix-result";
 import {
   ags4BytesToXlsx,
   cliEncodingRefusal,
+  cliRefusal,
+  cliValueNames,
   editions as nativeEditions,
   engineFingerprint,
   fallbackEdition,
@@ -347,47 +349,29 @@ const SPECS: Record<string, Spec> = {
 };
 const SUBCOMMANDS = new Set(Object.keys(SPECS));
 
-/** clap's value name for a value flag, where the Rust binary sets one: what it
- *  prints after the flag when it refuses it (`--out <PATH>`). A flag not listed
- *  takes clap's default, its own name in capitals (`--level <LEVEL>`). */
-const VALUE_NAMES: Record<string, string> = {
-  dict: "PATH",
-  "dict-rows": "MODE",
-  "dict-version": "V",
-  encoding: "NAME",
-  exclude: "RULES",
-  "fix-out": "PATH",
-  groups: "CODES",
-  index: "PATH",
-  "json-out": "PATH",
-  "log-n": "N",
-  "max-findings-per-rule": "N",
-  "max-rows-per-group": "N",
-  mode: "MODE",
-  only: "RULES",
-  "on-code-case": "MODE",
-  "on-date-mismatch": "SIDE",
-  "on-missing-tran": "MODE",
-  "on-type-clash": "MODE",
-  out: "PATH",
-  "password-file": "PATH",
-  recode: "PATH",
-  "row-order": "ORDER",
-  "tran-date": "DATE",
-  "tran-description": "TEXT",
-  "tran-issue": "ISNO",
-  "tran-producer": "NAME",
-  "tran-recipient": "NAME",
-  "tran-remarks": "TEXT",
-  "tran-status": "STATUS",
-};
+let valueNames: Record<string, string> | undefined;
+
+/** The name a value flag's value is shown with (`--out` -> `PATH`). The table
+ *  is `hostopts`' (#1442), which the binary's clap reads too, so this launcher
+ *  keeps no copy. Asked of the addon on first use, not at module load. */
+function valueName(name: string): string {
+  valueNames ??= cliValueNames();
+  const found = valueNames[`--${name}`];
+  if (found === undefined)
+    throw new Error(`--${name} takes a value and has no name in hostopts`);
+  return found;
+}
 
 /** A flag as clap names it in an error: `--level <LEVEL>`, or `--json` for one
  *  that takes no value. */
 const shown = (name: string): string =>
-  ANY_VALUED.has(name)
-    ? `--${name} <${VALUE_NAMES[name] ?? name.toUpperCase().replace(/-/g, "_")}>`
-    : `--${name}`;
+  ANY_VALUED.has(name) ? `--${name} <${valueName(name)}>` : `--${name}`;
+
+/** A refusal `lat` words itself, in the binary's words: the one copy is
+ *  `hostopts`' `Refusal` (#1442), asked for by its id and the parts that
+ *  change. */
+const refusal = (id: string, ...parts: string[]): string =>
+  cliRefusal(id, parts);
 
 /** Every valued flag across every verb.
  *
@@ -427,7 +411,7 @@ export function census(): unknown {
     // See CENSUS_VERSION in the Rust census — bumped when a TABLE is added, so a
     // launcher built before a table existed fails loudly rather than reporting it
     // empty (which would read as "no drift").
-    census_version: 7,
+    census_version: 8,
     surface: "cli-npx",
     authority: false,
     // The ENGINE this launcher carries, asked of the addon rather than restated
@@ -453,6 +437,11 @@ export function census(): unknown {
             // the census had no per-arg value column, so a launcher accepting a
             // DIFFERENT set of `--on-type-clash` modes was invisible to the diff.
             values: [...(valueSets[f] ?? [])].sort(),
+            // The name the flag's value is shown with, from the shared table
+            // (#1442); none for a switch.
+            value_name: (SPECS[verb]?.valued ?? []).includes(f)
+              ? valueName(f)
+              : null,
           })),
           // Positionals report as `<name>`, as clap does — so the census compares the
           // ARITY of each verb, not just its flags.
@@ -460,6 +449,7 @@ export function census(): unknown {
             name: n,
             takes_value: true,
             values: [] as string[],
+            value_name: null,
           })),
         ].sort((a, b) => a.name.localeCompare(b.name)),
       };
@@ -468,6 +458,7 @@ export function census(): unknown {
       name: `--${f}`,
       takes_value: false,
       values: [] as string[],
+      value_name: null,
     })),
     documented_verbs: [...SUBCOMMANDS].sort(),
     // This launcher keeps NO edition table: `--dict-version` goes straight to the
@@ -491,6 +482,11 @@ export function census(): unknown {
 
 interface Parsed {
   positionals: string[];
+  /** Where in argv each of `positionals` was written, in step with it. */
+  ats: number[];
+  /** Each short flag (`-x`) as written and where: `lat` declares none, so
+   *  every one is refused, never read as an operand. */
+  shorts: { word: string; at: number }[];
   flags: Record<string, string | boolean>;
   /** Every flag as written, in order and with its repeats: `flags` keeps only
    *  the last of a flag given twice, and neither that nor the order the usage
@@ -498,42 +494,67 @@ interface Parsed {
   given: string[];
   /** How many of `given` were written before the first operand. */
   lead: number;
+  /** How each of `given` was written, in step with it: where in argv, the
+   *  value after its `=`, and whether it took the next word as its value. */
+  forms: { at: number; joined?: string; spaced: boolean }[];
+  /** How many operands each run between two flags holds, in order: clap
+   *  takes `merge`'s files run by run, each two or more. */
+  runs: number[];
 }
 
 function parseArgs(argv: string[], valued: Set<string>): Parsed {
   const positionals: string[] = [];
+  const ats: number[] = [];
+  const shorts: Parsed["shorts"] = [];
   const flags: Record<string, string | boolean> = {};
   const given: string[] = [];
+  const forms: Parsed["forms"] = [];
+  const runs: number[] = [];
+  let after = true;
   let lead = 0;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === undefined) continue;
     if (a === "--") {
       positionals.push(...argv.slice(i + 1));
+      for (let j = i + 1; j < argv.length; j++) ats.push(j);
+      runs.push(argv.length - i - 1);
       break;
     }
     if (a.startsWith("--")) {
+      after = true;
       const eq = a.indexOf("=");
       if (eq >= 0) {
         flags[a.slice(2, eq)] = a.slice(eq + 1);
         given.push(a.slice(2, eq));
+        forms.push({ at: i, joined: a.slice(eq + 1), spaced: false });
         continue;
       }
       const key = a.slice(2);
       const next = argv[i + 1];
       given.push(key);
-      if (valued.has(key) && next !== undefined && !next.startsWith("--")) {
+      const spaced =
+        valued.has(key) && next !== undefined && !next.startsWith("--");
+      forms.push({ at: i, spaced });
+      if (spaced) {
         flags[key] = next;
         i++;
       } else {
         flags[key] = true;
       }
+    } else if (a.startsWith("-") && a !== STDIN) {
+      shorts.push({ word: a, at: i });
+      after = true;
     } else {
       if (positionals.length === 0) lead = given.length;
       positionals.push(a);
+      ats.push(i);
+      if (after) runs.push(1);
+      else runs.push((runs.pop() ?? 0) + 1);
+      after = false;
     }
   }
-  return { positionals, flags, given, lead };
+  return { positionals, ats, shorts, flags, given, lead, forms, runs };
 }
 
 /** Which verb is this argv running, and was it written? Decided BEFORE the
@@ -548,7 +569,7 @@ function parseArgs(argv: string[], valued: Set<string>): Parsed {
 function pickVerb(argv: string[]): { verb: string; explicit: boolean } {
   for (const a of argv) {
     if (a === "--") break;
-    if (a.startsWith("--")) continue;
+    if (a.startsWith("-") && a !== STDIN) continue;
     if (SUBCOMMANDS.has(a) || a === "census")
       return { verb: a, explicit: true };
     return { verb: "validate", explicit: false };
@@ -558,10 +579,17 @@ function pickVerb(argv: string[]): { verb: string; explicit: boolean } {
 
 /** Refuse a flag ahead of a written verb unless it is a global one, in clap's
  *  words: `lat --json validate f` ran here as `validate --json` (#1418). */
-function rejectLeadingFlags(ahead: string[], verb: string, spec: Spec): void {
+function rejectLeadingFlags(
+  ahead: string[],
+  forms: Parsed["forms"],
+  verb: string,
+  spec: Spec,
+): void {
   const globals = new Set<string>(GLOBAL_FLAGS);
   let quiet = false;
-  for (const key of ahead) {
+  for (const [i, key] of ahead.entries()) {
+    const joined = forms[i]?.joined;
+    if (globals.has(key) && joined !== undefined) rootValue(joined);
     if (globals.has(key)) {
       quiet = true;
       continue;
@@ -574,17 +602,178 @@ function rejectLeadingFlags(ahead: string[], verb: string, spec: Spec): void {
   }
 }
 
+/** Refuse `--quiet=1` ahead of any verb, in clap's words. */
+function rootValue(joined: string): never {
+  usageError(
+    `unexpected value '${joined}' for '--quiet' found; no more were expected`,
+    "lat --quiet <COMMAND>",
+  );
+}
+
+/** A command line of flags alone, read as clap's root command reads it.
+ *
+ *  The binary splices in `validate` only before an operand, so with none
+ *  these are the root's flags: `--quiet` once, and nothing else. `pickVerb`
+ *  chose `validate` for them, which the binary never does. */
+function rejectRootFlags(argv: string[]): void {
+  let quiet = false;
+  for (const a of argv) {
+    if (a === "--quiet") {
+      if (quiet)
+        usageError(
+          "the argument '--quiet' cannot be used multiple times",
+          "lat [OPTIONS] <COMMAND>",
+        );
+      quiet = true;
+      continue;
+    }
+    if (a.startsWith("--quiet=")) rootValue(a.slice("--quiet=".length));
+    usageError(
+      `unexpected argument '${a.split("=")[0]}' found`,
+      quiet && a.startsWith("--")
+        ? "lat --quiet <COMMAND>"
+        : "lat [OPTIONS] <COMMAND>",
+    );
+  }
+  // Each verb clap lists, in its order: `census` is the hidden door `main`
+  // answers before SPECS, and `help` is clap's own.
+  const names = [...SUBCOMMANDS];
+  names.splice(names.indexOf("rules") + 1, 0, "census");
+  usageError(
+    "'lat' requires a subcommand but one was not provided",
+    "lat [OPTIONS] <COMMAND>",
+    undefined,
+    [`[subcommands: ${[...names, "help"].join(", ")}]`],
+  );
+}
+
+/** The flags a verb requires, which its `operands` lead with. */
+const requiredFlags = (spec: Spec): string[] =>
+  (spec.operands ?? [])
+    .filter((o) => o.startsWith("--"))
+    .map((o) => o.slice(2).split(" ", 1)[0] ?? o);
+
+/** A verb's operands as clap lists them: one each, and `merge`'s files, which
+ *  clap declares as two or more, as one. */
+function operandNames(spec: Spec): string[] {
+  const ops = operands(spec).filter((o) => !o.startsWith("--"));
+  return ops.some((o) => o.endsWith("...")) ? [ops.join(" ")] : ops;
+}
+
+/** The usage line clap prints under a missing operand or a value given to a
+ *  flag that takes none: the flags the verb requires, then the flags `used`
+ *  in the order written, each once, then the operands. */
+function readUsage(verb: string, spec: Spec, used: string[]): string {
+  const flags = [...new Set([...requiredFlags(spec), ...used])];
+  return ["lat", verb, ...flags.map(shown), ...operandNames(spec)].join(" ");
+}
+
+/** Refuse a value given to a flag that takes none, as clap does: `read f
+ *  --json=1` read as `--json` and ran the verb here, the value dropped.
+ *  clap's usage line lists the flags read so far and this one, less a flag
+ *  whose value was the word just before: clap has not yet counted that one. */
+function rejectSwitchValues(p: Parsed, verb: string, spec: Spec): void {
+  const valued = new Set(spec.valued ?? []);
+  for (const [i, name] of p.given.entries()) {
+    const form = p.forms[i];
+    if (form?.joined === undefined || valued.has(name)) continue;
+    const before = p.forms[i - 1];
+    const pending = before?.spaced === true && before.at + 2 === form.at;
+    const used = p.given.slice(0, pending ? i - 1 : i);
+    usageError(
+      `unexpected value '${form.joined}' for '--${name}' found; no more were expected`,
+      readUsage(verb, spec, [...used, name]),
+    );
+  }
+}
+
+/** Refuse a run of one file to `merge`, as clap refuses it. */
+function rejectTooFewFiles(p: Parsed, verb: string, spec: Spec): void {
+  const [files] = operandNames(spec);
+  if (!files?.endsWith("...") || p.runs.every((n) => n >= 2)) return;
+  usageError(
+    `2 values required by '${files}'; only 1 was provided`,
+    ["lat", verb, "[OPTIONS]", ...operands(spec)].join(" "),
+  );
+}
+
+/** The flags the verb requires and the operands it takes that the line does
+ *  not give, as clap lists them. */
+function missingArguments(p: Parsed, spec: Spec): string[] {
+  return [
+    ...requiredFlags(spec)
+      .filter((f) => p.flags[f] === undefined)
+      .map(shown),
+    ...operandNames(spec).filter(
+      (o, i) => !o.startsWith("[") && p.positionals[i] === undefined,
+    ),
+  ];
+}
+
+/** Refuse a missing operand, or `merge` without `--out`, as clap does: once
+ *  the whole line is read, and after two flags that cannot be used together. */
+function rejectMissing(p: Parsed, verb: string, spec: Spec): void {
+  const listed = missingArguments(p, spec);
+  if (listed.length > 0)
+    usageError(
+      "the following required arguments were not provided:",
+      readUsage(verb, spec, p.given),
+      undefined,
+      listed,
+    );
+}
+
 /** Refuse a flag the verb does not declare — what clap does, and what this launcher
  *  never did. A swallowed flag is worse than a rejected one: the user believes it took
  *  effect. `--encoding`, `--dict` and `--index` were all silently ignored this way,
  *  and so was any typo — `--no-warnigs` left the caller sure warnings were off. */
 function rejectUnknownFlags(p: Parsed, verb: string, spec: Spec): void {
   const known = new Set<string>([...GLOBAL_FLAGS, ...(spec.flags ?? [])]);
-  for (const key of Object.keys(p.flags)) {
-    if (!known.has(key)) {
-      fail(`\`${verb}\` does not accept --${key}`, 5);
-    }
-  }
+  // On a line missing an operand or a required flag, clap's whole refusal,
+  // as the wheel words it there too (#1440).
+  const missing = missingArguments(p, spec).length > 0;
+  const unknown = [
+    ...Object.keys(p.flags)
+      .filter((key) => !known.has(key))
+      .map((key) => ({
+        word: `--${key}`,
+        at: p.forms[p.given.indexOf(key)]?.at ?? Infinity,
+      })),
+    ...p.shorts,
+  ].sort((a, b) => a.at - b.at)[0];
+  if (unknown === undefined) return;
+  if (missing) rejectUnknownFlag(p, verb, spec, unknown, [...known]);
+  fail(`\`${verb}\` does not accept ${unknown.word}`, 5);
+}
+
+/** Refuse `word`, a flag the verb does not know, as clap does. clap suggests
+ *  the most similar long flag the verb has, `--help` among them. Its usage
+ *  line is the verb's general form under a short flag, or if it read nothing
+ *  before the flag, and otherwise what it read, the suggestion counted as
+ *  given. */
+function rejectUnknownFlag(
+  p: Parsed,
+  verb: string,
+  spec: Spec,
+  { word, at }: { word: string; at: number },
+  known: string[],
+): never {
+  const long = word.startsWith("--");
+  const used = [
+    ...new Set(p.given.filter((_, i) => (p.forms[i]?.at ?? Infinity) < at)),
+  ];
+  const operand = p.ats.some((a) => a < at);
+  const near = long ? similar(word.slice(2), [...known, "help"]) : undefined;
+  if (near !== undefined && !used.includes(near)) used.push(near);
+  usageError(
+    `unexpected argument '${word}' found`,
+    long && (used.length > 0 || operand)
+      ? readUsage(verb, spec, used)
+      : ["lat", verb, "[OPTIONS]", ...operands(spec)].join(" "),
+    near === undefined
+      ? `to pass '${word}' as a value, use '-- ${word}'`
+      : `a similar argument exists: '--${near}'`,
+  );
 }
 
 /** Refuse an operand past the ones the verb takes, in clap's words, as the
@@ -611,10 +800,19 @@ function fail(msg: string, code: number): never {
  *  The three launchers agreed these cases are exit 5 and each said so in its own
  *  parser's voice (#1288). clap is the reference, so its line, the usage line it
  *  prints under some refusals and its closing tip are written out here. */
-function usageError(firstLine: string, usage?: string, tip?: string): never {
+function usageError(
+  firstLine: string,
+  usage?: string,
+  tip?: string,
+  listed: string[] = [],
+): never {
+  const items = listed.map((item) => `\n  ${item}`).join("");
   const hint = tip === undefined ? "" : `\n\n  tip: ${tip}`;
   const under = usage === undefined ? "" : `\n\nUsage: ${usage}`;
-  fail(`${firstLine}${hint}${under}\n\nFor more information, try '--help'.`, 5);
+  fail(
+    `${firstLine}${items}${hint}${under}\n\nFor more information, try '--help'.`,
+    5,
+  );
 }
 
 /** A verb's operands as clap writes them in a usage line. An optional one is in
@@ -763,7 +961,7 @@ function rejectRefusedValues(p: Parsed): void {
       }
       continue;
     }
-    if (v === "" && (set || VALUE_NAMES[name] === "PATH")) {
+    if (v === "" && (set || valueName(name) === "PATH")) {
       usageError(
         `a value is required for '${shown(name)}' but none was supplied${possible}`,
       );
@@ -803,25 +1001,16 @@ function rejectRefusedValues(p: Parsed): void {
 function rejectReplaceWithForcedBase(p: Parsed): void {
   const dict = str(p.flags["dict"]);
   if (p.flags["dict-replace"] && dict === undefined)
-    fail(DICT_REPLACE_NO_DICT, 5);
+    fail(refusal("dict_replace_no_dict"), 5);
   if (
     p.flags["dict-replace"] &&
     dict !== undefined &&
     readable(dict) &&
     pin(p) !== undefined
   ) {
-    fail(DICT_REPLACE_FORCED, 5);
+    fail(refusal("dict_replace_forced_base"), 5);
   }
 }
-
-/** The binary's refusal of a forced base beside a full replacement
- *  (`hostopts`' `custom_dict`, in the flags' spelling), held equal by the
- *  content gate. */
-const DICT_REPLACE_FORCED =
-  "--dict-replace cannot be combined with --dict-version (a forced base contradicts a full replacement)";
-/** And of a full replacement with nothing to replace with, likewise (#1417). */
-const DICT_REPLACE_NO_DICT =
-  "--dict-replace needs --dict (a full replacement needs a dictionary to replace the edition with)";
 
 /** Whether `path` is a file this process can read, as the ladder needs before
  *  it gets as far as the contradiction. */
@@ -838,23 +1027,11 @@ const note = (msg: string): void => void process.stderr.write(`${msg}\n`);
 
 // ---- stdin (#1310) ----------------------------------------------------
 // `-` reads stdin on the verbs below, and a report names that input `<stdin>`.
-// Both are the binary's (`commands/common.rs`), and so are the refusal
-// sentences; `tools/xcheck/check_cli_content.py` holds them equal.
+// Both are the binary's (`commands/common.rs`), and the refusals are
+// `hostopts`'; `tools/xcheck/check_cli_content.py` holds them equal.
 const STDIN = "-";
 const STDIN_LABEL = "<stdin>";
 const STDIN_VERBS = new Set(["validate", "read", "fix", "certify"]);
-const CHECK_FILES_STDIN =
-  "--check-files cannot be used with '-': Rule 20 looks for a FILE folder " +
-  "beside the file, and stdin has none";
-const IN_PLACE_STDIN =
-  "--in-place cannot be used with '-': there is no file to overwrite; " +
-  "give --fix-out <PATH>";
-const NO_DEST_STDIN =
-  "fix needs --fix-out <PATH> to read '-': there is no file to write the " +
-  "repair beside";
-const NO_OUT_STDIN =
-  "certify needs --out <PATH> to read '-': there is no file to write the " +
-  "certificate beside";
 
 /** Everything on stdin, undecoded, so `--encoding` reads it as a file. */
 const stdinBytes = (): Buffer => readFileSync(0);
@@ -869,10 +1046,7 @@ const stdinJson = (doc: string): string =>
  *  refused before the verb opens anything, as the binary refuses it. */
 function rejectStdin(p: Parsed, verb: string): void {
   if (STDIN_VERBS.has(verb) || !p.positionals.includes(STDIN)) return;
-  fail(
-    `'-' reads stdin only on validate, read, fix and certify; ${verb} needs a file path`,
-    5,
-  );
+  fail(refusal("stdin_not_read", verb), 5);
 }
 const str = (v: string | boolean | undefined): string | undefined =>
   typeof v === "string" ? v : undefined;
@@ -944,7 +1118,7 @@ function runRead(p: Parsed, json: boolean): number {
   const file = p.positionals[0];
   if (!file) fail("read needs a file", 5);
   const stdin = file === STDIN;
-  if (!stdin && !existsSync(file)) fail(`${file}: not found`, 3);
+  if (!stdin && !existsSync(file)) fail(refusal("not_found", file), 3);
   let raw: {
     order: string[];
     groups: Record<string, { headings: string[]; rows: string[][] }>;
@@ -981,28 +1155,19 @@ function runRead(p: Parsed, json: boolean): number {
   if (repeated !== undefined && p.flags["recover-duplicate-headings"])
     // The flag is in use and the name it gives the repeat is taken, so the
     // sentence below would offer what the caller already did.
-    fail(
-      `group '${group}' cannot be read as a table even with ` +
-        "--recover-duplicate-headings: the name that flag gives a repeated " +
-        `heading, '${repeated}', is already a heading of the group (AGS4 ` +
-        "Rule 7). `lat fix --risky` renames the repeat; the other groups in " +
-        "this file read as usual.",
-      6,
-    );
+    fail(refusal("read_suffix_taken", group, repeated), 6);
   if (repeated !== undefined)
-    fail(
-      `group '${group}' repeats the heading '${repeated}' (AGS4 Rule 7), so ` +
-        "it cannot be read as a table: two columns would share one name. " +
-        "`lat fix --risky` renames the repeat, and " +
-        "--recover-duplicate-headings reads the group with the repeat " +
-        "suffixed __2; the other groups in this file read as usual.",
-      6,
-    );
+    fail(refusal("read_repeated_heading", group, repeated), 6);
   const g = raw.groups[group];
   if (!g) {
     const present = raw.order.length ? raw.order.join(", ") : "none";
     fail(
-      `group "${group}" not found in ${stdin ? STDIN_LABEL : file} (present: ${present})`,
+      refusal(
+        "read_group_not_found",
+        group,
+        stdin ? STDIN_LABEL : file,
+        present,
+      ),
       4,
     );
   }
@@ -1167,8 +1332,8 @@ function runValidate(p: Parsed, json: boolean, ndjson: boolean): number {
   // Settled before the file is looked at, as the binary's parser refuses a
   // bad value before it opens anything (#1418).
   const maxFindingsPerRule = intFlag(p, "max-findings-per-rule", USIZE);
-  if (stdin && p.flags["check-files"]) fail(CHECK_FILES_STDIN, 5);
-  if (!stdin && !existsSync(file)) fail(`${file}: not found`, 3);
+  if (stdin && p.flags["check-files"]) fail(refusal("stdin_check_files"), 5);
+  if (!stdin && !existsSync(file)) fail(refusal("not_found", file), 3);
   const source = stdin ? stdinBytes() : file;
   // What the report names the input: its path, or `<stdin>`.
   const label = stdin ? STDIN_LABEL : file;
@@ -1338,7 +1503,7 @@ function runFix(p: Parsed, json: boolean): number {
   const file = p.positionals[0];
   if (!file) fail("fix needs a file", 5);
   const stdin = file === STDIN;
-  if (!stdin && !existsSync(file)) fail(`${file}: not found`, 3);
+  if (!stdin && !existsSync(file)) fail(refusal("not_found", file), 3);
   const onCodeCase = mode<Required<MergeOptions>["onCodeCase"]>(
     p,
     "on-code-case",
@@ -1360,21 +1525,14 @@ function runFix(p: Parsed, json: boolean): number {
     (Object.keys(recode ?? {}).length > 0 || onCodeCase === "standard") &&
     leavesOut("16")
   )
-    fail(
-      "--recode / --on-code-case standard ask for an ABBR code rewrite, " +
-        'which is a rule "16" repair, but --only / --exclude leave rule "16" out',
-      5,
-    );
+    fail(refusal("fix_recode_left_out"), 5);
   if (dateSide === "unit" && p.flags["risky"] && leavesOut("8"))
-    fail(
-      '--on-date-mismatch unit is a rule "8" repair, but --only / --exclude ' +
-        'leave rule "8" out',
-      5,
-    );
+    fail(refusal("fix_unit_left_out"), 5);
   // Stdin has no file to write beside or over, so the repair needs a
   // destination named: refused after the two above, before anything is read.
-  if (stdin && p.flags["in-place"]) fail(IN_PLACE_STDIN, 5);
-  if (stdin && str(p.flags["fix-out"]) === undefined) fail(NO_DEST_STDIN, 5);
+  if (stdin && p.flags["in-place"]) fail(refusal("stdin_in_place"), 5);
+  if (stdin && str(p.flags["fix-out"]) === undefined)
+    fail(refusal("stdin_fix_no_destination"), 5);
   // Native `fixFile` directly (not the library `fix()`), as the uvx launcher reaches
   // `_native.fix_file(dict_path=…)` past its library `fix()`. That was once the only
   // way to the `--dict` overlay (laterite-dev#568); `FixOptions` carries it since #1306.
@@ -1464,7 +1622,7 @@ function runDiff(p: Parsed, json: boolean): number {
   // Settled before a file is looked at: the binary's argument parser refuses
   // a bad value before it opens anything.
   const maxRowsPerGroup = intFlag(p, "max-rows-per-group", USIZE);
-  for (const f of [a, b]) if (!existsSync(f)) fail(`${f}: not found`, 3);
+  for (const f of [a, b]) if (!existsSync(f)) fail(refusal("not_found", f), 3);
   let delta;
   try {
     delta = diff(a, b, {
@@ -1548,16 +1706,7 @@ function tranFromFlags(
     .map(([k]) => k);
   const optionalStated = Boolean(description?.trim() || remarks?.trim());
   if (missing.length === 5 && !optionalStated) return undefined;
-  if (missing.length)
-    fail(
-      `incomplete TRAN: missing ${missing.join(", ")}. All five are REQUIRED ` +
-        "headings (TRAN_ISNO/DATE/PROD/RECV/STAT), so a partial stamp would " +
-        "emit a TRAN that fails Rule 10b. Supply all five, or none to omit " +
-        "TRAN and let Rule 14 report the gap.\n" +
-        "       flags: --tran-issue --tran-date --tran-producer " +
-        "--tran-recipient --tran-status",
-      5,
-    );
+  if (missing.length) fail(refusal("merge_tran_incomplete", ...missing), 5);
   return {
     issue,
     date,
@@ -1572,7 +1721,7 @@ function tranFromFlags(
 function runMerge(p: Parsed, json: boolean): number {
   const files = p.positionals;
   if (files.length < 2) fail("merge needs at least two files", 5);
-  for (const f of files) if (!existsSync(f)) fail(`${f}: not found`, 3);
+  for (const f of files) if (!existsSync(f)) fail(refusal("not_found", f), 3);
   const out = str(p.flags["out"]);
   if (!out) fail("merge needs --out <path>", 5);
 
@@ -1675,8 +1824,9 @@ function runCertify(p: Parsed): number {
   const file = p.positionals[0];
   if (!file) fail("certify needs a file", 5);
   const stdin = file === STDIN;
-  if (stdin && str(p.flags["out"]) === undefined) fail(NO_OUT_STDIN, 5);
-  if (!stdin && !existsSync(file)) fail(`${file}: not found`, 3);
+  if (stdin && str(p.flags["out"]) === undefined)
+    fail(refusal("stdin_certify_no_out"), 5);
+  if (!stdin && !existsSync(file)) fail(refusal("not_found", file), 3);
   try {
     // The encoding belongs on `read` — that is where the bytes are decoded. It used
     // to be dropped here, so `lat certify --encoding cp1252` silently decoded the
@@ -1821,7 +1971,7 @@ function runTransport(verb: string, p: Parsed): number {
   // too, but that `catch` makes it a 6; here every bad `--log-n` is a 5.
   const factors = transportLogNRange();
   const logN = intFlag(p, "log-n", I64, factors);
-  if (!existsSync(input)) fail(`${input}: not found`, 3);
+  if (!existsSync(input)) fail(refusal("not_found", input), 3);
   // Outside the `try`: its `catch` would turn the unreadable file's exit 3 into
   // a schema error, 6 (#1426).
   const password =
@@ -1900,17 +2050,13 @@ function firstRepeatedHeading(
 function runExcel(p: Parsed): number {
   const [input, output] = p.positionals;
   if (!input || !output) fail("excel needs <in> <out>", 5);
-  if (!existsSync(input)) fail(`${input}: not found`, 3);
+  if (!existsSync(input)) fail(refusal("not_found", input), 3);
   let exp: boolean;
   if (p.flags["export"]) exp = true;
   else if (p.flags["import"]) exp = false;
   else if (output.toLowerCase().endsWith(".xlsx")) exp = true;
   else if (output.toLowerCase().endsWith(".ags")) exp = false;
-  else
-    fail(
-      `can't infer direction from output ${output}; pass --export (→ .xlsx) or --import (→ .ags)`,
-      5,
-    );
+  else fail(refusal("excel_direction_unknown", output), 5);
   const recover = Boolean(p.flags["recover-duplicate-headings"]);
   const truncate = Boolean(p.flags["truncate-excess-fields"]);
   const groups = list(p, "groups");
@@ -1926,10 +2072,7 @@ function runExcel(p: Parsed): number {
       "truncate-excess-fields",
     ])
       if (p.flags[flag] !== undefined)
-        fail(
-          `--${flag} applies only to an export (→ .xlsx), and this is an import (→ .ags)`,
-          5,
-        );
+        fail(refusal("excel_export_only", `--${flag}`), 5);
   let done: { sheetsWritten: number; rowsWritten: number; warnings: string[] };
   try {
     if (
@@ -1963,24 +2106,11 @@ function runExcel(p: Parsed): number {
     if (refused !== undefined && recover)
       // The flag is in use and the name it gives the repeat is taken, so the
       // sentence below would offer what the caller already did.
-      fail(
-        `group '${refused[0]}' cannot be written as a worksheet even with ` +
-          "--recover-duplicate-headings: the name that flag gives a repeated " +
-          `heading, '${refused[1]}', is already a heading of the group (AGS4 ` +
-          "Rule 7). `lat fix --risky` renames the repeat.",
-        6,
-      );
+      fail(refusal("excel_suffix_taken", ...refused), 6);
     if (refused !== undefined)
       // The library says this in its own words and points at its own
       // `fix({ risky: true })`; a shell is owed the flags, as the binary gives.
-      fail(
-        `group '${refused[0]}' repeats the heading '${refused[1]}' (AGS4 ` +
-          "Rule 7), so it cannot be written as a worksheet: two columns " +
-          "would share one name. `lat fix --risky` renames the repeat, and " +
-          "--recover-duplicate-headings writes the workbook with the repeat " +
-          "suffixed __2.",
-        6,
-      );
+      fail(refusal("excel_repeated_heading", ...refused), 6);
     fail(flagRemedy((e as Error).message), 6);
   }
   // The converter's own counts and warnings, as the binary prints them: a
@@ -2097,8 +2227,27 @@ export function main(argv: string[] = process.argv.slice(2)): number {
 
   const spec = SPECS[verb];
   if (!spec) fail(`unknown command ${verb}`, 5);
+  // Flags alone, with no operand to splice `validate` in before, are the
+  // root command's to clap. Nothing at all is the one line it answers with
+  // its help, which this launcher does not carry.
+  if (
+    !explicit &&
+    !argv.includes("--") &&
+    argv.every((a) => a.startsWith("-") && a !== STDIN)
+  ) {
+    if (argv.length === 0) fail("a subcommand or input file is required", 5);
+    if (!argv.includes("--version")) rejectRootFlags(argv);
+  }
 
   const p = parseArgs(argv, new Set(spec.valued ?? []));
+  // A short flag ahead of the first operand is the root command's to clap,
+  // which refuses it under its general usage.
+  const leading = p.shorts.find((s) => s.at < (p.ats[0] ?? Infinity));
+  if (leading !== undefined)
+    usageError(
+      `unexpected argument '${leading.word}' found`,
+      "lat [OPTIONS] <COMMAND>",
+    );
   // Drop the verb itself from the positionals when it was written out explicitly;
   // a bare `lat <file>` never put one there, and neither did a line whose
   // first operand only happens to spell a verb.
@@ -2106,16 +2255,23 @@ export function main(argv: string[] = process.argv.slice(2)): number {
   if (explicit) {
     // A valued flag ahead of the verb may have taken it as its value; that
     // flag is refused below whatever it took.
-    if (p.positionals[0] === verb) p.positionals.shift();
+    if (p.positionals[0] === verb) {
+      p.positionals.shift();
+      p.ats.shift();
+      // The verb opened the first run of operands, and is not one.
+      const first = (p.runs.shift() ?? 1) - 1;
+      if (first > 0) p.runs.unshift(first);
+    }
     // Flags ahead of a written verb are the root command's to clap, counted
     // apart from the verb's: `lat --quiet validate f --quiet` is each once.
     ahead = p.given.splice(0, p.lead);
-    rejectLeadingFlags(ahead, verb, spec);
+    rejectLeadingFlags(ahead, p.forms.splice(0, p.lead), verb, spec);
   }
 
   const json = !!p.flags["json"];
   const ndjson = !!p.flags["ndjson"];
   rejectUnknownFlags(p, verb, spec);
+  rejectSwitchValues(p, verb, spec);
   rejectExtraOperands(p, verb, spec);
   rejectMissingValues(p, spec);
   rejectRepeatedFlags(ahead, "lat [OPTIONS] <COMMAND>");
@@ -2124,12 +2280,10 @@ export function main(argv: string[] = process.argv.slice(2)): number {
     ["lat", verb, "[OPTIONS]", ...operands(spec)].join(" "),
   );
   rejectRefusedValues(p);
+  rejectTooFewFiles(p, verb, spec);
   rejectConflicts(p, verb, spec);
+  rejectMissing(p, verb, spec);
   rejectStdin(p, verb);
   rejectReplaceWithForcedBase(p);
-
-  if (p.positionals.length === 0 && verb === "validate" && argv.length === 0) {
-    fail("a subcommand or input file is required", 5);
-  }
   return spec.run(p, json, ndjson);
 }

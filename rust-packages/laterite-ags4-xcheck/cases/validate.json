@@ -5,21 +5,24 @@
       "id": "validate.json.findings",
       "op": "validate_json",
       "input": { "fixture": "rust-packages/laterite-ags4-validator/tests/fixtures/rule8_dp_wrong_precision.ags" },
-      "legs": ["cli-native", "cli-uvx", "cli-npx"],
+      "legs": ["cli-native", "cli-uvx", "cli-npx", "python", "node", "wasm-engine"],
+      "expect": { "refused": false, "kind": null, "exit_code": null },
       "spec_ref": "`lat validate --json` renders findings through a HAND-SYNCED renderer triplicated across the three launchers (laterite-py lib.rs, laterite-node lib.rs 'ported verbatim', render.rs 'byte-identical'). Three hand-synced copies held by discipline is the exact shape that produced drifts #1 and #2 — so the whole render (findings map + exit code) must be byte-identical."
     },
     {
       "id": "validate.json.clean",
       "op": "validate_json",
       "input": { "fixture": "rust-packages/laterite-ags4-validator/tests/fixtures/clean_minimal.ags" },
-      "legs": ["cli-native", "cli-uvx", "cli-npx"],
+      "legs": ["cli-native", "cli-uvx", "cli-npx", "python", "node", "wasm-engine"],
+      "expect": { "refused": false, "kind": null, "exit_code": null },
       "spec_ref": "The empty-findings render path — a clean file exits 0 with an empty findings map, identically across launchers."
     },
     {
       "id": "validate.json.warning_tier",
       "op": "validate_json",
       "input": { "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/warning_tier_only.ags" },
-      "legs": ["cli-native", "cli-uvx", "cli-npx"],
+      "legs": ["cli-native", "cli-uvx", "cli-npx", "python", "node", "wasm-engine"],
+      "expect": { "refused": false, "kind": null, "exit_code": null },
       "spec_ref": "A file whose ONLY finding is a WARNING passes (#321): the report shows it, the verdict ignores it, exit 0. The fixture is deliberately warning-pure — an unrecognised TRAN_AGS over an otherwise clean file — so the exit code turns on the tier split and nothing else. Each launcher wires the verdict by hand (render.rs, _cli.py, cli.ts), so nothing but a cross-launcher gate catches one of the three still failing on warnings."
     },
     {
@@ -29,7 +32,8 @@
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/warning_tier_only.ags",
         "flags": ["--warnings-as-errors"]
       },
-      "legs": ["cli-native", "cli-uvx", "cli-npx"],
+      "legs": ["cli-native", "cli-uvx", "cli-npx", "python", "node", "wasm-engine"],
+      "expect": { "refused": false, "kind": null, "exit_code": null },
       "spec_ref": "The SAME file under `--warnings-as-errors` fails on all three launchers — exit 1, identical render. The pair is the point: one file, one flag, opposite verdicts, so a launcher that ignores the flag (an unwired opt-in reads as a silent pass) splits against the other two instead of quietly agreeing with the default."
     },
     {
@@ -39,14 +43,16 @@
         "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/undeclared_concatenator.ags",
         "flags": ["--show-fyi"]
       },
-      "legs": ["cli-native", "cli-uvx", "cli-npx"],
+      "legs": ["cli-native", "cli-uvx", "cli-npx", "python", "node", "wasm-engine"],
+      "expect": { "refused": false, "kind": null, "exit_code": null },
       "spec_ref": "#1243 / O-64: a PA cell `CP+RC` in a file whose TRAN has no TRAN_RCON column gets the Rule 16 error word for word, plus a separate `FYI (Related to Rule 16)` naming the parts the default concatenator would find. The FYI rides the existing label, so all three renderers must carry it identically under `--show-fyi`."
     },
     {
       "id": "validate.ndjson.findings",
       "op": "validate_ndjson",
       "input": { "fixture": "rust-packages/laterite-ags4-validator/tests/fixtures/rule8_dp_wrong_precision.ags" },
-      "legs": ["cli-native", "cli-uvx", "cli-npx"],
+      "legs": ["cli-native", "cli-uvx", "cli-npx", "python", "node", "wasm-engine"],
+      "expect": { "refused": false, "kind": null, "exit_code": null },
       "spec_ref": "`lat validate --ndjson` over the same findings fixture as the `--json` case — one flat JSON object per finding per line. `--ndjson` is the ONLY output flag validate honours that no other verb does (a global flag every verb accepts but only validate reads; a silent no-op on diff/read/merge/rules), and it is a SEPARATE renderer (`findings_ndjson`) hand-synced across the three surfaces — so it is pinned in its own right, not assumed covered by `--json`."
     }
   ]

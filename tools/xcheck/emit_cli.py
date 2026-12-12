@@ -74,7 +74,8 @@ def load_cases(cases_dir: Path, pr_subset: bool = False) -> list[dict]:
 #: already hard-codes its verb in the argv it builds — so the map cannot drift from
 #: what actually runs (a test asserts every op in `observe()` appears here). Ops
 #: NOT in this map are library-level (emit/build/reemit/excel-roundtrip), not a
-#: `lat <verb>` invocation, so they contribute no verb coverage.
+#: `lat <verb>` invocation, so they contribute no verb coverage; `cli_stderr`
+#: is not in it either, since its verb is whatever its case's `argv` names.
 OP_VERBS: dict[str, str] = {
     "fix_dest": "fix",
     "fix_json": "fix",
@@ -88,6 +89,7 @@ OP_VERBS: dict[str, str] = {
     "merge_json": "merge",
     "pack_out": "pack",
     "unpack_roundtrip": "unpack",
+    "excel_encoding": "excel",
     "refuse_read": "read",
     "refuse_validate": "validate",
     "refuse_merge": "merge",
@@ -152,6 +154,57 @@ def refusal(argv0: list[str], case: dict, repo_root: Path) -> dict:
                 args.append(inp["group"])
         r = subprocess.run(
             [*argv0, verb, *args, *flags],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+        )
+    if r.returncode in _RESULT_CODES:
+        return {"ok": {"refused": False, "kind": None, "exit_code": None}}
+    return {"ok": {"refused": True, "kind": None, "exit_code": r.returncode}}
+
+
+def cli_stderr(argv0: list[str], case: dict, repo_root: Path) -> dict:
+    """`lat <argv…>` for a case about what the launchers print (#1440): the exit
+    code and one line of stderr, the first that is not blank, or the first
+    that starts with the case's `stderr_from`. The line is taken verbatim, so
+    a wording one launcher alone changes is a split the comparator names.
+
+    Run from the repo root with repo-relative inputs, so a path in the line is
+    the same on every launcher; `{tmp}` in an argument is a fresh temp dir,
+    for an output the command must not write beside the fixtures."""
+    inp = case["input"]
+    with tempfile.TemporaryDirectory() as tmp:
+        args = [a.replace("{tmp}", tmp) for a in inp["argv"]]
+        r = subprocess.run(
+            [*argv0, *args],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+        )
+    prefix = inp.get("stderr_from", "")
+    line = next(
+        (ln for ln in r.stderr.splitlines() if ln.strip() and ln.startswith(prefix)),
+        None,
+    )
+    return {"ok": {"exit_code": r.returncode, "line": line}}
+
+
+def excel_encoding(argv0: list[str], case: dict, repo_root: Path) -> dict:
+    """`lat excel <fixture> <tmp>/out.xlsx --encoding <label>` for the
+    `excel_encoding` op (#1440), as `{refused, kind, exit_code}`: the launcher
+    door that takes the file's encoding, beside the library doors that take
+    none."""
+    inp = case["input"]
+    with tempfile.TemporaryDirectory() as tmp:
+        r = subprocess.run(
+            [
+                *argv0,
+                "excel",
+                inp["fixture"],
+                str(Path(tmp) / "out.xlsx"),
+                "--encoding",
+                inp["encoding"],
+            ],
             cwd=repo_root,
             capture_output=True,
             text=True,
@@ -462,6 +515,10 @@ def observe(argv0: list[str], case: dict, repo_root: Path) -> dict | None:
         return pack_out(argv0, case, repo_root)
     if op == "unpack_roundtrip":
         return unpack_roundtrip(argv0, case, repo_root)
+    if op == "cli_stderr":
+        return cli_stderr(argv0, case, repo_root)
+    if op == "excel_encoding":
+        return excel_encoding(argv0, case, repo_root)
     if op in OP_VERBS and op.startswith("refuse_"):
         return refusal(argv0, case, repo_root)
     return None

@@ -1,4 +1,64 @@
 pub mod laterite_ags4_hostopts
+#[non_exhaustive] pub enum laterite_ags4_hostopts::Refusal<'a>
+pub laterite_ags4_hostopts::Refusal::DictReplaceForcedBase
+pub laterite_ags4_hostopts::Refusal::DictReplaceNoDict
+pub laterite_ags4_hostopts::Refusal::ExcelDirectionUnknown
+pub laterite_ags4_hostopts::Refusal::ExcelDirectionUnknown::output: &'a str
+pub laterite_ags4_hostopts::Refusal::ExcelExportOnly
+pub laterite_ags4_hostopts::Refusal::ExcelExportOnly::flag: &'a str
+pub laterite_ags4_hostopts::Refusal::ExcelRepeatedHeading
+pub laterite_ags4_hostopts::Refusal::ExcelRepeatedHeading::group: &'a str
+pub laterite_ags4_hostopts::Refusal::ExcelRepeatedHeading::heading: &'a str
+pub laterite_ags4_hostopts::Refusal::ExcelSuffixTaken
+pub laterite_ags4_hostopts::Refusal::ExcelSuffixTaken::group: &'a str
+pub laterite_ags4_hostopts::Refusal::ExcelSuffixTaken::heading: &'a str
+pub laterite_ags4_hostopts::Refusal::FixRecodeLeftOut
+pub laterite_ags4_hostopts::Refusal::FixUnitLeftOut
+pub laterite_ags4_hostopts::Refusal::MergeTranIncomplete
+pub laterite_ags4_hostopts::Refusal::MergeTranIncomplete::missing: &'a [&'a str]
+pub laterite_ags4_hostopts::Refusal::NotFound
+pub laterite_ags4_hostopts::Refusal::NotFound::path: &'a str
+pub laterite_ags4_hostopts::Refusal::ReadGroupNotFound
+pub laterite_ags4_hostopts::Refusal::ReadGroupNotFound::file: &'a str
+pub laterite_ags4_hostopts::Refusal::ReadGroupNotFound::group: &'a str
+pub laterite_ags4_hostopts::Refusal::ReadGroupNotFound::present: &'a str
+pub laterite_ags4_hostopts::Refusal::ReadRepeatedHeading
+pub laterite_ags4_hostopts::Refusal::ReadRepeatedHeading::group: &'a str
+pub laterite_ags4_hostopts::Refusal::ReadRepeatedHeading::heading: &'a str
+pub laterite_ags4_hostopts::Refusal::ReadSuffixTaken
+pub laterite_ags4_hostopts::Refusal::ReadSuffixTaken::group: &'a str
+pub laterite_ags4_hostopts::Refusal::ReadSuffixTaken::heading: &'a str
+pub laterite_ags4_hostopts::Refusal::StdinCertifyNoOut
+pub laterite_ags4_hostopts::Refusal::StdinCheckFiles
+pub laterite_ags4_hostopts::Refusal::StdinFixNoDestination
+pub laterite_ags4_hostopts::Refusal::StdinInPlace
+pub laterite_ags4_hostopts::Refusal::StdinNotRead
+pub laterite_ags4_hostopts::Refusal::StdinNotRead::verb: &'a str
+pub laterite_ags4_hostopts::Refusal::UnknownEncoding
+pub laterite_ags4_hostopts::Refusal::UnknownEncoding::label: &'a str
+impl laterite_ags4_hostopts::Refusal<'static>
+pub const laterite_ags4_hostopts::Refusal<'static>::ALL: &'static [laterite_ags4_hostopts::Refusal<'static>]
+impl<'a> laterite_ags4_hostopts::Refusal<'a>
+pub fn laterite_ags4_hostopts::Refusal<'a>::from_id(&str, &'a [&'a str]) -> core::option::Option<laterite_ags4_hostopts::Refusal<'a>>
+pub fn laterite_ags4_hostopts::Refusal<'a>::id(&self) -> &'static str
+impl core::fmt::Display for laterite_ags4_hostopts::Refusal<'_>
+pub fn laterite_ags4_hostopts::Refusal<'_>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::clone::Clone for laterite_ags4_hostopts::Refusal<'a>
+pub fn laterite_ags4_hostopts::Refusal<'a>::clone(&self) -> Self
+impl<'a> core::cmp::Eq for laterite_ags4_hostopts::Refusal<'a>
+impl<'a> core::cmp::PartialEq for laterite_ags4_hostopts::Refusal<'a>
+pub fn laterite_ags4_hostopts::Refusal<'a>::eq(&self, &Self) -> bool
+impl<'a> core::fmt::Debug for laterite_ags4_hostopts::Refusal<'a>
+pub fn laterite_ags4_hostopts::Refusal<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for laterite_ags4_hostopts::Refusal<'a>
+impl<'a> core::marker::StructuralPartialEq for laterite_ags4_hostopts::Refusal<'a>
+impl<'a> core::marker::Freeze for laterite_ags4_hostopts::Refusal<'a>
+impl<'a> core::marker::Send for laterite_ags4_hostopts::Refusal<'a>
+impl<'a> core::marker::Sync for laterite_ags4_hostopts::Refusal<'a>
+impl<'a> core::marker::Unpin for laterite_ags4_hostopts::Refusal<'a>
+impl<'a> core::marker::UnsafeUnpin for laterite_ags4_hostopts::Refusal<'a>
+impl<'a> core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_hostopts::Refusal<'a>
+impl<'a> core::panic::unwind_safe::UnwindSafe for laterite_ags4_hostopts::Refusal<'a>
 pub struct laterite_ags4_hostopts::DictFlags
 pub laterite_ags4_hostopts::DictFlags::replace: &'static str
 pub laterite_ags4_hostopts::DictFlags::source: &'static str
@@ -37,10 +97,13 @@ impl core::marker::Unpin for laterite_ags4_hostopts::OptError
 impl core::marker::UnsafeUnpin for laterite_ags4_hostopts::OptError
 impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_hostopts::OptError
 impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_hostopts::OptError
+pub const laterite_ags4_hostopts::CLI_DICT_FLAGS: laterite_ags4_hostopts::DictFlags
+pub const laterite_ags4_hostopts::FLAG_VALUE_NAMES: &[(&str, &str)]
 pub fn laterite_ags4_hostopts::custom_dict(core::option::Option<&std::path::Path>, core::option::Option<&[u8]>, bool, core::option::Option<laterite_ags4_reference::dict::dict_data::DictVersion>, &'static encoding_rs::Encoding, laterite_ags4_hostopts::DictFlags) -> core::result::Result<core::option::Option<laterite_ags4_reference::overlay::CustomDict>, laterite_ags4_hostopts::OptError>
 pub fn laterite_ags4_hostopts::edition(core::option::Option<&str>) -> core::result::Result<core::option::Option<laterite_ags4_reference::dict::dict_data::DictVersion>, laterite_ags4_hostopts::OptError>
 pub fn laterite_ags4_hostopts::edition_or_fallback(core::option::Option<&str>) -> core::result::Result<laterite_ags4_reference::dict::dict_data::DictVersion, laterite_ags4_hostopts::OptError>
 pub fn laterite_ags4_hostopts::staged_write(&std::path::Path, &[u8]) -> core::result::Result<(), laterite_ags4_hostopts::OptError>
 pub fn laterite_ags4_hostopts::staged_write_io(&std::path::Path, &[u8]) -> core::io::error::Result<()>
 pub fn laterite_ags4_hostopts::unknown_encoding(&str, &str) -> laterite_ags4_hostopts::OptError
+pub fn laterite_ags4_hostopts::value_name(&str) -> core::option::Option<&'static str>
 pub fn laterite_ags4_hostopts::write_mode(core::option::Option<&str>) -> core::result::Result<laterite_ags4_emit::emit::EmitMode, laterite_ags4_hostopts::OptError>

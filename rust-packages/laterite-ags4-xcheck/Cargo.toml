@@ -41,7 +41,10 @@ laterite-ags4-parse = { path = "../laterite-ags4-parse" }
 # that drove those engines directly would check the engines again, and the
 # facade's own error mapping, which is what this leg exists for, would go
 # unchecked.
-laterite = { path = "../laterite" }
+#
+# `typed` for the `read_typed` op (#1443): the facade's struct graph is what
+# this leg reads, not the engine's tree the authority walks.
+laterite = { path = "../laterite", features = ["typed"] }
 serde ={ version = "1", features = ["derive"] }
 serde_json = "1"
 

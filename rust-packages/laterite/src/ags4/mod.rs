@@ -17,10 +17,14 @@ mod fix;
 mod merge;
 mod reference;
 mod report;
+// Behind `typed` at the MODULE, as `excel` is: a default build never compiles
+// the 174 generated structs (#1443).
+#[cfg(feature = "typed")]
+pub mod typed;
 
 use std::path::{Path, PathBuf};
 
-use laterite_ags4_core::ags4_codec::{ReadOptions, read_ags4_bytes_partial, read_ags4_bytes_with};
+use laterite_ags4_core::ags4_codec::{ReadOptions, read_ags4_bytes_partial};
 use laterite_ags4_core::error::CliError;
 use laterite_ags4_emit::{EmitMode, EmitOpts, GroupInput, TranStamp, emit_ags4};
 use laterite_ags4_reference::dict::DictVersion;
@@ -53,6 +57,8 @@ pub use reference::{
     abbreviations, ancestor_chain, dictionary, engine_fingerprint, engine_version, rules,
 };
 pub use report::{Finding, Report, Resolution, Severity, Truncation};
+#[cfg(feature = "typed")]
+pub use typed::{ReadTyped, TypedRead, read_typed, read_typed_bytes, read_typed_str};
 
 use crate::{Error, ErrorKind};
 
@@ -142,6 +148,17 @@ pub(crate) fn read_refusal_kind(e: &CliError) -> ErrorKind {
         CliError::DuplicateHeading { .. } | CliError::ExcessFields { .. } => ErrorKind::Other,
         CliError::FileNotFound(_) | CliError::Schema(_) => ErrorKind::NotAgs4,
     }
+}
+
+/// The error a read gives a group whose HEADING row names `heading` twice:
+/// the whole read's, once, so a read naming the group in [`Read::only`], a
+/// [`Document::refusal`] and a writer refusing the document all say it alike.
+pub(crate) fn duplicate_heading_error(group: &str, heading: &str) -> Error {
+    let e = CliError::DuplicateHeading {
+        group: group.to_string(),
+        heading: heading.to_string(),
+    };
+    Error::with_source(read_refusal_kind(&e), "cannot read as AGS4", read_cause(&e))
 }
 
 /// The cause a read the codec refused carries: the codec's own sentence,
@@ -511,8 +528,23 @@ impl Read {
             }
         }
 
+        let mut refused = Vec::new();
         let parsed = if self.only.is_empty() {
-            read_ags4_bytes_with(&bytes, opts)
+            // Group by group, as the Python and Node reads are (#1440): a
+            // HEADING row repeated in one group is no reason to withhold the
+            // others. The ones set aside stay on the document, so a writer
+            // refuses it rather than dropping them.
+            read_ags4_bytes_partial(&bytes, opts).and_then(|partial| {
+                refused = partial
+                    .refused()
+                    .map(|(code, heading)| (code.to_string(), heading.to_string()))
+                    .collect();
+                if refused.is_empty() {
+                    partial.into_whole()
+                } else {
+                    Ok(partial.sound().clone())
+                }
+            })
         } else {
             // Group by group: a HEADING row repeated in a group the caller did
             // not name is no reason to withhold the ones it did. A file that
@@ -550,6 +582,7 @@ impl Read {
         // what the file actually holds, not what we decoded it into. See
         // `Document::source_bytes`.
         let mut doc = Document::new(parsed, raw_for_cert, self.encoding.clone());
+        doc.refused = refused;
         // `only` without a usable index is still a filter — the caller asked
         // for these groups and gets these groups, just not cheaply.
         if !self.only.is_empty() {
@@ -1197,6 +1230,7 @@ impl<'a> Write<'a> {
     }
 
     fn emit(self) -> Result<Written, Error> {
+        self.doc.refuse_set_aside()?;
         let groups: Vec<GroupInput> = self
             .doc
             .groups()

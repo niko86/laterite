@@ -10,18 +10,14 @@
 
 use std::process::exit;
 
+use laterite_ags4_hostopts::Refusal;
 use laterite_ags4_trust::mint;
 use laterite_ags4_validator::CheckOptions;
 use laterite_cliutil::Spinner;
 
 use crate::cli::CertifyArgs;
 use crate::commands::cert;
-use crate::commands::common::{apply_dict_args, is_stdin, read_input, refuse_stdin, shown};
-
-/// Why `certify -` is refused without `--out`. The wheel's and the Node `lat`
-/// print the same sentence, held equal by `tools/xcheck/check_cli_content.py`.
-const NO_OUT_STDIN: &str =
-    "certify needs --out <PATH> to read '-': there is no file to write the certificate beside";
+use crate::commands::common::{apply_dict_args, is_stdin, read_input, refuse, shown};
 
 pub fn run(args: &CertifyArgs, quiet: bool) -> ! {
     // Only the CONTENT knobs. `mint` forces both tiers on regardless — a certificate
@@ -32,7 +28,7 @@ pub fn run(args: &CertifyArgs, quiet: bool) -> ! {
 
     // Stdin has no file to write the certificate beside, so it needs `--out`.
     if is_stdin(&args.file) && args.out.is_none() {
-        refuse_stdin(NO_OUT_STDIN);
+        refuse(Refusal::StdinCertifyNoOut);
     }
     let path = args.file.as_path();
     let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("file");

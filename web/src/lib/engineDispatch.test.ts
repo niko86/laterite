@@ -693,6 +693,7 @@ describe("the request → engine argument contract", () => {
           types: [],
           sql_types: [],
           excessRowsTruncated: 0,
+          repeatedHeading: null,
         },
       ],
     });

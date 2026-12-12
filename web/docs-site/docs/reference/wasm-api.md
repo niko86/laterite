@@ -198,8 +198,10 @@ A group whose `HEADING` row names one heading twice cannot be a table: two
 columns would share one name. `rows_json()` throws for that group, naming it and
 the heading, as `arrow_ipc()` does and as the Python and Node tables do.
 `read()` still opens the file, `group_codes()` and `meta()` still describe the
-group, and the other groups read as usual. `compute_fixes()` offers the rename
-as a risky fix; apply it and the group reads.
+group, and the other groups read as usual. `meta().repeatedHeading` names the
+heading, so a caller can leave the group out before asking for its rows; it is
+`null` for a group nothing stops. `compute_fixes()` offers the rename as a
+risky fix; apply it and the group reads.
 
 To read such a group as it stands, pass `read()` the option
 `recoverDuplicateHeadings`: `read(data, null, { recoverDuplicateHeadings: true })`.
@@ -207,7 +209,8 @@ The second and later uses of a name become `NAME__2`, `NAME__3` and so on, in
 `meta()` and in both row doors, as `lat read --recover-duplicate-headings`
 names them. These are
 not AGS4 headings, so use this to get the data out of a broken file. If a new
-name is already a heading of the group, the group is still refused.
+name is already a heading of the group, the group is still refused, and
+`meta().repeatedHeading` names the heading the recovery would repeat.
 
 A `DATA` row with more fields than its group has headings cannot be read
 faithfully: the extra values belong to no heading. `rows_json()` and

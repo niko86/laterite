@@ -93,9 +93,11 @@ writer can make up on your behalf.
 **A duplicate heading is refused, not silently survived.** AGS4 forbids a group
 declaring the same heading twice; rows are keyed by heading name, so read
 naively the second column overwrites the first and you get a column that looks
-fully populated and is not. Pass `.recover_duplicate_headings(true)` to rescue
-the data instead, at the cost of a document that is deliberately no longer valid
-AGS4.
+fully populated and is not. The read sets that group aside and reads the rest,
+as the Python and Node reads do: `Document::refused` lists it,
+`Document::refusal` says why, and a write refuses the document until you remove
+the group. Pass `.recover_duplicate_headings(true)` to rescue the data instead,
+at the cost of a document that is deliberately no longer valid AGS4.
 
 ## Stability
 
@@ -122,13 +124,17 @@ Read, validate, fix, build, write, certify, diff, merge, and `transport` —
 compress (`pack`) or compress-and-encrypt (`lock`) any file, from a path or from
 bytes in memory. The optional `excel` feature adds XLSX conversion in both
 directions (`ags4::to_excel` / `ags4::from_excel`), kept behind a feature so the
-XLSX machinery stays out of every build that never touches Excel.
+XLSX machinery stays out of every build that never touches Excel. The optional
+`typed` feature adds `ags4::read_typed`: the file as one struct per AGS group,
+rooted at its PROJ, with a report of what that view leaves out. Its cells follow
+the dictionary's type for each heading, where `ags4::read` follows the file's
+TYPE row.
 
 The crate is at **parity** with the Python and Node surfaces as the capability
 register measures it: each verb takes the inputs and gives the outputs the
 weaker of those two does, with Arrow output left out by design. That is a floor
-on verbs, not on everything the two offer: SQL query and the typed group
-classes are not in the crate, and not every option is either. The crate
+on verbs, not on everything the two offer: SQL query is not in the crate, and
+not every option is either. The crate
 carries the **product version**: `cargo add laterite` and `pip install
 laterite` name the same release, in beta together with every other surface.
 [What beta means here](https://docs.laterite.dev/reference/support/).

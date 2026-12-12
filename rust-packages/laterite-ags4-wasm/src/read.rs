@@ -11,7 +11,7 @@
 //! the native conversion — parity by construction.
 use crate::boundary::{Kind, Refusal, WasmOptions, decode_opts};
 use crate::resolve::{parse_refusal, resolve_encoding};
-use laterite_ags4_parse::{ParsedFile, ParsedGroup, parse_bytes_lossless};
+use laterite_ags4_parse::{ParsedFile, ParsedGroup, parse_bytes_lossless, repeated_heading};
 use laterite_ags4_types::ReadTyping;
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -67,6 +67,11 @@ export interface GroupMeta {
    *  `truncateExcessFields`: rows with more fields than headings. `0` when
    *  none did, or when `read` was not asked to truncate. */
   excessRowsTruncated: number;
+  /** The heading this group's HEADING row names twice, which stops it being a
+   *  table: `rows_json()` and `arrow_ipc()` refuse the group for it. Under
+   *  `recoverDuplicateHeadings`, the name the recovery would still repeat.
+   *  `null` when nothing stops the group. */
+  repeatedHeading: string | null;
 }
 "#
 }
@@ -92,6 +97,11 @@ pub(crate) struct GroupMeta {
     /// trace a caller has that anything was dropped (#1416).
     #[serde(rename = "excessRowsTruncated")]
     pub(crate) excess_rows_truncated: usize,
+    /// The heading that stops the group being a table, which both row doors
+    /// refuse it for, or `None`: the engine's answer, so the app's Explore
+    /// tab can leave the group out without a second copy of the test (#1440).
+    #[serde(rename = "repeatedHeading")]
+    pub(crate) repeated_heading: Option<String>,
 }
 
 #[wasm_bindgen]
@@ -245,21 +255,33 @@ impl ParsedDataset {
 /// The host-testable half of [`ParsedDataset`]. Same methods, plain Rust types —
 /// the `#[wasm_bindgen]` block above is now only defaults and error marshalling.
 impl ParsedDataset {
+    /// The heading that stops a group being a table, or `None` where nothing
+    /// does: the parse leaf's one repeated-heading test, asked of the names
+    /// the row doors read under. Such a group cannot be a table (AGS4 Rule 7):
+    /// two columns would share one name. Under the recovery it is the name the
+    /// recovery would still repeat, since `read_core` left the group's names
+    /// as written. `meta()` reports it, so a caller holding only the schema
+    /// never asks the question again (#1440).
+    fn stopping_heading(&self, group: &ParsedGroup) -> Option<String> {
+        let heading = repeated_heading(&group.headings)?;
+        if !self.recovered {
+            return Some(heading.to_string());
+        }
+        let renamed = laterite_ags4_parse::suffix_repeated_headings(&group.headings);
+        Some(repeated_heading(&renamed).unwrap_or(heading).to_string())
+    }
+
     /// Why a group cannot be a table, or `None` where it can. Asked by both
     /// row doors, so they refuse a group alike.
     fn refusal(&self, code: &str, group: &ParsedGroup) -> Option<String> {
-        let headings = &group.headings;
-        let Some(heading) = repeated_heading(headings) else {
+        let Some(heading) = self.stopping_heading(group) else {
             return self.excess_refusal(code, group);
         };
-        if !self.recovered {
-            return Some(repeated_heading_refusal(code, heading));
+        if self.recovered {
+            Some(suffix_taken_refusal(code, &heading))
+        } else {
+            Some(repeated_heading_refusal(code, &heading))
         }
-        // `read_core` left this group's names as written because the recovery
-        // would still repeat one: name the one it would repeat.
-        let renamed = laterite_ags4_parse::suffix_repeated_headings(headings);
-        let taken = repeated_heading(&renamed).unwrap_or(heading);
-        Some(suffix_taken_refusal(code, taken))
     }
 
     /// Why a group cannot be read faithfully, or `None` where it can: a DATA
@@ -427,6 +449,7 @@ impl ParsedDataset {
             sql_types,
             types,
             excess_rows_truncated,
+            repeated_heading: self.stopping_heading(group),
         })
     }
 
@@ -502,21 +525,6 @@ impl ParsedDataset {
         .map_err(|e| Kind::Other.with(format!("arrow ipc for {code}: {e}")))?;
         Ok(buf)
     }
-}
-
-/// The heading a HEADING row names a second time, if it names one twice.
-///
-/// Such a group cannot be a table (AGS4 Rule 7): two columns would share one
-/// name. The Arrow door framed both under it, and the JSON door's rows, zipped
-/// against `meta().headings` as they are meant to be, kept one value of the
-/// two. Both row doors ask here, so the group is refused alike by each, as
-/// Python and Node refuse it. The file still opens, and its other groups read.
-fn repeated_heading(headings: &[String]) -> Option<&str> {
-    headings
-        .iter()
-        .enumerate()
-        .find(|(i, heading)| headings[..*i].contains(heading))
-        .map(|(_, heading)| heading.as_str())
 }
 
 /// The refusal for a group that repeats `heading`: Python's and Node's words,
@@ -1365,16 +1373,6 @@ mod tests {
         // A refusal leaves the handle as it was.
         assert_eq!(err(ds.rows_json_core("LOCA")), REFUSAL);
         ds.rows_json_core("PROJ").expect("still reads");
-    }
-
-    #[test]
-    fn the_heading_named_is_the_first_one_repeated() {
-        let h = |names: &[&str]| names.iter().map(|n| (*n).to_string()).collect::<Vec<_>>();
-        assert_eq!(repeated_heading(&h(&["A", "B", "C"])), None);
-        assert_eq!(repeated_heading(&h(&[])), None);
-        assert_eq!(repeated_heading(&h(&["A", "B", "B", "A"])), Some("B"));
-        // Case is the file's: two spellings are two headings.
-        assert_eq!(repeated_heading(&h(&["A", "a"])), None);
     }
 
     // --- recover_duplicate_headings (#1308) -------------------------------

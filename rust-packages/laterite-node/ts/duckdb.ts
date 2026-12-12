@@ -11,7 +11,13 @@
 // segfaults on current Node + ships high-severity vulns.) So each group's
 // born-typed arrow-js Table is loaded via a typed CREATE TABLE + the Appender —
 // proven type-faithful (typed nulls, timestamps, booleans all correct).
-import { type Table, tableFromIPC } from "apache-arrow";
+import {
+  DataType,
+  Precision,
+  type Table,
+  TimeUnit,
+  tableFromIPC,
+} from "apache-arrow";
 import type { GroupMeta } from "./native";
 import { Ags4Error } from "./errors";
 
@@ -56,9 +62,19 @@ interface DuckAppender {
   appendVarchar(v: string): void;
   appendDouble(v: number): void;
   appendBigInt(v: bigint): void;
+  appendTinyInt(v: number): void;
+  appendSmallInt(v: number): void;
+  appendInteger(v: number): void;
+  appendUTinyInt(v: number): void;
+  appendUSmallInt(v: number): void;
+  appendUInteger(v: number): void;
+  appendUBigInt(v: bigint): void;
+  appendFloat(v: number): void;
   appendBoolean(v: boolean): void;
   appendTimestamp(v: unknown): void;
   appendTime(v: unknown): void;
+  appendDate(v: unknown): void;
+  appendDecimal(v: unknown): void;
   endRow(): void;
   flushSync(): void;
   closeSync(): void;
@@ -71,6 +87,9 @@ interface DuckConnection {
   ): Promise<{ getRowObjectsJS(): Row[] }>;
   createAppender(table: string): Promise<DuckAppender>;
   disconnectSync(): void;
+  /** The tables a statement names. Not in every client the peer range
+   * admits, so it is looked for before it is called. */
+  getTableNames?(query: string, qualified: boolean): readonly string[];
 }
 interface DuckInstance {
   connect(): Promise<unknown>;
@@ -78,22 +97,25 @@ interface DuckInstance {
 // The slice of `@duckdb/node-api`'s module surface we touch. The dynamic import
 // (loadDuck) is otherwise untyped — this keeps the two calls in `create()` typed
 // without a static dependency on the optional peer's own types.
-interface DuckModule {
+interface DuckModule extends DuckValues {
   DuckDBInstance: { create(path: string): Promise<DuckInstance> };
+}
+/** The client's value constructors the Appender takes a typed cell through. */
+interface DuckValues {
   timestampValue: (micros: bigint) => unknown;
   timeValue: (micros: bigint) => unknown;
+  dateValue: (days: number) => unknown;
+  decimalValue: (unscaled: bigint, width: number, scale: number) => unknown;
 }
 
 /** Quote a SQL identifier (group code / heading), doubling embedded quotes. */
-export function quoteId(name: string): string {
+function quoteId(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
 }
 
 /** The engine type column `name` of a group is created with: `VARCHAR` for a
- * `_`-prefixed synthetic column, the dictionary's `sqlType` for a heading.
- * One function because `at()` must compare a value as the column `register`
- * built, and a second copy of this rule could come to disagree with it. */
-export function columnSqlType(meta: GroupMeta, name: string): string {
+ * `_`-prefixed synthetic column, the dictionary's `sqlType` for a heading. */
+function columnSqlType(meta: GroupMeta, name: string): string {
   return name.startsWith("_")
     ? "VARCHAR"
     : (meta.sqlTypes[meta.headings.indexOf(name)] ?? "VARCHAR");
@@ -133,7 +155,7 @@ function loadDuck(): Promise<DuckModule> {
   if (duckMod === null) {
     duckMod = import(DUCK_PACKAGE).catch(() => {
       throw new Ags4Error(
-        "sql()/at() need the optional peer dependency '@duckdb/node-api'. " +
+        "sql()/query()/at() terminals and register() need the optional peer dependency '@duckdb/node-api'. " +
           "Install it with: npm install @duckdb/node-api",
       );
     });
@@ -145,29 +167,23 @@ function loadDuck(): Promise<DuckModule> {
  * tables. Created lazily; closed synchronously (`disconnectSync`). */
 export class DuckEngine {
   readonly #con: DuckConnection;
-  readonly #timestampValue: (micros: bigint) => unknown;
-  readonly #timeValue: (micros: bigint) => unknown;
+  readonly #values: DuckValues;
   /** Group codes already loaded into the engine (CTAS'd once). */
   readonly registered = new Set<string>();
   // The `arrow` community extension is loaded lazily, once, on the first
   // `{ arrow: true }` query (it isn't needed for the default row-object path).
   #arrowLoaded = false;
 
-  private constructor(
-    con: DuckConnection,
-    timestampValue: (m: bigint) => unknown,
-    timeValue: (m: bigint) => unknown,
-  ) {
+  private constructor(con: DuckConnection, values: DuckValues) {
     this.#con = con;
-    this.#timestampValue = timestampValue;
-    this.#timeValue = timeValue;
+    this.#values = values;
   }
 
   static async create(): Promise<DuckEngine> {
     const m = await loadDuck();
     const instance = await m.DuckDBInstance.create(":memory:");
     const con = (await instance.connect()) as DuckConnection;
-    return new DuckEngine(con, m.timestampValue, m.timeValue);
+    return new DuckEngine(con, m);
   }
 
   /** The raw `@duckdb/node-api` connection — the escape hatch for every engine
@@ -203,13 +219,61 @@ export class DuckEngine {
       for (let c = 0; c < cols.length; c++) {
         const col = cols[c]; // c < cols.length → in-bounds.
         if (!col) continue;
-        this.#appendCell(appender, col.sqlType, vectors[c]?.get(r));
+        this.#appendCell(appender, col, vectors[c]?.get(r));
       }
       appender.endRow();
     }
     appender.flushSync();
     appender.closeSync();
     this.registered.add(code);
+  }
+
+  /** The tables `sql` names, by the client's own parser, or none where it
+   * cannot read the statement (`JOIN … USING`, several statements, `?`
+   * marks) or has no such reader. A caller loads every group on none. */
+  tableNames(sql: string): string[] {
+    if (typeof this.#con.getTableNames !== "function") return [];
+    try {
+      return [...this.#con.getTableNames(sql, false)];
+    } catch {
+      return [];
+    }
+  }
+
+  /** The `[name, engine type]` of each column `sql` returns, without
+   * running it. */
+  async describe(sql: string): Promise<string[][]> {
+    const rows = await this.query(`DESCRIBE (${sql})`);
+    return rows.map((r) => [String(r.column_name), String(r.column_type)]);
+  }
+
+  /** Load a caller's data as table `name`, replacing one already there: an
+   * arrow-js `Table` typed by its schema, or row objects, each column typed
+   * by its first non-null value. Filled through the Appender, as a group is. */
+  async registerData(name: string, data: Table | Row[]): Promise<void> {
+    const cols = Array.isArray(data) ? rowColumns(data) : tableColumns(data);
+    const colsSql = cols
+      .map((c) => `${quoteId(c.name)} ${c.sqlType}`)
+      .join(", ");
+    await this.#con.run(
+      `CREATE OR REPLACE TABLE ${quoteId(name)} (${colsSql})`,
+    );
+    const appender = await this.#con.createAppender(name);
+    const rows = Array.isArray(data) ? data.length : data.numRows;
+    const vectors = Array.isArray(data)
+      ? []
+      : cols.map((c) => data.getChild(c.name));
+    for (let r = 0; r < rows; r++) {
+      for (const [c, col] of cols.entries()) {
+        const value: unknown = Array.isArray(data)
+          ? data[r]?.[col.name]
+          : vectors[c]?.get(r);
+        this.#appendCell(appender, col, value);
+      }
+      appender.endRow();
+    }
+    appender.flushSync();
+    appender.closeSync();
   }
 
   /** Run SQL, binding positional `?` params; rows as JS-native objects. */
@@ -289,30 +353,74 @@ export class DuckEngine {
     this.registered.clear();
   }
 
-  #appendCell(appender: DuckAppender, sqlType: string, value: unknown): void {
+  #appendCell(appender: DuckAppender, col: Column, value: unknown): void {
     if (value === null || value === undefined) {
       appender.appendNull();
       return;
     }
-    switch (sqlType) {
+    const decimal = /^DECIMAL\((\d+),(\d+)\)$/.exec(col.sqlType);
+    if (decimal) {
+      // arrow-js yields the unscaled integer as a big number, which prints
+      // as its digits, sign included.
+      appender.appendDecimal(
+        this.#values.decimalValue(
+          BigInt((value as { toString(): string }).toString()),
+          Number(decimal[1]),
+          Number(decimal[2]),
+        ),
+      );
+      return;
+    }
+    switch (col.sqlType) {
       case "DOUBLE":
         appender.appendDouble(Number(value));
         break;
+      case "FLOAT":
+        appender.appendFloat(Number(value));
+        break;
+      case "TINYINT":
+        appender.appendTinyInt(Number(value));
+        break;
+      case "SMALLINT":
+        appender.appendSmallInt(Number(value));
+        break;
+      case "INTEGER":
+        appender.appendInteger(Number(value));
+        break;
       case "BIGINT":
-        appender.appendBigInt(
-          typeof value === "bigint" ? value : BigInt(value as number),
-        );
+        appender.appendBigInt(BigInt(value as number | bigint));
+        break;
+      case "UTINYINT":
+        appender.appendUTinyInt(Number(value));
+        break;
+      case "USMALLINT":
+        appender.appendUSmallInt(Number(value));
+        break;
+      case "UINTEGER":
+        appender.appendUInteger(Number(value));
+        break;
+      case "UBIGINT":
+        appender.appendUBigInt(BigInt(value as number | bigint));
         break;
       case "BOOLEAN":
         appender.appendBoolean(Boolean(value));
         break;
+      case "DATE":
+        // arrow-js yields a date of either width as epoch milliseconds.
+        appender.appendDate(
+          this.#values.dateValue(Math.floor(toMillis(value) / MS_PER_DAY)),
+        );
+        break;
       case "TIMESTAMP":
-        appender.appendTimestamp(this.#timestampValue(toMicros(value)));
+        appender.appendTimestamp(this.#values.timestampValue(toMicros(value)));
         break;
       case "TIME":
         // A time-of-day `DT` is Time64(µs): arrow-js yields µs since midnight
-        // as a bigint, which is what DuckDB's `timeValue` takes (#1327).
-        appender.appendTime(this.#timeValue(value as bigint));
+        // as a bigint, which is what DuckDB's `timeValue` takes (#1327). A
+        // caller's column may be in another unit, read as its schema says.
+        appender.appendTime(
+          this.#values.timeValue(timeMicros(value, col.timeUnit)),
+        );
         break;
       default: // VARCHAR + any unmapped type
         appender.appendVarchar(scalarString(value));
@@ -321,9 +429,99 @@ export class DuckEngine {
   }
 }
 
+/** A column a table is created with, and, for a time, the unit its values
+ * are in (microseconds where none is given). */
+interface Column {
+  name: string;
+  sqlType: string;
+  timeUnit?: TimeUnit;
+}
+
+const MS_PER_DAY = 86_400_000;
+
+/** The engine type a caller's column is created as, from its arrow-js type,
+ * as DuckDB's own Arrow scan types it: each integer by width and sign, a
+ * 32-bit float `FLOAT` and a 64-bit one `DOUBLE`, a decimal `DECIMAL(p,s)`,
+ * a date of either width `DATE`, a time in any unit `TIME`, a boolean
+ * `BOOLEAN`, a timestamp `TIMESTAMP`, anything else `VARCHAR`. */
+function arrowSqlType(type: DataType): string {
+  if (DataType.isInt(type)) {
+    const name = { 8: "TINYINT", 16: "SMALLINT", 32: "INTEGER", 64: "BIGINT" }[
+      type.bitWidth
+    ];
+    return type.isSigned ? name : `U${name}`;
+  }
+  if (DataType.isFloat(type))
+    return type.precision === Precision.DOUBLE ? "DOUBLE" : "FLOAT";
+  if (DataType.isDecimal(type))
+    return `DECIMAL(${type.precision},${type.scale})`;
+  if (DataType.isDate(type)) return "DATE";
+  if (DataType.isTime(type)) return "TIME";
+  if (DataType.isBool(type)) return "BOOLEAN";
+  if (DataType.isTimestamp(type)) return "TIMESTAMP";
+  return "VARCHAR";
+}
+
+function tableColumns(table: Table): Column[] {
+  return table.schema.fields.map((f) => {
+    const type = f.type as DataType;
+    return {
+      name: f.name,
+      sqlType: arrowSqlType(type),
+      timeUnit: DataType.isTime(type) ? type.unit : undefined,
+    };
+  });
+}
+
+/** A time-of-day in `unit`, as the microseconds since midnight DuckDB takes. */
+function timeMicros(value: unknown, unit = TimeUnit.MICROSECOND): bigint {
+  const n = BigInt(value as number | bigint);
+  switch (unit) {
+    case TimeUnit.SECOND:
+      return n * 1_000_000n;
+    case TimeUnit.MILLISECOND:
+      return n * 1_000n;
+    case TimeUnit.NANOSECOND:
+      return n / 1_000n;
+    default:
+      return n;
+  }
+}
+
+/** Row objects' columns, in the order first met, each typed by its first
+ * non-null value: a `number` `DOUBLE`, a `bigint` `BIGINT`, a `boolean`
+ * `BOOLEAN`, a `Date` `TIMESTAMP`, anything else `VARCHAR`. */
+function rowColumns(rows: Row[]): { name: string; sqlType: string }[] {
+  const types = new Map<string, string | undefined>();
+  for (const row of rows) {
+    for (const [name, value] of Object.entries(row)) {
+      if (types.get(name) !== undefined) continue;
+      types.set(name, sqlTypeOf(value));
+    }
+  }
+  return [...types].map(([name, sqlType]) => ({
+    name,
+    sqlType: sqlType ?? "VARCHAR",
+  }));
+}
+
+function sqlTypeOf(value: unknown): string | undefined {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value === "number") return "DOUBLE";
+  if (typeof value === "bigint") return "BIGINT";
+  if (typeof value === "boolean") return "BOOLEAN";
+  if (value instanceof Date) return "TIMESTAMP";
+  return "VARCHAR";
+}
+
 /** arrow-js Timestamp(µs).get() yields epoch-**ms** (a number, or a Date);
  * DuckDB's `timestampValue` wants epoch-**µs**. */
 function toMicros(value: unknown): bigint {
-  const ms = value instanceof Date ? value.getTime() : Number(value);
-  return BigInt(Math.round(ms * 1000));
+  return BigInt(Math.round(toMillis(value) * 1000));
+}
+
+/** Epoch milliseconds, from what arrow-js yields for a date or timestamp: a
+ * number, or a Date. */
+function toMillis(value: unknown): number {
+  return value instanceof Date ? value.getTime() : Number(value);
 }

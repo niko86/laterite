@@ -102,12 +102,11 @@ pub fn check(parsed: &ParsedFile, dict: &Dictionary, found: &mut impl Sink) {
 /// field name. Independent of the dictionary; attributed to Rule 7
 /// with an empty group, matching python-ags4's per-line attribution.
 fn rule_7_1(headings: &[String], line: u32, found: &mut impl Sink) {
-    let mut seen = BTreeSet::new();
     // The first heading that repeats names the offending field for the
     // UI; the set-level finding (`field_index: None`) still spans the
-    // whole HEADING row.
-    let dup = headings.iter().find(|h| !seen.insert(h.as_str()));
-    if let Some(dup) = dup {
+    // whole HEADING row. Asked of the parse leaf's one test, so the readers
+    // and this rule cannot disagree about which rows repeat a heading.
+    if let Some(dup) = laterite_ags4_parse::repeated_heading(headings) {
         add_at(
             found,
             RULE_7,
@@ -116,7 +115,7 @@ fn rule_7_1(headings: &[String], line: u32, found: &mut impl Sink) {
             "HEADING row contains duplicate field names.",
             Location {
                 target: Target::Heading,
-                heading: Some(dup.clone()),
+                heading: Some(dup.to_string()),
                 ..Default::default()
             },
             Severity::Error,

@@ -77,6 +77,7 @@ flowchart TD
   laterite --> laterite_ags4_parse
   laterite --> laterite_ags4_reference
   laterite --> laterite_ags4_trust
+  laterite --> laterite_ags4_types
   laterite --> laterite_ags4_validator
   laterite_ags4_censor --> laterite_ags4_parse
   laterite_ags4_censor --> laterite_ags4_reference
@@ -186,7 +187,7 @@ flowchart TD
 | crate | layer | ship-deps (out) | dependents (in) | transitive |
 |---|---|--:|--:|--:|
 | `laterite-ags4-parse` | L0 | 0 | 16 | 0 |
-| `laterite-ags4-types` | L0 | 0 | 12 | 0 |
+| `laterite-ags4-types` | L0 | 0 | 13 | 0 |
 | `laterite-ags4-reference` | L0 | 2 | 9 | 2 |
 | `laterite-cliutil` | L0 | 0 | 3 | 0 |
 | `laterite-transport` | L0 | 0 | 2 | 0 |
@@ -209,7 +210,7 @@ flowchart TD
 | `laterite-cli` | L4 | 9 | 0 | 13 |
 | `laterite-node` | L4 | 11 | 0 | 12 |
 | `laterite-py` | L4 | 11 | 0 | 12 |
-| `laterite` | L? | 10 | 1 | 12 |
+| `laterite` | L? | 11 | 1 | 12 |
 
 ## Structural findings (computed from the manifests)
 
@@ -217,8 +218,8 @@ flowchart TD
 - **Dev-only cycles (latent — would cycle if promoted to a ship dep):** none.
 - **Hubs (in-degree ≥ 6):**
   - `laterite-ags4-parse` (in-degree 16)
+  - `laterite-ags4-types` (in-degree 13)
   - `laterite-ags4-validator` (in-degree 13)
-  - `laterite-ags4-types` (in-degree 12)
   - `laterite-ags4-core` (in-degree 9)
   - `laterite-ags4-emit` (in-degree 9)
   - `laterite-ags4-reference` (in-degree 9)

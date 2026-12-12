@@ -256,6 +256,9 @@ pub struct Build {
     tran: Option<laterite_ags4_emit::TranStamp>,
     dict_rows: DictRows,
     row_order: RowOrder,
+    /// The refusal of a document fed in holding a group its read set aside,
+    /// given by [`Build::run`] before anything is built.
+    set_aside: Option<Error>,
 }
 
 /// Build AGS4 from data you hold.
@@ -290,6 +293,7 @@ pub fn build(groups: Vec<GroupData>) -> Build {
         tran: None,
         dict_rows: DictRows::default(),
         row_order: RowOrder::default(),
+        set_aside: None,
     }
 }
 
@@ -301,7 +305,10 @@ pub fn build(groups: Vec<GroupData>) -> Build {
 /// already formatted when the file was written.
 #[must_use]
 pub fn build_document(doc: &Document) -> Build {
-    build(document_groups(doc))
+    Build {
+        set_aside: doc.refuse_set_aside().err(),
+        ..build(document_groups(doc))
+    }
 }
 
 /// A document's groups as build input — shared by the two handle doors
@@ -392,6 +399,9 @@ impl Build {
 
     /// Do it.
     pub fn run(self) -> Result<Written, Error> {
+        if let Some(refusal) = self.set_aside {
+            return Err(refusal);
+        }
         let groups = self
             .groups
             .into_iter()
@@ -485,6 +495,8 @@ fn staged_write(dest: &Path, bytes: &[u8]) -> Result<(), Error> {
 pub struct BuildUnchecked {
     groups: Vec<GroupData>,
     edition: Option<String>,
+    /// As [`Build`]'s: a document's set-aside group, refused before building.
+    set_aside: Option<Error>,
 }
 
 /// [`build`] without the verdict — you are choosing to ship unchecked bytes.
@@ -516,6 +528,7 @@ pub fn build_unchecked(groups: Vec<GroupData>) -> BuildUnchecked {
     BuildUnchecked {
         groups,
         edition: None,
+        set_aside: None,
     }
 }
 
@@ -524,7 +537,10 @@ pub fn build_unchecked(groups: Vec<GroupData>) -> BuildUnchecked {
 /// you are choosing.
 #[must_use]
 pub fn build_unchecked_document(doc: &Document) -> BuildUnchecked {
-    build_unchecked(document_groups(doc))
+    BuildUnchecked {
+        set_aside: doc.refuse_set_aside().err(),
+        ..build_unchecked(document_groups(doc))
+    }
 }
 
 impl BuildUnchecked {
@@ -537,6 +553,9 @@ impl BuildUnchecked {
 
     /// Do it. The AGS4 bytes, with no verdict attached.
     pub fn run(self) -> Result<Vec<u8>, Error> {
+        if let Some(refusal) = self.set_aside {
+            return Err(refusal);
+        }
         let edition = super::edition_or_fallback(self.edition.as_deref())?;
         let groups = self
             .groups
@@ -580,6 +599,7 @@ impl std::fmt::Debug for Build {
             .field("transmission", &self.tran.is_some())
             .field("dict_rows", &self.dict_rows)
             .field("row_order", &self.row_order)
+            .field("set_aside", &self.set_aside.is_some())
             .finish()
     }
 }
@@ -596,6 +616,7 @@ impl std::fmt::Debug for BuildUnchecked {
                     .collect::<Vec<_>>(),
             )
             .field("edition", &self.edition)
+            .field("set_aside", &self.set_aside.is_some())
             .finish()
     }
 }

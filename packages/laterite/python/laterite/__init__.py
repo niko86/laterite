@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import builtins
 import dataclasses
-import math
 import os
 import re
 import warnings as _warnings
@@ -42,6 +41,7 @@ from ._errors import (
     FileNotFoundError,
     MergeConflictError,
     MergeConflictKind,
+    NoProjError,
     NotAgs4Error,
     StaleCertError,
     UnsupportedEditionError,
@@ -55,7 +55,7 @@ from .registry import GROUPS as _GROUPS
 from .registry import child_groups as _child_groups
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Container, Iterable
+    from collections.abc import Callable, Iterable
 
     import duckdb
 
@@ -81,6 +81,7 @@ __all__ = [
     "MergeConflictError",
     "MergeConflictKind",
     "MergeResult",
+    "NoProjError",
     "NotAgs4Error",
     "Report",
     "StaleCertError",
@@ -127,153 +128,9 @@ _XN_MODES = ("string", "numeric")
 # "numeric" is the caller saying the value matters more than its precision.
 _U_MODES = ("string", "numeric")
 
-# How many not-found values an `.at()` warning names before it counts the rest:
-# which ids are wrong is the point of the message, and a list of thousands is
-# not a message.
-_AT_NAMES_SHOWN = 10
-
 # How DuckDB words a statement naming a table it does not hold. The engine's
 # text is the only place that name is given: the exception carries no field.
 _MISSING_TABLE = re.compile(r"Catalog Error: Table with name (.+) does not exist!")
-
-
-def _any_of(tests: list[str]) -> str:
-    """``tests`` OR-ed. Nested as a balanced tree, not a chain, so a long value
-    list stays inside the engine's limit on how deep an expression may go."""
-    if len(tests) < 2:
-        return tests[0] if tests else "FALSE"
-    half = len(tests) // 2
-    return f"({_any_of(tests[:half])} OR {_any_of(tests[half:])})"
-
-
-# Text that reads as a plain decimal number, with or without an exponent, and
-# text that is digits alone. The engine's own cast accepts more (`inf`, `nan`,
-# digit separators) and rounds a fraction given for a whole number; a match
-# has to be an equality, so a number is read from text only inside these.
-# laterite-node's `ts/subset.ts` holds the same two, and a test holds them equal.
-_NUMBER = re.compile(r"^ *[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)? *$")
-_WHOLE = re.compile(r"^ *[+-]?[0-9]+ *$")
-
-
-def _comparand(sql_type: str, value: object, unit: str) -> tuple[str, Any] | None:
-    """How ``value`` is compared with a key column of engine type ``sql_type``
-    declaring ``unit``: what it is compared as, and the value in that form.
-    ``None`` where it cannot be compared, and so matches no row.
-
-    This is the one statement of what a value matches, and laterite-node's
-    ``comparand`` is the same statement for Node; one table of cases is run
-    through both. The value is converted here, once, to the column's own type,
-    so the engine only ever compares like with like: nothing is rounded, and
-    there is no conversion of the engine's to fail.
-
-    - A text column compares text as text, and a number with each cell that
-      reads as a number (``_NUMBER``): ``101`` finds ``"101"``.
-    - A ``DOUBLE`` or ``BIGINT`` column compares a number, or text that reads
-      as one, as a number: ``"7"`` finds ``7``. ``7.5`` is no whole number, so
-      no ``BIGINT`` cell.
-    - A ``BOOLEAN`` column compares a boolean.
-    - A ``TIMESTAMP`` or ``TIME`` column (a ``DT`` heading) compares text read
-      as a cell of that column is (``dt_micros_for_unit``, the one reading of
-      a ``DT`` cell), as the microseconds the column holds:
-      ``"2024-01-02T00:00"`` finds a cell written ``2024-01-02``, and
-      ``"10:30:15"`` no cell written ``10:30``. Text that does not read as
-      one, or any other value, is no date or time.
-    - Anything that is not text, a number or a boolean is compared with
-      nothing.
-    - ``engine`` is a column type with no rule here, which no AGS4 column is
-      read as, left to the engine's own comparison."""
-    if not isinstance(value, (str, int, float)):
-        return None
-    truth = isinstance(value, bool)
-
-    def double(number: Any) -> tuple[str, Any] | None:
-        try:
-            number = float(number)
-        except OverflowError:  # a whole number past the largest double
-            return None
-        return ("double", number) if math.isfinite(number) else None
-
-    def bigint(number: int) -> tuple[str, Any] | None:
-        return ("bigint", number) if -(2**63) <= number < 2**63 else None
-
-    if sql_type == "VARCHAR":
-        if isinstance(value, str):
-            return ("text", value)
-        return None if truth else double(value)
-    if sql_type == "DOUBLE":
-        if truth or (isinstance(value, str) and not _NUMBER.fullmatch(value)):
-            return None
-        return double(value)
-    if sql_type == "BIGINT":
-        if truth:
-            return None
-        if isinstance(value, int):
-            return bigint(value)
-        # Digits alone are read exactly, however many; any other spelling goes
-        # through a double, which is exact for every whole number it can spell.
-        if isinstance(value, str):
-            if _WHOLE.fullmatch(value):
-                return bigint(int(value))
-            if not _NUMBER.fullmatch(value):
-                return None
-        number = float(value)
-        return bigint(int(number)) if number.is_integer() else None
-    if sql_type == "BOOLEAN":
-        return ("boolean", value) if truth else None
-    if sql_type in ("TIMESTAMP", "TIME"):
-        micros = (
-            _native.dt_micros_for_unit(value, unit) if isinstance(value, str) else None
-        )
-        return None if micros is None else ("micros", micros)
-    # No rule: the value goes to the engine as given, unless it is a whole
-    # number wider than the engine can be given.
-    if isinstance(value, int) and not truth and bigint(value) is None:
-        return None
-    return ("engine", value)
-
-
-def _at_test(key: str, sql_type: str, values: list, unit: str) -> tuple[str, list]:
-    """The SQL test an ``.at()`` narrows column ``key`` (of engine type
-    ``sql_type``, declaring ``unit``) to ``values`` with, and its parameters:
-    ``_comparand`` for each value, as the engine is to make it. A value with no
-    comparand is left out, and a list of none is ``FALSE``.
-
-    The filter runs this over the rows, and the not-found check asks the
-    engine the same test of one value at a time, so the two cannot disagree
-    about what a value matches (#1267)."""
-    by: dict[str, list] = {}
-    for value in values:
-        compared = _comparand(sql_type, value, unit)
-        if compared is not None:
-            by.setdefault(compared[0], []).append(compared[1])
-    tests: list[str] = []
-    params: list = []
-    for kind, same in by.items():
-
-        def marks(mark: str, count: int = len(same)) -> str:
-            return ", ".join([mark] * count)
-
-        if kind in ("text", "boolean"):
-            tests.append(f'"{key}" IN ({marks("?")})')
-        elif kind == "bigint":
-            tests.append(f'"{key}" IN ({marks("CAST(? AS BIGINT)")})')
-        elif kind == "micros":
-            tests.append(f'epoch_us("{key}") IN ({marks("CAST(? AS BIGINT)")})')
-        elif kind == "double" and sql_type == "DOUBLE":
-            tests.append(f'"{key}" IN ({marks("CAST(? AS DOUBLE)")})')
-        elif kind == "double":
-            # A text column: only a cell `_NUMBER` passes is read as a number.
-            tests.append(
-                f"(regexp_full_match(\"{key}\", '{_NUMBER.pattern}') AND "
-                f'TRY_CAST("{key}" AS DOUBLE) IN ({marks("CAST(? AS DOUBLE)")}))'
-            )
-        else:
-            # No rule of ours: the engine's own comparison, one value at a
-            # time and guarded, so a value it cannot convert is no match, not
-            # an error.
-            tests.extend(f'TRY("{key}" IN (?))' for _ in same)
-        params.extend(same)
-    return _any_of(tests), params
 
 
 #: Frame backend for `read(..., backend=)` — the dataframe library `ags[code]`
@@ -766,7 +623,6 @@ class Ags4File:
         "_last_dict_version",
         "_last_dictionary",
         "_p",
-        "_parents",
         "_recover",
         "_registered",
         "_report",
@@ -837,9 +693,6 @@ class Ags4File:
         self._content_hash: bool = content_hash
         self._con = None  # lazy DuckDB engine (first group access / sql / connection)
         self._registered: set[str] = set()  # groups loaded into _con
-        # {group: the parent its `_parent_id` hashes into}, read once on the first
-        # `.at(…, by="_id")` — the only caller that needs parentage.
-        self._parents: dict[str, str] | None = None
         # The (path, text, data) this handle was read from — lets chainable
         # `.validate()` run the rule engine on the ORIGINAL source (matching line
         # numbers), not a re-emit. None for a synthesised handle (falls back to emit).
@@ -1018,10 +871,9 @@ class Ags4File:
                 return refusal
         return None
 
-    def _parent_of(self, code: str) -> str | None:
-        if self._parents is None:
-            self._parents = self._p["_handle"].parents()
-        return self._parents.get(code)
+    def _query_options(self) -> tuple[str, str, bool, bool]:
+        """The read options the core's query rules read this handle under."""
+        return (self._xn, self._u, self._recover, self._truncate)
 
     # --- the Python-owned DuckDB engine --------------------------------------
     #
@@ -1121,17 +973,6 @@ class Ags4File:
         if self._backend == "pandas":
             return rel.df()
         return frame_from_arrow(rel)
-
-    def _frame_select(self, code: str) -> str:
-        """Projection that DROPS the synthetic key columns for a FRAME. The
-        relational table always carries ``_id``/``_parent_id`` (see ``_register``);
-        the frame accessor hides them unless asked. A passthrough group (absent
-        from the dictionary) never had them, so it's a plain ``*``.
-
-        ``_content_hash`` is deliberately NOT stripped: unlike the ids it is only
-        present when the caller explicitly asked for it at ``read()``, so hiding
-        it again would make the flag a no-op."""
-        return "* EXCLUDE (_id, _parent_id)" if _GROUPS.get(code) is not None else "*"
 
     def table(self, code: str, *, keys: bool | None = None) -> Any:
         """One group, materialised to the handle's backend (born-typed). By
@@ -2077,149 +1918,43 @@ class AgsQuery:
         self, group: str, values: Iterable[object], by: str | None, strict: bool
     ) -> AgsQuery:
         # Both public `.at()`s call this directly, so one `stacklevel` lands the
-        # warnings on the caller's line from either.
+        # warnings on the caller's line from either. The rules, the not-found
+        # check over the file's own cells and every sentence are the core's
+        # (`laterite_ags4_core::query`, #1444); this raises and warns them.
         values = list(values)
         p = self._parent
-        if by is None:
-            key = f"{group}_ID"
-            call = f".at({group!r}, …)"
-            where = f"in any group carrying {key}"
-            if not any(key in p.headings(g) for g in p.groups):
-                raise ValueError(
-                    f"no group in this file carries {key}, so .at({group!r}, …) would "
-                    f"filter nothing — check {group!r} in the file first, or key on "
-                    'row identity with by="_id"'
-                )
-            if any(v is None for v in values):
-                _warnings.warn(
-                    f"a None in .at({group!r}, …) matches no row: a blank {key} reads "
-                    f'as null, which IN never matches — key on row identity with by="_id" '
-                    "to reach those rows",
-                    UserWarning,
-                    stacklevel=3,
-                )
-        elif by == "_id":
-            call = f'.at({group!r}, …, by="_id")'
-            where = f"of {group} or of a direct child of it"
-            if not any(g == group or p._parent_of(g) == group for g in p.groups):
-                raise ValueError(
-                    f"neither {group} nor any direct child of it is in this file, so "
-                    f"{call} would filter nothing"
-                )
-        else:
-            raise ValueError(f'.at() by= takes "_id" or None (got {by!r})')
+        kind, out = p._p["_handle"].query_at(
+            group, repr(group), by, repr(by), values, *p._query_options()
+        )
+        if kind == "error":
+            raise ValueError(out[1])
+        null_warning, refused, asked, missing, shown, _read = out
+        if null_warning is not None:
+            _warnings.warn(null_warning, UserWarning, stacklevel=3)
+        if refused is not None:
+            raise p._refusal(refused) or Ags4Error(refused)
         # A value nothing in the file carries selects nothing and, unreported,
         # reads as an empty result rather than a mistyped ID (#1246).
-        asked, missing = self._not_found(group, by, values)
         if missing:
-            named = ", ".join(repr(v) for v in missing[:_AT_NAMES_SHOWN])
-            if len(missing) > _AT_NAMES_SHOWN:
-                named += f", and {len(missing) - _AT_NAMES_SHOWN} more"
-            message = (
-                f"{call}: {len(missing)} of {asked} values matched no row {where}: "
-                f"{named}"
+            message = _native.query_sentence(
+                "not_found",
+                [
+                    group,
+                    repr(group),
+                    "" if by is None else "_id",
+                    str(asked),
+                    str(missing),
+                    *(repr(values[i]) for i in shown),
+                ],
             )
             if strict:
                 raise ValueError(message)
             _warnings.warn(message, UserWarning, stacklevel=3)
         return self._with(filters=[*self._filters, (group, by, values)])
 
-    def _not_found(self, group: str, by: str | None, values: list) -> tuple[int, list]:
-        """How many distinct ``values`` were asked for, and those of them no row
-        carries in any column a ``.at(group, …, by=by)`` filter narrows on, in the
-        order given. It reads the parent file, never this query's filters, so a
-        chained call is judged on what the file holds. A ``None`` is neither
-        counted nor reported: under the default ``by`` it has its own warning,
-        which says why it matches nothing, and a second one would only repeat it.
-
-        One column of one group is read at a time, the group named first, and the
-        walk stops once every value is accounted for — so a list of valid ids
-        costs a single read, and only a value that is missing reaches every group
-        carrying the key."""
-        p = self._parent
-        left = [v for v in values if v is not None]
-        try:
-            left = list(dict.fromkeys(left))
-        except TypeError:
-            left = list(left)  # an unhashable value: it can equal no cell
-        asked = len(left)
-        if by is None:
-            key = f"{group}_ID"
-            sources = [(g, key) for g in p.groups if key in p.headings(g)]
-            sources.sort(key=lambda source: source[0] != group)
-        else:
-            sources = [(group, "_id")] if group in p else []
-            sources += [(g, "_parent_id") for g in p.groups if p._parent_of(g) == group]
-        pending = left
-        for code, column in sources:
-            if not pending:
-                break
-            cells = (
-                self._heading_cells(code, column)
-                if by is None
-                else self._identity_cells(code, column)
-            )
-            if cells is not None:
-                pending = self._unmatched(code, column, cells, pending)
-        return asked, pending
-
-    def _unmatched(
-        self, code: str, column: str, cells: pl.Series, wanted: list
-    ) -> list:
-        """Those of ``wanted`` the filter's test matches no cell of ``cells``
-        with, in order. ``cells`` is ``column`` of group ``code``."""
-        text = cells.dtype == pl.String
-        matched: dict[int, bool] = {}
-        # Text against a text column is plain equality, on the cells already
-        # read: the engine is not needed to say what it would match, and for a
-        # list of ids it is not started.
-        strings = [v for v in wanted if isinstance(v, str)] if text else []
-        if strings:
-            present = set(cells.filter(cells.is_in(strings)).to_list())
-            matched.update((id(v), v in present) for v in strings)
-        # Any other value is asked of the engine, with the filter's own test,
-        # one value at a time. One with no comparand is not asked: it matches
-        # nothing.
-        sql_type = "VARCHAR" if text else self._columns(code)[column]
-        unit = self._unit(code, column)
-        rest = [
-            v
-            for v in wanted
-            if id(v) not in matched and _comparand(sql_type, v, unit) is not None
-        ]
-        if rest:
-            p = self._parent
-            p._register(code)
-            asks: list[str] = []
-            params: list = []
-            for value in rest:
-                test, bound = _at_test(column, sql_type, [value], unit)
-                asks.append(f'(SELECT coalesce(bool_or({test}), FALSE) FROM "{code}")')
-                params.extend(bound)
-            (flags,) = (
-                p._engine().sql(f"SELECT {', '.join(asks)}", params=params).fetchall()
-            )
-            matched.update(zip(map(id, rest), flags, strict=True))
-        return [v for v in wanted if not matched.get(id(v), False)]
-
-    def _heading_cells(self, code: str, heading: str) -> pl.Series:
-        # Built without the row identities and without the engine: keying is the
-        # dominant cost of a group's table and this check never reads an id, and
-        # a table registered here would stay for the handle's life (#1091).
-        # The build applies `xn` / `u`, so a key declared `U` read numeric holds
-        # 12.5 here, as the filter's table does, not the written "12.50".
-        table = self._parent._arrow_table(code, False, False)
-        return frame_from_arrow(table).get_column(heading)
-
-    def _identity_cells(self, code: str, column: str) -> pl.Series | None:
-        # Through the engine, unlike a heading: the ids exist only on the keyed
-        # table, which the terminal registers for this same group anyway, so
-        # the keying is brought forward rather than paid twice. A keyless group
-        # has no such column, and so no row a value could match.
-        if column not in self._columns(code):
-            return None
-        rel = self._parent._engine().sql(f'SELECT DISTINCT "{column}" FROM "{code}"')
-        return frame_from_arrow(rel).get_column(column)
+    def _state(self) -> tuple:
+        """The builder state as the core's query rules take it."""
+        return (self._filters, self._base, self._predicates, self._projection)
 
     def filter(self, predicate: str) -> AgsQuery:
         """Add a SQL ``WHERE`` fragment to the single-result relation (e.g.
@@ -2253,85 +1988,32 @@ class AgsQuery:
 
     # --- multi-group fan-out (from .at) ---------------------------------------
 
-    def _guard_fanout(self) -> None:
-        if self._base is not None or self._predicates or self._projection is not None:
-            raise TypeError(
-                "filter()/select()/query() build a single-result query — finish with "
-                ".frame()/.to_polars()/.to_pandas()/.relation(); they don't apply to "
-                "the multi-group q[code]/.frames() accessors. Use .at() for multi-group "
-                "key filters."
-            )
-
-    def _key_column(
-        self, group: str, by: str | None, code: str | None, cols: Container[str]
-    ) -> str | None:
-        """The column one ``.at()`` filter narrows ``code`` on, or ``None`` where it
-        passes through. A ``by="_id"`` filter reaches ``code`` by parentage, not by
-        the columns present: a related group that carries no ids (a keyless declared
-        group) is still reached, and none of its rows can be "at" an id."""
-        if by is None:
-            key = f"{group}_ID"
-            return key if key in cols else None
-        if code == group:
-            return "_id"
-        if code is not None and self._parent._parent_of(code) == group:
-            return "_parent_id"
-        return None
-
-    def _key_where(self, code: str | None, cols: dict[str, str]) -> tuple[str, list]:
-        """The accumulated ``.at()`` filters on ``code`` as a WHERE clause + params,
-        keeping only those that reach it (others pass through)."""
-        clauses: list[str] = []
-        params: list = []
-        for group, by, values in self._filters:
-            key = self._key_column(group, by, code, cols)
-            if key is None:
-                continue
-            if not values or key not in cols:
-                clauses.append("FALSE")  # an empty selection matches nothing
-            else:
-                # A `.query()` base names no group: the key's own group
-                # declares its UNIT.
-                unit = self._unit(group if code is None else code, key)
-                test, bound = _at_test(key, cols[key], values, unit)
-                clauses.append(test)
-                params.extend(bound)
-        return (" AND ".join(clauses) if clauses else "TRUE"), params
-
-    def _unit(self, code: str, column: str) -> str:
-        """The UNIT of ``column`` of ``code``, ``""`` for one that is no heading
-        (``_id``). A ``DT`` key's UNIT decides how an ``.at()`` value is read as
-        a date or time."""
+    def _answer(self, kind: str, out: Any) -> Any:
+        """The core's answer to a query step, or the error it stands for: a
+        sentence refusing a mode mixed up, or a base missing, is a
+        ``TypeError``; any other a ``ValueError``. A group the file does not
+        hold, or holds but cannot be a table, raises what every accessor of
+        it raises."""
         p = self._parent
-        if code not in p:
-            return ""
-        # Not strict: a UNIT row short of its HEADING row reads as no UNIT.
-        return dict(zip(p.headings(code), p.units(code), strict=False)).get(column, "")
-
-    def _columns(self, code: str) -> dict[str, str]:
-        # The table's own columns, not the headings: `by="_id"` filters the
-        # synthetic `_id`/`_parent_id`, which a keyless group lacks. Each with
-        # its engine type, which decides how a value is compared with it.
-        p = self._parent
-        p._register(code)
-        table = p._engine().table(code)
-        return dict(zip(table.columns, map(str, table.types), strict=True))
+        if kind == "ok":
+            return out
+        if kind == "error":
+            sentence_id, sentence = out
+            if sentence_id in ("mixed_modes", "no_base", "by_id_single_result"):
+                raise TypeError(sentence)
+            raise ValueError(sentence)
+        p._g(out)  # the KeyError for a group not in the file
+        raise p._refusal(out) or Ags4Error(out)
 
     @property
     def groups(self) -> list[str]:
         """The related groups — those at least one ``.at()`` filter reaches with a
         column to filter on (a ``by="_id"`` child that carries no ids is left out)."""
-        self._guard_fanout()
         p = self._parent
-        out = []
-        for g in p.groups:
-            headings = set(p.headings(g))
-            for group, by, _ in self._filters:
-                key = self._key_column(group, by, g, headings)
-                if key is not None and (by is None or key in self._columns(g)):
-                    out.append(g)
-                    break
-        return out
+        xn, u, recover, truncate = p._query_options()
+        return self._answer(
+            *p._p["_handle"].query_groups(self._state(), xn, u, recover, truncate)
+        )
 
     def __contains__(self, code: str) -> bool:
         return code in self._parent
@@ -2340,39 +2022,24 @@ class AgsQuery:
         """``code`` filtered by every applicable ``.at()`` key, materialised to the
         handle's backend. A group carrying none of the keys passes through — unless a
         ``by="_id"`` filter is present, when it raises ``ValueError`` instead."""
-        self._guard_fanout()
         p = self._parent
-        cols = self._columns(code)
-        reached = [
-            self._key_column(group, by, code, cols) for group, by, _ in self._filters
-        ]
-        # A heading filter's pass-through is old, tested behaviour (PROJ after
-        # `.at("LOCA", …)`). An identity filter asks for the rows at one entity,
-        # so a group it cannot reach handed back whole would mix every
-        # borehole's rows into the answer (#1093).
-        if all(k is None for k in reached) and any(
-            by is not None for _, by, _ in self._filters
-        ):
-            raise ValueError(
-                f'no .at() filter reaches {code}: a by="_id" filter narrows its '
-                "group and that group's direct children only — add an .at() that "
-                f"reaches {code}, or read it from the file"
-            )
-        where, params = self._key_where(code, cols)
         # Strip the synthetic _id/_parent_id for the frame unless the handle was
-        # read(keys=True) — same default as the direct accessor (#303).
-        select = "*" if p._keys else p._frame_select(code)
-        rel = p._engine().sql(
-            f'SELECT {select} FROM "{code}" WHERE {where}', params=params or None
+        # read(keys=True), as the direct accessor (#303) and Node do: a group
+        # the file's DICT keys loses them too (#1444).
+        strip = not p._keys
+        sql, params = self._answer(
+            *p._p["_handle"].query_fanout(
+                code, self._state(), strip, *p._query_options(), p._content_hash
+            )
         )
-        return p._materialize(rel)
+        p._register(code)
+        return p._materialize(p._engine().sql(sql, params=params or None))
 
     table = __getitem__
 
     def frames(self) -> dict:
         """``{group: frame}`` for every related group, each filtered — pull a
         location's whole related record set in one call."""
-        self._guard_fanout()
         return {g: self[g] for g in self.groups}
 
     # --- single-result terminals (from .query / .filter / .select) ------------
@@ -2383,36 +2050,17 @@ class AgsQuery:
         / [`query`][laterite.AgsQuery.query]; ``.at()`` filters and ``.filter()`` predicates that apply to
         the base's columns narrow it, and ``.select()`` projects."""
         p = self._parent
-        if self._base is None:
-            raise TypeError(
-                "no base to run — start a single-result query with .query('SELECT … "
-                "FROM …'), or use the multi-group accessors q[code] / q.frames() "
-                "after .at()."
-            )
-        if any(by is not None for _, by, _ in self._filters):
-            raise TypeError(
-                '.at(…, by="_id") narrows the multi-group q[code] / q.frames() only — '
-                "a .query() base names no group to tell `_id` from `_parent_id` by. "
-                "Filter the base on _id / _parent_id with .filter() instead."
-            )
-        preds = [f"({pred})" for pred in self._predicates]
+        handle = p._p["_handle"]
+        state = self._state()
         # The groups come from the base and the predicates only: the `.at()` key
         # clause names no table, and its `?` parameters would make DuckDB's
         # table-name extraction refuse the statement and load every group.
-        p._register_referenced(
-            f"SELECT * FROM ({self._base}) AS _q WHERE {' AND '.join(preds) or 'TRUE'}"
-        )
+        p._register_referenced(self._answer(*handle.query_tables(state)))
+        assert self._base is not None  # query_tables refused a query with no base
         base = p._sql(self._base)  # schema only — doesn't execute
-        cols = dict(zip(base.columns, map(str, base.types), strict=True))
-        key_where, params = self._key_where(None, cols)
-        clauses = [key_where] if key_where != "TRUE" else []
-        clauses.extend(preds)
-        where = " AND ".join(clauses) if clauses else "TRUE"
-        sel = ", ".join(f'"{c}"' for c in self._projection) if self._projection else "*"
-        return p._sql(
-            f"SELECT {sel} FROM ({self._base}) AS _q WHERE {where}",
-            params=params or None,
-        )
+        cols = list(zip(base.columns, map(str, base.types), strict=True))
+        sql, params = self._answer(*handle.query_single(state, cols, p._xn, p._u))
+        return p._sql(sql, params=params or None)
 
     def frame(self) -> Any:
         """Materialise the single-result relation to the handle's backend
@@ -3397,10 +3045,10 @@ def _typed_graph_to_items(root: Any) -> list[tuple[str, pl.DataFrame]]:
     without it they surface as Rule 14/15/17 findings rather than being filled
     in silently. Coverage for
     standard groups is identical to Node's walk by construction (same dictionary
-    parent→child map); additionally — a Python-only superset, since Node has no
-    passthrough surface — a custom group that ``read_typed`` hangs off a parent
+    parent→child map); a custom group that ``read_typed`` hangs off a parent
     (a dynamic ``laterite.dynamic`` node on an undeclared ``<code>s`` accessor)
-    is also carried, so a ``read_typed`` → ``build_ags4`` round trip is lossless."""
+    is also carried, as Node's walk carries one from ``readTyped`` (#1443), so
+    a ``read_typed`` → ``build_ags4`` round trip is lossless."""
     buckets: dict[str, list[dict[str, Any]]] = {}
 
     def heading_names(code: str, node: Any) -> list[str]:

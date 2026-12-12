@@ -4,6 +4,7 @@
 use std::path::Path;
 use std::process::exit;
 
+use laterite_ags4_hostopts::Refusal;
 use laterite_ags4_merge::{MergeError, MergeOpts, TranStamp, merge_parsed_in};
 use laterite_ags4_parse::parse_bytes_lossless;
 use laterite_ags4_validator::dict::{Dictionary, FALLBACK};
@@ -80,9 +81,12 @@ pub fn run(args: &MergeArgs, json: bool, quiet: bool) -> ! {
     ) {
         Ok(t) => t,
         Err(e) => {
-            eprintln!("error: {e}");
+            // The sentence is `hostopts`', which the wheel's and the Node
+            // `lat` print too; its first line is the stamp's own refusal.
+            let missing: Vec<&str> = e.missing.iter().map(String::as_str).collect();
             eprintln!(
-                "       flags: --tran-issue --tran-date --tran-producer --tran-recipient --tran-status"
+                "error: {}",
+                Refusal::MergeTranIncomplete { missing: &missing }
             );
             // Usage, not data: the class every other bad argument takes, which
             // the other two launchers give it too (#1417). It was 2, outside

@@ -54,6 +54,7 @@ use pyo3_arrow::PyTable;
 mod ags_types_fns;
 mod emit_typed;
 mod excel_fns;
+mod query_fns;
 mod registry_fns;
 mod transport_fns;
 mod typed_graph;
@@ -1300,8 +1301,7 @@ fn merge_files<'py>(
 
 /// Why a reader refuses a DATA row with more fields than its group declares
 /// headings, in the sentence `lat read` refuses it in, naming this surface's
-/// option. For `read_typed`, which binds the primitives below in Python, and
-/// for `Reading::excess_fields`.
+/// option. For [`typed_read`] and for `Reading::excess_fields`.
 #[pyfunction]
 fn excess_fields_refusal(group: &str, line: u32, found: usize, declared: usize) -> String {
     laterite_ags4_parse::excess_fields_refusal(
@@ -1319,6 +1319,206 @@ fn excess_fields_refusal(group: &str, line: u32, found: usize, declared: usize) 
 fn read_typing(xn: &str, u: &str) -> PyResult<laterite_ags4_types::ReadTyping> {
     laterite_ags4_types::ReadTyping::from_names(Some(xn), Some(u))
         .map_err(pyo3::exceptions::PyValueError::new_err)
+}
+
+/// The parse behind [`parse_primitives`] and [`typed_read`]: `path`, else
+/// `text`, else `data`, decoded with `encoding`. The error is the native
+/// `(exit_code, error_kind, message)` a failure dict carries.
+fn parse_source(
+    path: Option<&str>,
+    text: Option<&str>,
+    data: Option<&[u8]>,
+    encoding: Option<&str>,
+    lossless: bool,
+) -> Result<laterite_ags4_parse::ParsedFile, (i32, String, String)> {
+    let Some(enc) = laterite_ags4_parse::resolve_encoding(encoding) else {
+        let label = encoding.unwrap_or("");
+        return Err((5, "bad_args".into(), format!("unknown encoding {label:?}")));
+    };
+    let parsed = match (path, text, data) {
+        (Some(p), _, _) if lossless => {
+            laterite_ags4_validator::parse::parse_file_lossless(Path::new(p), enc)
+        }
+        (Some(p), _, _) => {
+            laterite_ags4_validator::parse::parse_file_with_encoding(Path::new(p), enc)
+        }
+        (_, Some(t), _) => laterite_ags4_parse::parse_str(t).map_err(ValidatorError::from),
+        (_, _, Some(d)) if lossless => {
+            laterite_ags4_parse::parse_bytes_lossless(d, enc).map_err(ValidatorError::from)
+        }
+        (_, _, Some(d)) => laterite_ags4_parse::parse_bytes(d, enc).map_err(ValidatorError::from),
+        _ => {
+            return Err((
+                5,
+                "bad_args".into(),
+                "one of path, text, or data is required".into(),
+            ));
+        }
+    };
+    parsed.map_err(|e| map_err(&e))
+}
+
+/// The typed tree of an AGS4 source, for `laterite.ags4.read_typed`, which
+/// builds its classes from it (#1443). Parsed as [`parse_primitives`] parses
+/// with `lossless`; the tree and the linkage are core's `typed_read`.
+///
+/// `{"ok": True, "groups": [...], "root_group": i, "roots": {code: i or None},
+/// "report": {...}}`, the groups parents first, each `{"code", "custom",
+/// "parent_group", "headings": [(name, type)], "rows": [[cell, ...]],
+/// "parents": [index or None]}`. A
+/// refusal is the usual failure dict: `repeated_heading` carries `group` and
+/// `heading` for the Python sentence, `excess_fields` and `no_proj` their
+/// own.
+#[pyfunction]
+#[pyo3(signature = (path=None, text=None, data=None, encoding=None, truncate_excess_fields=false))]
+// PyO3 boundary: owns the deserialized input
+#[allow(clippy::needless_pass_by_value)]
+fn typed_read(
+    py: Python<'_>,
+    path: Option<String>,
+    text: Option<String>,
+    data: Option<Vec<u8>>,
+    encoding: Option<String>,
+    truncate_excess_fields: bool,
+) -> PyResult<Bound<'_, PyDict>> {
+    use laterite_ags4_core::typed_read::{TypedCell, TypedReadError, read_typed};
+
+    let pf = match parse_source(
+        path.as_deref(),
+        text.as_deref(),
+        data.as_deref(),
+        encoding.as_deref(),
+        true,
+    ) {
+        Ok(pf) => pf,
+        Err((c, k, m)) => return err_dict(py, c, &k, &m),
+    };
+    let tree = match read_typed(&pf, truncate_excess_fields) {
+        Ok(tree) => tree,
+        Err(e) => {
+            let d = err_dict(py, e.exit_code(), "", &e.to_string())?;
+            match &e {
+                TypedReadError::RepeatedHeading { group, heading } => {
+                    d.set_item("error_kind", "repeated_heading")?;
+                    d.set_item("group", group)?;
+                    d.set_item("heading", heading)?;
+                }
+                TypedReadError::ExcessFields {
+                    group,
+                    line,
+                    found,
+                    declared,
+                } => {
+                    d.set_item("error_kind", "excess_fields")?;
+                    d.set_item(
+                        "error",
+                        excess_fields_refusal(group, *line, *found, *declared),
+                    )?;
+                }
+                TypedReadError::NoProj => d.set_item("error_kind", e.kind())?,
+            }
+            return Ok(d);
+        }
+    };
+
+    let none = || py.None();
+    let groups = PyList::empty(py);
+    for g in &tree.groups {
+        let gd = PyDict::new(py);
+        gd.set_item("code", &g.code)?;
+        gd.set_item("custom", g.custom)?;
+        gd.set_item("parent_group", g.parent_group)?;
+        gd.set_item(
+            "headings",
+            g.headings
+                .iter()
+                .map(|h| (h.name.as_str(), h.ags_type.as_str()))
+                .collect::<Vec<_>>(),
+        )?;
+        let rows = PyList::empty(py);
+        for row in &g.rows {
+            let cells = PyList::empty(py);
+            for cell in &row.cells {
+                match cell {
+                    TypedCell::Null => cells.append(none())?,
+                    TypedCell::Text(s) => cells.append(s)?,
+                    TypedCell::Integer(i) => cells.append(i)?,
+                    TypedCell::Decimal(f) => cells.append(f)?,
+                    TypedCell::Bool(b) => cells.append(b)?,
+                    // The tree's own form, so this cannot fail to read back.
+                    TypedCell::Datetime(s) => cells.append(
+                        chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f")
+                            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?,
+                    )?,
+                }
+            }
+            rows.append(cells)?;
+        }
+        gd.set_item("rows", rows)?;
+        gd.set_item(
+            "parents",
+            g.rows.iter().map(|r| r.parent).collect::<Vec<_>>(),
+        )?;
+        groups.append(gd)?;
+    }
+
+    let report = PyDict::new(py);
+    for drops in &tree.report.groups {
+        let gd = PyDict::new(py);
+        gd.set_item(
+            "headings_not_in_dictionary",
+            drops.headings_not_in_dictionary.clone(),
+        )?;
+        let nulled = PyList::empty(py);
+        for c in &drops.nulled_cells {
+            let cd = PyDict::new(py);
+            cd.set_item("line", c.line)?;
+            cd.set_item("heading", &c.heading)?;
+            cd.set_item("value", &c.value)?;
+            nulled.append(cd)?;
+        }
+        gd.set_item("nulled_cells", nulled)?;
+        let merged = PyList::empty(py);
+        for m in &drops.merged_rows {
+            let md = PyDict::new(py);
+            md.set_item("line", m.line)?;
+            md.set_item("into", m.into)?;
+            merged.append(md)?;
+        }
+        gd.set_item("merged_rows", merged)?;
+        gd.set_item("orphans", drops.orphans.clone())?;
+        report.set_item(&drops.code, gd)?;
+    }
+
+    let d = PyDict::new(py);
+    d.set_item("ok", true)?;
+    d.set_item("groups", groups)?;
+    d.set_item("root_group", tree.root_group)?;
+    // Every root beside PROJ, by code, with its group's index, or None when
+    // the file holds no such group: the caller's `roots` has every code.
+    let roots = PyDict::new(py);
+    for code in laterite_ags4_core::typed_read::root_codes() {
+        let at = tree.roots.iter().find(|(c, _)| c == code).map(|&(_, i)| i);
+        roots.set_item(code, at)?;
+    }
+    d.set_item("roots", roots)?;
+    d.set_item("report", report)?;
+    Ok(d)
+}
+
+/// The field type each typed-class generator gives AGS type `ags_type`, from
+/// the types leaf's one table (#1443): `{"rust", "pyo3", "python",
+/// "typescript"}`. For `tools/generate_pyi.py`, and for the test that holds
+/// every generator's output to it.
+#[pyfunction]
+fn field_type<'py>(py: Python<'py>, ags_type: &str) -> PyResult<Bound<'py, PyDict>> {
+    let t = laterite_ags4_types::field_type(ags_type);
+    let d = PyDict::new(py);
+    d.set_item("rust", t.rust)?;
+    d.set_item("pyo3", t.pyo3)?;
+    d.set_item("python", t.python)?;
+    d.set_item("typescript", t.typescript)?;
+    Ok(d)
 }
 
 /// Parse `path` or `text` into per-group primitives (string cells —
@@ -1342,32 +1542,15 @@ fn parse_primitives(
     encoding: Option<String>,
     lossless: bool,
 ) -> PyResult<Bound<'_, PyDict>> {
-    let Some(enc) = laterite_ags4_parse::resolve_encoding(encoding.as_deref()) else {
-        let label = encoding.as_deref().unwrap_or("");
-        return err_dict(py, 5, "bad_args", &format!("unknown encoding {label:?}"));
-    };
-    let parsed = match (path.as_deref(), text.as_deref(), data.as_deref()) {
-        (Some(p), _, _) if lossless => {
-            laterite_ags4_validator::parse::parse_file_lossless(Path::new(p), enc)
-        }
-        (Some(p), _, _) => {
-            laterite_ags4_validator::parse::parse_file_with_encoding(Path::new(p), enc)
-        }
-        (_, Some(t), _) => laterite_ags4_parse::parse_str(t).map_err(ValidatorError::from),
-        (_, _, Some(d)) if lossless => {
-            laterite_ags4_parse::parse_bytes_lossless(d, enc).map_err(ValidatorError::from)
-        }
-        (_, _, Some(d)) => laterite_ags4_parse::parse_bytes(d, enc).map_err(ValidatorError::from),
-        _ => {
-            return err_dict(py, 5, "bad_args", "one of path, text, or data is required");
-        }
-    };
-    let pf = match parsed {
+    let pf = match parse_source(
+        path.as_deref(),
+        text.as_deref(),
+        data.as_deref(),
+        encoding.as_deref(),
+        lossless,
+    ) {
         Ok(pf) => pf,
-        Err(e) => {
-            let (c, k, m) = map_err(&e);
-            return err_dict(py, c, &k, &m);
-        }
+        Err((c, k, m)) => return err_dict(py, c, &k, &m),
     };
 
     let d = PyDict::new(py);
@@ -1869,6 +2052,176 @@ impl Reading {
 
         let schema = batch.schema();
         Ok(Some(PyTable::try_new(vec![batch], schema)?))
+    }
+
+    // --- the query builder's rules (laterite_ags4_core::query, #1444) -----
+    //
+    // `AgsQuery` asks these; each answers `(kind, payload)` (see
+    // `query_fns`). The handle's read options travel with each call because
+    // the Python `Ags4File` holds them, not this parse.
+
+    /// Check one `.at(group, values, by=by)` call against the file: the
+    /// sentence refusing it, or `(null_warning, refused_group, asked,
+    /// missing, shown, read)` — `shown` the positions of the first missing
+    /// values a warning names, `read` the groups whose cells the check read.
+    /// `literal` and `by_literal` are `repr(group)` and `repr(by)`.
+    #[pyo3(signature = (group, literal, by, by_literal, values, xn="string", u="string", recover=false, truncate=false))]
+    #[allow(clippy::too_many_arguments)] // PyO3 boundary: one positional per host value
+    fn query_at<'py>(
+        &self,
+        py: Python<'py>,
+        group: &str,
+        literal: &str,
+        by: &Bound<'py, PyAny>,
+        by_literal: &str,
+        values: &Bound<'py, PyAny>,
+        xn: &str,
+        u: &str,
+        recover: bool,
+        truncate: bool,
+    ) -> PyResult<(&'static str, Bound<'py, PyAny>)> {
+        use laterite_ags4_core::query::{By, FileView, NAMES_SHOWN, Sentence, Syntax};
+        let by = if by.is_none() {
+            By::Key
+        } else if by.extract::<&str>().is_ok_and(|b| b == "_id") {
+            By::Id
+        } else {
+            let sentence = Sentence::BadBy {
+                literal: by_literal,
+            };
+            let payload = (sentence.id(), sentence.render(Syntax::Python));
+            return Ok(("error", payload.into_pyobject(py)?.into_any()));
+        };
+        let values = values
+            .try_iter()?
+            .map(|v| v.map(|v| query_fns::value(&v)))
+            .collect::<PyResult<Vec<_>>>()?;
+        let view = FileView::new(
+            &self.parsed,
+            &self.recovered,
+            self.only.as_deref(),
+            read_typing(xn, u)?,
+        )
+        .with_options(recover, truncate, false);
+        match view.check_at(group, literal, by, &values, Syntax::Python) {
+            Ok(c) => {
+                let shown: Vec<usize> = c.missing.iter().take(NAMES_SHOWN).copied().collect();
+                let payload = (
+                    c.null_warning,
+                    c.refused,
+                    c.asked,
+                    c.missing.len(),
+                    shown,
+                    c.read,
+                );
+                Ok(("ok", payload.into_pyobject(py)?.into_any()))
+            }
+            Err(e) => query_fns::error(py, e),
+        }
+    }
+
+    /// The related groups of a fan-out query over `state` (`(filters, base,
+    /// predicates, projection)`), or the refusal.
+    #[pyo3(signature = (state, xn="string", u="string", recover=false, truncate=false))]
+    fn query_groups<'py>(
+        &self,
+        py: Python<'py>,
+        state: &Bound<'py, PyAny>,
+        xn: &str,
+        u: &str,
+        recover: bool,
+        truncate: bool,
+    ) -> PyResult<(&'static str, Bound<'py, PyAny>)> {
+        use laterite_ags4_core::query::{FileView, Syntax};
+        let state = query_fns::State::extract(state)?;
+        let view = FileView::new(
+            &self.parsed,
+            &self.recovered,
+            self.only.as_deref(),
+            read_typing(xn, u)?,
+        )
+        .with_options(recover, truncate, false);
+        match view.related_groups(&state.view(), Syntax::Python) {
+            Ok(groups) => Ok(("ok", groups.into_pyobject(py)?.into_any())),
+            Err(e) => query_fns::error(py, e),
+        }
+    }
+
+    /// The statement reading `code` of a fan-out query over `state`, as
+    /// `(sql, params)`. `strip_ids` leaves `_id` / `_parent_id` out of it.
+    #[pyo3(signature = (code, state, strip_ids, xn="string", u="string", recover=false, truncate=false, content_hash=false))]
+    #[allow(clippy::too_many_arguments)] // PyO3 boundary: one positional per host value
+    fn query_fanout<'py>(
+        &self,
+        py: Python<'py>,
+        code: &str,
+        state: &Bound<'py, PyAny>,
+        strip_ids: bool,
+        xn: &str,
+        u: &str,
+        recover: bool,
+        truncate: bool,
+        content_hash: bool,
+    ) -> PyResult<(&'static str, Bound<'py, PyAny>)> {
+        use laterite_ags4_core::query::{FileView, Projection, Syntax};
+        let state = query_fns::State::extract(state)?;
+        let view = FileView::new(
+            &self.parsed,
+            &self.recovered,
+            self.only.as_deref(),
+            read_typing(xn, u)?,
+        )
+        .with_options(recover, truncate, content_hash);
+        let projection = if strip_ids {
+            Projection::WithoutIds
+        } else {
+            Projection::All
+        };
+        query_fns::statement(
+            py,
+            view.fanout(code, &state.view(), projection, Syntax::Python),
+        )
+    }
+
+    /// The statement naming the groups a single-result query over `state`
+    /// reads, for the engine's table-name extraction, or the refusal.
+    fn query_tables<'py>(
+        &self,
+        py: Python<'py>,
+        state: &Bound<'py, PyAny>,
+    ) -> PyResult<(&'static str, Bound<'py, PyAny>)> {
+        use laterite_ags4_core::query::{Syntax, single_result_tables};
+        let state = query_fns::State::extract(state)?;
+        match single_result_tables(&state.view(), Syntax::Python) {
+            Ok(sql) => Ok(("ok", sql.into_pyobject(py)?.into_any())),
+            Err(e) => query_fns::error(py, e),
+        }
+    }
+
+    /// The statement a single-result query over `state` runs, as `(sql,
+    /// params)`. `columns` are the base's `(name, engine type)`.
+    #[pyo3(signature = (state, columns, xn="string", u="string"))]
+    #[allow(clippy::needless_pass_by_value)] // PyO3 boundary: owns the extracted list
+    fn query_single<'py>(
+        &self,
+        py: Python<'py>,
+        state: &Bound<'py, PyAny>,
+        columns: Vec<(String, String)>,
+        xn: &str,
+        u: &str,
+    ) -> PyResult<(&'static str, Bound<'py, PyAny>)> {
+        use laterite_ags4_core::query::{FileView, Syntax};
+        let state = query_fns::State::extract(state)?;
+        let view = FileView::new(
+            &self.parsed,
+            &self.recovered,
+            self.only.as_deref(),
+            read_typing(xn, u)?,
+        );
+        query_fns::statement(
+            py,
+            view.single_result(&state.view(), &columns, Syntax::Python),
+        )
     }
 }
 
@@ -2481,6 +2834,8 @@ fn _laterite_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(diff_files, m)?)?;
     m.add_function(wrap_pyfunction!(merge_files, m)?)?;
     m.add_function(wrap_pyfunction!(parse_primitives, m)?)?;
+    m.add_function(wrap_pyfunction!(typed_read, m)?)?;
+    m.add_function(wrap_pyfunction!(field_type, m)?)?;
     m.add_function(wrap_pyfunction!(excess_fields_refusal, m)?)?;
     m.add_function(wrap_pyfunction!(parse_arrow, m)?)?;
     m.add_function(wrap_pyfunction!(parse_compat_arrow, m)?)?;
@@ -2498,6 +2853,7 @@ fn _laterite_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(emit_typed::emit_ags4_compat, m)?)?;
     m.add_function(wrap_pyfunction!(emit_typed::emit_ags4_compat_to_path, m)?)?;
     m.add_class::<PySidecar>()?;
+    query_fns::register(m)?;
     registry_fns::register(m)?;
     ags_types_fns::register(m)?;
     transport_fns::register(m)?;

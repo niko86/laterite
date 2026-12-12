@@ -1,0 +1,501 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "id": "query.at.text_key",
+      "op": "query",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/query_tree.ags",
+        "terminal": {
+          "found": "LOCA",
+          "values": [
+            "BH01",
+            "bh01",
+            "BH01 ",
+            " BH01",
+            "BH99",
+            "101",
+            101,
+            12.5,
+            "12.5",
+            13,
+            "inf",
+            1e+300,
+            null,
+            true,
+            [
+              "BH01"
+            ],
+            {
+              "id": "BH01"
+            },
+            "",
+            1,
+            1.0
+          ]
+        }
+      },
+      "legs": [
+        "python",
+        "node"
+      ],
+      "invariants": [
+        "found_iff_selected"
+      ],
+      "spec_ref": "`at()` on a text key, one value at a time and as one list (#1444): text matches as written, so a wrong-case, padded or mistyped id is not found; a number matches a cell written as that number in plain decimal (`12.5` finds `12.50`), and no number finds `inf`. A null warns that a blank id never matches. The whole list's warning counts `1` and `1.0` once and names the values not found by position. The rule for reading text as a number lives once, in core; this case replaces the test that held two copies of its pattern equal."
+    },
+    {
+      "id": "query.at.number_key",
+      "op": "query",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/query_number_key.ags",
+        "terminal": {
+          "found": "LOCA",
+          "values": [
+            "7",
+            "7.0",
+            " 7 ",
+            "1e0",
+            "12.5",
+            "12.50",
+            "abc",
+            "NR",
+            "inf",
+            7,
+            7.0,
+            12.5,
+            99,
+            true,
+            null
+          ]
+        }
+      },
+      "legs": [
+        "python",
+        "node"
+      ],
+      "invariants": [
+        "found_iff_selected"
+      ],
+      "spec_ref": "`at()` on a numeric key (#1444): text written as a plain decimal number matches the number, and text that is not one (`abc`, `NR`, `inf`) matches nothing."
+    },
+    {
+      "id": "query.at.dt_keys",
+      "op": "query",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/query_dt_key.ags",
+        "terminal": {
+          "found": "LOCA",
+          "values": [
+            "10:30",
+            "10:30:00",
+            "10:30:15",
+            "11:00",
+            "2024-01-02",
+            "abc",
+            5
+          ]
+        }
+      },
+      "legs": [
+        "python",
+        "node"
+      ],
+      "invariants": [
+        "found_iff_selected"
+      ],
+      "spec_ref": "`at()` on a DT key declared under different UNITs in two groups (#1444): LOCA_ID is a date in LOCA and a time of day in SAMP, so each value is read as each group's UNIT reads a cell, and a time is found in SAMP though no LOCA row holds it."
+    },
+    {
+      "id": "query.at.dt_dates",
+      "op": "query",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/query_dt_key.ags",
+        "terminal": {
+          "found": "LOCA",
+          "values": [
+            "2024-01-02",
+            "2024-01-02T00:00",
+            "2024-01-02 00:00:00",
+            "2024-01-04",
+            "10:30"
+          ]
+        }
+      },
+      "legs": [
+        "python",
+        "node"
+      ],
+      "invariants": [
+        "found_iff_selected"
+      ],
+      "spec_ref": "`at()` on a DT key under a date UNIT (#1444): text naming the same day matches however it is written."
+    },
+    {
+      "id": "query.at.warning",
+      "op": "query",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/query_tree.ags",
+        "steps": [
+          {
+            "at": "LOCA",
+            "values": [
+              "BH01",
+              "BH99"
+            ]
+          }
+        ],
+        "terminal": {
+          "table": "GEOL"
+        }
+      },
+      "legs": [
+        "python",
+        "node"
+      ],
+      "spec_ref": "The not-found warning, and the rows the filter still selects (#1444)."
+    },
+    {
+      "id": "query.at.strict",
+      "op": "query",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/query_tree.ags",
+        "steps": [
+          {
+            "at": "LOCA",
+            "values": [
+              "BH01",
+              "BH99"
+            ],
+            "strict": true
+          }
+        ],
+        "terminal": {
+          "table": "GEOL"
+        }
+      },
+      "legs": [
+        "python",
+        "node"
+      ],
+      "spec_ref": "`strict` refuses a value not found, in the warning's words (#1444)."
+    },
+    {
+      "id": "query.at.no_carrier",
+      "op": "query",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/query_tree.ags",
+        "steps": [
+          {
+            "at": "GEOL",
+            "values": [
+              "x"
+            ]
+          }
+        ],
+        "terminal": {
+          "groups": true
+        }
+      },
+      "legs": [
+        "python",
+        "node"
+      ],
+      "spec_ref": "`at()` on a key no group carries is refused (#1444)."
+    },
+    {
+      "id": "query.at.null",
+      "op": "query",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/query_tree.ags",
+        "steps": [
+          {
+            "at": "SAMP",
+            "values": [
+              null,
+              "S1"
+            ]
+          }
+        ],
+        "terminal": {
+          "table": "SAMP"
+        }
+      },
+      "legs": [
+        "python",
+        "node"
+      ],
+      "spec_ref": "A null among the values warns that a blank id never matches (#1444)."
+    },
+    {
+      "id": "query.by_id.child",
+      "op": "query",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/query_tree.ags",
+        "steps": [
+          {
+            "at": "SAMP",
+            "values": [
+              "0a1fc583-7cd1-838a-801d-4df29d2f082a",
+              "not-an-id"
+            ],
+            "by": "_id"
+          }
+        ],
+        "terminal": {
+          "table": "LLPL"
+        }
+      },
+      "legs": [
+        "python",
+        "node"
+      ],
+      "spec_ref": "`by: \"_id\"` reaches a direct child by `_parent_id`, and warns of the id not found (#1444)."
+    },
+    {
+      "id": "query.by_id.groups",
+      "op": "query",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/query_tree.ags",
+        "steps": [
+          {
+            "at": "LOCA",
+            "values": [
+              "6cd3aa0e-5673-8c1b-a2a0-9da0bab584d6"
+            ],
+            "by": "_id"
+          }
+        ],
+        "terminal": {
+          "groups": true
+        }
+      },
+      "legs": [
+        "python",
+        "node"
+      ],
+      "spec_ref": "The groups a `by: \"_id\"` filter reaches: the group and its direct children (#1444)."
+    },
+    {
+      "id": "query.by_id.grandchild",
+      "op": "query",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/query_tree.ags",
+        "steps": [
+          {
+            "at": "LOCA",
+            "values": [
+              "6cd3aa0e-5673-8c1b-a2a0-9da0bab584d6"
+            ],
+            "by": "_id"
+          }
+        ],
+        "terminal": {
+          "table": "LLPL"
+        }
+      },
+      "legs": [
+        "python",
+        "node"
+      ],
+      "spec_ref": "`by: \"_id\"` refuses a grandchild rather than hand it back whole (#1444)."
+    },
+    {
+      "id": "query.fanout.dict_group",
+      "op": "query",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/query_dict_group.ags",
+        "steps": [
+          {
+            "at": "LOCA",
+            "values": [
+              "BH01"
+            ]
+          }
+        ],
+        "terminal": {
+          "table": "XLOC"
+        }
+      },
+      "legs": [
+        "python",
+        "node"
+      ],
+      "spec_ref": "A group keyed by the file's DICT leaves `_id`/`_parent_id` out of a filtered table on both surfaces, as a dictionary group does (#1444)."
+    },
+    {
+      "id": "query.by_id.bad_by",
+      "op": "query",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/query_tree.ags",
+        "steps": [
+          {
+            "at": "LOCA",
+            "values": [
+              "BH01"
+            ],
+            "by": "LOCA_ID"
+          }
+        ],
+        "terminal": {
+          "groups": true
+        }
+      },
+      "legs": [
+        "python",
+        "node"
+      ],
+      "spec_ref": "A `by` other than `\"_id\"` is refused (#1444)."
+    },
+    {
+      "id": "query.single.join",
+      "op": "query",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/query_tree.ags",
+        "steps": [
+          {
+            "query": "SELECT * FROM SAMP JOIN LOCA USING (LOCA_ID)"
+          },
+          {
+            "filter": "LOCA_GL > 10"
+          },
+          {
+            "select": [
+              "SAMP_ID",
+              "LOCA_GL"
+            ]
+          },
+          {
+            "at": "LOCA",
+            "values": [
+              "BH01",
+              "BH02"
+            ]
+          }
+        ],
+        "terminal": {
+          "frame": true
+        }
+      },
+      "legs": [
+        "python",
+        "node"
+      ],
+      "spec_ref": "`query`, then `filter`, then `select` over a join, combined with `at()` (#1444)."
+    },
+    {
+      "id": "query.single.mixed_modes",
+      "op": "query",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/query_tree.ags",
+        "steps": [
+          {
+            "at": "LOCA",
+            "values": [
+              "BH01"
+            ]
+          },
+          {
+            "filter": "LOCA_GL > 1"
+          }
+        ],
+        "terminal": {
+          "table": "GEOL"
+        }
+      },
+      "legs": [
+        "python",
+        "node"
+      ],
+      "spec_ref": "A fan-out accessor on a query carrying `filter()` is refused (#1444)."
+    },
+    {
+      "id": "query.single.no_base",
+      "op": "query",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/query_tree.ags",
+        "steps": [
+          {
+            "at": "LOCA",
+            "values": [
+              "BH01"
+            ]
+          }
+        ],
+        "terminal": {
+          "frame": true
+        }
+      },
+      "legs": [
+        "python",
+        "node"
+      ],
+      "spec_ref": "A single-result terminal with no base is refused (#1444)."
+    },
+    {
+      "id": "query.single.by_id",
+      "op": "query",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/query_tree.ags",
+        "steps": [
+          {
+            "query": "SELECT * FROM LLPL"
+          },
+          {
+            "at": "SAMP",
+            "values": [
+              "0a1fc583-7cd1-838a-801d-4df29d2f082a"
+            ],
+            "by": "_id"
+          }
+        ],
+        "terminal": {
+          "frame": true
+        }
+      },
+      "legs": [
+        "python",
+        "node"
+      ],
+      "spec_ref": "A `by: \"_id\"` filter on a single-result query is refused (#1444)."
+    },
+    {
+      "id": "query.single.repeated_heading",
+      "op": "query",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/repeated_heading.ags",
+        "steps": [
+          {
+            "query": "SELECT * FROM LOCA"
+          }
+        ],
+        "terminal": {
+          "frame": true
+        }
+      },
+      "legs": [
+        "python",
+        "node"
+      ],
+      "spec_ref": "A statement naming a group that repeats a heading is refused with that group's refusal (#1444)."
+    }
+  ]
+}

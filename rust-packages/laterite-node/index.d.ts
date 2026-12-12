@@ -16,6 +16,30 @@ export declare const __napiBindingTarget: 'native' | 'wasm32-wasi' | 'wasm32-was
  * bytes are returned, so peak residency is one batch.
  */
 export declare class Reading {
+  /**
+   * Check one `at(group, values, { by })` call against the file (the
+   * core's rules). `literal` and `byLiteral` are the group and `by` as
+   * Node writes them; `by` is `undefined`, `"_id"`, or anything else,
+   * which is refused.
+   */
+  queryAt(group: string, literal: string, by: string | undefined | null, byDefined: boolean, byLiteral: string, values: Array<Array<string>>, opts: QueryReadOptions): QueryAtCheck
+  /** The related groups of a fan-out query. */
+  queryGroups(state: QueryBuilderState, opts: QueryReadOptions): QueryGroups
+  /**
+   * The statement reading `code` of a fan-out query, without its
+   * `_id` / `_parent_id`.
+   */
+  queryFanout(code: string, state: QueryBuilderState, opts: QueryReadOptions): QueryStatement
+  /**
+   * The statement naming the groups a single-result query reads, for the
+   * client's table-name extraction.
+   */
+  queryTables(state: QueryBuilderState): QueryTables
+  /**
+   * The statement a single-result query runs. `columns` are the base's
+   * `[name, engine type]`.
+   */
+  querySingle(state: QueryBuilderState, columns: Array<Array<string>>, opts: QueryReadOptions): QueryStatement
   /** Group codes in file order (the order to load tables in). */
   groupCodes(): Array<string>
   /**
@@ -204,6 +228,21 @@ export declare function canonicalType(agsType: string): string | null
 export declare function cliEncodingRefusal(label: string): string | null
 
 /**
+ * A refusal the Node `lat` prints, by its id (`stdin_not_read`) and the parts
+ * of it that change, in the Rust binary's words: the one copy is `hostopts`'
+ * `Refusal` (#1442), so the launcher types none of them out. Throws for an id
+ * no refusal has, or the wrong number of parts.
+ */
+export declare function cliRefusal(id: string, args: Array<string>): string
+
+/**
+ * Each `lat` flag that takes a value, and the name its value is shown with
+ * (`--out` → `PATH`): `hostopts`' table, which the binary's clap reads too
+ * (#1442). The Node launcher takes its value names from here.
+ */
+export declare function cliValueNames(): Record<string, string>
+
+/**
  * The `--on-code-case` values merge accepts, in declaration order —
  * `["keep", "standard"]` (#1010). Generated from `CodeCaseMode::ALL`, as
  * `rowOrderModes` is, so the launcher's check and the census read one set.
@@ -351,6 +390,21 @@ export declare function excelToAgs4(xlsxPath: string, agsPath: string, formatNum
  */
 export declare function fallbackEdition(): string
 
+/** [`FieldType`] for `ags_type`; a code the type system does not know is text. */
+export declare function fieldType(agsType: string): FieldType
+
+/**
+ * The field type each typed-class generator gives one AGS type, from the
+ * types leaf's one table (#1443). `tools/generate-typed-graph.mjs` reads the
+ * `typescript` column; the other three are the Rust and Python generators'.
+ */
+export interface FieldType {
+  rust: string
+  pyo3: string
+  python: string
+  typescript: string
+}
+
 /** One rule violation (omitting `severity` ⇒ error, matching the engine). */
 export interface Finding {
   rule: string
@@ -496,6 +550,97 @@ export declare function parseArrow(path?: string | undefined | null, text?: stri
  */
 export declare function parseValue(raw: string | undefined | null, agsType: string): any
 
+/** The outcome of checking one `at()` call against the file. */
+export interface QueryAtCheck {
+  error?: QueryRefusal
+  nullWarning?: string
+  /** A group the check had to read that cannot be a table. */
+  refused?: string
+  asked: number
+  missing: number
+  /** The positions of the first missing values a warning names. */
+  shown: Array<number>
+  /** The groups whose cells the check read. */
+  read: Array<string>
+}
+
+/** A query's builder state, as the TypeScript side holds it. */
+export interface QueryBuilderState {
+  filters: Array<QueryFilter>
+  base?: string
+  predicates: Array<string>
+  projection?: Array<string>
+}
+
+/** One `at()` filter of a query, as the TypeScript side holds it. */
+export interface QueryFilter {
+  group: string
+  /** `"_id"`, or absent for the `{group}_ID` key. */
+  by?: string
+  /** Each value as `[kind, text]`. */
+  values: Array<Array<string>>
+}
+
+/** The related groups of a fan-out query, or why it was refused. */
+export interface QueryGroups {
+  groups: Array<string>
+  error?: QueryRefusal
+}
+
+/**
+ * One parameter of a statement: `kind` is `text`, `bool`, `bigint`,
+ * `double`, or `engine-` and the value's own kind; `value` its text. A
+ * number goes over as text and the statement casts it back, because the
+ * client picks a number's type from its size.
+ */
+export interface QueryParam {
+  kind: string
+  value: string
+}
+
+/** The read options a handle's query reads under. */
+export interface QueryReadOptions {
+  recover: boolean
+  truncate: boolean
+  contentHash: boolean
+}
+
+/**
+ * Why the core refused: a sentence (`id` names it, so the TypeScript side
+ * picks its error class), or a group that is not (`unknown`) or cannot be
+ * (`refused`) a table.
+ */
+export interface QueryRefusal {
+  id?: string
+  sentence?: string
+  refused?: string
+  unknown?: string
+}
+
+/**
+ * One of the query builder's sentences, by its id (`not_found`) and the
+ * parts of it that change, in Node's syntax: the one copy is the core's
+ * `Sentence` (#1444). Throws for an id no sentence has, or parts that do not
+ * fit it.
+ */
+export declare function querySentence(id: string, args: Array<string>): string
+
+/** A built statement, or why it was refused. */
+export interface QueryStatement {
+  sql?: string
+  params: Array<QueryParam>
+  error?: QueryRefusal
+}
+
+/**
+ * The statement naming the groups a single-result query reads, or why it
+ * was refused.
+ */
+export interface QueryTables {
+  sql?: string
+  error?: QueryRefusal
+}
+
 /**
  * Raw group cells for the Node CLI `lat read` — a JSON string
  * `{"order":[...],"groups":{code:{"headings":[...],"rows":[[cell,...]]}}}`,
@@ -513,6 +658,21 @@ export declare function parseValue(raw: string | undefined | null, agsType: stri
  * `lat read -` took from stdin (#1310), decoded as a file's would be.
  */
 export declare function readGroupsRaw(path?: string | undefined | null, recoverDuplicateHeadings?: boolean | undefined | null, truncateExcessFields?: boolean | undefined | null, encoding?: string | undefined | null, data?: Buffer | undefined | null): string
+
+/**
+ * The typed tree of an AGS4 source, as JSON, for `readTyped`, which builds
+ * the generated classes from it (#1443). The source is read as
+ * [`parse_arrow`] reads it; the tree, its linkage and the drop report are
+ * core's `typed_read`, which Python's `read_typed` and the Rust crate build
+ * from too.
+ *
+ * `{"groups": [...], "rootGroup": i, "roots": {code: i or null}, "report":
+ * {...}}`, the groups parents
+ * first, each `{"code", "custom", "parentGroup", "headings": [[name, type,
+ * tsType]], "rows": [[cell, ...]], "parents": [index or null]}`. A `DT` cell
+ * is its ISO text; `tsType` says which cells the TS side makes a `Date`.
+ */
+export declare function readTyped(path?: string | undefined | null, text?: string | undefined | null, data?: Uint8Array | undefined | null, encoding?: string | undefined | null, truncateExcessFields?: boolean | undefined | null): string
 
 /**
  * The bundled standard abbreviation list for `edition` as JSON, in the

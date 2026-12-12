@@ -72,27 +72,22 @@ _FIXABLE_RULES = tuple(
 )
 
 #: The operand that reads stdin on the verbs that can (#1310), and what a report
-#: names that input. Both are the binary's (`commands/common.rs`), and so are the
-#: refusal sentences below; `tools/xcheck/check_cli_content.py` holds them equal.
+#: names that input. Both are the binary's (`commands/common.rs`);
+#: `tools/xcheck/check_cli_content.py` holds them equal.
 _STDIN = "-"
 _STDIN_LABEL = "<stdin>"
 _STDIN_VERBS = ("validate", "read", "fix", "certify")
-_CHECK_FILES_STDIN = (
-    "--check-files cannot be used with '-': Rule 20 looks for a FILE folder "
-    "beside the file, and stdin has none"
-)
-_IN_PLACE_STDIN = (
-    "--in-place cannot be used with '-': there is no file to overwrite; "
-    "give --fix-out <PATH>"
-)
-_NO_DEST_STDIN = (
-    "fix needs --fix-out <PATH> to read '-': there is no file to write the "
-    "repair beside"
-)
-_NO_OUT_STDIN = (
-    "certify needs --out <PATH> to read '-': there is no file to write the "
-    "certificate beside"
-)
+
+#: The name each flag's value is shown with (`--out` -> `PATH`). The table is
+#: `hostopts`' (#1442), which the binary's clap reads too, so this launcher keeps
+#: no copy: every value flag takes its `metavar` from here as it is added.
+_VALUE_NAMES = dict(_native.cli_value_names())
+
+
+def _refusal(name: str, *parts: str) -> str:
+    """A refusal `lat` words itself, in the binary's words: the one copy is
+    `hostopts`' `Refusal` (#1442), asked for by its id and the parts that change."""
+    return _native.cli_refusal(name, list(parts))
 
 
 def _stdin_bytes() -> bytes:
@@ -277,11 +272,13 @@ def _usage_error(
     similar: str | None = None,
     usage: str | None = None,
     tip: str | None = None,
+    listed: Iterable[str] = (),
 ) -> NoReturn:
     """Refuse the command line in the Rust binary's words.
 
     The three launchers agreed these cases are exit 5 and each said so in its own
-    parser's voice (#1288). clap is the reference, so its line, the closed set it
+    parser's voice (#1288). clap is the reference, so its line, what it lists
+    under it (the operands not given, the verbs there are), the closed set it
     lists under a mode flag, the near miss it suggests, the usage line it prints
     under some refusals and its closing tip are written out here. `main` turns
     the exit into 5.
@@ -289,6 +286,7 @@ def _usage_error(
     possible = ", ".join(values)
     print(
         f"error: {first_line}"
+        + "".join(f"\n  {item}" for item in listed)
         + (f"\n  [possible values: {possible}]" if possible else "")
         + (f"\n\n  tip: a similar value exists: '{similar}'" if similar else "")
         + (f"\n\n  tip: {tip}" if tip else "")
@@ -305,7 +303,7 @@ def _shown(action: argparse.Action) -> str:
     flag = action.option_strings[-1]
     if action.nargs == 0:
         return flag
-    return f"{flag} <{action.metavar or action.dest.upper()}>"
+    return f"{flag} <{action.metavar}>"
 
 
 def _usage(
@@ -326,7 +324,7 @@ def _usage(
         words.append("[OPTIONS]")
         words += [_shown(a) for a in parser._actions if a.option_strings and a.required]
     else:
-        words += [_shown(a) for a in given]
+        words += [_shown(a) for a in _written(parser, given)]
     for a in parser._actions:
         if a.option_strings:
             continue
@@ -338,6 +336,65 @@ def _usage(
             words.append(f"[{name}]")
         else:
             words.append(f"<{name}>")
+    return " ".join(words)
+
+
+def _written(
+    parser: argparse.ArgumentParser, given: list[argparse.Action]
+) -> list[argparse.Action]:
+    """The flags `given` to a verb, as clap lists them in a usage line.
+
+    A `--quiet` written ahead of the verb is the root command's to clap, which
+    does not list it; `_leading_flags` moved it to the head of the verb's
+    flags, so it is the first one given, and dropped.
+    """
+    if getattr(parser, "root_quiet", False) and given and given[0].dest == "quiet":
+        return given[1:]
+    return given
+
+
+def _later_runs(parser: _Parser) -> list[list[str]]:
+    """The operands written after the first run of them, run by run.
+
+    clap takes `merge`'s files in runs between flags, each two or more, and
+    adds every run to the one list. argparse takes the first run only and
+    leaves the rest over, so they are read back off the words here.
+    """
+    runs: list[list[str]] = [[]]
+    words = iter(parser._words)
+    for w in words:
+        if w.startswith("-") and w != _STDIN:
+            runs.append([])
+            action = parser._option_string_actions.get(w)
+            if action is not None and action.nargs != 0:
+                next(words, None)
+            continue
+        runs[-1].append(w)
+    return [run for run in runs if run][1:]
+
+
+def _operand(action: argparse.Action) -> str:
+    """An operand as clap names it: `<FILE>`, and `merge`'s files, which clap
+    declares as two or more, `<FILES> <FILES>...`."""
+    name = action.dest.upper()
+    return f"<{name}> <{name}>..." if action.nargs == "+" else f"<{name}>"
+
+
+def _read_usage(parser: _Parser, used: list[argparse.Action]) -> str:
+    """The usage line clap prints under a missing operand or a value given to
+    a flag that takes none: the flags the verb requires, then the flags `used`
+    in the order written, each once, then the operands."""
+    used = _written(parser, used)
+    flags = [a for a in parser._actions if a.option_strings and a.required]
+    for a in used:
+        if a not in flags:
+            flags.append(a)
+    words = [parser.prog, *map(_shown, flags)]
+    words += [
+        f"[{a.dest.upper()}]" if a.nargs == "?" else _operand(a)
+        for a in parser._actions
+        if not a.option_strings
+    ]
     return " ".join(words)
 
 
@@ -488,9 +545,28 @@ class _Parser(argparse.ArgumentParser):
         #: The pairs of flags (by `dest`) clap refuses together on this verb:
         #: its `conflicts_with` and its two-flag `ArgGroup`s in `cli.rs`.
         self.conflicts: tuple[tuple[str, str], ...] = ()
+        #: Whether `_leading_flags` moved a `--quiet` from ahead of the verb
+        #: to the head of this verb's flags.
+        self.root_quiet = False
+        #: The words this parser was handed and the namespace it fills, kept
+        #: for `error`, which argparse calls with neither.
+        self._words: list[str] = []
+        self._ns = argparse.Namespace()
+
+    def parse_known_args(
+        self, args: Iterable[str] | None = None, namespace: Any = None
+    ) -> tuple[Any, list[str]]:
+        self._words = list(sys.argv[1:] if args is None else args)
+        self._ns = argparse.Namespace() if namespace is None else namespace
+        return super().parse_known_args(self._words, self._ns)
 
     def add_argument(self, *args: Any, **kwargs: Any) -> argparse.Action:
         action = super().add_argument(*args, **kwargs)
+        if action.option_strings and action.nargs != 0:
+            # The name clap shows this flag's value with, from the one table
+            # (#1442). A value flag the table does not name stops here, at
+            # parser build, rather than being shown under a name of its own.
+            action.metavar = _VALUE_NAMES[max(action.option_strings, key=len)]
         # Every text-valued flag, so one added later is read this way too. A
         # whole-number flag is an `_Int`, which refuses in clap's words itself.
         takes_text = action.nargs is None and not isinstance(action, _Int | _List)
@@ -513,7 +589,175 @@ class _Parser(argparse.ArgumentParser):
                 f"a value is required for '{_shown(action)}' but none was supplied",
                 listed,
             )
+        given: list[argparse.Action] = getattr(self._ns, "_given", [])
+        if action is not None and why.startswith("ignored explicit argument "):
+            # `--json=1`: clap refuses the value. Its usage line lists the
+            # flags read so far and this one, less a flag whose value was the
+            # word just before: clap has not yet counted that one.
+            at = next(
+                i
+                for i, w in enumerate(self._words)
+                if "=" in w and w.split("=", 1)[0] in action.option_strings
+            )
+            last = given[-1] if given else None
+            if (
+                last is not None
+                and last.nargs != 0
+                and at >= 2
+                and self._words[at - 2] in last.option_strings
+            ):
+                given = given[:-1]
+            value = self._words[at].split("=", 1)[1]
+            _usage_error(
+                f"unexpected value '{value}' for '{_shown(action)}' found; "
+                "no more were expected",
+                usage=_read_usage(self, [*given, action]),
+            )
+        if message.startswith("the following arguments are required: "):
+            self._missing(given)
         super().error(message)
+
+    def _missing(self, given: list[argparse.Action]) -> NoReturn:
+        """Refuse a missing operand, or `merge` without `--out`, as clap does.
+
+        argparse asks this once the whole line is read, and so does clap, after
+        two flags that cannot be used together. A flag the verb does not know
+        is clap's to refuse first, as it reads it, in its words.
+        """
+        _refuse_conflicts(self, self._ns)
+        words = (
+            self._words[: self._words.index("--")]
+            if "--" in self._words
+            else self._words
+        )
+        unknown = next(
+            (
+                i
+                for i, w in enumerate(words)
+                if w.startswith("-")
+                and w != _STDIN
+                and w.split("=", 1)[0] not in self._option_string_actions
+            ),
+            None,
+        )
+        if unknown is not None:
+            self._unknown_flag(words, unknown)
+        listed = [
+            _shown(a)
+            for a in self._actions
+            if a.option_strings and a.required and a not in given
+        ]
+        listed += [
+            _operand(a)
+            for a in self._actions
+            if not a.option_strings
+            and a.nargs != "?"
+            and getattr(self._ns, a.dest, None) is None
+        ]
+        _usage_error(
+            "the following required arguments were not provided:",
+            listed=listed,
+            usage=_read_usage(self, given),
+        )
+
+    def _unknown_flag(self, words: list[str], at: int) -> NoReturn:
+        """Refuse `words[at]`, a flag the verb does not know, as clap does.
+
+        clap names the flag without its `=value`, and suggests the most similar
+        long flag the verb has, `--help` among them. Its usage line is the
+        verb's general form if it read nothing before the flag, and otherwise
+        what it read, the suggestion counted as given.
+        """
+        flag = words[at].split("=", 1)[0]
+        used: list[argparse.Action] = []
+        operand = False
+        before = iter(words[:at])
+        for w in before:
+            action = self._option_string_actions.get(w.split("=", 1)[0])
+            if action is None:
+                operand = True
+                continue
+            if action not in used:
+                used.append(action)
+            if action.nargs != 0 and "=" not in w:
+                next(before, None)
+        # clap's own `--help` is a flag of every verb; this parser has none.
+        longs = {
+            s[2:]: a for s, a in self._option_string_actions.items() if s[:2] == "--"
+        }
+        longs["help"] = argparse.Action(["--help"], "help", nargs=0)
+        near = _similar(flag[2:], longs) if flag.startswith("--") else None
+        if near is None:
+            tip = f"to pass '{flag}' as a value, use '-- {flag}'"
+        else:
+            tip = f"a similar argument exists: '--{near}'"
+            if longs[near] not in used:
+                used.append(longs[near])
+        # Under a short flag clap prints the general form, whatever it read.
+        read = flag.startswith("--") and (_written(self, used) or operand)
+        _usage_error(
+            f"unexpected argument '{flag}' found",
+            tip=tip,
+            usage=_read_usage(self, used) if read else _usage(self),
+        )
+
+    def _unknown_before_run_closes(self) -> int | None:
+        """Where a flag the verb does not know sits, if clap meets it before a
+        known flag closes the first run of operands; else None.
+
+        clap refuses such a flag as it reads it, so it is refused before a run
+        of one file that it, rather than a known flag, follows or ends.
+        """
+        words = (
+            self._words[: self._words.index("--")]
+            if "--" in self._words
+            else self._words
+        )
+        operand = False
+        it = enumerate(words)
+        for i, w in it:
+            if not w.startswith("-") or w == _STDIN:
+                operand = True
+                continue
+            action = self._option_string_actions.get(w.split("=", 1)[0])
+            if action is None:
+                return i
+            if operand:
+                return None
+            if action.nargs != 0 and "=" not in w:
+                next(it, None)
+        return None
+
+
+class _Files(argparse._StoreAction):
+    """`merge`'s files: two or more in a run, as clap takes them.
+
+    clap reads each run of operands between two flags as one go of the
+    argument and refuses a run of one where it ends, so `merge a.ags --out
+    m.ags` is refused at `--out`. argparse hands the run here at the same
+    point."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: Any,
+        option_string: str | None = None,
+    ) -> None:
+        if len(values) < 2:
+            if isinstance(parser, _Parser):
+                at = parser._unknown_before_run_closes()
+                if at is not None:
+                    words = parser._words
+                    parser._unknown_flag(
+                        words[: words.index("--")] if "--" in words else words, at
+                    )
+            _usage_error(
+                f"2 values required by '{_operand(self)}'; "
+                f"only {len(values)} was provided",
+                usage=_usage(parser),
+            )
+        super().__call__(parser, namespace, values, option_string)
 
 
 #: The whole numbers the binary's `i64` and `usize` hold: clap parses a ranged flag
@@ -764,18 +1008,6 @@ _CERT_WHY = {
     ),
 }
 
-# The binary's refusal of a forced base beside a full replacement (`hostopts`'
-# `custom_dict`, in the flags' spelling), held equal by the content gate.
-_DICT_REPLACE_FORCED = (
-    "--dict-replace cannot be combined with --dict-version "
-    "(a forced base contradicts a full replacement)"
-)
-# And of a full replacement with nothing to replace with, likewise (#1417).
-_DICT_REPLACE_NO_DICT = (
-    "--dict-replace needs --dict "
-    "(a full replacement needs a dictionary to replace the edition with)"
-)
-
 
 def _with_cert(args: argparse.Namespace, data: bytes | None = None) -> dict:
     """`--index <cert>`: give a `.ags.idx` certificate first refusal at the verdict.
@@ -866,7 +1098,7 @@ def _with_cert(args: argparse.Namespace, data: bytes | None = None) -> dict:
 def _run_validate(args: argparse.Namespace) -> int:
     stdin = args.file == _STDIN
     if stdin and args.check_files:
-        print(f"error: {_CHECK_FILES_STDIN}", file=sys.stderr)
+        print(f"error: {_refusal('stdin_check_files')}", file=sys.stderr)
         return 5
     data = _stdin_bytes() if stdin else None
     r = _with_cert(args, data) if args.index else _engine(args, data)
@@ -986,28 +1218,19 @@ def _run_fix(args: argparse.Namespace) -> int:
     # `--on-date-mismatch unit` without `--risky` is the engine's and comes
     # between the two, so the second waits for `--risky`.
     if (recode or args.on_code_case == "standard") and leaves_out("16"):
-        print(
-            "error: --recode / --on-code-case standard ask for an ABBR code "
-            'rewrite, which is a rule "16" repair, but --only / --exclude leave '
-            'rule "16" out',
-            file=sys.stderr,
-        )
+        print(f"error: {_refusal('fix_recode_left_out')}", file=sys.stderr)
         return 5
     if args.on_date_mismatch == "unit" and args.risky and leaves_out("8"):
-        print(
-            'error: --on-date-mismatch unit is a rule "8" repair, but --only / '
-            '--exclude leave rule "8" out',
-            file=sys.stderr,
-        )
+        print(f"error: {_refusal('fix_unit_left_out')}", file=sys.stderr)
         return 5
     # Stdin has no file to write beside or over, so the repair needs a
     # destination named: refused after the two above, before anything is read.
     stdin = args.file == _STDIN
     if stdin and args.in_place:
-        print(f"error: {_IN_PLACE_STDIN}", file=sys.stderr)
+        print(f"error: {_refusal('stdin_in_place')}", file=sys.stderr)
         return 5
     if stdin and args.fix_out is None:
-        print(f"error: {_NO_DEST_STDIN}", file=sys.stderr)
+        print(f"error: {_refusal('stdin_fix_no_destination')}", file=sys.stderr)
         return 5
     r = _native.fix_file(
         path=None if stdin else args.file,
@@ -1201,15 +1424,8 @@ def _tran_from_args(args: argparse.Namespace) -> TranStamp | None:
     if len(missing) == 5 and not stated_optional:
         return None  # nothing stated: no merge-TRAN, and that is reported
     if missing:
-        # The binary's two lines, word for word (#1417); the caller exits 5.
-        raise ValueError(
-            f"error: incomplete TRAN: missing {', '.join(missing)}. All five are "
-            "REQUIRED headings (TRAN_ISNO/DATE/PROD/RECV/STAT), so a partial "
-            "stamp would emit a TRAN that fails Rule 10b. Supply all five, or "
-            "none to omit TRAN and let Rule 14 report the gap.\n"
-            "       flags: --tran-issue --tran-date --tran-producer "
-            "--tran-recipient --tran-status"
-        )
+        # The binary's two lines (#1417); the caller exits 5.
+        raise ValueError(f"error: {_refusal('merge_tran_incomplete', *missing)}")
     from . import TranStamp as _TranStamp
 
     parts.update({k: v for k, v in optional.items() if (v or "").strip()})
@@ -1232,12 +1448,9 @@ def _run_merge(args: argparse.Namespace) -> int:
 
     import laterite
 
-    if len(args.files) < 2:
-        print("error: merge needs at least two files", file=sys.stderr)
-        return 5
     for f in args.files:
         if not Path(f).exists():
-            print(f"error: {f}: not found", file=sys.stderr)
+            print(f"error: {_refusal('not_found', str(f))}", file=sys.stderr)
             return 3
 
     recode, code = _read_recode(args.recode)
@@ -1375,7 +1588,7 @@ def _run_certify(args: argparse.Namespace) -> int:
 
     stdin = args.file == _STDIN
     if stdin and args.out is None:
-        print(f"error: {_NO_OUT_STDIN}", file=sys.stderr)
+        print(f"error: {_refusal('stdin_certify_no_out')}", file=sys.stderr)
         return 5
     dv = None if args.dict_version == "auto" else args.dict_version
     ckw = {"dictionary": args.dict, "dict_replace": args.dict_replace}
@@ -1392,7 +1605,7 @@ def _run_certify(args: argparse.Namespace) -> int:
             else handle.certify(dict_version=dv, **ckw)
         )
     except FileNotFoundError:
-        print(f"error: {args.file}: not found", file=sys.stderr)
+        print(f"error: {_refusal('not_found', str(args.file))}", file=sys.stderr)
         return 3
     except Ags4Error as e:
         # An error-carrying file is refused by the mint, in the mint's own words.
@@ -1487,7 +1700,7 @@ def _run_read(args: argparse.Namespace) -> int:
 
     stdin = args.file == _STDIN
     if not stdin and not Path(args.file).exists():
-        print(f"error: {args.file}: not found", file=sys.stderr)
+        print(f"error: {_refusal('not_found', str(args.file))}", file=sys.stderr)
         return 3
     try:
         raw = _native.read_groups_raw(
@@ -1512,25 +1725,12 @@ def _run_read(args: argparse.Namespace) -> int:
     if args.group in raw["refused"] and args.recover_duplicate_headings:
         # The flag is in use and the name it gives the repeat is taken, so the
         # sentence below would offer what the caller already did.
-        print(
-            f"error: group '{args.group}' cannot be read as a table even with "
-            "--recover-duplicate-headings: the name that flag gives a repeated "
-            f"heading, '{raw['refused'][args.group]}', is already a heading of "
-            "the group (AGS4 Rule 7). `lat fix --risky` renames the repeat; the "
-            "other groups in this file read as usual.",
-            file=sys.stderr,
-        )
+        why = _refusal("read_suffix_taken", args.group, raw["refused"][args.group])
+        print(f"error: {why}", file=sys.stderr)
         return 6
     if args.group in raw["refused"]:
-        print(
-            f"error: group '{args.group}' repeats the heading "
-            f"'{raw['refused'][args.group]}' (AGS4 Rule 7), so it cannot be read "
-            "as a table: two columns would share one name. `lat fix --risky` "
-            "renames the repeat, and --recover-duplicate-headings reads the group "
-            "with the repeat suffixed __2; the other groups in this file read as "
-            "usual.",
-            file=sys.stderr,
-        )
+        why = _refusal("read_repeated_heading", args.group, raw["refused"][args.group])
+        print(f"error: {why}", file=sys.stderr)
         return 6
     if args.group is None:
         body = (
@@ -1542,13 +1742,9 @@ def _run_read(args: argparse.Namespace) -> int:
 
     if args.group not in raw["groups"]:
         present = ", ".join(order) or "none"
-        # Double-quoted, as the binary's `{:?}` and Node quote it; `!r` put
-        # single quotes here (#1418).
-        print(
-            f"error: group {_json.dumps(args.group, ensure_ascii=False)} not found in "
-            f"{_STDIN_LABEL if stdin else args.file} (present: {present})",
-            file=sys.stderr,
-        )
+        file = _STDIN_LABEL if stdin else str(args.file)
+        why = _refusal("read_group_not_found", args.group, file, present)
+        print(f"error: {why}", file=sys.stderr)
         return 4
 
     g = raw["groups"][args.group]
@@ -1618,7 +1814,7 @@ def _run_pack(args: argparse.Namespace) -> int:
     from . import transport
 
     if not Path(args.input).exists():
-        print(f"error: {args.input}: not found", file=sys.stderr)
+        print(f"error: {_refusal('not_found', str(args.input))}", file=sys.stderr)
         return 3
     try:
         transport.pack(args.input, dest=args.output, level=args.level)
@@ -1635,7 +1831,7 @@ def _run_unpack(args: argparse.Namespace) -> int:
     from . import transport
 
     if not Path(args.input).exists():
-        print(f"error: {args.input}: not found", file=sys.stderr)
+        print(f"error: {_refusal('not_found', str(args.input))}", file=sys.stderr)
         return 3
     try:
         transport.unpack(args.input, dest=args.output)
@@ -1652,7 +1848,7 @@ def _run_lock(args: argparse.Namespace) -> int:
     from . import transport
 
     if not Path(args.input).exists():
-        print(f"error: {args.input}: not found", file=sys.stderr)
+        print(f"error: {_refusal('not_found', str(args.input))}", file=sys.stderr)
         return 3
     try:
         pw = _resolve_password(args.password_file, "Passphrase to lock with: ")
@@ -1680,7 +1876,7 @@ def _run_unlock(args: argparse.Namespace) -> int:
     from . import transport
 
     if not Path(args.input).exists():
-        print(f"error: {args.input}: not found", file=sys.stderr)
+        print(f"error: {_refusal('not_found', str(args.input))}", file=sys.stderr)
         return 3
     try:
         pw = _resolve_password(args.password_file, "Passphrase to unlock: ")
@@ -1705,7 +1901,7 @@ def _run_excel(args: argparse.Namespace) -> int:
     import laterite
 
     if not Path(args.input).exists():
-        print(f"error: {args.input}: not found", file=sys.stderr)
+        print(f"error: {_refusal('not_found', str(args.input))}", file=sys.stderr)
         return 3
     if args.export:
         export = True
@@ -1718,11 +1914,8 @@ def _run_excel(args: argparse.Namespace) -> int:
         elif ext == ".ags":
             export = False
         else:
-            print(
-                f"error: can't infer direction from output {args.output}; "
-                "pass --export (→ .xlsx) or --import (→ .ags)",
-                file=sys.stderr,
-            )
+            why = _refusal("excel_direction_unknown", str(args.output))
+            print(f"error: {why}", file=sys.stderr)
             return 5
     # A workbook has no encoding and is imported whole, and the recovery names
     # headings a file is read under, so on an import these would be dropped
@@ -1735,11 +1928,7 @@ def _run_excel(args: argparse.Namespace) -> int:
             ("--truncate-excess-fields", args.truncate_excess_fields or None),
         ):
             if given is not None:
-                print(
-                    f"error: {flag} applies only to an export (→ .xlsx), and this "
-                    "is an import (→ .ags)",
-                    file=sys.stderr,
-                )
+                print(f"error: {_refusal('excel_export_only', flag)}", file=sys.stderr)
                 return 5
     try:
         if export and (
@@ -1782,27 +1971,14 @@ def _run_excel(args: argparse.Namespace) -> int:
         if refused is not None and recover:
             # The flag is in use and the name it gives the repeat is taken, so
             # the sentence below would offer what the caller already did.
-            group, heading = refused
-            print(
-                f"error: group '{group}' cannot be written as a worksheet even "
-                "with --recover-duplicate-headings: the name that flag gives a "
-                f"repeated heading, '{heading}', is already a heading of the "
-                "group (AGS4 Rule 7). `lat fix --risky` renames the repeat.",
-                file=sys.stderr,
-            )
+            why = _refusal("excel_suffix_taken", *refused)
+            print(f"error: {why}", file=sys.stderr)
             return 6
         if refused is not None:
             # The library says this in its own words and points at its own
             # `fix(risky=True)`; a shell is owed the flags, as the binary gives.
-            group, heading = refused
-            print(
-                f"error: group '{group}' repeats the heading '{heading}' (AGS4 "
-                "Rule 7), so it cannot be written as a worksheet: two columns "
-                "would share one name. `lat fix --risky` renames the repeat, and "
-                "--recover-duplicate-headings writes the workbook with the repeat "
-                "suffixed __2.",
-                file=sys.stderr,
-            )
+            why = _refusal("excel_repeated_heading", *refused)
+            print(f"error: {why}", file=sys.stderr)
             return 6
         print(f"error: {_flag_remedy(_unlabelled(e))}", file=sys.stderr)
         return _failure_code(e)
@@ -1862,13 +2038,13 @@ def _global_parent() -> _Parser:
 
 def _dict_parent() -> _Parser:
     p = _Parser(add_help=False)
-    p.add_argument("--dict-version", choices=_DICT_CHOICES, default="auto", metavar="V")
-    p.add_argument("--dict", metavar="PATH")
+    p.add_argument("--dict-version", choices=_DICT_CHOICES, default="auto")
+    p.add_argument("--dict")
     # (with --dict) treat the custom dictionary as a FULL REPLACEMENT — no base edition
     # contributes. Mirrors the native `DictArgs::dict_replace`; contradicts --dict-version
     # (the native/library reject the pair with exit 5). (laterite-dev#568)
     p.add_argument("--dict-replace", dest="dict_replace", action="store_true")
-    p.add_argument("--encoding", metavar="NAME")
+    p.add_argument("--encoding")
     return p
 
 
@@ -1946,13 +2122,17 @@ def _leading_flags(argv: list[str], p: argparse.ArgumentParser) -> list[str]:
     at = next(
         (i for i, a in enumerate(argv) if not a.startswith("-") or a == _STDIN), None
     )
-    if at is None or argv[at] not in verbs or at == 0:
+    if at is None:
+        return _root_flags(argv, verbs)
+    if argv[at] not in verbs or at == 0:
         return argv
     verb, quiet = argv[at], False
     for a in argv[:at]:
         if a == "--quiet":
             quiet = True
             continue
+        if a.startswith("--quiet="):
+            _root_value(a)
         flag = a.split("=", 1)[0]
         known = flag in _verb_parser(p, verb)._option_string_actions
         _usage_error(
@@ -1961,7 +2141,55 @@ def _leading_flags(argv: list[str], p: argparse.ArgumentParser) -> list[str]:
             usage="lat --quiet <COMMAND>" if quiet else "lat [OPTIONS] <COMMAND>",
         )
     rest = argv[at + 1 :]
-    return [verb, *([] if "--quiet" in rest else ["--quiet"]), *rest]
+    if "--quiet" in rest:
+        return [verb, *rest]
+    _verb_parser(p, verb).root_quiet = True
+    return [verb, "--quiet", *rest]
+
+
+def _root_value(word: str) -> NoReturn:
+    """Refuse `--quiet=1` ahead of any verb, in clap's words."""
+    _usage_error(
+        f"unexpected value '{word.split('=', 1)[1]}' for '--quiet' found; "
+        "no more were expected",
+        usage="lat --quiet <COMMAND>",
+    )
+
+
+def _root_flags(argv: list[str], verbs: Sequence[str]) -> list[str]:
+    """A command line of flags alone, read as clap's root command reads it.
+
+    The binary splices in `validate` only before an operand, so with none
+    these are the root's flags: `--quiet` once, and nothing else. Given
+    nothing, or `--`, or `--version`, the line goes on to `main` as before.
+    """
+    if not argv or "--" in argv or "--version" in argv or "-V" in argv:
+        return argv
+    quiet = False
+    for a in argv:
+        if a == "--quiet":
+            if quiet:
+                _usage_error(
+                    "the argument '--quiet' cannot be used multiple times",
+                    usage="lat [OPTIONS] <COMMAND>",
+                )
+            quiet = True
+            continue
+        if a.startswith("--quiet="):
+            _root_value(a)
+        _usage_error(
+            f"unexpected argument '{a.split('=', 1)[0]}' found",
+            usage="lat --quiet <COMMAND>" if quiet else "lat [OPTIONS] <COMMAND>",
+        )
+    # Each verb clap lists, in its order: `census` is the hidden door `main`
+    # answers before this parser, and `help` is clap's own.
+    names = list(verbs)
+    names.insert(names.index("rules") + 1, "census")
+    _usage_error(
+        "'lat' requires a subcommand but one was not provided",
+        listed=[f"[subcommands: {', '.join([*names, 'help'])}]"],
+        usage="lat [OPTIONS] <COMMAND>",
+    )
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -1998,11 +2226,11 @@ def _build_parser() -> argparse.ArgumentParser:
     # three launchers was not — `--index` was an unknown-argument error on this one.
     # The flags census is what made that visible: every earlier gate compared VERB
     # names, and `validate` was present on all three.
-    pv.add_argument("--index", metavar="PATH")
-    pv.add_argument("--out", metavar="PATH")
-    pv.add_argument("--json-out", metavar="PATH")
+    pv.add_argument("--index")
+    pv.add_argument("--out")
+    pv.add_argument("--json-out")
     # Keep at most N findings per rule; the verdict and counts still cover them all.
-    pv.add_argument("--max-findings-per-rule", action=_Int, held=_USIZE, metavar="N")
+    pv.add_argument("--max-findings-per-rule", action=_Int, held=_USIZE)
     # The two severity dials contradict each other: one hides the warning tier,
     # the other makes it fatal (#321).
     pv.conflicts = (("json", "ndjson"), ("no_warnings", "warnings_as_errors"))
@@ -2012,12 +2240,12 @@ def _build_parser() -> argparse.ArgumentParser:
     prd.add_argument("group", nargs="?")
     prd.add_argument("--json", action="store_true")
     prd.add_argument("--csv", action="store_true")
-    prd.add_argument("--out", metavar="PATH")
+    prd.add_argument("--out")
     # Mirrors the Rust binary's flag exactly — `lat read` must accept the same
     # surface on both, or the cross-surface output gate diverges.
     prd.add_argument("--recover-duplicate-headings", action="store_true")
     prd.add_argument("--truncate-excess-fields", action="store_true")
-    prd.add_argument("--encoding", metavar="NAME")
+    prd.add_argument("--encoding")
     prd.conflicts = (("json", "csv"),)
 
     pf = sub.add_parser("fix", add_help=False, parents=[gp, dp])
@@ -2025,24 +2253,22 @@ def _build_parser() -> argparse.ArgumentParser:
     pf.add_argument("--json", action="store_true")
     pf.add_argument("--risky", action="store_true")
     pf.add_argument("--in-place", action="store_true")
-    pf.add_argument("--fix-out", metavar="PATH")
+    pf.add_argument("--fix-out")
     pf.add_argument(
         "--on-code-case",
         dest="on_code_case",
         choices=_CODE_CASE_CHOICES,
         default="keep",
-        metavar="MODE",
     )
-    pf.add_argument("--recode", dest="recode", metavar="PATH")
+    pf.add_argument("--recode", dest="recode")
     pf.add_argument(
         "--on-date-mismatch",
         dest="on_date_mismatch",
         choices=_DATE_MISMATCH_CHOICES,
         default="values",
-        metavar="SIDE",
     )
-    pf.add_argument("--only", action=_List, items=_FIXABLE_RULES, metavar="RULES")
-    pf.add_argument("--exclude", action=_List, items=_FIXABLE_RULES, metavar="RULES")
+    pf.add_argument("--only", action=_List, items=_FIXABLE_RULES)
+    pf.add_argument("--exclude", action=_List, items=_FIXABLE_RULES)
     pf.conflicts = (("in_place", "fix_out"),)
 
     pdf = sub.add_parser("diff", add_help=False, parents=[gp, dp])
@@ -2050,61 +2276,54 @@ def _build_parser() -> argparse.ArgumentParser:
     pdf.add_argument("other")
     pdf.add_argument("--json", action="store_true")
     # Rows listed per group in `--json`; the counts still cover them all.
-    pdf.add_argument("--max-rows-per-group", action=_Int, held=_USIZE, metavar="N")
+    pdf.add_argument("--max-rows-per-group", action=_Int, held=_USIZE)
     pdf.add_argument("--truncate-excess-fields", action="store_true")
 
     pm = sub.add_parser("merge", add_help=False, parents=[gp, dp])
-    pm.add_argument("files", nargs="+")
+    pm.add_argument("files", nargs="+", action=_Files)
     pm.add_argument("--json", action="store_true")
-    pm.add_argument("--out", required=True, metavar="PATH")
+    pm.add_argument("--out", required=True)
     pm.add_argument(
         "--on-type-clash",
         dest="on_type_clash",
         choices=_CLASH_CHOICES,
         default="error",
-        metavar="MODE",
     )
     pm.add_argument(
         "--on-missing-tran",
         dest="on_missing_tran",
         choices=_MISSING_TRAN_CHOICES,
         default="reconcile",
-        metavar="MODE",
     )
     pm.add_argument(
         "--dict-rows",
         dest="dict_rows",
         choices=_DICT_ROWS_CHOICES,
         default="keep",
-        metavar="MODE",
     )
     pm.add_argument(
         "--row-order",
         dest="row_order",
         choices=_ROW_ORDER_CHOICES,
         default="input",
-        metavar="ORDER",
     )
     pm.add_argument(
         "--on-code-case",
         dest="on_code_case",
         choices=_CODE_CASE_CHOICES,
         default="keep",
-        metavar="MODE",
     )
-    pm.add_argument("--recode", dest="recode", metavar="PATH")
-    pm.add_argument("--tran-issue", dest="tran_issue", metavar="ISNO")
-    pm.add_argument("--tran-date", dest="tran_date", metavar="DATE")
-    pm.add_argument("--tran-producer", dest="tran_producer", metavar="NAME")
-    pm.add_argument("--tran-recipient", dest="tran_recipient", metavar="NAME")
-    pm.add_argument("--tran-status", dest="tran_status", metavar="STATUS")
-    pm.add_argument("--tran-description", dest="tran_description", metavar="TEXT")
-    pm.add_argument("--tran-remarks", dest="tran_remarks", metavar="TEXT")
+    pm.add_argument("--recode", dest="recode")
+    pm.add_argument("--tran-issue", dest="tran_issue")
+    pm.add_argument("--tran-date", dest="tran_date")
+    pm.add_argument("--tran-producer", dest="tran_producer")
+    pm.add_argument("--tran-recipient", dest="tran_recipient")
+    pm.add_argument("--tran-status", dest="tran_status")
+    pm.add_argument("--tran-description", dest="tran_description")
+    pm.add_argument("--tran-remarks", dest="tran_remarks")
     pm.add_argument("--truncate-excess-fields", action="store_true")
     # The library's `mode`, with its default (#1419).
-    pm.add_argument(
-        "--mode", choices=_WRITE_MODE_CHOICES, default="report", metavar="MODE"
-    )
+    pm.add_argument("--mode", choices=_WRITE_MODE_CHOICES, default="report")
 
     pc = sub.add_parser("certify", add_help=False, parents=[gp, dp])
     pc.add_argument("file")
@@ -2113,7 +2332,7 @@ def _build_parser() -> argparse.ArgumentParser:
     # that record and skipped the check. Delete the FILE/ tree in between and the file
     # still reported clean. A certificate is a statement about bytes; the directory beside
     # them is not one. Use `lat validate --check-files`, which runs it live.
-    pc.add_argument("--out", metavar="PATH")
+    pc.add_argument("--out")
 
     pr = sub.add_parser("rules", add_help=False, parents=[gp])
     pr.add_argument("--json", action="store_true")
@@ -2131,15 +2350,13 @@ def _build_parser() -> argparse.ArgumentParser:
     pl.add_argument("input")
     pl.add_argument("output")
     pl.add_argument("--level", action=_Int, within=_ZSTD_LEVELS, default=9)
-    pl.add_argument(
-        "--log-n", dest="log_n", action=_Int, within=_LOG_N, metavar="N", default=None
-    )
-    pl.add_argument("--password-file", dest="password_file", metavar="PATH")
+    pl.add_argument("--log-n", dest="log_n", action=_Int, within=_LOG_N, default=None)
+    pl.add_argument("--password-file", dest="password_file")
 
     pul = sub.add_parser("unlock", add_help=False, parents=[gp])
     pul.add_argument("input")
     pul.add_argument("output")
-    pul.add_argument("--password-file", dest="password_file", metavar="PATH")
+    pul.add_argument("--password-file", dest="password_file")
 
     pe = sub.add_parser("excel", add_help=False, parents=[gp])
     pe.add_argument("input")
@@ -2153,8 +2370,8 @@ def _build_parser() -> argparse.ArgumentParser:
     # The binary's flags, by the names `lat read` gives them.
     pe.add_argument("--recover-duplicate-headings", action="store_true")
     pe.add_argument("--truncate-excess-fields", action="store_true")
-    pe.add_argument("--groups", action=_List, metavar="CODES")
-    pe.add_argument("--encoding", metavar="NAME")
+    pe.add_argument("--groups", action=_List)
+    pe.add_argument("--encoding")
 
     return p
 
@@ -2180,6 +2397,9 @@ def _arg_json(a: argparse.Action) -> dict:
         "takes_value": bool(takes_value),
         "required": bool(a.required),
         "values": sorted(a.choices or getattr(a, "items", None) or []),
+        # The name the flag's value is shown with, which `_Parser.add_argument`
+        # took from the shared table (#1442); none for a switch or an operand.
+        "value_name": a.metavar if a.option_strings and takes_value else None,
     }
 
 
@@ -2222,7 +2442,7 @@ def census() -> dict:
         # See CENSUS_VERSION in the Rust census — bumped when a TABLE is added, so a
         # launcher built before a table existed fails loudly rather than reporting it
         # empty (which would read as "no drift").
-        "census_version": 7,
+        "census_version": 8,
         "surface": "cli-uvx",
         "authority": False,
         # The ENGINE this launcher carries, asked of the native module rather than
@@ -2312,6 +2532,23 @@ def main(argv: list[str] | None = None) -> int:
     except SystemExit:
         return 5  # a clap-style "bad args" — argparse would exit 2 otherwise
 
+    unknown = [e for e in extra if e.startswith("-") and e != _STDIN]
+    if args.cmd == "merge" and unknown:
+        # A flag `merge` does not take is refused below, and its operands
+        # are not what is wrong with the line.
+        extra = unknown
+    elif args.cmd == "merge" and extra:
+        later = _later_runs(_verb_parser(p, "merge"))
+        files = next(a for a in _verb_parser(p, "merge")._actions if a.dest == "files")
+        for run in later:
+            if len(run) < 2:
+                try:
+                    files(_verb_parser(p, "merge"), args, run)
+                except SystemExit:
+                    return 5
+            args.files += run
+            for w in run:
+                extra.remove(w)
     if extra:
         if args.cmd is not None and (
             extra[0] == _STDIN or not extra[0].startswith("-")
@@ -2347,11 +2584,7 @@ def main(argv: list[str] | None = None) -> int:
     operands = [getattr(args, k, None) for k in ("file", "other", "input", "output")]
     operands += getattr(args, "files", None) or []
     if args.cmd not in _STDIN_VERBS and _STDIN in operands:
-        print(
-            "error: '-' reads stdin only on validate, read, fix and certify; "
-            f"{args.cmd} needs a file path",
-            file=sys.stderr,
-        )
+        print(f"error: {_refusal('stdin_not_read', args.cmd)}", file=sys.stderr)
         return 5
 
     # After the flags are settled and before anything is opened, as the binary
@@ -2365,7 +2598,7 @@ def main(argv: list[str] | None = None) -> int:
     # not what was typed here. Asked where the binary's ladder asks them: before
     # the input is opened, and the pair once the dictionary has read (#1418).
     if getattr(args, "dict_replace", False) and args.dict is None:
-        print(f"error: {_DICT_REPLACE_NO_DICT}", file=sys.stderr)
+        print(f"error: {_refusal('dict_replace_no_dict')}", file=sys.stderr)
         return 5
     if (
         getattr(args, "dict_replace", False)
@@ -2374,7 +2607,7 @@ def main(argv: list[str] | None = None) -> int:
         and Path(args.dict).is_file()
         and _pin(args) is not None
     ):
-        print(f"error: {_DICT_REPLACE_FORCED}", file=sys.stderr)
+        print(f"error: {_refusal('dict_replace_forced_base')}", file=sys.stderr)
         return 5
 
     if args.cmd == "rules":

@@ -415,28 +415,47 @@ export interface EmitOptions {
  * columns entirely unset (null) across a group's rows are dropped (except KEY
  * headings), so the typed-graph door matches the frames door (emit your data,
  * not the full union schema). Child arrays are recursed via the registry's
- * parent→child links. A heading set to `""` survives — that's a real value. */
+ * parent→child links, and a custom group `readTyped` hung off its parent is
+ * carried whole. A heading set to `""` survives — that's a real value. */
 function walkTree(root: AgsGroup): Array<[string, GroupRows]> {
   const buckets = new Map<string, GroupRows>();
   const visit = (node: AgsGroup): void => {
-    const code = (node.constructor as { code?: string }).code;
+    const cls = node.constructor as {
+      code?: string;
+      headings?: readonly string[];
+    };
+    const code = cls.code;
     const desc = code !== undefined ? registry.get(code) : undefined;
-    if (code === undefined || desc === undefined) {
+    // A custom group from `readTyped` is not in the registry; its class
+    // carries the headings the file gave it.
+    const names = desc ? desc.headings.map((h) => h.name) : cls.headings;
+    if (code === undefined || names === undefined) {
       throw new Ags4Error("buildAgs4: not a known typed AGS group instance");
     }
     const record = node as unknown as Record<string, unknown>;
     const row: Record<string, unknown> = {};
-    for (const h of desc.headings) row[h.name] = record[h.name] ?? null;
+    for (const name of names) row[name] = record[name] ?? null;
     let bucket = buckets.get(code);
     if (!bucket) {
       bucket = [];
       buckets.set(code, bucket);
     }
     bucket.push(row);
-    for (const child of registry.childGroups(code)) {
-      const children = record[`${child.code.toLowerCase()}s`];
+    const declared = new Set(
+      registry.childGroups(code).map((c) => `${c.code.toLowerCase()}s`),
+    );
+    for (const field of declared) {
+      const children = record[field];
       if (Array.isArray(children))
         for (const c of children) visit(c as AgsGroup);
+    }
+    // `readTyped` hangs a custom group's rows off their parent under a field
+    // the registry does not declare, so walk any other list of typed rows too,
+    // as Python's `build_ags4` does (#1443).
+    for (const [field, value] of Object.entries(record)) {
+      if (declared.has(field) || !Array.isArray(value)) continue;
+      if (value[0] instanceof AgsGroup)
+        for (const c of value) visit(c as AgsGroup);
     }
   };
   visit(root);
@@ -1660,7 +1679,15 @@ export function fromExcel(
 
 export { Ags4File } from "./ags4-file";
 export type { WithGroupOptions } from "./ags4-file";
-export { AgsSubset, type AtBy, type AtOptions, type Filter } from "./subset";
+export {
+  AgsQuery,
+  // Re-exported on purpose: the old name still resolves for callers.
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
+  AgsSubset,
+  type AtBy,
+  type AtOptions,
+  type Filter,
+} from "./query";
 export type { DuckdbStats, QueryOptions, Row } from "./duckdb";
 export { BuildResult, BuildSaved, type BuildFinding } from "./build-result";
 export { FixResult, type AppliedFix, type SkippedRewrite } from "./fix-result";
@@ -1670,11 +1697,19 @@ export {
   FileNotFoundError,
   MergeConflictError,
   type MergeConflictKind,
+  NoProjError,
   NotAgs4Error,
   StaleCertError,
   UnsupportedEditionError,
   WorldCheckRequiresSourceError,
 } from "./errors";
+export {
+  readTyped,
+  type DropReport,
+  type GroupDrops,
+  type ReadTypedOptions,
+  type TypedRead,
+} from "./typed-read";
 export { Report, type RuleFinding } from "./report";
 export { engineFingerprint, engineVersion, version } from "./native";
 export type { ExcelStats, Finding, GroupMeta, Sidecar } from "./native";

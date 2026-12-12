@@ -81,8 +81,8 @@ fn main() {
     out.push_str("use pyo3::prelude::*;\n");
     out.push_str("use pyo3::types::PyList;\n");
     // Only NaiveDateTime is emitted today (AGS `DT` is the sole datetime
-    // form; no AGS code maps to Date or Time canonical types). If a
-    // future dictionary entry maps to Date / Time, re-add those imports.
+    // form; no AGS code maps to Date or Time canonical types), but the
+    // field-type table names all three.
     out.push_str("#[allow(unused_imports)]\n");
     out.push_str("use chrono::{NaiveDate, NaiveDateTime, NaiveTime};\n\n");
 
@@ -240,37 +240,9 @@ fn py_name(heading: &str) -> String {
     heading.to_ascii_lowercase()
 }
 
-/// Mirror `laterite_ags4_types::canonical_type` minus the public API —
-/// build.rs can't easily call the crate's function (would create a
-/// build-dep cycle), so we duplicate the small classification logic.
-/// The two MUST stay in lockstep; a parity probe in F2b-6 will catch
-/// drift.
+/// AGS type code → the field's Rust type, from the one table every typed-class
+/// generator reads (#1443). A copy kept here typed `RL` as `f64` after the
+/// types leaf had made it text, so a typed read of a record link raised.
 fn rust_type(ags_type: &str) -> &'static str {
-    let t: String = ags_type.trim().to_ascii_uppercase();
-    match t.as_str() {
-        // STRING
-        "ID" | "X" | "PA" | "PT" | "PU" | "T" | "U" | "DMS" | "MC" | "XN" => "String",
-        // INTEGER
-        "0DP" => "i64",
-        // DATETIME
-        "DT" => "NaiveDateTime",
-        // BOOL
-        "YN" => "bool",
-        // RL: record link (always decimal in spec)
-        "RL" => "f64",
-        _ => {
-            // Numeric forms: NDP / NSF / NSCI where N is positive integer.
-            for suffix in ["DP", "SF", "SCI"] {
-                if let Some(prefix) = t.strip_suffix(suffix)
-                    && !prefix.is_empty()
-                    && prefix.chars().all(|c| c.is_ascii_digit())
-                {
-                    return "f64";
-                }
-            }
-            // Unknown → String fallback (matches Rust runtime + Python
-            // _modelgen path).
-            "String"
-        }
-    }
+    laterite_ags4_types::field_type(ags_type).pyo3
 }

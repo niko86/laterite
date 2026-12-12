@@ -454,21 +454,21 @@ describe("at() — a value no group carrying the key has a row for (#1246)", () 
 
   it("reads only the group named when it holds every value", () => {
     // The check is the one read `at()` forces, so it stops at the first group
-    // that settles it and skips the row-identity pass.
+    // that settles it.
     using ags = read(undefined, { text: AGS });
-    const built = vi.spyOn(Reading.prototype, "tableIpc");
+    const check = vi.spyOn(Reading.prototype, "queryAt");
     ags.at("LOCA", ["BH01", "BH02"]);
-    expect(built.mock.calls).toEqual([["LOCA", false, false]]);
+    expect(check.mock.results.map((r) => r.value.read)).toEqual([["LOCA"]]);
   });
 
   it("reads on through the groups carrying the key for a missing value", () => {
     using ags = read(undefined, { text: AGS });
     spyOnWarnings();
-    const built = vi.spyOn(Reading.prototype, "tableIpc");
+    const check = vi.spyOn(Reading.prototype, "queryAt");
     ags.at("LOCA", ["BH99"]);
-    expect(built.mock.calls).toEqual(
-      ["LOCA", "GEOL", "SAMP", "LLPL", "XSMP"].map((g) => [g, false, false]),
-    );
+    expect(check.mock.results.map((r) => r.value.read)).toEqual([
+      ["LOCA", "GEOL", "SAMP", "LLPL", "XSMP"],
+    ]);
   });
 });
 
@@ -729,13 +729,14 @@ describe("at() — the check and the filter are one comparison", () => {
             selected.length === 0,
           ]);
           for (const row of selected) rows.add(row);
-          if (selected.length === 0) missing += 1;
+          // `101n` is `101` by Python's rule, so the list counts it once (#1444).
+          if (selected.length === 0 && value !== 101n) missing += 1;
         }
         warn.mockClear();
         const whole = ags.at("LOCA", MIXED);
         expect(warned(warn)).toEqual([
           expect.stringContaining(
-            `: ${missing} of ${MIXED.length} values matched no row`,
+            `: ${missing} of ${MIXED.length - 1} values matched no row`,
           ),
         ]);
         expect(new Set(await depths(whole))).toEqual(rows);
