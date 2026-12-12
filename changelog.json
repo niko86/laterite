@@ -218,6 +218,9 @@
       },
       {
         "text": "**Python `read_typed` reads a file with a record link.** Any `RL` cell, such as a `SAMP_LINK` of `SAMP|BH01|1.00`, made it raise `TypeError: must be real number, not str`, because the class typed the field as a number while the cell was read as text. The field is now text on every surface (#1443)."
+      },
+      {
+        "text": "**Node `buildAgs4` writes a custom group's rows.** Given a typed tree from `readTyped`, it walked only the children the dictionary declares, so a group the dictionary does not know, which `readTyped` hangs off LOCA, was left out of the file with no warning. It now writes that group with its headings and rows, as Python's `build_ags4` does (#1443)."
       }
     ],
     "security": [

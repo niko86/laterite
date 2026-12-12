@@ -10,6 +10,8 @@ import {
   NoProjError,
   PROJ,
   SAMP,
+  buildAgs4,
+  read,
   readTyped,
 } from "../ts/index";
 
@@ -82,6 +84,30 @@ describe("readTyped", () => {
         orphans: [19],
       },
     });
+  });
+
+  it("hands a custom group's rows on to buildAgs4, as Python does", () => {
+    // `buildAgs4` walked the registry's children only, so a custom group that
+    // `readTyped` hung off LOCA never reached the output (#1443).
+    const proj = readTyped(join(inputs, "typed_custom.ags"));
+    const { text } = buildAgs4(proj, { mode: "report" });
+    // The rows Python's `build_ags4(read_typed(...))` writes for this file.
+    expect(text).toContain(
+      '"DATA","BH01","R1","123.4","2024-03-01T00:00:00","first"',
+    );
+    expect(text).toContain(
+      '"DATA","BH02","R2","5.0","2024-03-02T00:00:00","second"',
+    );
+    const back = read(undefined, { text });
+    expect(back.groups).toEqual(["PROJ", "LOCA", "ZZTS"]);
+    expect(back.headings("ZZTS")).toEqual([
+      "LOCA_ID",
+      "ZZTS_REF",
+      "ZZTS_VAL",
+      "ZZTS_WHEN",
+      "ZZTS_NOTE",
+    ]);
+    expect(back.lineNumbers("ZZTS")).toHaveLength(2);
   });
 
   it("refuses a file with no PROJ row by name", () => {

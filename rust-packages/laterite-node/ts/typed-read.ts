@@ -75,6 +75,9 @@ function customClass(code: string, headings: string[]): GroupClass {
   if (cls === undefined) {
     cls = class extends AgsGroup {
       static readonly code = code;
+      // The registry does not know the group, so `buildAgs4` reads its
+      // headings here.
+      static readonly headings: readonly string[] = headings;
       constructor(init: Record<string, unknown> = {}) {
         super();
         Object.assign(this, init);
