@@ -25,6 +25,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 | [Unreleased](#unreleased) | the Rust crate and the browser package call a failed write `emit_error`, as Python and Node do. |
 | [Unreleased](#unreleased) | the browser package refuses an empty write `mode`. |
 | [Unreleased](#unreleased) | `lat validate` and the web app no longer put an em dash in what they print. |
+| [Unreleased](#unreleased) | the Node `lat` refuses a value given to a flag that takes none. |
 | [0.18.0](#0180--2026-12-03) | `.at()` matches a date or time key as a date or time. |
 | [0.18.0](#0180--2026-12-03) | plain `fix` no longer rewrites a lone odd date. |
 | [0.18.0](#0180--2026-12-03) | `nan`, `inf` and `infinity` now fail validation in a `TYPE U` column. |
@@ -113,6 +114,8 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **Breaking: `lat validate` and the web app no longer put an em dash in what they print.** The head line of `lat validate` now reads `delivery.ags: 4 finding(s), dictionary 4.1.1 (fallback)` on the Rust binary and the wheel, and `delivery.ags: 4.1.1 (fallback)` with `  clean: no findings` on Node. A findings cap says `truncated: AGS Format Rule 2a (0 of 12 shown)`. The `lat excel` and `lat merge` messages, the Node passphrase message and the web app's labels and notices use a colon, a semicolon or brackets. A script that matched the old head line must match the new one (#1426).
 - **`serde` moves to 1.0.230 and `pin-project-lite` to 0.2.19, off releases their authors yanked.** The lock file pinned `serde`, `serde_core` and `serde_derive` 1.0.229 and `pin-project-lite` 0.2.17, so every build from it used versions withdrawn from crates.io, and `cargo deny` warned on all four. `pin-project-lite` yanked its earlier releases because they accepted `pin_project!` input that breaks its pinning guarantees (taiki-e/pin-project-lite#100); `serde`'s release notes give no reason for its yank. No other dependency moves (#1438).
 - **The docs page of differences between surfaces is generated from a register.** Each accepted difference between the Python, Node, Rust, browser and `lat` surfaces is a row of `surface-differences.json`, and the gates that compare the surfaces fail on a difference with no row and on a row whose difference is gone. The page's entries are unchanged, and a difference that is fixed now leaves the page with its row (#1441).
+- **Breaking: the Node `lat` refuses a value given to a flag that takes none.** `lat read delivery.ags --json=1` read the flag as `--json`, dropped the value and ran the verb. It now exits `5` in the binary's words, as the binary and the Python `lat` do, and so does `--quiet=1` ahead of a verb (#1442).
+- **The Python and Node `lat` word four more refusals as the binary does.** A missing operand, `merge` given one file, a value given to a flag that takes none, and `--quiet` with no verb each printed a line of the launcher's own, or Python's usage block. Each now prints the binary's message and usage line, and the operands it lists, and the launcher content gate holds the three equal. The exit code, `5`, is unchanged. A bare `lat` still prints one line where the binary prints its help (#1442).
 
 ### Fixed
 
