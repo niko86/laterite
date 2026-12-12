@@ -6,6 +6,7 @@ use std::process::exit;
 
 use laterite_ags4_core::ags4_codec::{ReadOptions, read_refusal};
 use laterite_ags4_core::error::CliError;
+use laterite_ags4_hostopts::Refusal;
 
 use crate::cli::ExcelArgs;
 use crate::commands::common::{decoded, encoding_flag};
@@ -40,13 +41,15 @@ pub fn run(args: &ExcelArgs) -> ! {
     // The converter reports a file it cannot open as a schema error (exit 6);
     // a missing file is exit 3 on every verb, so pre-check as `read` does.
     if !args.input.exists() {
-        eprintln!("error: {}: not found", args.input.display());
+        let path = args.input.display().to_string();
+        eprintln!("error: {}", Refusal::NotFound { path: &path });
         exit(3);
     }
     let Some(export) = direction(args) else {
+        let output = args.output.display().to_string();
         eprintln!(
-            "error: can't infer direction from output {}; pass --export (→ .xlsx) or --import (→ .ags)",
-            args.output.display()
+            "error: {}",
+            Refusal::ExcelDirectionUnknown { output: &output }
         );
         exit(5);
     };
@@ -64,7 +67,7 @@ pub fn run(args: &ExcelArgs) -> ! {
             ("--truncate-excess-fields", args.truncate_excess_fields),
         ] {
             if given {
-                eprintln!("error: {}", export_only_refusal(flag));
+                eprintln!("error: {}", Refusal::ExcelExportOnly { flag });
                 exit(5);
             }
         }
@@ -124,9 +127,15 @@ pub fn run(args: &ExcelArgs) -> ! {
             eprintln!(
                 "error: {}",
                 if args.recover_duplicate_headings {
-                    suffix_taken_refusal(&group, &heading)
+                    Refusal::ExcelSuffixTaken {
+                        group: &group,
+                        heading: &heading,
+                    }
                 } else {
-                    repeated_heading_refusal(&group, &heading)
+                    Refusal::ExcelRepeatedHeading {
+                        group: &group,
+                        heading: &heading,
+                    }
                 }
             );
             exit(6);
@@ -168,38 +177,6 @@ pub fn run(args: &ExcelArgs) -> ! {
             exit(e.exit_code());
         }
     }
-}
-
-/// Why an export-only flag is refused on an import. The wheel's and the Node
-/// launcher's `lat excel` print the same sentence, held equal by
-/// `tools/xcheck/check_cli_content.py`.
-fn export_only_refusal(flag: &str) -> String {
-    format!("{flag} applies only to an export (→ .xlsx), and this is an import (→ .ags)")
-}
-
-/// Why a file holding a group that repeats a heading is not exported. The
-/// wheel's and the Node launcher's `lat excel` print the same sentence, held
-/// equal by `tools/xcheck/check_cli_content.py`.
-fn repeated_heading_refusal(group: &str, heading: &str) -> String {
-    format!(
-        "group '{group}' repeats the heading '{heading}' (AGS4 Rule 7), so it \
-         cannot be written as a worksheet: two columns would share one name. `lat \
-         fix --risky` renames the repeat, and --recover-duplicate-headings writes \
-         the workbook with the repeat suffixed __2."
-    )
-}
-
-/// Why a file is refused although the recovery flag was given: the name the
-/// flag gives a repeat is a heading of the group already, so `heading` is that
-/// suffixed name. The sentence above would offer the flag already in use, so
-/// this one offers only the repair. Held equal across the launchers as it is.
-fn suffix_taken_refusal(group: &str, heading: &str) -> String {
-    format!(
-        "group '{group}' cannot be written as a worksheet even with \
-         --recover-duplicate-headings: the name that flag gives a repeated \
-         heading, '{heading}', is already a heading of the group (AGS4 Rule 7). \
-         `lat fix --risky` renames the repeat."
-    )
 }
 
 #[cfg(test)]

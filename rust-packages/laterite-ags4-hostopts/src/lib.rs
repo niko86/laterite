@@ -130,6 +130,351 @@ pub fn unknown_encoding(flag: &str, label: &str) -> OptError {
     )
 }
 
+/// The value name each `lat` flag that takes a value is shown with: the
+/// `PATH` in `--out <PATH>`. Keyed by the flag as typed.
+///
+/// One table for the three `lat` launchers (#1442). The binary's clap reads
+/// its value names here, and the wheel's and the Node launchers ask for this
+/// table through their bindings, so a refusal names a flag the same way on
+/// each. Each launcher used to keep its own copy: Node a table, the wheel a
+/// `metavar` on every flag. The empty-path refusal reads it too: an empty
+/// value for a `PATH` flag is a value not supplied.
+pub const FLAG_VALUE_NAMES: &[(&str, &str)] = &[
+    ("--dict", "PATH"),
+    ("--dict-rows", "MODE"),
+    ("--dict-version", "V"),
+    ("--encoding", "NAME"),
+    ("--exclude", "RULES"),
+    ("--fix-out", "PATH"),
+    ("--groups", "CODES"),
+    ("--index", "PATH"),
+    ("--json-out", "PATH"),
+    ("--level", "LEVEL"),
+    ("--log-n", "N"),
+    ("--max-findings-per-rule", "N"),
+    ("--max-rows-per-group", "N"),
+    ("--mode", "MODE"),
+    ("--on-code-case", "MODE"),
+    ("--on-date-mismatch", "SIDE"),
+    ("--on-missing-tran", "MODE"),
+    ("--on-type-clash", "MODE"),
+    ("--only", "RULES"),
+    ("--out", "PATH"),
+    ("--password-file", "PATH"),
+    ("--recode", "PATH"),
+    ("--row-order", "ORDER"),
+    ("--tran-date", "DATE"),
+    ("--tran-description", "TEXT"),
+    ("--tran-issue", "ISNO"),
+    ("--tran-producer", "NAME"),
+    ("--tran-recipient", "NAME"),
+    ("--tran-remarks", "TEXT"),
+    ("--tran-status", "STATUS"),
+];
+
+/// The value name of `flag` (`--out` → `PATH`), or `None` for a flag that
+/// takes no value or is not `lat`'s.
+#[must_use]
+pub fn value_name(flag: &str) -> Option<&'static str> {
+    FLAG_VALUE_NAMES
+        .iter()
+        .find(|(f, _)| *f == flag)
+        .map(|(_, name)| *name)
+}
+
+/// The `--dict` flags as the `lat` command line spells them.
+pub const CLI_DICT_FLAGS: DictFlags = DictFlags {
+    source: "--dict",
+    replace: "--dict-replace",
+    version: "--dict-version",
+};
+
+/// A refusal `lat` words itself, rather than clap or an engine (#1442).
+///
+/// The one copy of each sentence. The binary prints it, and the wheel's and
+/// the Node launchers ask for it through their bindings by [`Refusal::id`],
+/// so no launcher types it out. Each variant carries the parts of the
+/// sentence that change between calls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Refusal<'a> {
+    /// `-` given to a verb that does not read stdin.
+    StdinNotRead { verb: &'a str },
+    /// `validate - --check-files`.
+    StdinCheckFiles,
+    /// `fix - --in-place`.
+    StdinInPlace,
+    /// `fix -` with nowhere to write the repair.
+    StdinFixNoDestination,
+    /// `certify -` with nowhere to write the certificate.
+    StdinCertifyNoOut,
+    /// `--dict-replace` with no `--dict`.
+    DictReplaceNoDict,
+    /// `--dict-replace` with a forced `--dict-version`.
+    DictReplaceForcedBase,
+    /// An `--encoding` label nothing resolves.
+    UnknownEncoding { label: &'a str },
+    /// `fix` asked for a code rewrite while `--only` / `--exclude` leave rule 16 out.
+    FixRecodeLeftOut,
+    /// `fix --on-date-mismatch unit` while `--only` / `--exclude` leave rule 8 out.
+    FixUnitLeftOut,
+    /// `excel` with an output whose extension names no direction.
+    ExcelDirectionUnknown { output: &'a str },
+    /// An export-only `excel` flag on an import.
+    ExcelExportOnly { flag: &'a str },
+    /// An input that is not there.
+    NotFound { path: &'a str },
+    /// `read` of a group naming a heading twice.
+    ReadRepeatedHeading { group: &'a str, heading: &'a str },
+    /// `read --recover-duplicate-headings` where the name it gives the repeat is taken.
+    ReadSuffixTaken { group: &'a str, heading: &'a str },
+    /// `excel` export of a group naming a heading twice.
+    ExcelRepeatedHeading { group: &'a str, heading: &'a str },
+    /// `excel --recover-duplicate-headings` where the name it gives the repeat is taken.
+    ExcelSuffixTaken { group: &'a str, heading: &'a str },
+    /// `read` of a group the file does not have. `present` is the file's
+    /// groups, comma-separated, or `none`.
+    ReadGroupNotFound {
+        group: &'a str,
+        file: &'a str,
+        present: &'a str,
+    },
+    /// `merge` given some of the five `--tran-*` flags but not all.
+    MergeTranIncomplete { missing: &'a [&'a str] },
+}
+
+impl Refusal<'static> {
+    /// Every variant, with each changing part written as its name in braces
+    /// (`{verb}`): what the content gate matches a launcher's line against.
+    pub const ALL: &'static [Refusal<'static>] = &[
+        Refusal::StdinNotRead { verb: "{verb}" },
+        Refusal::StdinCheckFiles,
+        Refusal::StdinInPlace,
+        Refusal::StdinFixNoDestination,
+        Refusal::StdinCertifyNoOut,
+        Refusal::DictReplaceNoDict,
+        Refusal::DictReplaceForcedBase,
+        Refusal::UnknownEncoding { label: "{label}" },
+        Refusal::FixRecodeLeftOut,
+        Refusal::FixUnitLeftOut,
+        Refusal::ExcelDirectionUnknown { output: "{output}" },
+        Refusal::ExcelExportOnly { flag: "{flag}" },
+        Refusal::NotFound { path: "{path}" },
+        Refusal::ReadRepeatedHeading {
+            group: "{group}",
+            heading: "{heading}",
+        },
+        Refusal::ReadSuffixTaken {
+            group: "{group}",
+            heading: "{heading}",
+        },
+        Refusal::ExcelRepeatedHeading {
+            group: "{group}",
+            heading: "{heading}",
+        },
+        Refusal::ExcelSuffixTaken {
+            group: "{group}",
+            heading: "{heading}",
+        },
+        Refusal::ReadGroupNotFound {
+            group: "{group}",
+            file: "{file}",
+            present: "{present}",
+        },
+        Refusal::MergeTranIncomplete {
+            missing: &["{missing}"],
+        },
+    ];
+}
+
+impl<'a> Refusal<'a> {
+    /// The variant's name across the binding boundary: `stdin_not_read`.
+    #[must_use]
+    pub fn id(&self) -> &'static str {
+        match self {
+            Refusal::StdinNotRead { .. } => "stdin_not_read",
+            Refusal::StdinCheckFiles => "stdin_check_files",
+            Refusal::StdinInPlace => "stdin_in_place",
+            Refusal::StdinFixNoDestination => "stdin_fix_no_destination",
+            Refusal::StdinCertifyNoOut => "stdin_certify_no_out",
+            Refusal::DictReplaceNoDict => "dict_replace_no_dict",
+            Refusal::DictReplaceForcedBase => "dict_replace_forced_base",
+            Refusal::UnknownEncoding { .. } => "unknown_encoding",
+            Refusal::FixRecodeLeftOut => "fix_recode_left_out",
+            Refusal::FixUnitLeftOut => "fix_unit_left_out",
+            Refusal::ExcelDirectionUnknown { .. } => "excel_direction_unknown",
+            Refusal::ExcelExportOnly { .. } => "excel_export_only",
+            Refusal::NotFound { .. } => "not_found",
+            Refusal::ReadRepeatedHeading { .. } => "read_repeated_heading",
+            Refusal::ReadSuffixTaken { .. } => "read_suffix_taken",
+            Refusal::ExcelRepeatedHeading { .. } => "excel_repeated_heading",
+            Refusal::ExcelSuffixTaken { .. } => "excel_suffix_taken",
+            Refusal::ReadGroupNotFound { .. } => "read_group_not_found",
+            Refusal::MergeTranIncomplete { .. } => "merge_tran_incomplete",
+        }
+    }
+
+    /// The variant named `id`, its changing parts taken from `args` in the
+    /// order [`Refusal::ALL`] names them. `merge_tran_incomplete` takes every
+    /// argument as a missing flag. `None` for an id no variant has, or the
+    /// wrong number of parts.
+    #[must_use]
+    pub fn from_id(id: &str, args: &'a [&'a str]) -> Option<Refusal<'a>> {
+        let r = match (id, args) {
+            ("stdin_not_read", [verb]) => Refusal::StdinNotRead { verb },
+            ("stdin_check_files", []) => Refusal::StdinCheckFiles,
+            ("stdin_in_place", []) => Refusal::StdinInPlace,
+            ("stdin_fix_no_destination", []) => Refusal::StdinFixNoDestination,
+            ("stdin_certify_no_out", []) => Refusal::StdinCertifyNoOut,
+            ("dict_replace_no_dict", []) => Refusal::DictReplaceNoDict,
+            ("dict_replace_forced_base", []) => Refusal::DictReplaceForcedBase,
+            ("unknown_encoding", [label]) => Refusal::UnknownEncoding { label },
+            ("fix_recode_left_out", []) => Refusal::FixRecodeLeftOut,
+            ("fix_unit_left_out", []) => Refusal::FixUnitLeftOut,
+            ("excel_direction_unknown", [output]) => Refusal::ExcelDirectionUnknown { output },
+            ("excel_export_only", [flag]) => Refusal::ExcelExportOnly { flag },
+            ("not_found", [path]) => Refusal::NotFound { path },
+            ("read_repeated_heading", [group, heading]) => {
+                Refusal::ReadRepeatedHeading { group, heading }
+            }
+            ("read_suffix_taken", [group, heading]) => Refusal::ReadSuffixTaken { group, heading },
+            ("excel_repeated_heading", [group, heading]) => {
+                Refusal::ExcelRepeatedHeading { group, heading }
+            }
+            ("excel_suffix_taken", [group, heading]) => {
+                Refusal::ExcelSuffixTaken { group, heading }
+            }
+            ("read_group_not_found", [group, file, present]) => Refusal::ReadGroupNotFound {
+                group,
+                file,
+                present,
+            },
+            ("merge_tran_incomplete", missing) if !missing.is_empty() => {
+                Refusal::MergeTranIncomplete { missing }
+            }
+            _ => return None,
+        };
+        Some(r)
+    }
+}
+
+impl std::fmt::Display for Refusal<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Refusal::StdinNotRead { verb } => write!(
+                f,
+                "'-' reads stdin only on validate, read, fix and certify; {verb} needs a file path"
+            ),
+            Refusal::StdinCheckFiles => f.write_str(
+                "--check-files cannot be used with '-': Rule 20 looks for a FILE folder \
+                 beside the file, and stdin has none",
+            ),
+            Refusal::StdinInPlace => f.write_str(
+                "--in-place cannot be used with '-': there is no file to overwrite; give \
+                 --fix-out <PATH>",
+            ),
+            Refusal::StdinFixNoDestination => f.write_str(
+                "fix needs --fix-out <PATH> to read '-': there is no file to write the \
+                 repair beside",
+            ),
+            Refusal::StdinCertifyNoOut => f.write_str(
+                "certify needs --out <PATH> to read '-': there is no file to write the \
+                 certificate beside",
+            ),
+            Refusal::DictReplaceNoDict => f.write_str(&replace_needs_source(CLI_DICT_FLAGS)),
+            Refusal::DictReplaceForcedBase => {
+                f.write_str(&replace_contradicts_base(CLI_DICT_FLAGS))
+            }
+            Refusal::UnknownEncoding { label } => {
+                f.write_str(&unknown_encoding("--encoding", label).message)
+            }
+            Refusal::FixRecodeLeftOut => f.write_str(
+                "--recode / --on-code-case standard ask for an ABBR code rewrite, which is \
+                 a rule \"16\" repair, but --only / --exclude leave rule \"16\" out",
+            ),
+            Refusal::FixUnitLeftOut => f.write_str(
+                "--on-date-mismatch unit is a rule \"8\" repair, but --only / --exclude \
+                 leave rule \"8\" out",
+            ),
+            Refusal::ExcelDirectionUnknown { output } => write!(
+                f,
+                "can't infer direction from output {output}; pass --export (→ .xlsx) or \
+                 --import (→ .ags)"
+            ),
+            Refusal::ExcelExportOnly { flag } => write!(
+                f,
+                "{flag} applies only to an export (→ .xlsx), and this is an import (→ .ags)"
+            ),
+            Refusal::NotFound { path } => write!(f, "{path}: not found"),
+            Refusal::ReadRepeatedHeading { group, heading } => write!(
+                f,
+                "group '{group}' repeats the heading '{heading}' (AGS4 Rule 7), so it \
+                 cannot be read as a table: two columns would share one name. `lat fix \
+                 --risky` renames the repeat, and --recover-duplicate-headings reads the \
+                 group with the repeat suffixed __2; the other groups in this file read \
+                 as usual."
+            ),
+            Refusal::ReadSuffixTaken { group, heading } => write!(
+                f,
+                "group '{group}' cannot be read as a table even with \
+                 --recover-duplicate-headings: the name that flag gives a repeated \
+                 heading, '{heading}', is already a heading of the group (AGS4 Rule 7). \
+                 `lat fix --risky` renames the repeat; the other groups in this file read \
+                 as usual."
+            ),
+            Refusal::ExcelRepeatedHeading { group, heading } => write!(
+                f,
+                "group '{group}' repeats the heading '{heading}' (AGS4 Rule 7), so it \
+                 cannot be written as a worksheet: two columns would share one name. `lat \
+                 fix --risky` renames the repeat, and --recover-duplicate-headings writes \
+                 the workbook with the repeat suffixed __2."
+            ),
+            Refusal::ExcelSuffixTaken { group, heading } => write!(
+                f,
+                "group '{group}' cannot be written as a worksheet even with \
+                 --recover-duplicate-headings: the name that flag gives a repeated \
+                 heading, '{heading}', is already a heading of the group (AGS4 Rule 7). \
+                 `lat fix --risky` renames the repeat."
+            ),
+            Refusal::ReadGroupNotFound {
+                group,
+                file,
+                present,
+            } => write!(
+                f,
+                "group {group:?} not found in {file} (present: {present})"
+            ),
+            // The first line is emit's own, the stamp's refusal in every
+            // surface's library; the second names the flags that state it.
+            Refusal::MergeTranIncomplete { missing } => write!(
+                f,
+                "{}\n       flags: --tran-issue --tran-date --tran-producer --tran-recipient \
+                 --tran-status",
+                laterite_ags4_emit::TranStampError {
+                    missing: missing.iter().map(|m| (*m).to_string()).collect(),
+                }
+            ),
+        }
+    }
+}
+
+/// A full replacement asked for with nothing to replace with, in a surface's
+/// spelling of the flags.
+fn replace_needs_source(flags: DictFlags) -> String {
+    format!(
+        "{} needs {} (a full replacement needs a dictionary to replace the edition with)",
+        flags.replace, flags.source
+    )
+}
+
+/// A full replacement asked for beside a forced base edition, likewise.
+fn replace_contradicts_base(flags: DictFlags) -> String {
+    format!(
+        "{} cannot be combined with {} (a forced base contradicts a full replacement)",
+        flags.replace, flags.version
+    )
+}
+
 /// How a surface spells the custom-dictionary knobs, for error text only.
 ///
 /// The logic below is one copy; what a user TYPED is not — `--dict-replace`
@@ -185,24 +530,12 @@ pub fn custom_dict(
         // Asked to replace the bundled edition with nothing. Validating against
         // the bundled edition instead would answer a question the caller did not
         // ask, and say nothing about it (#1416).
-        return Err(OptError::bad(
-            "bad_dict",
-            format!(
-                "{} needs {} (a full replacement needs a dictionary to replace the edition with)",
-                flags.replace, flags.source
-            ),
-        ));
+        return Err(OptError::bad("bad_dict", replace_needs_source(flags)));
     } else {
         return Ok(None);
     };
     if dict_replace && over.is_some() {
-        return Err(OptError::bad(
-            "bad_dict",
-            format!(
-                "{} cannot be combined with {} (a forced base contradicts a full replacement)",
-                flags.replace, flags.version
-            ),
-        ));
+        return Err(OptError::bad("bad_dict", replace_contradicts_base(flags)));
     }
     let base = if dict_replace {
         BaseSpec::Replace

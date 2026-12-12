@@ -5,6 +5,7 @@
 
 use std::process::exit;
 
+use laterite_ags4_hostopts::Refusal;
 use laterite_ags4_validator::{
     CheckOptions, CodeRewrite, DateMismatchMode, FixError, SkippedRewrite, findings,
     fix_document_directed,
@@ -14,27 +15,8 @@ use serde_json::json;
 
 use crate::cli::FixArgs;
 use crate::commands::common::{
-    apply_dict_args, is_stdin, read_input, read_recode, refuse_stdin, shown, sibling_fixed_path,
+    apply_dict_args, is_stdin, read_input, read_recode, refuse, shown, sibling_fixed_path,
 };
-
-/// Why a code rewrite is refused under a rule selection that leaves its rule
-/// out. The libraries refuse it in their own registers; the wheel's and the
-/// Node launcher's `lat fix` print this one, held equal by
-/// `tools/xcheck/check_cli_content.py`.
-const RECODE_LEFT_OUT: &str = "--recode / --on-code-case standard ask for an ABBR code \
-     rewrite, which is a rule \"16\" repair, but --only / --exclude leave rule \"16\" out";
-
-/// Why `--on-date-mismatch unit` is refused under a selection that leaves its
-/// rule out. Held equal across the launchers as the sentence above is.
-const UNIT_LEFT_OUT: &str = "--on-date-mismatch unit is a rule \"8\" repair, but --only / \
-     --exclude leave rule \"8\" out";
-
-/// Why `fix -` is refused with `--in-place`, and without `--fix-out`. Held
-/// equal across the launchers as the sentences above are.
-const IN_PLACE_STDIN: &str =
-    "--in-place cannot be used with '-': there is no file to overwrite; give --fix-out <PATH>";
-const NO_DEST_STDIN: &str =
-    "fix needs --fix-out <PATH> to read '-': there is no file to write the repair beside";
 
 /// One applied fix as the `--json` report carries it: the whole `Fix` serialised
 /// (`{kind, label, rule, line, risk}`, serde `snake_case` — the shape the Node
@@ -75,9 +57,10 @@ pub fn run(args: &FixArgs, json: bool, quiet: bool) -> ! {
     // Usage errors, before the file is read, in the order the libraries
     // refuse them: each asks for a repair the run itself rules out, which
     // would hand back the file untouched with no word why.
+    // The libraries refuse these in their own registers; the sentences here
+    // are `hostopts`', which the wheel's and the Node `lat` print too.
     if rewrite.is_requested() && leaves_out("16") {
-        eprintln!("error: {RECODE_LEFT_OUT}");
-        exit(5);
+        refuse(Refusal::FixRecodeLeftOut);
     }
     // The unit direction offers only risky fixes, so without --risky it could
     // do nothing.
@@ -86,17 +69,16 @@ pub fn run(args: &FixArgs, json: bool, quiet: bool) -> ! {
         exit(5);
     }
     if args.on_date_mismatch == DateMismatchMode::Unit && leaves_out("8") {
-        eprintln!("error: {UNIT_LEFT_OUT}");
-        exit(5);
+        refuse(Refusal::FixUnitLeftOut);
     }
     // Stdin has no file to write beside or over, so the repair needs a
     // destination named. After the refusals above, before anything is read.
     let stdin = is_stdin(&args.file);
     if stdin && args.in_place {
-        refuse_stdin(IN_PLACE_STDIN);
+        refuse(Refusal::StdinInPlace);
     }
     if stdin && args.fix_out.is_none() {
-        refuse_stdin(NO_DEST_STDIN);
+        refuse(Refusal::StdinFixNoDestination);
     }
     // What the report names the input: its path, or `<stdin>`.
     let path = shown(&args.file);
