@@ -1,7 +1,32 @@
 // The single-result query, `pipe` and `register` on Node (#1444): Python's
 // `AgsQuery` builder, from the same rules. Requires the optional
 // @duckdb/node-api peer (a devDependency here).
-import { tableFromArrays, type Table } from "apache-arrow";
+import {
+  type DataType,
+  DateDay,
+  DateMillisecond,
+  Decimal,
+  Float32,
+  Float64,
+  Int8,
+  Int16,
+  Int32,
+  Int64,
+  makeData,
+  makeVector,
+  Table,
+  tableFromArrays,
+  TimeMicrosecond,
+  TimeMillisecond,
+  TimeNanosecond,
+  TimeSecond,
+  Uint8,
+  Uint16,
+  Uint32,
+  Uint64,
+  type Vector,
+  vectorFromArray,
+} from "apache-arrow";
 import { describe, expect, it, vi } from "vitest";
 import {
   Ags4Error,
@@ -184,6 +209,98 @@ describe("register()", () => {
       .query("SELECT LOCA_GL, weight FROM mine JOIN LOCA USING (LOCA_ID)")
       .frame();
     expect(rows).toEqual([{ LOCA_GL: 15, weight: 1.5 }]);
+  });
+
+  it("types each Arrow column as DuckDB's own Arrow scan does", async () => {
+    const col = (type: DataType, data: ArrayLike<unknown>) =>
+      makeVector(
+        makeData({ type, length: 1, nullCount: 0, data } as never),
+      ) as Vector;
+    const table = new Table({
+      i8: vectorFromArray([-3], new Int8()),
+      i16: vectorFromArray([-300], new Int16()),
+      i32: vectorFromArray([-70000], new Int32()),
+      i64: vectorFromArray([-(2n ** 40n)], new Int64()),
+      u8: vectorFromArray([255], new Uint8()),
+      u16: vectorFromArray([65535], new Uint16()),
+      u32: vectorFromArray([4294967295], new Uint32()),
+      u64: vectorFromArray([2n ** 64n - 1n], new Uint64()),
+      f32: vectorFromArray([1.5], new Float32()),
+      f64: vectorFromArray([2.25], new Float64()),
+      d32: vectorFromArray([new Date(86_400_000)], new DateDay()),
+      d64: vectorFromArray([new Date(2 * 86_400_000)], new DateMillisecond()),
+      // 12.34 at DECIMAL(10,2): the unscaled value in four words.
+      dec: col(new Decimal(2, 10, 128), new Uint32Array([1234, 0, 0, 0])),
+      t32s: col(new TimeSecond(), new Int32Array([3661])),
+      t32ms: col(new TimeMillisecond(), new Int32Array([3661500])),
+      t64us: col(new TimeMicrosecond(), new BigInt64Array([3661000123n])),
+      t64ns: col(new TimeNanosecond(), new BigInt64Array([3661000123456n])),
+    });
+    using ags = read(undefined, { text: AGS });
+    await ags.register("typed", table);
+    const types = await ags.sql(
+      "SELECT column_name, data_type FROM information_schema.columns " +
+        "WHERE table_name = 'typed' ORDER BY ordinal_position",
+    );
+    expect(
+      Object.fromEntries(types.map((r) => [r.column_name, r.data_type])),
+    ).toEqual({
+      i8: "TINYINT",
+      i16: "SMALLINT",
+      i32: "INTEGER",
+      i64: "BIGINT",
+      u8: "UTINYINT",
+      u16: "USMALLINT",
+      u32: "UINTEGER",
+      u64: "UBIGINT",
+      f32: "FLOAT",
+      f64: "DOUBLE",
+      d32: "DATE",
+      d64: "DATE",
+      dec: "DECIMAL(10,2)",
+      t32s: "TIME",
+      t32ms: "TIME",
+      t64us: "TIME",
+      t64ns: "TIME",
+    });
+    const names = table.schema.fields.map((f) => f.name);
+    const [row] = await ags.sql(
+      `SELECT ${names.map((n) => `CAST(${n} AS VARCHAR) AS ${n}`).join(", ")} FROM typed`,
+    );
+    expect(row).toEqual({
+      i8: "-3",
+      i16: "-300",
+      i32: "-70000",
+      i64: String(-(2n ** 40n)),
+      u8: "255",
+      u16: "65535",
+      u32: "4294967295",
+      u64: String(2n ** 64n - 1n),
+      f32: "1.5",
+      f64: "2.25",
+      d32: "1970-01-02",
+      d64: "1970-01-03",
+      dec: "12.34",
+      t32s: "01:01:01",
+      t32ms: "01:01:01.5",
+      t64us: "01:01:01.000123",
+      t64ns: "01:01:01.000123",
+    });
+  });
+
+  it("keeps a negative decimal's sign", async () => {
+    const dec = makeVector(
+      makeData({
+        type: new Decimal(2, 10, 128),
+        length: 1,
+        nullCount: 0,
+        data: new Uint32Array([0xfffffffb, 0xffffffff, 0xffffffff, 0xffffffff]),
+      }),
+    );
+    using ags = read(undefined, { text: AGS });
+    await ags.register("neg", new Table({ dec }));
+    const [row] = await ags.sql("SELECT CAST(dec AS VARCHAR) AS dec FROM neg");
+    expect(row).toEqual({ dec: "-0.05" });
   });
 });
 
