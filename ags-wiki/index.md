@@ -1,7 +1,7 @@
 ---
 type: index
-generated: 2026-12-11
-counts: {rules: 28, groups: 177, types: 17, observations: 65, tools: 30, concepts: 30, editions: 5, comparisons: 1, sources: 13, insights: 18, strategies: 9, design: 39}
+generated: 2026-12-12
+counts: {rules: 28, groups: 177, types: 17, observations: 65, tools: 30, concepts: 30, editions: 5, comparisons: 1, sources: 13, insights: 18, strategies: 9, design: 40}
 ---
 # AGS Wiki — Content Catalog
 
@@ -22,11 +22,11 @@ counts: {rules: 28, groups: 177, types: 17, observations: 65, tools: 30, concept
 | Sources | 13 |
 | Insights & Gaps | 18 |
 | Test Strategies | 9 |
-| Design | 39 |
-| **Total (live)** | **432** |
+| Design | 40 |
+| **Total (live)** | **433** |
 | _Retired / superseded_ | 1 |
 
-**Status distribution:** `accepted` 38 · `confirmed` 18 · `drafted` 347 · `hypothesis` 2 · `proposed` 1 · `ratified` 6 · `refuted` 1 · `reviewed` 6 · `stub` 13
+**Status distribution:** `accepted` 39 · `confirmed` 18 · `drafted` 347 · `hypothesis` 2 · `proposed` 1 · `ratified` 6 · `refuted` 1 · `reviewed` 6 · `stub` 13
 
 ## Rules
 
@@ -518,6 +518,7 @@ counts: {rules: 28, groups: 177, types: 17, observations: 65, tools: 30, concept
 | [[dec-register-of-differences]] | accepted | — |
 | [[dec-rust-api-crates-io]] | accepted | — |
 | [[dec-rust-drives-python]] | accepted | — |
+| [[dec-shared-typed-read]] | accepted | — |
 | [[dec-verdict-severity-split]] | accepted | — |
 | [[dec-web-test-altitude]] | accepted | — |
 | [[reliquary]] | accepted | — |

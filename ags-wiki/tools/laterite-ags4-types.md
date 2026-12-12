@@ -60,6 +60,11 @@ above gives) or `Numeric`, which reads a column whose TYPE cell is exactly `XN`
 `ipc::build_group_ipc_with`) take it; the old entries are the default typing.
 Python, Node and the browser build all read `XN` / `U` through it, so the
 surfaces agree by construction (#1255).
+`field_type` (#1443), beside `canonical_type`, is the one table of the type a
+typed group class gives each AGS type, per generator: the Rust crate's
+structs, the Python binding's `#[pyclass]` fields, the `.pyi` stubs and the
+Node classes all read it, so `RL` is text on all four
+([[dec-shared-typed-read]]).
 Read-side casting has a write-side mirror: `ags4_str` (typed value → AGS4
 wire form, laterite-dev#528) — since #790 it takes this crate's own `Cell`
 enum (`Null | Text | Int | Float | Bool`, the emit-side cell representation;

@@ -96,10 +96,12 @@
         "text": "**The docs page of differences between surfaces is generated from a register.** Each accepted difference between the Python, Node, Rust, browser and `lat` surfaces is a row of `surface-differences.json`, and the gates that compare the surfaces fail on a difference with no row and on a row whose difference is gone. The page's entries are unchanged, and a difference that is fixed now leaves the page with its row (#1441)."
       },
       {
-        "text": "**Breaking: in Python, a record-link field of the typed classes is `str`, not `float`.** `SAMP.samp_link`, `ISTA.ista_rect`, `ISTA.ista_recb` and `ISTG.istg_link` hold `RL` values, which are delimited references such as `SAMP|BH01|1.00`, so they are text, as the type system has read them since laterite#503. The class took a `float`, which no record link is; `SAMP(samp_link=1.5)` now raises `TypeError`, and `SAMP(samp_link=\"SAMP|BH01|1.00\")` works. The stubs say `str` (#1443)."
+        "text": "**Breaking: in Python, a record-link field of the typed classes is `str`, not `float`.** `SAMP.samp_link`, `ISTA.ista_rect`, `ISTA.ista_recb` and `ISTG.istg_link` hold `RL` values, which are delimited references such as `SAMP|BH01|1.00`, so they are text, as the type system has read them since laterite#503. The class took a `float`, which no record link is; `SAMP(samp_link=1.5)` now raises `TypeError`, and `SAMP(samp_link=\"SAMP|BH01|1.00\")` works. The stubs say `str` (#1443).",
+        "breaking": true
       },
       {
-        "text": "**Breaking: in Node, a record-link field of the generated typed classes is `string`, not `number`.** `SAMP_LINK`, `ISTA_RECT`, `ISTA_RECB` and `ISTG_LINK` hold `RL` values, which are text; code that assigned a number to one no longer type-checks (#1443)."
+        "text": "**Breaking: in Node, a record-link field of the generated typed classes is `string`, not `number`.** `SAMP_LINK`, `ISTA_RECT`, `ISTA_RECB` and `ISTG_LINK` hold `RL` values, which are text; code that assigned a number to one no longer type-checks (#1443).",
+        "breaking": true
       }
     ],
     "deprecated": [],

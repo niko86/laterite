@@ -176,6 +176,9 @@ export function makeError(
     // as `read` refuses it (#1416). `read` throws the base class for that row
     // (`Ags4File._excessRefusal`), so this does too: one refusal, one class.
     case "excess_fields":
+    // A group that names a heading twice, refused by `readTyped` as `read`
+    // refuses the group, with the base class `read` gives it (#1443).
+    case "repeated_heading":
       return new Ags4Error(message, exitCode);
     // The typed read's own refusal: the file holds no PROJ row (#1443).
     case "no_proj":

@@ -585,7 +585,7 @@ pub fn read_typed(
             // The words `read` refuses the group in, without its claim that
             // the other groups still read: here none do.
             TypedReadError::RepeatedHeading { group, heading } => Error::from_reason(format!(
-                "error{SEP}{code}{SEP}group '{group}' repeats the heading '{heading}' \
+                "repeated_heading{SEP}{code}{SEP}group '{group}' repeats the heading '{heading}' \
                  (AGS4 Rule 7), so it cannot be read as a table: two columns would \
                  share one name. fix({{ risky: true }}) renames the repeat."
             )),
