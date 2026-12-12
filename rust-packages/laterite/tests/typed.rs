@@ -54,7 +54,11 @@ fn a_custom_group_hangs_off_loca_typed_by_its_type_row() {
         .run()
         .expect("reads");
     let custom = &read.root().locas[0].custom;
-    assert_eq!(custom.len(), 2, "no shared KEY, so both find the first LOCA");
+    assert_eq!(
+        custom.len(),
+        2,
+        "no shared KEY, so both find the first LOCA"
+    );
     assert_eq!(custom[0].code(), "ZZTS");
     assert_eq!(custom[0].get("ZZTS_VAL"), Some(&TypedValue::Decimal(123.4)));
     assert_eq!(

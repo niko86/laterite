@@ -107,6 +107,22 @@ mod tests {
     }
 
     #[test]
+    fn field_type_is_the_leaf_table_row() {
+        // A record link is text in every generator's column (#1443).
+        let rl = field_type("RL".to_string());
+        assert_eq!(
+            (rl.rust, rl.pyo3, rl.python, rl.typescript),
+            (
+                "String".into(),
+                "String".into(),
+                "str".into(),
+                "string".into()
+            )
+        );
+        assert_eq!(field_type("DT".to_string()).typescript, "Date");
+    }
+
+    #[test]
     fn dt_micros_for_unit_reads_as_the_typed_column() {
         let micros = |s: &str, unit: &str| {
             dt_micros_for_unit(s.to_string(), unit.to_string()).map(|b| b.get_i64().0)

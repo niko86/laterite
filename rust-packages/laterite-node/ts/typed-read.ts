@@ -156,15 +156,17 @@ export function readTyped(
     }
     const instances = group.rows.map((row) => {
       const init: Record<string, unknown> = {};
-      row.forEach((cell, i) => {
-        init[names[i]!] =
+      names.forEach((name, i) => {
+        const cell = row[i];
+        init[name] =
           dates[i] && typeof cell === "string" ? new Date(`${cell}Z`) : cell;
       });
       return new cls(init);
     });
     built.push(instances);
     if (group.parentGroup === null) continue;
-    const parents = built[group.parentGroup]!;
+    // The native tree lists parents before children, so this is built.
+    const parents = built[group.parentGroup] ?? [];
     const field = `${group.code.toLowerCase()}s`;
     instances.forEach((instance, i) => {
       const at = group.parents[i];
@@ -175,6 +177,7 @@ export function readTyped(
       else parent[field] = [instance];
     });
   }
-  const root = built[tree.rootGroup]![0] as PROJ;
+  // The native read refuses a file with no PROJ row, so the root is there.
+  const root = built[tree.rootGroup]?.[0] as PROJ;
   return opts.withReport ? { root, report: tree.report } : root;
 }

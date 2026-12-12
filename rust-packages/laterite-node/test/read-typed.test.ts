@@ -50,8 +50,7 @@ describe("readTyped", () => {
     const proj = readTyped(join(inputs, "typed_custom.ags"));
     const [bh01] = proj.locas as [LOCA, LOCA];
     const custom = (bh01 as unknown as Record<string, unknown>)["zztss"] as
-      | Record<string, unknown>[]
-      | undefined;
+      Record<string, unknown>[] | undefined;
     // A custom group has no KEY the tree knows of, so it shares none with
     // LOCA and every row finds the first LOCA, as Python's read always did.
     expect(custom).toHaveLength(2);
@@ -86,14 +85,11 @@ describe("readTyped", () => {
   });
 
   it("refuses a file with no PROJ row by name", () => {
-    expect(() => readTyped(join(inputs, "typed_no_proj.ags"))).toThrow(
-      NoProjError,
+    const path = join(inputs, "typed_no_proj.ags");
+    expect(() => readTyped(path)).toThrow(NoProjError);
+    expect(() => readTyped(path)).toThrow(
+      expect.objectContaining({ exitCode: 6 }),
     );
-    try {
-      readTyped(join(inputs, "typed_no_proj.ags"));
-    } catch (e) {
-      expect((e as NoProjError).exitCode).toBe(6);
-    }
   });
 
   it("refuses an excess-field row unless truncation is asked for", () => {

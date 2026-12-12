@@ -59,7 +59,12 @@ fn generate() -> String {
          // Do not edit by hand.\n\n",
     );
     for (&code, g) in &by_code {
-        emit_struct(&mut out, code, g, children_of.get(code).map_or(&[], Vec::as_slice));
+        emit_struct(
+            &mut out,
+            code,
+            g,
+            children_of.get(code).map_or(&[], Vec::as_slice),
+        );
     }
 
     // The private dispatch `TypedRead` builds the graph through: a group's
@@ -145,7 +150,11 @@ fn emit_struct(out: &mut String, code: &str, g: &GroupDescriptor, children: &[&s
         } else {
             let _ = writeln!(out, "    /// `{}` ({}): {desc}.", h.name, h.ags_type);
         }
-        let _ = writeln!(out, "    pub {}: Option<{rust}>,", h.name.to_ascii_lowercase());
+        let _ = writeln!(
+            out,
+            "    pub {}: Option<{rust}>,",
+            h.name.to_ascii_lowercase()
+        );
     }
     for &kid in children {
         let _ = writeln!(out, "    /// The `{kid}` rows under this one.");
@@ -169,7 +178,10 @@ fn emit_struct(out: &mut String, code: &str, g: &GroupDescriptor, children: &[&s
     let _ = writeln!(out, "impl TypedGroup for {name} {{");
     // The trait's `&str` is borrowed from a `CustomRow`; a struct's is static.
     out.push_str("    #[allow(clippy::unnecessary_literal_bound)]\n");
-    let _ = writeln!(out, "    fn code(&self) -> &str {{\n        {code:?}\n    }}\n");
+    let _ = writeln!(
+        out,
+        "    fn code(&self) -> &str {{\n        {code:?}\n    }}\n"
+    );
     out.push_str("    fn cells(&self) -> Vec<(&str, Option<TypedValue>)> {\n        vec![\n");
     for h in &g.headings {
         let field = h.name.to_ascii_lowercase();
@@ -199,7 +211,9 @@ fn emit_struct(out: &mut String, code: &str, g: &GroupDescriptor, children: &[&s
     }
     out.push_str("        ]\n    }\n\n");
     out.push_str("    fn children(&self) -> Vec<&dyn TypedGroup> {\n");
-    out.push_str("        #[allow(unused_mut)]\n        let mut out: Vec<&dyn TypedGroup> = Vec::new();\n");
+    out.push_str(
+        "        #[allow(unused_mut)]\n        let mut out: Vec<&dyn TypedGroup> = Vec::new();\n",
+    );
     for &kid in children {
         let _ = writeln!(
             out,

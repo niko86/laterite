@@ -802,4 +802,9 @@ fn no_lat_counterpart() {
         .expect_err("strict refuses inputs with no TRAN/UNIT/TYPE catalogue");
     assert_eq!(err.kind(), ErrorKind::Emit);
     assert_eq!(err.exit_code(), 6);
+
+    // `lat` has no typed read, and no other command refuses a file for lacking
+    // a PROJ row. The kind belongs to the typed read on the other surfaces
+    // (#1443), and takes the schema-level code they give it.
+    assert_eq!(ErrorKind::NoProj.exit_code(), 6);
 }

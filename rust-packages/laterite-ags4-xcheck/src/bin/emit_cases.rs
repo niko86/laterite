@@ -250,7 +250,11 @@ fn read_typed(path: &std::path::Path, truncate: bool) -> Observation {
         Ok(p) => p,
         Err(e) => {
             let e = laterite_ags4_validator::ValidatorError::from(e);
-            let kind = if e.kind() == "not_utf8" { "not_ags4" } else { e.kind() };
+            let kind = if e.kind() == "not_utf8" {
+                "not_ags4"
+            } else {
+                e.kind()
+            };
             return refusal(kind, e.exit_code());
         }
     };

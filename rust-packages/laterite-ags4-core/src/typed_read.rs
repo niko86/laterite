@@ -27,8 +27,7 @@ use std::fmt;
 
 use laterite_ags4_parse::{ParsedFile, ParsedGroup, repeated_heading};
 use laterite_ags4_types::{
-    CanonicalType, canonical_type, parse_ags_decimal, parse_ags_integer, parse_bool,
-    parse_datetime,
+    CanonicalType, canonical_type, parse_ags_decimal, parse_ags_integer, parse_bool, parse_datetime,
 };
 
 use crate::registry::{GroupDescriptor, registry};
@@ -229,7 +228,10 @@ pub fn read_typed(
         .iter()
         .map(|&code| {
             let g = &pf.groups[code];
-            (code, g.headings.iter().map(|h| h.trim().to_string()).collect())
+            (
+                code,
+                g.headings.iter().map(|h| h.trim().to_string()).collect(),
+            )
         })
         .collect();
     for &code in &order {
@@ -549,13 +551,14 @@ fn cast(raw: Option<&str>, ags_type: &str) -> TypedCell {
         // two never arise; one would read as written.
         None
         | Some(
-            CanonicalType::String
-            | CanonicalType::Enum
-            | CanonicalType::Date
-            | CanonicalType::Time,
+            CanonicalType::String | CanonicalType::Enum | CanonicalType::Date | CanonicalType::Time,
         ) => TypedCell::Text(s.to_string()),
-        Some(CanonicalType::Integer) => parse_ags_integer(s).map_or(TypedCell::Null, TypedCell::Integer),
-        Some(CanonicalType::Decimal) => parse_ags_decimal(s).map_or(TypedCell::Null, TypedCell::Decimal),
+        Some(CanonicalType::Integer) => {
+            parse_ags_integer(s).map_or(TypedCell::Null, TypedCell::Integer)
+        }
+        Some(CanonicalType::Decimal) => {
+            parse_ags_decimal(s).map_or(TypedCell::Null, TypedCell::Decimal)
+        }
         Some(CanonicalType::Bool) => parse_bool(s).map_or(TypedCell::Null, TypedCell::Bool),
         Some(CanonicalType::Datetime) => parse_datetime(s).map_or(TypedCell::Null, |dt| {
             TypedCell::Datetime(dt.format("%Y-%m-%dT%H:%M:%S%.f").to_string())

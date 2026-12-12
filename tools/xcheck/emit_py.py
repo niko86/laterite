@@ -28,6 +28,7 @@ import argparse
 import json
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import laterite
 
@@ -144,7 +145,10 @@ def _typed_node(inst: object) -> dict:
         names = [h.name for h in GROUPS[code].headings]
         kids = [c.code for c in child_groups(code)]
     else:
-        names = [name for name, _ in type(inst)._ags_heading_specs]
+        # A custom group's class is made at read time, so its specs are
+        # invisible to a checker that only sees `object`.
+        custom: Any = type(inst)
+        names = [name for name, _ in custom._ags_heading_specs]
         kids = []
     cells = {n: _typed_value(getattr(inst, n.lower())) for n in names}
     children: dict[str, list] = {}
@@ -166,9 +170,7 @@ def read_typed(fixture: Path, truncate: bool) -> dict:
     from laterite.ags4 import read_typed as door
 
     try:
-        root, report = door(
-            fixture, truncate_excess_fields=truncate, with_report=True
-        )
+        root, report = door(fixture, truncate_excess_fields=truncate, with_report=True)
     except Exception as e:
         return {"ok": {"refusal": refusal_of(e)}}
     return {"ok": {"tree": _typed_node(root), "report": report}}

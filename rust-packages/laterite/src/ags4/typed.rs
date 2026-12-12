@@ -349,28 +349,29 @@ impl ReadTyped {
             Error::with_source(kind, "cannot read as AGS4", e)
         })?;
 
-        let tree = engine::read_typed(&parsed, self.truncate_excess_fields).map_err(|e| match e {
-            engine::TypedReadError::RepeatedHeading { group, heading } => {
-                duplicate_heading_error(&group, &heading)
-            }
-            engine::TypedReadError::ExcessFields {
-                group,
-                line,
-                found,
-                declared,
-            } => Error::with_source(
-                ErrorKind::Other,
-                "cannot read as AGS4",
-                laterite_ags4_parse::excess_fields_refusal(
-                    &group,
+        let tree =
+            engine::read_typed(&parsed, self.truncate_excess_fields).map_err(|e| match e {
+                engine::TypedReadError::RepeatedHeading { group, heading } => {
+                    duplicate_heading_error(&group, &heading)
+                }
+                engine::TypedReadError::ExcessFields {
+                    group,
                     line,
                     found,
                     declared,
-                    "truncate_excess_fields(true)",
+                } => Error::with_source(
+                    ErrorKind::Other,
+                    "cannot read as AGS4",
+                    laterite_ags4_parse::excess_fields_refusal(
+                        &group,
+                        line,
+                        found,
+                        declared,
+                        "truncate_excess_fields(true)",
+                    ),
                 ),
-            ),
-            engine::TypedReadError::NoProj => Error::new(ErrorKind::NoProj, e.to_string()),
-        })?;
+                engine::TypedReadError::NoProj => Error::new(ErrorKind::NoProj, e.to_string()),
+            })?;
         Ok(build(tree))
     }
 }
