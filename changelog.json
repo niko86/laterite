@@ -129,6 +129,10 @@
       },
       {
         "text": "**`lat`'s usage line under a refused command line lists the flags given, and no argument group.** After a flag of some verbs, the binary wrote the verb's arguments as one group, as in `Usage: lat read <FILE|GROUP|--json|--csv|...>`. It now writes `Usage: lat read --csv --json <FILE> [GROUP]`, as the Python and Node `lat` do. `--in-place` with `--fix-out`, and `--export` with `--import`, are refused in the same words as before (#1442)."
+      },
+      {
+        "text": "**Breaking: Python `q[code]` leaves `_id` and `_parent_id` out of a group the file's DICT keys.** A filtered table of a group the bundled dictionary does not hold, but the file declares with KEY headings, kept the two identity columns, where a dictionary group's dropped them. It now drops them too, as `ags[code]` and Node's `table()` do. `read(..., keys=True)` still keeps them (#1444).",
+        "breaking": true
       }
     ],
     "deprecated": [

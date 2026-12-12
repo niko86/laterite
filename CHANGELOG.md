@@ -30,6 +30,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 | [Unreleased](#unreleased) | Node `at()` counts a value given twice as one, by Python's rule. |
 | [Unreleased](#unreleased) | Node `at()` passes a `BigInt` beyond 64 bits as a float. |
 | [Unreleased](#unreleased) | the Node `lat` refuses a value given to a flag that takes none. |
+| [Unreleased](#unreleased) | Python `q[code]` leaves `_id` and `_parent_id` out of a group the file's DICT keys. |
 | [0.18.0](#0180--2026-12-03) | `.at()` matches a date or time key as a date or time. |
 | [0.18.0](#0180--2026-12-03) | plain `fix` no longer rewrites a lone odd date. |
 | [0.18.0](#0180--2026-12-03) | `nan`, `inf` and `infinity` now fail validation in a `TYPE U` column. |
@@ -131,6 +132,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **The Python and Node `lat` word four more refusals as the binary does.** A missing operand, `merge` given one file, a value given to a flag that takes none, and `--quiet` with no verb each printed a line of the launcher's own, or Python's usage block. Each now prints the binary's message and usage line, and the operands it lists, and the launcher content gate holds the three equal. The exit code, `5`, is unchanged. A bare `lat` still prints one line where the binary prints its help (#1442).
 - **A typed read's report no longer lists the file-metadata groups as orphans.** TRAN, UNIT, TYPE, ABBR, DICT and FILE have no parent in the standard, so every row of them was listed under `orphans`. They describe the file, not the project, and the report now leaves them out, in Python, Node and the Rust crate alike. A second PROJ row is still an orphan (#1443).
 - **`lat`'s usage line under a refused command line lists the flags given, and no argument group.** After a flag of some verbs, the binary wrote the verb's arguments as one group, as in `Usage: lat read <FILE|GROUP|--json|--csv|...>`. It now writes `Usage: lat read --csv --json <FILE> [GROUP]`, as the Python and Node `lat` do. `--in-place` with `--fix-out`, and `--export` with `--import`, are refused in the same words as before (#1442).
+- **Breaking: Python `q[code]` leaves `_id` and `_parent_id` out of a group the file's DICT keys.** A filtered table of a group the bundled dictionary does not hold, but the file declares with KEY headings, kept the two identity columns, where a dictionary group's dropped them. It now drops them too, as `ags[code]` and Node's `table()` do. `read(..., keys=True)` still keeps them (#1444).
 
 ### Deprecated
 

@@ -312,6 +312,30 @@
       "spec_ref": "`by: \"_id\"` refuses a grandchild rather than hand it back whole (#1444)."
     },
     {
+      "id": "query.fanout.dict_group",
+      "op": "query",
+      "pr": true,
+      "input": {
+        "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/query_dict_group.ags",
+        "steps": [
+          {
+            "at": "LOCA",
+            "values": [
+              "BH01"
+            ]
+          }
+        ],
+        "terminal": {
+          "table": "XLOC"
+        }
+      },
+      "legs": [
+        "python",
+        "node"
+      ],
+      "spec_ref": "A group keyed by the file's DICT leaves `_id`/`_parent_id` out of a filtered table on both surfaces, as a dictionary group does (#1444)."
+    },
+    {
       "id": "query.by_id.bad_by",
       "op": "query",
       "pr": true,
