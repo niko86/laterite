@@ -8,7 +8,9 @@
 //! in Python.
 //!
 //! Without the feature nothing is generated: the file is written empty, so a
-//! default build pays for one directory listing, not for 174 structs.
+//! default build does not compile 174 structs. It still compiles this script
+//! and its two build-dependencies, `laterite-ags4-reference` and
+//! `laterite-ags4-types`, which are not optional.
 
 use std::collections::BTreeMap;
 use std::env;
