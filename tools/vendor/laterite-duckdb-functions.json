@@ -6,7 +6,7 @@
     "upstream": "../laterite-duckdb/functions.json — gated against that repo's register_table() calls by its tests/functions_manifest.rs, so the copy's fidelity to the real SQL surface is only as old as this pin."
   },
   "extension": "laterite_ags4",
-  "version": "0.15.0",
+  "version": "0.19.0",
   "read_only": true,
   "_source": "Canonical manifest of the SQL table functions this extension registers. Gated against the register_table() calls in src/*.rs by tests/functions_manifest.rs, so it cannot drift from the actual surface. Consumers pin a copy of this file (e.g. the docs repo) rather than hand-listing the functions.",
   "functions": [
@@ -17,10 +17,12 @@
         "group"
       ],
       "named_params": [
-        "encoding"
+        "encoding",
+        "xn",
+        "u"
       ],
       "category": "read",
-      "returns": "one group as a typed table — _id, _parent_id, then one column per heading (typed from the file's TYPE row; DT columns also follow the UNIT). Reads local / http(s):// / s3://."
+      "returns": "one group as a typed table — _id, _parent_id, then one column per heading (typed from the file's TYPE row; DT columns also follow the UNIT; xn := 'numeric' / u := 'numeric' read XN / U columns as DOUBLE). Reads local / http(s):// / s3://."
     },
     {
       "name": "read_ags_text",
@@ -28,7 +30,10 @@
         "content",
         "group"
       ],
-      "named_params": [],
+      "named_params": [
+        "xn",
+        "u"
+      ],
       "category": "read",
       "returns": "the same typed table, from an inline AGS4 string (no filesystem)."
     },
