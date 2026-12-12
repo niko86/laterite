@@ -41,6 +41,9 @@
       },
       {
         "text": "**`laterite-ags4-hostopts` holds the refusals `lat` words itself, and the name each flag's value is shown with.** `Refusal` is each sentence `lat` prints for a command line or a file it will not take, and `FLAG_VALUE_NAMES` the name after each flag that takes a value, as in `--out <PATH>`. The binary, the Python `lat` and the Node `lat` read both there, so no launcher keeps its own copy and the three cannot word a refusal differently. The surface census records the value name each launcher shows, and the launcher content gate needs a case or a row of the register of differences for every class of refusal the binary raises (#1442)."
+      },
+      {
+        "text": "**Node builds one query a step at a time, as Python does.** `query(sql)` returns an `AgsQuery`, `filter(predicate)` and `select(...columns)` narrow it, and `frame()` runs it, giving row objects or, with `{ arrow: true }`, an Arrow `Table`. `pipe(fn, ...args)` hands the file or a query to a function, and `register(name, data)` makes rows or an Arrow `Table` a table a query can join. `sql()`, `at()` and `query()` now read only the groups their statement names. The rules both builders follow (which values `at()` found, which groups a key reaches, which tables a query reads, and the words of each refusal) are one module, `query`, in `laterite-ags4-core` 0.21.0, so Python and Node cannot drift apart on them (#1444)."
       }
     ],
     "changed": [
@@ -107,6 +110,14 @@
         "breaking": true
       },
       {
+        "text": "**Breaking: Node `at()` counts a value given twice as one, by Python's rule.** `1`, `1n`, `1.0` and `true` are one value, so the not-found warning's count of values asked and not found counts them once, where it counted each (#1444).",
+        "breaking": true
+      },
+      {
+        "text": "**Breaking: Node `at()` passes a `BigInt` beyond 64 bits as a float.** It now crosses to the shared rules as a float, as a Python `int` that size does, so both surfaces match it, and warn of it, alike (#1444).",
+        "breaking": true
+      },
+      {
         "text": "**Breaking: the Node `lat` refuses a value given to a flag that takes none.** `lat read delivery.ags --json=1` read the flag as `--json`, dropped the value and ran the verb. It now exits `5` in the binary's words, as the binary and the Python `lat` do, and so does `--quiet=1` ahead of a verb (#1442).",
         "breaking": true
       },
@@ -115,12 +126,16 @@
       },
       {
         "text": "**A typed read's report no longer lists the file-metadata groups as orphans.** TRAN, UNIT, TYPE, ABBR, DICT and FILE have no parent in the standard, so every row of them was listed under `orphans`. They describe the file, not the project, and the report now leaves them out, in Python, Node and the Rust crate alike. A second PROJ row is still an orphan (#1443)."
-        },
-        {
+      },
+      {
         "text": "**`lat`'s usage line under a refused command line lists the flags given, and no argument group.** After a flag of some verbs, the binary wrote the verb's arguments as one group, as in `Usage: lat read <FILE|GROUP|--json|--csv|...>`. It now writes `Usage: lat read --csv --json <FILE> [GROUP]`, as the Python and Node `lat` do. `--in-place` with `--fix-out`, and `--export` with `--import`, are refused in the same words as before (#1442)."
       }
     ],
-    "deprecated": [],
+    "deprecated": [
+      {
+        "text": "**Node's `AgsSubset` is another name for `AgsQuery`.** What `at()` returns and what `query()` returns are now one type, as in Python. `AgsSubset` still works, marked deprecated in its type (#1444)."
+      }
+    ],
     "removed": [],
     "fixed": [
       {
@@ -224,8 +239,8 @@
       },
       {
         "text": "**Node `buildAgs4` writes a custom group's rows.** Given a typed tree from `readTyped`, it walked only the children the dictionary declares, so a group the dictionary does not know, which `readTyped` hangs off LOCA, was left out of the file with no warning. It now writes that group with its headings and rows, as Python's `build_ags4` does (#1443)."
-        },
-        {
+      },
+      {
         "text": "**The Python `lat` leaves a `--quiet` written before the verb out of the usage line under two flags that cannot be used together.** `lat --quiet validate f.ags --json --ndjson` printed `Usage: lat validate --quiet --json <FILE>`, where the binary and the Node `lat` print `Usage: lat validate --json <FILE>` (#1442)."
       },
       {

@@ -410,15 +410,18 @@ def test_at_the_not_found_warning_points_at_the_caller():
 
 
 class _CountingHandle:
-    """Stands in for the parse handle to record which groups were built."""
+    """Stands in for the parse handle to record which groups `.at()`'s check
+    read the cells of."""
 
     def __init__(self, inner):
         self._inner = inner
-        self.built: list[tuple[str, bool]] = []
+        self.read: list[str] = []
 
-    def table_for(self, code, content_hash=False, with_keys=True, *typing):
-        self.built.append((code, with_keys))
-        return self._inner.table_for(code, content_hash, with_keys, *typing)
+    def query_at(self, *args, **kwargs):
+        kind, payload = self._inner.query_at(*args, **kwargs)
+        if kind == "ok":
+            self.read.extend(payload[-1])
+        return kind, payload
 
     def __getattr__(self, name):
         return getattr(self._inner, name)
@@ -426,11 +429,11 @@ class _CountingHandle:
 
 def test_at_reads_only_the_group_named_when_it_holds_every_value():
     # The check is the one read `.at()` forces, so it stops at the first group
-    # that settles it, skips the row-identity pass, and leaves the engine alone.
+    # that settles it, and leaves the engine alone.
     h = lat.read(text=AGS)
     spy = h._p["_handle"] = _CountingHandle(h._p["_handle"])
     h.at("LOCA", ["BH01", "BH02"])
-    assert spy.built == [("LOCA", False)]
+    assert spy.read == ["LOCA"]
     assert h._con is None
 
 
@@ -439,7 +442,7 @@ def test_at_reads_on_through_the_groups_carrying_the_key_for_a_missing_value():
     spy = h._p["_handle"] = _CountingHandle(h._p["_handle"])
     with pytest.warns(UserWarning, match="'BH99'"):
         h.at("LOCA", ["BH99"])
-    assert spy.built == [(g, False) for g in ("LOCA", "GEOL", "SAMP", "LLPL", "XSMP")]
+    assert spy.read == ["LOCA", "GEOL", "SAMP", "LLPL", "XSMP"]
     assert h._con is None
 
 

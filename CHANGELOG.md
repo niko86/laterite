@@ -27,6 +27,8 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 | [Unreleased](#unreleased) | `lat validate` and the web app no longer put an em dash in what they print. |
 | [Unreleased](#unreleased) | in Python, a record-link field of the typed classes is `str`, not `float`. |
 | [Unreleased](#unreleased) | in Node, a record-link field of the generated typed classes is `string`, not `number`. |
+| [Unreleased](#unreleased) | Node `at()` counts a value given twice as one, by Python's rule. |
+| [Unreleased](#unreleased) | Node `at()` passes a `BigInt` beyond 64 bits as a float. |
 | [Unreleased](#unreleased) | the Node `lat` refuses a value given to a flag that takes none. |
 | [0.18.0](#0180--2026-12-03) | `.at()` matches a date or time key as a date or time. |
 | [0.18.0](#0180--2026-12-03) | plain `fix` no longer rewrites a lone odd date. |
@@ -103,6 +105,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **`laterite-ags4-core` has `typed_read`, and `laterite-ags4-types` 0.18.0 has `field_type`.** `typed_read::read_typed` turns a parsed file into the tree every surface's typed read builds from: per group, rows of typed cells, each with its parent's index, and the drop report. `field_type` is the one table of the type each typed-class generator gives an AGS type, read by the Python binding's classes and stubs, the Node classes and the Rust crate's structs (#1443).
 - **A typed read of a file with no PROJ row is the `no_proj` refusal on every surface, exit code 6.** Python raises the new `NoProjError`, which is an `Ags4Error` and still the `RuntimeError` it raised before, so `except RuntimeError` keeps catching it. Node throws `NoProjError`, and the Rust crate's `ErrorKind` gains `NoProj` (#1443).
 - **`laterite-ags4-hostopts` holds the refusals `lat` words itself, and the name each flag's value is shown with.** `Refusal` is each sentence `lat` prints for a command line or a file it will not take, and `FLAG_VALUE_NAMES` the name after each flag that takes a value, as in `--out <PATH>`. The binary, the Python `lat` and the Node `lat` read both there, so no launcher keeps its own copy and the three cannot word a refusal differently. The surface census records the value name each launcher shows, and the launcher content gate needs a case or a row of the register of differences for every class of refusal the binary raises (#1442).
+- **Node builds one query a step at a time, as Python does.** `query(sql)` returns an `AgsQuery`, `filter(predicate)` and `select(...columns)` narrow it, and `frame()` runs it, giving row objects or, with `{ arrow: true }`, an Arrow `Table`. `pipe(fn, ...args)` hands the file or a query to a function, and `register(name, data)` makes rows or an Arrow `Table` a table a query can join. `sql()`, `at()` and `query()` now read only the groups their statement names. The rules both builders follow (which values `at()` found, which groups a key reaches, which tables a query reads, and the words of each refusal) are one module, `query`, in `laterite-ags4-core` 0.21.0, so Python and Node cannot drift apart on them (#1444).
 
 ### Changed
 
@@ -122,10 +125,16 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **The docs page of differences between surfaces is generated from a register.** Each accepted difference between the Python, Node, Rust, browser and `lat` surfaces is a row of `surface-differences.json`, and the gates that compare the surfaces fail on a difference with no row and on a row whose difference is gone. The page's entries are unchanged, and a difference that is fixed now leaves the page with its row (#1441).
 - **Breaking: in Python, a record-link field of the typed classes is `str`, not `float`.** `SAMP.samp_link`, `ISTA.ista_rect`, `ISTA.ista_recb` and `ISTG.istg_link` hold `RL` values, which are delimited references such as `SAMP|BH01|1.00`, so they are text, as the type system has read them since laterite#503. The class took a `float`, which no record link is; `SAMP(samp_link=1.5)` now raises `TypeError`, and `SAMP(samp_link="SAMP|BH01|1.00")` works. The stubs say `str` (#1443).
 - **Breaking: in Node, a record-link field of the generated typed classes is `string`, not `number`.** `SAMP_LINK`, `ISTA_RECT`, `ISTA_RECB` and `ISTG_LINK` hold `RL` values, which are text; code that assigned a number to one no longer type-checks (#1443).
+- **Breaking: Node `at()` counts a value given twice as one, by Python's rule.** `1`, `1n`, `1.0` and `true` are one value, so the not-found warning's count of values asked and not found counts them once, where it counted each (#1444).
+- **Breaking: Node `at()` passes a `BigInt` beyond 64 bits as a float.** It now crosses to the shared rules as a float, as a Python `int` that size does, so both surfaces match it, and warn of it, alike (#1444).
 - **Breaking: the Node `lat` refuses a value given to a flag that takes none.** `lat read delivery.ags --json=1` read the flag as `--json`, dropped the value and ran the verb. It now exits `5` in the binary's words, as the binary and the Python `lat` do, and so does `--quiet=1` ahead of a verb (#1442).
 - **The Python and Node `lat` word four more refusals as the binary does.** A missing operand, `merge` given one file, a value given to a flag that takes none, and `--quiet` with no verb each printed a line of the launcher's own, or Python's usage block. Each now prints the binary's message and usage line, and the operands it lists, and the launcher content gate holds the three equal. The exit code, `5`, is unchanged. A bare `lat` still prints one line where the binary prints its help (#1442).
 - **A typed read's report no longer lists the file-metadata groups as orphans.** TRAN, UNIT, TYPE, ABBR, DICT and FILE have no parent in the standard, so every row of them was listed under `orphans`. They describe the file, not the project, and the report now leaves them out, in Python, Node and the Rust crate alike. A second PROJ row is still an orphan (#1443).
 - **`lat`'s usage line under a refused command line lists the flags given, and no argument group.** After a flag of some verbs, the binary wrote the verb's arguments as one group, as in `Usage: lat read <FILE|GROUP|--json|--csv|...>`. It now writes `Usage: lat read --csv --json <FILE> [GROUP]`, as the Python and Node `lat` do. `--in-place` with `--fix-out`, and `--export` with `--import`, are refused in the same words as before (#1442).
+
+### Deprecated
+
+- **Node's `AgsSubset` is another name for `AgsQuery`.** What `at()` returns and what `query()` returns are now one type, as in Python. `AgsSubset` still works, marked deprecated in its type (#1444).
 
 ### Fixed
 

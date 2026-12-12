@@ -2,7 +2,9 @@
 
 A single AGS file is a graph: a `LOCA` borehole owns its `SAMP` samples, which
 own their test results. `laterite` gives you four ways to walk that graph,
-from a one-line fan-out to raw SQL.
+from a one-line fan-out to raw SQL. Python and Node share one query builder:
+the same calls, matching the same rows and warning in the same words, each
+spelt in its own language.
 
 ## Fan out to a borehole's group set
 
@@ -21,13 +23,25 @@ plasticity tests that hang off them.
 
 ## Materialise the record set as frames
 
-```python
---8<-- "python/ex04_at_frames.py:code"
-```
+=== "Python"
 
-```text
---8<-- "python/ex04_at_frames.out"
-```
+    ```python
+    --8<-- "python/ex04_at_frames.py:code"
+    ```
+
+    ```text
+    --8<-- "python/ex04_at_frames.out"
+    ```
+
+=== "Node"
+
+    ```js
+    --8<-- "node/ex04_at_frames.mjs"
+    ```
+
+    ```text
+    --8<-- "node/ex04_at_frames.out"
+    ```
 
 `.frames()` turns that scoped query into a plain `dict` of born-typed polars
 frames, keyed by group code. Pull one out with `frames["SAMP"]` (the dict, not
@@ -36,20 +50,35 @@ with. Already typed, no casting.
 
 ## Build a query lazily
 
-```python
---8<-- "python/ex05_query_builder.py:code"
-```
+=== "Python"
 
-```text
---8<-- "python/ex05_query_builder.out"
-```
+    ```python
+    --8<-- "python/ex05_query_builder.py:code"
+    ```
+
+    ```text
+    --8<-- "python/ex05_query_builder.out"
+    ```
+
+=== "Node"
+
+    ```js
+    --8<-- "node/ex05_query.mjs"
+    ```
+
+    ```text
+    --8<-- "node/ex05_query.out"
+    ```
 
 `.query(sql)` returns a lazy `AgsQuery`. Chain `.filter(...)` and `.select(...)`
 to refine it. Each call hands back a new `AgsQuery`, and **nothing runs** until
-a terminal is called. There are four: `.frame()` (the handle's default backend),
-`.to_polars()`, `.to_pandas()`, and `.relation()` (the raw `DuckDBPyRelation`,
-still lazy). Because the type IS the AGS type, `LOCA_GL > 28` compares numbers,
-not strings.
+a terminal is called. Python has four: `.frame()` (the handle's default
+backend), `.to_polars()`, `.to_pandas()`, and `.relation()` (the raw
+`DuckDBPyRelation`, still lazy). Node has one, `frame()`, which gives row
+objects, or an Arrow `Table` with `frame({ arrow: true })`. Because the type IS
+the AGS type, `LOCA_GL > 28` compares numbers, not strings. On both, `pipe(fn,
+...)` slots your own step into a chain, and `register(name, data)` loads your
+own data into the engine to join against the groups.
 
 ## Drop to SQL for a cross-group join
 

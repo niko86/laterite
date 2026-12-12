@@ -715,6 +715,42 @@ _Notes:_
 - _cli_: **by-design.** The CLI hands back files and text, not in-process objects; lat read --csv/--json is its data-out door.
 - _browser_: Arrow IPC bytes — the browser boundary's Arrow shape (a capsule cannot cross wasm). **Settled by #871 (2026-09-02): by-design** — each boundary's Arrow shape is its own answer: Python the capsule, node the decoded arrow-js Table, the browser these IPC bytes. No surface owes another surface's shape; the node cell's note records the spiked-and-rejected pass-through.
 
+### query — Query a read file's groups with SQL and the chainable builder (sql, at, query / filter / select, pipe, register).
+
+*Offered anywhere — in: handle, value · out: handle, table, value*
+
+*Below the facade floor — the Rust crate does not yet offer in: handle, value · out: handle, table, value, which python and node both do. A minimum to clear, not a gate*
+
+**Input**
+
+| surface (spelling) | handle | value |
+|---|---|---|
+| python (chained) | ✓ | ✓ |
+| node (chained) | ✓ | ✓ |
+| rust (absent) |   |   |
+| duckdb (n/a) |   |   |
+| cli (absent) |   |   |
+| browser (absent) |   |   |
+
+**Output**
+
+| surface (spelling) | handle | value | table |
+|---|---|---|---|
+| python (chained) | ✓ | ✓ | ✓ |
+| node (chained) | ✓ | ✓ | ✓ |
+| rust (absent) |   |   |   |
+| duckdb (n/a) |   |   |   |
+| cli (absent) |   |   |   |
+| browser (absent) |   |   |   |
+
+_Notes:_
+- _python_: The builder's rules (what an `at()` value matches, the not-found check, the statements and their sentences) are `laterite_ags4_core::query`'s, shared with Node (#1444). `relation()`, `to_polars()` and `to_pandas()` are Python's only, by design (surface-differences.json, `query-terminals-python-only`).
+- _node_: One `AgsQuery`, returned by `at()` and `query()`, on the same core rules as Python's (#1444); `AgsSubset` is its deprecated alias. `at()` is synchronous and never starts the engine. `{ arrow: true }` needs DuckDB's community `arrow` extension (surface-differences.json, `node-arrow-output-extension`).
+- _rust_: **by-design.** The facade carries no SQL engine. The builder's rules are public in `laterite-ags4-core` as `query`, reachable through `unstable-engine`; the facade does not re-export them (#1444).
+- _duckdb_: **by-design.** The extension IS the engine: a query over `read_ags` is plain SQL, with no builder to offer.
+- _cli_: **by-design.** A query is an in-process conversation with an engine. The surface promise is the reason: the CLI is a file tool — path in, file out, no in-memory objects, no caller-supplied data structures.
+- _browser_: **by-design (out of scope of #1440).** The browser package queries through duckdb-wasm in the application; its query builder is not part of this build.
+
 ## Legend
 
 Grid: ✓ present · — absent · ≈ divergent (present but shape differs from siblings). Findings: 🔴 P1 · 🟠 P2 · 🟡 P3 · ⚪ by-design. Generated from [[crate-map|the crate map]]'s surfaces via `repo:tools/gen_modality.py`; the SSOT is `repo:modality.json`. Two standing gates: `repo:packages/laterite/tests/test_modality_parity.py` holds the SSOT against the live surfaces, and `gen_modality.py --check` holds this page against the SSOT.

@@ -1,19 +1,16 @@
 """`.at()` matches the same rows, and reports the same values not found, in
 Python as in Node.
 
-The rule is stated twice, once per surface (`_comparand` here, `comparand` in
-laterite-node's `ts/subset.ts`), because Node's `at()` is synchronous and
-cannot ask the engine. Two statements can drift, so one table of cases,
-`fixtures/at_cases.json`, is run through both: this file is the Python half
-and laterite-node's `test/at-cases.test.ts` the other. The table's answers
-were taken from the surfaces, not written by hand; what it holds is that the
-two give the same ones.
+The rule is stated once, in `laterite_ags4_core::query`, which both surfaces
+ask (#1444). One table of cases, `fixtures/at_cases.json`, is run through
+both: this file is the Python half and laterite-node's `test/at-cases.test.ts`
+the other. The table's answers were taken from the surfaces, not written by
+hand; what it holds is that the two give the same ones.
 """
 
 from __future__ import annotations
 
 import json
-import re
 import warnings
 from pathlib import Path
 
@@ -80,15 +77,3 @@ def test_at_answers_as_the_shared_table_says(ags_type, read_options, case):
     assert rows == case["rows"]
     count = f": {len(missing)} of {len(values)} values matched no row"
     assert [count in message for message in warned] == [True] * bool(missing)
-
-
-def test_the_number_pattern_is_the_one_node_uses():
-    # The two surfaces must read the same text as a number, in their own code
-    # and in the SQL each hands the engine.
-    source = (
-        Path(__file__).parents[3] / "rust-packages/laterite-node/ts/subset.ts"
-    ).read_text()
-    (number,) = re.findall(r"^const NUMBER =\s*/(.+)/;$", source, flags=re.M)
-    (whole,) = re.findall(r"^const WHOLE =\s*/(.+)/;$", source, flags=re.M)
-    assert lat._NUMBER.pattern == number
-    assert lat._WHOLE.pattern == whole

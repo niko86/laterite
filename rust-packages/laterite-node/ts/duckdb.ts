@@ -11,7 +11,7 @@
 // segfaults on current Node + ships high-severity vulns.) So each group's
 // born-typed arrow-js Table is loaded via a typed CREATE TABLE + the Appender —
 // proven type-faithful (typed nulls, timestamps, booleans all correct).
-import { type Table, tableFromIPC } from "apache-arrow";
+import { DataType, type Table, TimeUnit, tableFromIPC } from "apache-arrow";
 import type { GroupMeta } from "./native";
 import { Ags4Error } from "./errors";
 
@@ -71,6 +71,9 @@ interface DuckConnection {
   ): Promise<{ getRowObjectsJS(): Row[] }>;
   createAppender(table: string): Promise<DuckAppender>;
   disconnectSync(): void;
+  /** The tables a statement names. Not in every client the peer range
+   * admits, so it is looked for before it is called. */
+  getTableNames?(query: string, qualified: boolean): readonly string[];
 }
 interface DuckInstance {
   connect(): Promise<unknown>;
@@ -85,15 +88,13 @@ interface DuckModule {
 }
 
 /** Quote a SQL identifier (group code / heading), doubling embedded quotes. */
-export function quoteId(name: string): string {
+function quoteId(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
 }
 
 /** The engine type column `name` of a group is created with: `VARCHAR` for a
- * `_`-prefixed synthetic column, the dictionary's `sqlType` for a heading.
- * One function because `at()` must compare a value as the column `register`
- * built, and a second copy of this rule could come to disagree with it. */
-export function columnSqlType(meta: GroupMeta, name: string): string {
+ * `_`-prefixed synthetic column, the dictionary's `sqlType` for a heading. */
+function columnSqlType(meta: GroupMeta, name: string): string {
   return name.startsWith("_")
     ? "VARCHAR"
     : (meta.sqlTypes[meta.headings.indexOf(name)] ?? "VARCHAR");
@@ -133,7 +134,7 @@ function loadDuck(): Promise<DuckModule> {
   if (duckMod === null) {
     duckMod = import(DUCK_PACKAGE).catch(() => {
       throw new Ags4Error(
-        "sql()/at() need the optional peer dependency '@duckdb/node-api'. " +
+        "sql()/query()/at() terminals and register() need the optional peer dependency '@duckdb/node-api'. " +
           "Install it with: npm install @duckdb/node-api",
       );
     });
@@ -210,6 +211,54 @@ export class DuckEngine {
     appender.flushSync();
     appender.closeSync();
     this.registered.add(code);
+  }
+
+  /** The tables `sql` names, by the client's own parser, or none where it
+   * cannot read the statement (`JOIN … USING`, several statements, `?`
+   * marks) or has no such reader. A caller loads every group on none. */
+  tableNames(sql: string): string[] {
+    if (typeof this.#con.getTableNames !== "function") return [];
+    try {
+      return [...this.#con.getTableNames(sql, false)];
+    } catch {
+      return [];
+    }
+  }
+
+  /** The `[name, engine type]` of each column `sql` returns, without
+   * running it. */
+  async describe(sql: string): Promise<string[][]> {
+    const rows = await this.query(`DESCRIBE (${sql})`);
+    return rows.map((r) => [String(r.column_name), String(r.column_type)]);
+  }
+
+  /** Load a caller's data as table `name`, replacing one already there: an
+   * arrow-js `Table` typed by its schema, or row objects, each column typed
+   * by its first non-null value. Filled through the Appender, as a group is. */
+  async registerData(name: string, data: Table | Row[]): Promise<void> {
+    const cols = Array.isArray(data) ? rowColumns(data) : tableColumns(data);
+    const colsSql = cols
+      .map((c) => `${quoteId(c.name)} ${c.sqlType}`)
+      .join(", ");
+    await this.#con.run(
+      `CREATE OR REPLACE TABLE ${quoteId(name)} (${colsSql})`,
+    );
+    const appender = await this.#con.createAppender(name);
+    const rows = Array.isArray(data) ? data.length : data.numRows;
+    const vectors = Array.isArray(data)
+      ? []
+      : cols.map((c) => data.getChild(c.name));
+    for (let r = 0; r < rows; r++) {
+      for (const [c, col] of cols.entries()) {
+        const value: unknown = Array.isArray(data)
+          ? data[r]?.[col.name]
+          : vectors[c]?.get(r);
+        this.#appendCell(appender, col.sqlType, value);
+      }
+      appender.endRow();
+    }
+    appender.flushSync();
+    appender.closeSync();
   }
 
   /** Run SQL, binding positional `?` params; rows as JS-native objects. */
@@ -312,13 +361,63 @@ export class DuckEngine {
       case "TIME":
         // A time-of-day `DT` is Time64(µs): arrow-js yields µs since midnight
         // as a bigint, which is what DuckDB's `timeValue` takes (#1327).
-        appender.appendTime(this.#timeValue(value as bigint));
+        appender.appendTime(
+          this.#timeValue(
+            typeof value === "bigint" ? value : BigInt(value as number),
+          ),
+        );
         break;
       default: // VARCHAR + any unmapped type
         appender.appendVarchar(scalarString(value));
         break;
     }
   }
+}
+
+/** The engine type a caller's column is created as, from its arrow-js type:
+ * a float `DOUBLE`, an integer `BIGINT`, a boolean `BOOLEAN`, a timestamp
+ * `TIMESTAMP`, a microsecond time `TIME`, anything else `VARCHAR`. */
+function arrowSqlType(type: DataType): string {
+  if (DataType.isFloat(type)) return "DOUBLE";
+  if (DataType.isInt(type)) return "BIGINT";
+  if (DataType.isBool(type)) return "BOOLEAN";
+  if (DataType.isTimestamp(type)) return "TIMESTAMP";
+  if (DataType.isTime(type) && type.unit === TimeUnit.MICROSECOND)
+    return "TIME";
+  return "VARCHAR";
+}
+
+function tableColumns(table: Table): { name: string; sqlType: string }[] {
+  return table.schema.fields.map((f) => ({
+    name: f.name,
+    sqlType: arrowSqlType(f.type as DataType),
+  }));
+}
+
+/** Row objects' columns, in the order first met, each typed by its first
+ * non-null value: a `number` `DOUBLE`, a `bigint` `BIGINT`, a `boolean`
+ * `BOOLEAN`, a `Date` `TIMESTAMP`, anything else `VARCHAR`. */
+function rowColumns(rows: Row[]): { name: string; sqlType: string }[] {
+  const types = new Map<string, string | undefined>();
+  for (const row of rows) {
+    for (const [name, value] of Object.entries(row)) {
+      if (types.get(name) !== undefined) continue;
+      types.set(name, sqlTypeOf(value));
+    }
+  }
+  return [...types].map(([name, sqlType]) => ({
+    name,
+    sqlType: sqlType ?? "VARCHAR",
+  }));
+}
+
+function sqlTypeOf(value: unknown): string | undefined {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value === "number") return "DOUBLE";
+  if (typeof value === "bigint") return "BIGINT";
+  if (typeof value === "boolean") return "BOOLEAN";
+  if (value instanceof Date) return "TIMESTAMP";
+  return "VARCHAR";
 }
 
 /** arrow-js Timestamp(µs).get() yields epoch-**ms** (a number, or a Date);

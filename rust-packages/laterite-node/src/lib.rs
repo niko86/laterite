@@ -36,6 +36,7 @@ use napi_derive::napi;
 use serde_json::{Map, Value};
 
 mod ags_types_fns;
+mod query_fns;
 mod transport_fns;
 
 // --- error protocol -----------------------------------------------------

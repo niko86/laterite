@@ -1,0 +1,13 @@
+"GROUP","LOCA"
+"HEADING","LOCA_ID","LOCA_FDEP"
+"UNIT","yyyy-mm-dd","m"
+"TYPE","DT","2DP"
+"DATA","2024-01-02","1.00"
+"DATA","2024-01-03","2.00"
+
+"GROUP","SAMP"
+"HEADING","LOCA_ID","SAMP_TOP","SAMP_REF","SAMP_TYPE","SAMP_ID"
+"UNIT","hh:mm","m","","",""
+"TYPE","DT","2DP","X","PA","ID"
+"DATA","10:30","1.00","1","U","S1"
+"DATA","11:00","2.00","2","U","S2"

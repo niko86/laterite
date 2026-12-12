@@ -9,7 +9,7 @@ artifact: laterite-ags4-xcheck
 ags_editions: []
 repo_refs:
   root: "repo:rust-packages/laterite-ags4-xcheck"
-related: [laterite-ags4-compliance, laterite-ags4-emit, crate-map]
+related: [laterite-ags4-compliance, laterite-ags4-emit, crate-map, dec-shared-query-builder]
 sources: []
 ---
 # laterite-ags4-xcheck
@@ -48,7 +48,19 @@ Three bins share one `#[path]`-included module (`xcheck_shared.rs`):
   `laterite` crate for the refusal cases.
 - `xcheck` — the **comparator**: loads the case manifest + every leg's
   observation file, runs N-way equality + leaf authority + the spec invariants
-  (`emit_reparses`), and exits non-zero on any unexplained split.
+  (`emit_reparses`, `found_iff_selected`), and exits non-zero on any
+  unexplained split.
+
+### Query cases
+
+The `query` op (`cases/query.json`, #1444) runs the query builder on the
+`python` and `node` legs: `.at()` keys and not-found warnings, `by="_id"`
+reach, and the single-result builder's SQL and misuse refusals. Both builders
+read their rules from one core module (see [[dec-shared-query-builder]]), but
+that module states the comparison rule twice, once as the not-found check and
+once as SQL. The `found_iff_selected` invariant holds the two together: on every
+leg, a value warns as not found exactly when a filter on it alone selects no
+row.
 
 ### Refusal cases
 
@@ -204,4 +216,4 @@ flowchart LR
 ```
 
 ## Related
-[[laterite-ags4-compliance]] · [[laterite-ags4-emit]] · [[crate-map]]
+[[laterite-ags4-compliance]] · [[laterite-ags4-emit]] · [[crate-map]] · [[dec-shared-query-builder]]

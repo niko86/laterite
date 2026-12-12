@@ -163,7 +163,7 @@ rather than loudly:
   from `7`, and it round-trips back out that way. Also pins the micros-vs-millis
   scaling in `toMicros`, the same class of bug the web side once had (read
   microseconds as milliseconds and every timestamp lands in 1970, silently).
-- **`frame-query-builder`** — `_filteredRows`' `WHERE TRUE` fallback and the
+- **`frame-query-builder`** — the fan-out statement's `WHERE TRUE` fallback and the
   `* EXCLUDE (_id, _parent_id)` vs plain `*` choice. Both produce a query that
   *runs*, with the wrong columns or the wrong rows.
 - **`ragged-and-bytes-doors`** — `rowsToTable`'s null-fill on a short row, and

@@ -364,6 +364,13 @@
         "capability": "read-output-arrow",
         "status": "excluded",
         "why": "same decision as read-output-view (#885/#871): the Arrow shape is per-surface by design, so byte agreement is not a contract these doors make"
+      },
+      {
+        "capability": "query",
+        "status": "covered",
+        "ops": [
+          "query"
+        ]
       }
     ]
   },
@@ -3622,6 +3629,180 @@
           },
           "gaps": [],
           "note": "Arrow IPC bytes — the browser boundary's Arrow shape (a capsule cannot cross wasm). **Settled by #871 (2026-09-02): by-design** — each boundary's Arrow shape is its own answer: Python the capsule, node the decoded arrow-js Table, the browser these IPC bytes. No surface owes another surface's shape; the node cell's note records the spiked-and-rejected pass-through."
+        }
+      ]
+    },
+    {
+      "capability": "query",
+      "summary": "Query a read file's groups with SQL and the chainable builder (sql, at, query / filter / select, pipe, register).",
+      "cells": [
+        {
+          "surface": "python",
+          "spelling": "chained",
+          "verbs": [
+            {
+              "name": "Ags4File.sql",
+              "in_forms": [
+                "handle"
+              ],
+              "out_forms": [
+                "table"
+              ]
+            },
+            {
+              "name": "Ags4File.at",
+              "in_forms": [
+                "handle",
+                "value"
+              ],
+              "out_forms": [
+                "handle"
+              ]
+            },
+            {
+              "name": "Ags4File.query / AgsQuery.filter / AgsQuery.select",
+              "in_forms": [
+                "handle",
+                "value"
+              ],
+              "out_forms": [
+                "handle",
+                "table"
+              ]
+            },
+            {
+              "name": "Ags4File.pipe",
+              "in_forms": [
+                "handle"
+              ],
+              "out_forms": [
+                "value"
+              ]
+            },
+            {
+              "name": "Ags4File.register",
+              "in_forms": [
+                "handle",
+                "value"
+              ],
+              "out_forms": [
+                "handle"
+              ]
+            }
+          ],
+          "input": {
+            "handle": "present",
+            "value": "present"
+          },
+          "output": {
+            "handle": "present",
+            "table": "present",
+            "value": "present"
+          },
+          "gaps": [],
+          "note": "The builder's rules (what an `at()` value matches, the not-found check, the statements and their sentences) are `laterite_ags4_core::query`'s, shared with Node (#1444). `relation()`, `to_polars()` and `to_pandas()` are Python's only, by design (surface-differences.json, `query-terminals-python-only`)."
+        },
+        {
+          "surface": "node",
+          "spelling": "chained",
+          "verbs": [
+            {
+              "name": "Ags4File.sql",
+              "in_forms": [
+                "handle"
+              ],
+              "out_forms": [
+                "table"
+              ]
+            },
+            {
+              "name": "Ags4File.at",
+              "in_forms": [
+                "handle",
+                "value"
+              ],
+              "out_forms": [
+                "handle"
+              ]
+            },
+            {
+              "name": "Ags4File.query / AgsQuery.filter / AgsQuery.select",
+              "in_forms": [
+                "handle",
+                "value"
+              ],
+              "out_forms": [
+                "handle",
+                "table"
+              ]
+            },
+            {
+              "name": "Ags4File.pipe",
+              "in_forms": [
+                "handle"
+              ],
+              "out_forms": [
+                "value"
+              ]
+            },
+            {
+              "name": "Ags4File.register",
+              "in_forms": [
+                "handle",
+                "value"
+              ],
+              "out_forms": [
+                "handle"
+              ]
+            }
+          ],
+          "input": {
+            "handle": "present",
+            "value": "present"
+          },
+          "output": {
+            "handle": "present",
+            "table": "present",
+            "value": "present"
+          },
+          "gaps": [],
+          "note": "One `AgsQuery`, returned by `at()` and `query()`, on the same core rules as Python's (#1444); `AgsSubset` is its deprecated alias. `at()` is synchronous and never starts the engine. `{ arrow: true }` needs DuckDB's community `arrow` extension (surface-differences.json, `node-arrow-output-extension`)."
+        },
+        {
+          "surface": "rust",
+          "spelling": "absent",
+          "verbs": [],
+          "input": {},
+          "output": {},
+          "note": "**by-design.** The facade carries no SQL engine. The builder's rules are public in `laterite-ags4-core` as `query`, reachable through `unstable-engine`; the facade does not re-export them (#1444).",
+          "facade_verdict": "by-design"
+        },
+        {
+          "surface": "duckdb",
+          "spelling": "n/a",
+          "verbs": [],
+          "input": {},
+          "output": {},
+          "gaps": [],
+          "note": "**by-design.** The extension IS the engine: a query over `read_ags` is plain SQL, with no builder to offer."
+        },
+        {
+          "surface": "cli",
+          "spelling": "absent",
+          "verbs": [],
+          "input": {},
+          "output": {},
+          "gaps": [],
+          "note": "**by-design.** A query is an in-process conversation with an engine. The surface promise is the reason: the CLI is a file tool — path in, file out, no in-memory objects, no caller-supplied data structures."
+        },
+        {
+          "surface": "browser",
+          "spelling": "absent",
+          "verbs": [],
+          "input": {},
+          "output": {},
+          "gaps": [],
+          "note": "**by-design (out of scope of #1440).** The browser package queries through duckdb-wasm in the application; its query builder is not part of this build."
         }
       ]
     }

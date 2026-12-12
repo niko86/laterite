@@ -1,11 +1,11 @@
 // `at()` matches the same rows, and reports the same values not found, in
 // Node as in Python.
 //
-// The rule is stated twice, once per surface (`comparand` in `ts/subset.ts`,
-// `_comparand` in laterite-py), because `at()` here is synchronous and cannot
-// ask the engine. Two statements can drift, so one table of cases,
-// laterite-py's `tests/fixtures/at_cases.json`, is run through both: this file
-// is the Node half and laterite-py's `test_at_cases.py` the other.
+// Both surfaces read the rule from one place, `laterite_ags4_core::query`
+// (#1444). One table of cases, laterite-py's `tests/fixtures/at_cases.json`,
+// is still run through both, so a binding that hands the rule the wrong
+// values fails here: this file is the Node half and laterite-py's
+// `test_at_cases.py` the other.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";

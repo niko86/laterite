@@ -17,8 +17,10 @@
 //!   (i)   N-way equality across the legs a case declares;
 //!   (ii)  LEAF AUTHORITY — the `rust-leaf` column is the reference, so a
 //!         one-surface divergence still fails against it (drift #1b);
-//!   (iii) absolute spec invariants (`emit_reparses`) — reparse each leg's
-//!         emitted bytes with the SAME parse leaf every surface wraps.
+//!   (iii) absolute spec invariants: `emit_reparses` reparses each leg's
+//!         emitted bytes with the SAME parse leaf every surface wraps, and
+//!         `found_iff_selected` holds a `query` leg's not-found check to the
+//!         rows its filter selects (#1444).
 //!
 //! A `refuse_*` case takes none of those paths: each leg is held to the case's
 //! own `expect` through what that leg can report about a refusal (#1372).
@@ -680,6 +682,28 @@ fn judge(
 
         // (iii) absolute invariants. Never a register row.
         for inv in &case.invariants {
+            // `at()`'s not-found check reads the file's cells in Rust; the
+            // filter is SQL the engine runs. The two statements of one rule
+            // are held together here, on every leg: a value warns as not
+            // found exactly when a filter on it alone selects no row (#1444).
+            if inv == "found_iff_selected" {
+                for (leg, obs) in &present {
+                    let Observation::Ok(v) = obs else { continue };
+                    let problem = match found_disagreements(v) {
+                        None => "records no `found` list".to_string(),
+                        Some(at) if at.is_empty() => continue,
+                        Some(at) => format!(
+                            "warned of a value it selected rows for, or selected none for a \
+                             value it found, at values {at:?}"
+                        ),
+                    };
+                    failures.push(Failure {
+                        case: case.id.clone(),
+                        kind: "invariant",
+                        detail: format!("found_iff_selected: {leg} {problem}"),
+                    });
+                }
+            }
             if inv == "emit_reparses" {
                 let Some(fixture) = case.input.fixture.as_ref() else {
                     continue;
@@ -931,9 +955,39 @@ fn main() {
     std::process::exit(1);
 }
 
+/// The positions in a `query` observation's `found` list where the not-found
+/// check and the filter disagree: a value that warned yet selected rows, or
+/// selected none yet did not warn. `None` where there is no such list.
+fn found_disagreements(obs: &serde_json::Value) -> Option<Vec<usize>> {
+    let found = obs["found"].as_array()?;
+    Some(
+        found
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f["warned"].as_bool() != Some(f["rows"] == 0))
+            .map(|(i, _)| i)
+            .collect(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn found_iff_selected_names_each_value_the_check_and_the_filter_split_on() {
+        let agree = serde_json::json!({"found": [
+            {"warned": false, "rows": 2}, {"warned": true, "rows": 0}
+        ]});
+        assert_eq!(found_disagreements(&agree), Some(vec![]));
+        // Planted: warned yet selected, and found yet selected nothing.
+        let split = serde_json::json!({"found": [
+            {"warned": true, "rows": 1}, {"warned": false, "rows": 0},
+            {"warned": false, "rows": 3}
+        ]});
+        assert_eq!(found_disagreements(&split), Some(vec![0, 1]));
+        assert_eq!(found_disagreements(&serde_json::json!({"rows": []})), None);
+    }
 
     #[test]
     fn first_divergence_finds_the_differing_char_and_the_prefix_boundary() {
