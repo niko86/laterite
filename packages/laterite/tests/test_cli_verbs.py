@@ -2130,6 +2130,38 @@ _CLAP_KINDS = {
     ("--quiet", "--json"): (
         "error: unexpected argument '--json' found\n\nUsage: lat --quiet <COMMAND>"
     ),
+    # The binary declares no argument group, so its usage line lists the
+    # flags read, never `<FILE|GROUP|--json|...>` (#1442).
+    ("read", "--csv", "{F}", "--json=1"): (
+        "error: unexpected value '1' for '--json' found; no more were expected\n\n"
+        "Usage: lat read --csv --json <FILE> [GROUP]"
+    ),
+    ("fix", "{F}", "--in-place", "--risky=1"): (
+        "error: unexpected value '1' for '--risky' found; no more were expected\n\n"
+        "Usage: lat fix --in-place --risky <FILE>"
+    ),
+    ("validate", "--dict", "d", "{F}", "--json=1"): (
+        "error: unexpected value '1' for '--json' found; no more were expected\n\n"
+        "Usage: lat validate --dict <PATH> --json <FILE>"
+    ),
+    ("pack", "{F}", "o.zst", "--level", "3", "--quiet=1"): (
+        "error: unexpected value '1' for '--quiet' found; no more were expected\n\n"
+        "Usage: lat pack --quiet <INPUT> <OUTPUT>"
+    ),
+    # A `--quiet` ahead of the verb is the root's, under a refused pair too.
+    ("--quiet", "validate", "{F}", "--json", "--ndjson"): (
+        "error: the argument '--json' cannot be used with '--ndjson'\n\n"
+        "Usage: lat validate --json <FILE>"
+    ),
+    # Each run of files between flags is two or more.
+    ("merge", "{F}", "--json", "{F}"): (
+        "error: 2 values required by '<FILES> <FILES>...'; only 1 was provided\n\n"
+        "Usage: lat merge [OPTIONS] --out <PATH> <FILES> <FILES>..."
+    ),
+    ("merge", "{F}", "{F}", "--json", "{F}", "--out", "o.ags"): (
+        "error: 2 values required by '<FILES> <FILES>...'; only 1 was provided\n\n"
+        "Usage: lat merge [OPTIONS] --out <PATH> <FILES> <FILES>..."
+    ),
 }
 
 
@@ -2143,20 +2175,14 @@ def test_clap_refuses_these_and_so_does_this_launcher(
     assert list(tmp_path.iterdir()) == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="clap's usage line under a value given to a switch shows the verb's "
-    "derive-generated argument group once one of its members was read "
-    "(`<FILE|GROUP|--json|...>`); this launcher does not know those groups (#1442)",
-)
-def test_a_value_for_a_switch_after_a_read_flag_shows_clap_s_group(
-    capsys: Any,
+def test_files_in_two_runs_are_merged_as_on_the_binary(
+    capsys: Any, tmp_path: Any
 ) -> None:
-    code, _, err = _run(capsys, "read", "--csv", str(_CLEAN), "--json=1")
-    assert (code, err) == (
-        5,
-        "error: unexpected value '1' for '--json' found; no more were expected\n\n"
-        "Usage: lat read <FILE|GROUP|--json|--csv|--out <PATH>|"
-        "--recover-duplicate-headings|--truncate-excess-fields|--encoding <NAME>>"
-        + _TIP,
-    )
+    """clap takes `merge`'s files in runs between flags, each two or more, and
+    merges them all; this launcher refused the second run (#1442)."""
+    out = tmp_path / "m.ags"
+    f = str(_CLEAN)
+    code, stdout, err = _run(capsys, "merge", f, f, "--json", f, f, "--out", str(out))
+    assert code == 0, err
+    assert out.is_file()
+    assert json.loads(stdout)["out"] == str(out)

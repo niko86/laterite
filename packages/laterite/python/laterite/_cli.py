@@ -324,7 +324,7 @@ def _usage(
         words.append("[OPTIONS]")
         words += [_shown(a) for a in parser._actions if a.option_strings and a.required]
     else:
-        words += [_shown(a) for a in given]
+        words += [_shown(a) for a in _written(parser, given)]
     for a in parser._actions:
         if a.option_strings:
             continue
@@ -339,6 +339,40 @@ def _usage(
     return " ".join(words)
 
 
+def _written(
+    parser: argparse.ArgumentParser, given: list[argparse.Action]
+) -> list[argparse.Action]:
+    """The flags `given` to a verb, as clap lists them in a usage line.
+
+    A `--quiet` written ahead of the verb is the root command's to clap, which
+    does not list it; `_leading_flags` moved it to the head of the verb's
+    flags, so it is the first one given, and dropped.
+    """
+    if getattr(parser, "root_quiet", False) and given and given[0].dest == "quiet":
+        return given[1:]
+    return given
+
+
+def _later_runs(parser: _Parser) -> list[list[str]]:
+    """The operands written after the first run of them, run by run.
+
+    clap takes `merge`'s files in runs between flags, each two or more, and
+    adds every run to the one list. argparse takes the first run only and
+    leaves the rest over, so they are read back off the words here.
+    """
+    runs: list[list[str]] = [[]]
+    words = iter(parser._words)
+    for w in words:
+        if w.startswith("-") and w != _STDIN:
+            runs.append([])
+            action = parser._option_string_actions.get(w)
+            if action is not None and action.nargs != 0:
+                next(words, None)
+            continue
+        runs[-1].append(w)
+    return [run for run in runs if run][1:]
+
+
 def _operand(action: argparse.Action) -> str:
     """An operand as clap names it: `<FILE>`, and `merge`'s files, which clap
     declares as two or more, `<FILES> <FILES>...`."""
@@ -349,14 +383,8 @@ def _operand(action: argparse.Action) -> str:
 def _read_usage(parser: _Parser, used: list[argparse.Action]) -> str:
     """The usage line clap prints under a missing operand or a value given to
     a flag that takes none: the flags the verb requires, then the flags `used`
-    in the order written, each once, then the operands.
-
-    A `--quiet` written ahead of the verb is the root command's to clap, which
-    does not list it here; `_leading_flags` moved it to the head of the verb's
-    flags, so it is the first one `used`, and dropped.
-    """
-    if parser.root_quiet and used and used[0].dest == "quiet":
-        used = used[1:]
+    in the order written, each once, then the operands."""
+    used = _written(parser, used)
     flags = [a for a in parser._actions if a.option_strings and a.required]
     for a in used:
         if a not in flags:
@@ -2430,6 +2458,23 @@ def main(argv: list[str] | None = None) -> int:
     except SystemExit:
         return 5  # a clap-style "bad args" — argparse would exit 2 otherwise
 
+    unknown = [e for e in extra if e.startswith("-") and e != _STDIN]
+    if args.cmd == "merge" and unknown:
+        # A flag `merge` does not take is refused below, and its operands
+        # are not what is wrong with the line.
+        extra = unknown
+    elif args.cmd == "merge" and extra:
+        later = _later_runs(_verb_parser(p, "merge"))
+        files = next(a for a in _verb_parser(p, "merge")._actions if a.dest == "files")
+        for run in later:
+            if len(run) < 2:
+                try:
+                    files(_verb_parser(p, "merge"), args, run)
+                except SystemExit:
+                    return 5
+            args.files += run
+            for w in run:
+                extra.remove(w)
     if extra:
         if args.cmd is not None and (
             extra[0] == _STDIN or not extra[0].startswith("-")
