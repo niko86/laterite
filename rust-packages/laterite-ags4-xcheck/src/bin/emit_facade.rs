@@ -1,6 +1,7 @@
 //! `emit-facade` — the Rust FACADE leg of the cross-surface output-value gate.
 //!
-//! Writes `rust-facade.json` for the `refuse_*` cases (#1372) by driving the
+//! Writes `rust-facade.json` for the `refuse_*` cases (#1372), and the
+//! `group_codes` ones (#1441), by driving the
 //! published `laterite` crate, the one a stranger depends on, and never an
 //! engine crate. The point is the facade's own error mapping: `emit-cases`
 //! reaches the engines directly, so it would agree with them even where the
@@ -164,7 +165,19 @@ fn certify(repo_root: &Path, fixture: &Path, opts: &RefusalOpts) -> Refusal {
     }))
 }
 
+/// `ags4::read(path).run()?.codes()`: the groups a read hands back, for the
+/// `group_codes` op. A group the read set aside is not among them (#1441).
+fn group_codes(fixture: &Path) -> Observation {
+    match ags4::read(fixture).run() {
+        Ok(doc) => Observation::Ok(serde_json::json!(doc.codes())),
+        Err(e) => Observation::Err(e.kind_str().to_string()),
+    }
+}
+
 fn observe(case: &Case, repo_root: &Path) -> Option<Observation> {
+    if case.op == "group_codes" {
+        return Some(group_codes(&repo_root.join(case.input.fixture.as_ref()?)));
+    }
     if !is_refusal_op(&case.op) {
         return None;
     }

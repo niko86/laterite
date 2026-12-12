@@ -119,6 +119,12 @@ def excel_encoding(fixture: Path) -> dict:
 
 def observe_python(case: dict, repo_root: Path) -> dict | None:
     op = case["op"]
+    if op == "group_codes":
+        # The groups a read hands back, for the `group_codes` op (#1441).
+        try:
+            return {"ok": laterite.read(repo_root / case["input"]["fixture"]).groups}
+        except Exception as e:
+            return {"err": type(e).__name__}
     if op == "excel_encoding":
         return excel_encoding(repo_root / case["input"]["fixture"])
     if op == "sql_rows":

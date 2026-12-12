@@ -181,7 +181,7 @@
         "text": "**The `lat validate --tui` summary panel shows each rule label as the engine reports it.** Its per-rule counts put `R` in front of every label, so `FYI (Related to Rule 8)` showed as `RFYI (Related to Rule 8):1`, and the same for the `Warning` and `Error` labels. `AGS Format Rule 8` still shows as `R8:1` (#1436)."
       },
       {
-        "text": "**The Rust crate's `read` refuses only the group that repeats a heading, and reads the rest, as the Python and Node reads do.** Before, one group whose HEADING row names a heading twice refused the whole file. Now `Document::refused` lists such groups, `Document::refusal` gives the error a read naming the group gives, and `write`, `build_document` and `build_unchecked_document` refuse a document holding one until it is removed with `remove_group`, so none is dropped without a word (#1441)."
+        "text": "**The Rust crate's `read` refuses only the group that repeats a heading, and reads the rest, as the Python and Node reads do.** Before, one group whose HEADING row names a heading twice refused the whole file. Now `Document::refused` lists such groups, `Document::refusal` gives the error a read naming the group gives, and `write`, `build_document` and `build_unchecked_document` refuse a document holding one until it is removed with `remove_group`, so none is dropped without a word. Unlike Python's and Node's `groups`, `Document::codes()` leaves such a group out, which the page of differences between surfaces records (#1441)."
       }
     ],
     "security": [

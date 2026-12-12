@@ -129,6 +129,29 @@ extra values: `--truncate-excess-fields`, Python `truncate_excess_fields=True`,
 `diff()`'s and `merge()`'s options, and the Rust crate's
 `truncate_excess_fields(true)`.
 
+### Listing the groups of a file where one repeats a heading
+
+A group whose `HEADING` row names one heading twice cannot be read as a table.
+Every surface reads the file's other groups. They differ in whether the group
+list includes it.
+
+Example: `delivery.ags` holds `PROJ`, `LOCA` and `SAMP`, and `LOCA` names
+`LOCA_ID` twice.
+
+| Surface               | Group list             | Reading `LOCA`            |
+| --------------------- | ---------------------- | ------------------------- |
+| Python, Node, browser | `PROJ`, `LOCA`, `SAMP` | refused, exit code `6`    |
+| Rust crate            | `PROJ`, `SAMP`         | `group("LOCA")` is `None` |
+
+Python's `groups`, Node's `groups` and the browser's `group_codes()` list `LOCA`,
+and opening its rows raises. The Rust crate's `Document::codes()` leaves it out.
+`Document::refused()` names it, and `Document::refusal("LOCA")` gives the error,
+exit code `6`. `write` and the `build_*_document` calls refuse the document
+until you remove the group with `remove_group`.
+
+**Do this instead:** in Rust, check `refused()` after a read, before you treat
+`codes()` as the file's full list of groups.
+
 ### Converting a file that is not UTF-8 to Excel
 
 `lat excel --encoding` and the browser's `ags4_to_xlsx()` take the file's

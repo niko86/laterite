@@ -80,6 +80,14 @@ async function runNode(cases, repoRoot) {
         return { err: (e?.name ?? "Error").replace(/Error$/, "") };
       }
     }
+    if (op === "group_codes") {
+      // The groups a read hands back, for the `group_codes` op (#1441).
+      try {
+        return { ok: mod.read(join(repoRoot, aCase.input.fixture)).groups };
+      } catch (e) {
+        return { err: (e?.name ?? "Error").replace(/Error$/, "") };
+      }
+    }
     if (op === "excel_encoding") {
       // The free `toExcel(path, out)` on a file that is not UTF-8 (#1440). Its
       // options take no encoding, so none is passed: what it does with such
@@ -368,6 +376,14 @@ async function runWasm(cases, repoRoot) {
   const wasmBytes = readFileSync(new URL("../../web/src/wasm/ags4_wasm_bg.wasm", import.meta.url));
   await glue.default({ module_or_path: wasmBytes });
   const observe = (aCase) => {
+    if (aCase.op === "group_codes") {
+      // The groups a read hands back, for the `group_codes` op (#1441).
+      try {
+        return { ok: glue.read(readFileSync(join(repoRoot, aCase.input.fixture))).group_codes() };
+      } catch (e) {
+        return { err: (e?.message ?? "Error").split("\n")[0] };
+      }
+    }
     if (aCase.op === "refusal_shape") {
       try {
         glue.read(readFileSync(join(repoRoot, aCase.input.fixture)));

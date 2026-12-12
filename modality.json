@@ -234,6 +234,7 @@
         "capability": "read",
         "status": "covered",
         "ops": [
+          "group_codes",
           "read_csv",
           "read_json",
           "refusal_shape",

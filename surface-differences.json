@@ -195,6 +195,26 @@
       }
     },
     {
+      "id": "set-aside-group-listing",
+      "held_by": "xcheck",
+      "case": "read.group_codes.repeated_heading",
+      "outcomes": {
+        "rust-facade": {
+          "ok": [
+            "PROJ",
+            "SAMP"
+          ]
+        }
+      },
+      "verdict": "by-design",
+      "reason": "A Rust `Group` is a table of rows, so a group that cannot be one is kept off `codes()` and named by `refused()`, which keeps `codes()` and `group()` consistent. The Python, Node and browser handles open a file lazily and refuse such a group when its rows are read.",
+      "user_facing": {
+        "section": "In code",
+        "title": "Listing the groups of a file where one repeats a heading",
+        "body": "A group whose `HEADING` row names one heading twice cannot be read as a table.\nEvery surface reads the file's other groups. They differ in whether the group\nlist includes it.\n\nExample: `delivery.ags` holds `PROJ`, `LOCA` and `SAMP`, and `LOCA` names\n`LOCA_ID` twice.\n\n| Surface               | Group list             | Reading `LOCA`            |\n| --------------------- | ---------------------- | ------------------------- |\n| Python, Node, browser | `PROJ`, `LOCA`, `SAMP` | refused, exit code `6`    |\n| Rust crate            | `PROJ`, `SAMP`         | `group(\"LOCA\")` is `None` |\n\nPython's `groups`, Node's `groups` and the browser's `group_codes()` list `LOCA`,\nand opening its rows raises. The Rust crate's `Document::codes()` leaves it out.\n`Document::refused()` names it, and `Document::refusal(\"LOCA\")` gives the error,\nexit code `6`. `write` and the `build_*_document` calls refuse the document\nuntil you remove the group with `remove_group`.\n\n**Do this instead:** in Rust, check `refused()` after a read, before you treat\n`codes()` as the file's full list of groups."
+      }
+    },
+    {
       "id": "to-excel-no-encoding",
       "held_by": "xcheck",
       "case": "emit.excel_encoding.cp1252",
