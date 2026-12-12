@@ -38,6 +38,9 @@
       },
       {
         "text": "**A typed read of a file with no PROJ row is the `no_proj` refusal on every surface, exit code 6.** Python raises the new `NoProjError`, which is an `Ags4Error` and still the `RuntimeError` it raised before, so `except RuntimeError` keeps catching it. Node throws `NoProjError`, and the Rust crate's `ErrorKind` gains `NoProj` (#1443)."
+      },
+      {
+        "text": "**`laterite-ags4-hostopts` holds the refusals `lat` words itself, and the name each flag's value is shown with.** `Refusal` is each sentence `lat` prints for a command line or a file it will not take, and `FLAG_VALUE_NAMES` the name after each flag that takes a value, as in `--out <PATH>`. The binary, the Python `lat` and the Node `lat` read both there, so no launcher keeps its own copy and the three cannot word a refusal differently. The surface census records the value name each launcher shows, and the launcher content gate needs a case or a row of the register of differences for every class of refusal the binary raises (#1442)."
       }
     ],
     "changed": [

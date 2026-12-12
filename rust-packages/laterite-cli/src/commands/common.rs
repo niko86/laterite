@@ -6,6 +6,8 @@ use std::process::exit;
 
 use laterite_ags4_validator::CheckOptions;
 
+use laterite_ags4_hostopts::Refusal;
+
 use crate::cli::DictArgs;
 
 /// The operand that means "read stdin" on `validate`, `read`, `fix` and
@@ -43,17 +45,11 @@ pub fn read_input(path: &Path) -> std::io::Result<Vec<u8>> {
     }
 }
 
-/// Refuse a stdin read the verb cannot finish, exit 5: `why` is the sentence,
-/// written out word for word by the wheel's and the Node `lat` as well.
-pub fn refuse_stdin(why: &str) -> ! {
+/// Refuse the command line in a sentence of `lat`'s own, exit 5. The sentence
+/// is `hostopts`' (#1442), which the wheel's and the Node `lat` ask for too.
+pub fn refuse(why: Refusal<'_>) -> ! {
     eprintln!("error: {why}");
     exit(5);
-}
-
-/// Why a verb that does not read stdin refuses `-`, in any operand: it is a
-/// file path there, and a file called `-` is one nobody means.
-pub fn stdin_not_read(verb: &str) -> String {
-    format!("'-' reads stdin only on validate, read, fix and certify; {verb} needs a file path")
 }
 
 /// Map an `--encoding <name>` label to an `encoding_rs` encoding.
@@ -139,11 +135,7 @@ pub fn apply_dict_args(mut opts: CheckOptions, d: &DictArgs) -> CheckOptions {
             d.dict_replace,
             opts.dict_version,
             opts.encoding,
-            laterite_ags4_hostopts::DictFlags {
-                source: "--dict",
-                replace: "--dict-replace",
-                version: "--dict-version",
-            },
+            laterite_ags4_hostopts::CLI_DICT_FLAGS,
         ) {
             Ok(cd) => opts.custom_dict = cd,
             Err(e) => {

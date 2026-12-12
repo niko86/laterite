@@ -67,7 +67,7 @@ fn main() {
     // A `-` given to a verb that does not read stdin, refused after clap and
     // before the verb opens anything (#1310).
     if let Some(verb) = stdin_refused(&cli.command) {
-        commands::common::refuse_stdin(&commands::common::stdin_not_read(verb));
+        commands::common::refuse(laterite_ags4_hostopts::Refusal::StdinNotRead { verb });
     }
 
     // `--json`/`--ndjson` are per-verb now (laterite-dev#545): a verb that renders JSON declares

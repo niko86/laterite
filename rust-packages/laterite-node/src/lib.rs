@@ -2549,6 +2549,33 @@ pub fn cli_encoding_refusal(label: String) -> Option<String> {
     }
 }
 
+/// A refusal the Node `lat` prints, by its id (`stdin_not_read`) and the parts
+/// of it that change, in the Rust binary's words: the one copy is `hostopts`'
+/// `Refusal` (#1442), so the launcher types none of them out. Throws for an id
+/// no refusal has, or the wrong number of parts.
+#[napi]
+#[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
+pub fn cli_refusal(id: String, args: Vec<String>) -> napi::Result<String> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    laterite_ags4_hostopts::Refusal::from_id(&id, &args)
+        .map(|r| r.to_string())
+        .ok_or_else(|| {
+            napi::Error::from_reason(format!("no refusal {id:?} takes {} part(s)", args.len()))
+        })
+}
+
+/// Each `lat` flag that takes a value, and the name its value is shown with
+/// (`--out` → `PATH`): `hostopts`' table, which the binary's clap reads too
+/// (#1442). The Node launcher takes its value names from here.
+#[napi]
+#[must_use]
+pub fn cli_value_names() -> std::collections::HashMap<String, String> {
+    laterite_ags4_hostopts::FLAG_VALUE_NAMES
+        .iter()
+        .map(|(flag, name)| ((*flag).to_string(), (*name).to_string()))
+        .collect()
+}
+
 /// The bundled AGS4 editions, oldest first — `["4.0.3", … "4.2"]`.
 ///
 /// GENERATED all the way down: `DictVersion::ALL` is emitted by the reference leaf's

@@ -25,6 +25,8 @@ export {
   fallbackEdition,
   resolveEncodingLabel,
   cliEncodingRefusal,
+  cliRefusal,
+  cliValueNames,
   registryDictionaryJson,
   registryAbbreviationsJson,
   registryAncestorChain,

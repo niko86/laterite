@@ -33,6 +33,21 @@ import { parseValue } from "../ts/ags-types";
 import { ancestorChain, inheritedKeyNames } from "../ts/registry";
 
 const pkgDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
+/** The name the binary shows each value flag's value with, as the surface
+ *  census records it (#1442): the launcher reads the same table through its
+ *  binding, and the census is what holds it to the binary. */
+const VALUE_NAMES: Record<string, string> = Object.fromEntries(
+  Object.entries(
+    (
+      JSON.parse(
+        readFileSync(
+          resolve(pkgDir, "..", "..", "surface-census.json"),
+          "utf8",
+        ),
+      ) as { surfaces: Record<string, { value_names: Record<string, string> }> }
+    ).surfaces["cli-native"]!.value_names,
+  ).map(([key, name]) => [key.split(" ")[1]!, name]),
+);
 const FIX = resolve(
   pkgDir,
   "..",
@@ -883,40 +898,6 @@ describe("cli (in-process): a refused flag value, in the binary's words", () => 
     expect(existsSync(never)).toBe(false);
   });
 
-  // clap's value name for each value flag, as the binary prints it in a refusal.
-  const VALUE_NAMES: Record<string, string> = {
-    "--dict": "PATH",
-    "--dict-rows": "MODE",
-    "--dict-version": "V",
-    "--encoding": "NAME",
-    "--exclude": "RULES",
-    "--fix-out": "PATH",
-    "--groups": "CODES",
-    "--index": "PATH",
-    "--json-out": "PATH",
-    "--level": "LEVEL",
-    "--log-n": "N",
-    "--max-findings-per-rule": "N",
-    "--max-rows-per-group": "N",
-    "--mode": "MODE",
-    "--only": "RULES",
-    "--on-code-case": "MODE",
-    "--on-date-mismatch": "SIDE",
-    "--on-missing-tran": "MODE",
-    "--on-type-clash": "MODE",
-    "--out": "PATH",
-    "--password-file": "PATH",
-    "--recode": "PATH",
-    "--row-order": "ORDER",
-    "--tran-date": "DATE",
-    "--tran-description": "TEXT",
-    "--tran-issue": "ISNO",
-    "--tran-producer": "NAME",
-    "--tran-recipient": "NAME",
-    "--tran-remarks": "TEXT",
-    "--tran-status": "STATUS",
-  };
-
   // Every (verb, flag) that takes a value, asked of the launcher's own table.
   const valueFlags = (
     census() as {
@@ -1193,38 +1174,6 @@ describe("cli (in-process): a repeated flag and a refused pair, in the binary's 
     unlock: " <INPUT> <OUTPUT>",
     unpack: " <INPUT> <OUTPUT>",
     validate: " <FILE>",
-  };
-  const VALUE_NAMES: Record<string, string> = {
-    "--dict": "PATH",
-    "--dict-rows": "MODE",
-    "--dict-version": "V",
-    "--encoding": "NAME",
-    "--exclude": "RULES",
-    "--fix-out": "PATH",
-    "--groups": "CODES",
-    "--index": "PATH",
-    "--json-out": "PATH",
-    "--level": "LEVEL",
-    "--log-n": "N",
-    "--max-findings-per-rule": "N",
-    "--max-rows-per-group": "N",
-    "--mode": "MODE",
-    "--only": "RULES",
-    "--on-code-case": "MODE",
-    "--on-date-mismatch": "SIDE",
-    "--on-missing-tran": "MODE",
-    "--on-type-clash": "MODE",
-    "--out": "PATH",
-    "--password-file": "PATH",
-    "--recode": "PATH",
-    "--row-order": "ORDER",
-    "--tran-date": "DATE",
-    "--tran-description": "TEXT",
-    "--tran-issue": "ISNO",
-    "--tran-producer": "NAME",
-    "--tran-recipient": "NAME",
-    "--tran-remarks": "TEXT",
-    "--tran-status": "STATUS",
   };
   interface Arg {
     name: string;

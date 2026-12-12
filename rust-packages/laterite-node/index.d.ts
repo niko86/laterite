@@ -204,6 +204,21 @@ export declare function canonicalType(agsType: string): string | null
 export declare function cliEncodingRefusal(label: string): string | null
 
 /**
+ * A refusal the Node `lat` prints, by its id (`stdin_not_read`) and the parts
+ * of it that change, in the Rust binary's words: the one copy is `hostopts`'
+ * `Refusal` (#1442), so the launcher types none of them out. Throws for an id
+ * no refusal has, or the wrong number of parts.
+ */
+export declare function cliRefusal(id: string, args: Array<string>): string
+
+/**
+ * Each `lat` flag that takes a value, and the name its value is shown with
+ * (`--out` → `PATH`): `hostopts`' table, which the binary's clap reads too
+ * (#1442). The Node launcher takes its value names from here.
+ */
+export declare function cliValueNames(): Record<string, string>
+
+/**
  * The `--on-code-case` values merge accepts, in declaration order —
  * `["keep", "standard"]` (#1010). Generated from `CodeCaseMode::ALL`, as
  * `rowOrderModes` is, so the launcher's check and the census read one set.

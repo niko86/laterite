@@ -33,6 +33,15 @@ pub const SUBCOMMANDS: &[&str] = &[
     "unlock", "excel",
 ];
 
+/// A flag's value name (`--out` → `PATH`), from the one table the three
+/// launchers read (#1442): the wheel and Node ask `hostopts` for it through
+/// their bindings, so none of the three keeps a copy. A value flag missing
+/// from the table stops `Cli::command()` here, which every test builds.
+fn vn(flag: &str) -> &'static str {
+    laterite_ags4_hostopts::value_name(flag)
+        .unwrap_or_else(|| panic!("{flag} takes a value and has no name in FLAG_VALUE_NAMES"))
+}
+
 /// The verbs that read stdin when their input operand is `-` (#1310). Every
 /// other verb refuses a `-` operand (see `main`'s `stdin_refused`), and the
 /// surface census holds the wheel's and the Node `lat`'s lists equal to this.
@@ -101,7 +110,7 @@ pub enum Commands {
 #[derive(Args)]
 pub struct PasswordArgs {
     /// Read the passphrase from <path> (a trailing newline is stripped).
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = vn("--password-file"))]
     pub password_file: Option<PathBuf>,
 }
 
@@ -120,6 +129,7 @@ pub struct PackArgs {
     // otherwise read it as an unknown flag.
     #[arg(
         long,
+        value_name = vn("--level"),
         default_value_t = 9,
         allow_negative_numbers = true,
         value_parser = clap::value_parser!(i32).range(zstd_levels())
@@ -168,6 +178,7 @@ pub struct LockArgs {
     /// negative levels as for `pack`.
     #[arg(
         long,
+        value_name = vn("--level"),
         default_value_t = 9,
         allow_negative_numbers = true,
         value_parser = clap::value_parser!(i32).range(zstd_levels())
@@ -180,7 +191,7 @@ pub struct LockArgs {
     // the wrong thing. With it the value reaches the range and is refused there.
     #[arg(
         long,
-        value_name = "N",
+        value_name = vn("--log-n"),
         allow_negative_numbers = true,
         value_parser = clap::value_parser!(u8).range(log_n_values())
     )]
@@ -238,7 +249,7 @@ pub struct ExcelArgs {
     // flag is single-use, on all three launchers (#1296).
     #[arg(
         long,
-        value_name = "CODES",
+        value_name = vn("--groups"),
         value_delimiter = ',',
         action = clap::ArgAction::Set,
         value_parser = clap::builder::NonEmptyStringValueParser::new(),
@@ -246,7 +257,7 @@ pub struct ExcelArgs {
     pub groups: Option<Vec<String>>,
     /// (export only) source file encoding (default utf-8): utf-8 | cp1252 |
     /// latin1 | iso-8859-1 | iso-8859-15.
-    #[arg(long, value_name = "NAME")]
+    #[arg(long, value_name = vn("--encoding"))]
     pub encoding: Option<String>,
 }
 
@@ -255,12 +266,12 @@ pub struct ExcelArgs {
 pub struct DictArgs {
     /// Force a bundled edition: `auto` (default — from the file's `TRAN_AGS`) |
     /// 4.0.3 | 4.0.4 | 4.1 | 4.1.1 | 4.2. With `--dict`, selects the overlay BASE.
-    #[arg(long, value_name = "V")]
+    #[arg(long, value_name = vn("--dict-version"))]
     pub dict_version: Option<String>,
     /// Custom dictionary override (laterite-dev#568): an `.ags` or JSON dictionary layered over
     /// a base edition detected from the dictionary itself. Overrides of standard
     /// definitions are honoured with a warning.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = vn("--dict"))]
     pub dict: Option<PathBuf>,
     /// (with `--dict`) treat the custom dictionary as a FULL REPLACEMENT — no base
     /// edition contributes. Cannot be combined with `--dict-version`.
@@ -268,7 +279,7 @@ pub struct DictArgs {
     pub dict_replace: bool,
     /// Source file encoding (default utf-8): utf-8 | cp1252 | latin1 |
     /// iso-8859-1 | iso-8859-15.
-    #[arg(long, value_name = "NAME")]
+    #[arg(long, value_name = vn("--encoding"))]
     pub encoding: Option<String>,
 }
 
@@ -299,21 +310,21 @@ pub struct ValidateArgs {
     #[arg(long)]
     pub check_files: bool,
     /// Write the active format to <path> instead of stdout.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = vn("--out"))]
     pub out: Option<PathBuf>,
     /// Also tee the JSON report to <path> while the normal report still prints.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = vn("--json-out"))]
     pub json_out: Option<PathBuf>,
     /// Consume an `.ags.idx` certificate: if fresh + same-engine + profile-
     /// covering, skip the rule engine and report the certified verdict.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = vn("--index"))]
     pub index: Option<PathBuf>,
     /// Keep at most N findings per rule; past N a rule is only counted. The
     /// verdict, exit code and counts still cover every finding, and the report
     /// names the rules that were cut. 0 reports the counts alone.
     // `allow_negative_numbers` for the reason `--log-n` has it: so a `-1`
     // after a space is refused as this flag's value, not as an unknown flag.
-    #[arg(long, value_name = "N", allow_negative_numbers = true)]
+    #[arg(long, value_name = vn("--max-findings-per-rule"), allow_negative_numbers = true)]
     pub max_findings_per_rule: Option<usize>,
     /// Interactive findings browser (needs the `tui` build feature + a terminal).
     /// It browses every finding, so it takes no cap.
@@ -335,7 +346,7 @@ pub struct ReadArgs {
     #[arg(long, conflicts_with = "json")]
     pub csv: bool,
     /// Write the output to <path> instead of stdout.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = vn("--out"))]
     pub out: Option<PathBuf>,
     /// Read a file with duplicate headings (AGS4 Rule 7) instead of refusing it,
     /// suffixing the repeats `__2`, `__3`, … so no column is lost. The output is
@@ -352,7 +363,7 @@ pub struct ReadArgs {
     pub truncate_excess_fields: bool,
     /// Source file encoding (default utf-8): utf-8 | cp1252 | latin1 |
     /// iso-8859-1 | iso-8859-15.
-    #[arg(long, value_name = "NAME")]
+    #[arg(long, value_name = vn("--encoding"))]
     pub encoding: Option<String>,
 }
 
@@ -374,7 +385,7 @@ pub struct FixArgs {
     #[arg(long)]
     pub in_place: bool,
     /// Write the repaired file to <path>.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = vn("--fix-out"))]
     pub fix_out: Option<PathBuf>,
     /// ABBR codes under one heading that differ only by letter case
     /// ("Undisturbed" / "UNDISTURBED"):
@@ -392,7 +403,7 @@ pub struct FixArgs {
     /// `CodeCaseMode::ALL`, as `lat merge --on-code-case` is.
     #[arg(
         long,
-        value_name = "MODE",
+        value_name = vn("--on-code-case"),
         default_value = "keep",
         value_parser = clap::builder::PossibleValuesParser::new(CodeCaseMode::ALL.map(|m| m.as_str()))
             .map(|s| s.parse::<CodeCaseMode>().expect("clap restricted the value")),
@@ -402,7 +413,7 @@ pub struct FixArgs {
     /// `{"TRIG_COND": {"Undisturbed": "UNDISTURBED"}}`. Applied like
     /// --on-code-case standard and before it. A heading the file does not
     /// type PA, or a code it does not use, is refused.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = vn("--recode"))]
     pub recode: Option<PathBuf>,
     /// A DT column whose values do not follow the UNIT it declares:
     ///
@@ -420,7 +431,7 @@ pub struct FixArgs {
     /// projected from `DateMismatchMode::ALL`.
     #[arg(
         long,
-        value_name = "SIDE",
+        value_name = vn("--on-date-mismatch"),
         default_value = "values",
         value_parser = clap::builder::PossibleValuesParser::new(DateMismatchMode::ALL.map(|m| m.as_str()))
             .map(|s| s.parse::<DateMismatchMode>().expect("clap restricted the value")),
@@ -432,7 +443,7 @@ pub struct FixArgs {
     /// projected from the engine's own list.
     #[arg(
         long,
-        value_name = "RULES",
+        value_name = vn("--only"),
         value_delimiter = ',',
         action = clap::ArgAction::Set,
         value_parser = clap::builder::PossibleValuesParser::new(FIXABLE_RULE_LABELS),
@@ -442,7 +453,7 @@ pub struct FixArgs {
     /// rule labels, as for --only.
     #[arg(
         long,
-        value_name = "RULES",
+        value_name = vn("--exclude"),
         value_delimiter = ',',
         action = clap::ArgAction::Set,
         value_parser = clap::builder::PossibleValuesParser::new(FIXABLE_RULE_LABELS),
@@ -465,7 +476,7 @@ pub struct DiffArgs {
     /// counts still cover every row. 0 lists none.
     // `allow_negative_numbers` for the reason `--log-n` has it: so a `-1`
     // after a space is refused as this flag's value, not as an unknown flag.
-    #[arg(long, value_name = "N", allow_negative_numbers = true)]
+    #[arg(long, value_name = vn("--max-rows-per-group"), allow_negative_numbers = true)]
     pub max_rows_per_group: Option<usize>,
     /// Compare a DATA row that has more fields than its group declares
     /// headings (AGS4 Rules 4/5) without the extra values, instead of refusing
@@ -484,7 +495,7 @@ pub struct MergeArgs {
     pub files: Vec<PathBuf>,
     /// Where to write the merged .ags. A deliberate choice, so required — never a
     /// silent default over one of the inputs.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = vn("--out"))]
     pub out: PathBuf,
     /// How to settle a heading two deliveries typed differently:
     ///
@@ -506,7 +517,7 @@ pub struct MergeArgs {
     /// drift from the library's vocabulary.
     #[arg(
         long,
-        value_name = "MODE",
+        value_name = vn("--on-type-clash"),
         default_value = "error",
         value_parser = clap::builder::PossibleValuesParser::new(TypeClashMode::ALL.map(|m| m.as_str()))
             .map(|s| s.parse::<TypeClashMode>().expect("clap restricted the value")),
@@ -524,7 +535,7 @@ pub struct MergeArgs {
     /// cannot drift from the library's vocabulary.
     #[arg(
         long,
-        value_name = "MODE",
+        value_name = vn("--on-missing-tran"),
         default_value = "reconcile",
         value_parser = clap::builder::PossibleValuesParser::new(MissingTranMode::ALL.map(|m| m.as_str()))
             .map(|s| s.parse::<MissingTranMode>().expect("clap restricted the value")),
@@ -542,7 +553,7 @@ pub struct MergeArgs {
     /// drift from the library's vocabulary.
     #[arg(
         long,
-        value_name = "MODE",
+        value_name = vn("--dict-rows"),
         default_value = "keep",
         value_parser = clap::builder::PossibleValuesParser::new(DictRows::ALL.map(|m| m.as_str()))
             .map(|s| s.parse::<DictRows>().expect("clap restricted the value")),
@@ -560,7 +571,7 @@ pub struct MergeArgs {
     /// are from `DictRows::ALL`.
     #[arg(
         long,
-        value_name = "ORDER",
+        value_name = vn("--row-order"),
         default_value = "input",
         value_parser = clap::builder::PossibleValuesParser::new(RowOrder::ALL.map(|m| m.as_str()))
             .map(|s| s.parse::<RowOrder>().expect("clap restricted the value")),
@@ -580,7 +591,7 @@ pub struct MergeArgs {
     /// values are projected from `CodeCaseMode::ALL`.
     #[arg(
         long,
-        value_name = "MODE",
+        value_name = vn("--on-code-case"),
         default_value = "keep",
         value_parser = clap::builder::PossibleValuesParser::new(CodeCaseMode::ALL.map(|m| m.as_str()))
             .map(|s| s.parse::<CodeCaseMode>().expect("clap restricted the value")),
@@ -590,34 +601,34 @@ pub struct MergeArgs {
     /// `{"TRIG_COND": {"Undisturbed": "UNDISTURBED"}}`. Applied like
     /// --on-code-case standard and before it, so it wins for the sets it names.
     /// A heading no delivery types PA, or a code none uses, is refused.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = vn("--recode"))]
     pub recode: Option<PathBuf>,
     /// Issue reference (`TRAN_ISNO`) for the merged file's own synthesised TRAN.
     /// With the other four --tran-* flags, a fresh merge-transmission TRAN is
     /// written (recording the inputs' ISNOs/dates in `TRAN_REM`); with none of
     /// them, TRAN is reconciled and a warning notes no stamp was supplied.
-    #[arg(long, value_name = "ISNO")]
+    #[arg(long, value_name = vn("--tran-issue"))]
     pub tran_issue: Option<String>,
     /// Production date (`TRAN_DATE`, yyyy-mm-dd) for the merged file's TRAN.
-    #[arg(long, value_name = "DATE")]
+    #[arg(long, value_name = vn("--tran-date"))]
     pub tran_date: Option<String>,
     /// Producer / recipient / status for the merged TRAN. REQUIRED with the
     /// other two: all five are REQUIRED headings, so it is all five or none.
     /// (This line used to say "optional", which was true of an older
     /// issue-plus-date rule and has not been since.)
-    #[arg(long, value_name = "NAME")]
+    #[arg(long, value_name = vn("--tran-producer"))]
     pub tran_producer: Option<String>,
-    #[arg(long, value_name = "NAME")]
+    #[arg(long, value_name = vn("--tran-recipient"))]
     pub tran_recipient: Option<String>,
-    #[arg(long, value_name = "STATUS")]
+    #[arg(long, value_name = vn("--tran-status"))]
     pub tran_status: Option<String>,
     /// What was transferred (`TRAN_DESC`). Genuinely optional — an OTHER
     /// heading, so it stands outside the all-five rule.
-    #[arg(long, value_name = "TEXT")]
+    #[arg(long, value_name = vn("--tran-description"))]
     pub tran_description: Option<String>,
     /// Free remarks (`TRAN_REM`). Optional, and APPENDED to merge's own
     /// provenance note rather than replacing it — both are true of the result.
-    #[arg(long, value_name = "TEXT")]
+    #[arg(long, value_name = vn("--tran-remarks"))]
     pub tran_remarks: Option<String>,
     /// Merge a DATA row that has more fields than its group declares headings
     /// (AGS4 Rules 4/5) without the extra values, instead of refusing the
@@ -640,7 +651,7 @@ pub struct MergeArgs {
     /// allowed values are projected from `EmitMode::ALL`.
     #[arg(
         long,
-        value_name = "MODE",
+        value_name = vn("--mode"),
         default_value = "report",
         value_parser = clap::builder::PossibleValuesParser::new(EmitMode::ALL.map(|m| m.as_str()))
             .map(|s| {
@@ -679,7 +690,7 @@ pub struct CertifyArgs {
     // not one, and there is now nowhere in the format to pretend otherwise. Use
     // `lat validate --check-files`, which runs it live, every time.
     /// Write the certificate to <path> instead of <file>.ags.idx.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = vn("--out"))]
     pub out: Option<PathBuf>,
 }
 

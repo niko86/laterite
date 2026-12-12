@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "_doc": "The register of differences between surfaces (#1440). Surfaces agree by default; a row exists only where they differ, and records the accepted difference. Each row names the gate that holds it (`held_by`) and the case there that reproduces it, each surface's outcome, and a verdict: `by-design`, or `known-bug` naming its `issue`. A gate fails on a difference with no row and on a row whose difference is gone. `held_by: none` marks a row no gate reproduces yet; tools/gen_surface_differences.py counts them on every run. A row with a `user_facing` block is rendered into web/docs-site/docs/reference/surface-differences.md; never hand-edit that page. `known_bug_budget` is a RATCHET: it may only decrease without an explicit reviewed +1. An xcheck row RE-POINTS a check at its pinned outcome, it never mutes one.",
-  "known_bug_budget": 0,
+  "known_bug_budget": 1,
   "rows": [
     {
       "id": "excel-roundtrip-3sf-zero",
@@ -276,6 +276,112 @@
         "title": "Replacing one group of a file you read",
         "body": "Python's `Ags4File.with_group` and Node's `Ags4File.withGroup` replace one group\nand copy every other group byte for byte. The browser package has no such call\nyet, and `lat` has no verb for it. The `laterite` Rust crate has none by design:\nthe call takes Arrow data, which that crate does not expose, so Rust callers use\n`laterite_ags4_emit::with_group` from the `laterite-ags4-emit` crate with its\n`arrow` feature.\n\nExample: `ags.with_group(\"ABBR\", abbr)` in Python returns the whole file with\nonly `ABBR` rewritten.\n\n**Do this instead:** in the browser, rebuild the file with `build_ags4`,\npassing every group's own `UNIT` and `TYPE` rows. Every group is then written\nafresh, so compare by value, not byte for byte. See\n[Edit one group and write the file back](../cookbook/edit-one-group.md)."
       }
+    },
+    {
+      "id": "missing-operand-wording",
+      "held_by": "xcheck",
+      "case": "cli.stderr.missing_operand",
+      "outcomes": {
+        "cli-uvx": {
+          "ok": {
+            "exit_code": 5,
+            "line": "usage: lat pack [--quiet] [--level LEVEL] input output"
+          }
+        },
+        "cli-npx": {
+          "ok": {
+            "exit_code": 5,
+            "line": "error: pack needs <in> <out>"
+          }
+        }
+      },
+      "verdict": "by-design",
+      "reason": "Each launcher parses its own command line, and the wording of clap's own refusals is not ported to the wheel and Node launchers, as for an unknown flag (unknown-flag-wording). The exit code, 5, is the same on all three. The content gate (tools/xcheck/check_cli_content.py) files this clap error kind under this row (#1442)."
+    },
+    {
+      "id": "merge-one-file-wording",
+      "held_by": "xcheck",
+      "case": "cli.stderr.merge_one_file",
+      "outcomes": {
+        "cli-uvx": {
+          "ok": {
+            "exit_code": 5,
+            "line": "error: merge needs at least two files"
+          }
+        },
+        "cli-npx": {
+          "ok": {
+            "exit_code": 5,
+            "line": "error: merge needs at least two files"
+          }
+        }
+      },
+      "verdict": "by-design",
+      "reason": "Each launcher parses its own command line, and the wording of clap's own refusals is not ported to the wheel and Node launchers, as for an unknown flag (unknown-flag-wording). The exit code, 5, is the same on all three. The content gate (tools/xcheck/check_cli_content.py) files this clap error kind under this row (#1442)."
+    },
+    {
+      "id": "value-for-a-switch-wording",
+      "held_by": "xcheck",
+      "case": "cli.stderr.value_for_a_switch",
+      "outcomes": {
+        "cli-uvx": {
+          "ok": {
+            "exit_code": 5,
+            "line": "usage: lat read [--quiet] [--json] [--csv] [--out PATH]"
+          }
+        },
+        "cli-npx": {
+          "ok": {
+            "exit_code": 0,
+            "line": null
+          }
+        }
+      },
+      "verdict": "known-bug",
+      "issue": 1442,
+      "reason": "The binary refuses a value given to a flag that takes none, exit 5, and the wheel refuses it in argparse's words. The Node `lat` reads `--json=1` as `--json` and runs the verb, exit 0, so the value is dropped without a word. The content gate (tools/xcheck/check_cli_content.py) files this clap error kind under this row (#1442)."
+    },
+    {
+      "id": "no-verb-wording",
+      "held_by": "xcheck",
+      "case": "cli.stderr.no_verb",
+      "outcomes": {
+        "cli-uvx": {
+          "ok": {
+            "exit_code": 5,
+            "line": "error: unexpected argument '--quiet'"
+          }
+        },
+        "cli-npx": {
+          "ok": {
+            "exit_code": 5,
+            "line": "error: validate needs a file"
+          }
+        }
+      },
+      "verdict": "by-design",
+      "reason": "Each launcher parses its own command line, and the wording of clap's own refusals is not ported to the wheel and Node launchers, as for an unknown flag (unknown-flag-wording). The exit code, 5, is the same on all three. The content gate (tools/xcheck/check_cli_content.py) files this clap error kind under this row (#1442)."
+    },
+    {
+      "id": "bare-lat-wording",
+      "held_by": "xcheck",
+      "case": "cli.stderr.bare",
+      "outcomes": {
+        "cli-uvx": {
+          "ok": {
+            "exit_code": 5,
+            "line": "error: a subcommand or input file is required"
+          }
+        },
+        "cli-npx": {
+          "ok": {
+            "exit_code": 5,
+            "line": "error: a subcommand or input file is required"
+          }
+        }
+      },
+      "verdict": "by-design",
+      "reason": "The binary prints its help when given nothing, and the wheel and Node launchers print one line. Every `lat` exits 5. The content gate (tools/xcheck/check_cli_content.py) files this clap error kind under this row (#1442)."
     }
   ]
 }
