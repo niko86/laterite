@@ -112,6 +112,9 @@
       },
       {
         "text": "**The Python and Node `lat` word four more refusals as the binary does.** A missing operand, `merge` given one file, a value given to a flag that takes none, and `--quiet` with no verb each printed a line of the launcher's own, or Python's usage block. Each now prints the binary's message and usage line, and the operands it lists, and the launcher content gate holds the three equal. The exit code, `5`, is unchanged. A bare `lat` still prints one line where the binary prints its help (#1442)."
+      },
+      {
+        "text": "**`lat`'s usage line under a refused command line lists the flags given, and no argument group.** After a flag of some verbs, the binary wrote the verb's arguments as one group, as in `Usage: lat read <FILE|GROUP|--json|--csv|...>`. It now writes `Usage: lat read --csv --json <FILE> [GROUP]`, as the Python and Node `lat` do. `--in-place` with `--fix-out`, and `--export` with `--import`, are refused in the same words as before (#1442)."
       }
     ],
     "deprecated": [],
@@ -215,6 +218,15 @@
       },
       {
         "text": "**Python `read_typed` reads a file with a record link.** Any `RL` cell, such as a `SAMP_LINK` of `SAMP|BH01|1.00`, made it raise `TypeError: must be real number, not str`, because the class typed the field as a number while the cell was read as text. The field is now text on every surface (#1443)."
+      },
+      {
+        "text": "**The Python `lat` leaves a `--quiet` written before the verb out of the usage line under two flags that cannot be used together.** `lat --quiet validate f.ags --json --ndjson` printed `Usage: lat validate --quiet --json <FILE>`, where the binary and the Node `lat` print `Usage: lat validate --json <FILE>` (#1442)."
+      },
+      {
+        "text": "**The Python `lat merge` takes files written on both sides of a flag.** `lat merge a.ags b.ags --json c.ags d.ags --out m.ags` was refused with exit `5`, where the binary and the Node `lat` merge all four (#1442)."
+      },
+      {
+        "text": "**The Node `lat merge` refuses one file on its own between two flags.** `lat merge a.ags --json b.ags --out m.ags` merged the two, where the binary and the Python `lat` exit `5`: each run of files between flags needs two or more (#1442)."
       }
     ],
     "security": [

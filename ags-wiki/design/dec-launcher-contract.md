@@ -252,9 +252,11 @@ fails on a class with no check and no row of the register of differences
 ([[dec-register-of-differences]]). A missing operand, one `merge` file, a value
 given to a switch and a global flag with no verb are ported too, with the lines
 clap lists under its own and its usage line, and the gate compares those lines.
-clap's usage line under a value given to a switch shows a verb's
-derive-generated argument group once a member of it was read, which neither
-launcher knows. A bare `lat` prints clap's help on the binary and one line on
+The binary declares no argument group (`#[group(skip)]` on every arg struct, and
+`conflicts_with` for a pair refused together), because clap writes a group into
+a usage line as `<FILE|GROUP|--json|...>`, which neither launcher could know.
+`merge`'s files are read as clap reads them, run by run between flags, each two
+or more. A bare `lat` prints clap's help on the binary and one line on
 the launchers; it is a row held by xcheck's `cli_stderr` cases, and every run of
 the gate names it as a class it does not read.
 
