@@ -31,7 +31,8 @@ export interface GroupDrops {
   /** Rows identical to an earlier one, merged into it (`into` is its line). */
   mergedRows: { line: number; into: number }[];
   /** The lines of rows whose parent could not be found, which the class
-   *  graph cannot reach. */
+   *  graph cannot reach. Never the rows of TRAN, UNIT, TYPE, ABBR, DICT or
+   *  FILE, which describe the file and have no parent to find. */
   orphans: number[];
 }
 

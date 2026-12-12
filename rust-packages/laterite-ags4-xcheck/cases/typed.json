@@ -23,7 +23,7 @@
       "pr": true,
       "input": { "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/typed_orphans.ags" },
       "legs": ["rust-leaf", "python", "node", "rust-facade"],
-      "spec_ref": "A SAMP row whose LOCA_ID names no LOCA, and a second PROJ row: both stay out of the graph and are the report's orphans."
+      "spec_ref": "A SAMP row whose LOCA_ID names no LOCA, and a second PROJ row: both stay out of the graph and are the report's orphans. The file-metadata groups (TRAN, UNIT, TYPE, ABBR, DICT, FILE) have no parent in the standard either, but they describe the file rather than the project, so the report does not list their rows."
     },
     {
       "id": "read_typed.custom",

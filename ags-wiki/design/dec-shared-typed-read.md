@@ -100,10 +100,11 @@ validator's business (O-59), and the report says which cells did not read.
   a generator that stops asking it fails the field-type test.
 - Building an AGS file from the Rust structs stays out of scope: Rust builds
   from `GroupData`.
-- Two behaviours carried over from Python are kept as found and put to the
-  owner: a custom group shares no KEY with LOCA, so every row of it hangs off
-  the first LOCA; and a group with no parent but PROJ's (TRAN, UNIT, TYPE and
-  the rest) is all orphans in the report.
+- A custom group shares no KEY with LOCA, so every row of it hangs off the
+  first LOCA, as Python's read always did.
+- The file-metadata groups (TRAN, UNIT, TYPE, ABBR, DICT, FILE) have no parent
+  by the standard. The report leaves their rows out of `orphans` on every
+  surface, by the owner's ruling on #1443; a second PROJ row is still one.
 
 ## Related
 
