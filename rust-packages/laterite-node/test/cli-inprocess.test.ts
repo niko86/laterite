@@ -2785,3 +2785,154 @@ describe("wrapper helper gaps", () => {
     expect(() => inheritedKeyNames("ZZZZ")).toThrow();
   });
 });
+
+// A missing operand, one file to `merge`, a value given to a flag that takes
+// none, and `--quiet` with no verb: clap's own refusals, in its words (#1442).
+// Each was a line of this launcher's own, and `read f --json=1` ran the verb.
+// The same table is pinned in the wheel's suite; `{F}` is a file that exists
+// and `{T}/` a fresh directory.
+describe("cli (in-process): clap's own refusals, in its words", () => {
+  const TIP = "\n\nFor more information, try '--help'.\n";
+  const MISSING =
+    "error: the following required arguments were not provided:\n";
+  const TOO_FEW =
+    "error: 2 values required by '<FILES> <FILES>...'; only 1 was provided\n\n" +
+    "Usage: lat merge [OPTIONS] --out <PATH> <FILES> <FILES>...";
+  const value = (v: string, flag: string): string =>
+    `error: unexpected value '${v}' for '${flag}' found; no more were expected\n\n`;
+  const CASES: [string[], string][] = [
+    [
+      ["pack", "{F}"],
+      `${MISSING}  <OUTPUT>\n\nUsage: lat pack <INPUT> <OUTPUT>`,
+    ],
+    [
+      ["pack"],
+      `${MISSING}  <INPUT>\n  <OUTPUT>\n\nUsage: lat pack <INPUT> <OUTPUT>`,
+    ],
+    [["read"], `${MISSING}  <FILE>\n\nUsage: lat read <FILE> [GROUP]`],
+    [
+      ["validate", "--json", "--quiet"],
+      `${MISSING}  <FILE>\n\nUsage: lat validate --json --quiet <FILE>`,
+    ],
+    [
+      ["--quiet", "validate", "--json"],
+      `${MISSING}  <FILE>\n\nUsage: lat validate --json <FILE>`,
+    ],
+    [
+      ["read", "--out", "x", "--csv"],
+      `${MISSING}  <FILE>\n\nUsage: lat read --out <PATH> --csv <FILE> [GROUP]`,
+    ],
+    [
+      ["diff", "--json", "{F}"],
+      `${MISSING}  <OTHER>\n\nUsage: lat diff --json <FILE> <OTHER>`,
+    ],
+    [
+      ["merge"],
+      `${MISSING}  --out <PATH>\n  <FILES> <FILES>...\n\n` +
+        "Usage: lat merge --out <PATH> <FILES> <FILES>...",
+    ],
+    [
+      ["merge", "--tran-issue", "1", "--json"],
+      `${MISSING}  --out <PATH>\n  <FILES> <FILES>...\n\n` +
+        "Usage: lat merge --out <PATH> --tran-issue <ISNO> --json <FILES> <FILES>...",
+    ],
+    [
+      ["merge", "--json", "--out", "{T}/o.ags", "--mode", "strict"],
+      `${MISSING}  <FILES> <FILES>...\n\n` +
+        "Usage: lat merge --out <PATH> --json --mode <MODE> <FILES> <FILES>...",
+    ],
+    [
+      ["lock", "--password-file", "p", "--level", "3"],
+      `${MISSING}  <INPUT>\n  <OUTPUT>\n\n` +
+        "Usage: lat lock --password-file <PATH> --level <LEVEL> <INPUT> <OUTPUT>",
+    ],
+    [
+      ["excel", "--groups", "LOCA", "--import"],
+      `${MISSING}  <INPUT>\n  <OUTPUT>\n\n` +
+        "Usage: lat excel --groups <CODES> --import <INPUT> <OUTPUT>",
+    ],
+    [
+      ["validate", "--json", "--ndjson"],
+      "error: the argument '--json' cannot be used with '--ndjson'\n\n" +
+        "Usage: lat validate --json <FILE>",
+    ],
+    [["merge", "{F}", "--out", "{T}/o.ags"], TOO_FEW],
+    [["merge", "{F}"], TOO_FEW],
+    [
+      ["read", "{F}", "--json=1"],
+      `${value("1", "--json")}Usage: lat read --json <FILE> [GROUP]`,
+    ],
+    [
+      ["read", "{F}", "--json="],
+      `${value("", "--json")}Usage: lat read --json <FILE> [GROUP]`,
+    ],
+    [
+      ["read", "--quiet", "{F}", "--json=1"],
+      `${value("1", "--json")}Usage: lat read --quiet --json <FILE> [GROUP]`,
+    ],
+    [
+      ["validate", "--out", "{T}/o.txt", "{F}", "--json=1"],
+      `${value("1", "--json")}Usage: lat validate --out <PATH> --json <FILE>`,
+    ],
+    [
+      ["validate", "{F}", "--out", "{T}/o.txt", "--json=1"],
+      `${value("1", "--json")}Usage: lat validate --json <FILE>`,
+    ],
+    [
+      ["validate", "{F}", "--json", "--json=1"],
+      `${value("1", "--json")}Usage: lat validate --json <FILE>`,
+    ],
+    [
+      ["validate", "{F}", "--quiet=1"],
+      `${value("1", "--quiet")}Usage: lat validate --quiet <FILE>`,
+    ],
+    [["rules", "--json=1"], `${value("1", "--json")}Usage: lat rules --json`],
+    [
+      ["--quiet=1", "validate", "{F}"],
+      `${value("1", "--quiet")}Usage: lat --quiet <COMMAND>`,
+    ],
+    [["--quiet=1"], `${value("1", "--quiet")}Usage: lat --quiet <COMMAND>`],
+    [
+      ["--quiet"],
+      "error: 'lat' requires a subcommand but one was not provided\n" +
+        "  [subcommands: validate, read, fix, diff, merge, certify, rules, census, " +
+        "pack, unpack, lock, unlock, excel, help]\n\n" +
+        "Usage: lat [OPTIONS] <COMMAND>",
+    ],
+    [
+      ["--quiet", "--quiet"],
+      "error: the argument '--quiet' cannot be used multiple times\n\n" +
+        "Usage: lat [OPTIONS] <COMMAND>",
+    ],
+    [
+      ["--json"],
+      "error: unexpected argument '--json' found\n\nUsage: lat [OPTIONS] <COMMAND>",
+    ],
+    [
+      ["--quiet", "--json"],
+      "error: unexpected argument '--json' found\n\nUsage: lat --quiet <COMMAND>",
+    ],
+  ];
+
+  it.each(CASES)("lat %j", (argv, said) => {
+    const dir = tmp();
+    const r = runCli(
+      argv.map((a) => a.replace("{F}", CLEAN).replace("{T}", dir)),
+    );
+    expect(r).toEqual({ code: 5, stdout: "", stderr: said + TIP });
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  // clap's usage line shows a verb's derive-generated argument group once one
+  // of its members was read (`<FILE|GROUP|--json|...>`); this launcher does
+  // not know those groups (#1442).
+  it.fails("a value for a switch after a read flag shows clap's group", () => {
+    const r = runCli(["read", "--csv", CLEAN, "--json=1"]);
+    expect(r.stderr).toBe(
+      value("1", "--json") +
+        "Usage: lat read <FILE|GROUP|--json|--csv|--out <PATH>|" +
+        "--recover-duplicate-headings|--truncate-excess-fields|--encoding <NAME>>" +
+        TIP,
+    );
+  });
+});

@@ -249,11 +249,14 @@ a launcher that stops reading the table is a divergence. clap's own text stays a
 port in the two launchers. The content gate asks the binary's census for every
 class of refusal it raises, each `Refusal` variant and each clap error kind, and
 fails on a class with no check and no row of the register of differences
-([[dec-register-of-differences]]). The clap kinds the two launchers still word
-their own way (a missing operand, one `merge` file, a value given to a switch, a
-global flag with no verb, and a bare `lat`) are rows held by xcheck's
-`cli_stderr` cases, and every run of the gate names them as the classes it does
-not read.
+([[dec-register-of-differences]]). A missing operand, one `merge` file, a value
+given to a switch and a global flag with no verb are ported too, with the lines
+clap lists under its own and its usage line, and the gate compares those lines.
+clap's usage line under a value given to a switch shows a verb's
+derive-generated argument group once a member of it was read, which neither
+launcher knows. A bare `lat` prints clap's help on the binary and one line on
+the launchers; it is a row held by xcheck's `cli_stderr` cases, and every run of
+the gate names it as a class it does not read.
 
 ## Related
 

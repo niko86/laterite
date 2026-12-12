@@ -305,7 +305,7 @@ def test_merge_revision_audit_renders_like_the_rust_binary(
 def test_merge_needs_two_files_exits_5(capsys: Any, tmp_path: Any) -> None:
     code, _, err = _run(capsys, "merge", str(_CLEAN), "--out", str(tmp_path / "m.ags"))
     assert code == 5
-    assert "two files" in err
+    assert "2 values required by '<FILES> <FILES>...'" in err
 
 
 def test_merge_missing_file_exits_3(capsys: Any, tmp_path: Any) -> None:
@@ -2005,3 +2005,158 @@ def test_merge_mode_is_the_libraries_mode_with_its_default(
         "error: emitting merged file: ags4 emit: strict mode rejected output"
     )
     assert not out.exists()
+
+
+# --- clap's own refusals, in its words (#1442) --------------------------------
+#
+# A missing operand, one file to `merge`, a value given to a flag that takes
+# none, and `--quiet` with no verb. Each was argparse's usage block, or a line
+# of this launcher's own; the text is the binary's, pinned in the Node suite
+# too and compared across the three by `tools/xcheck/check_cli_content.py`.
+# `{F}` is a file that exists.
+
+_MISSING = "error: the following required arguments were not provided:\n"
+
+#: argv -> the whole of stderr, less clap's closing tip.
+_CLAP_KINDS = {
+    ("pack", "{F}"): f"{_MISSING}  <OUTPUT>\n\nUsage: lat pack <INPUT> <OUTPUT>",
+    ("pack",): f"{_MISSING}  <INPUT>\n  <OUTPUT>\n\nUsage: lat pack <INPUT> <OUTPUT>",
+    ("read",): f"{_MISSING}  <FILE>\n\nUsage: lat read <FILE> [GROUP]",
+    ("validate", "--json", "--quiet"): (
+        f"{_MISSING}  <FILE>\n\nUsage: lat validate --json --quiet <FILE>"
+    ),
+    # The root's `--quiet` is not the verb's, and clap does not list it.
+    ("--quiet", "validate", "--json"): (
+        f"{_MISSING}  <FILE>\n\nUsage: lat validate --json <FILE>"
+    ),
+    ("read", "--out", "x", "--csv"): (
+        f"{_MISSING}  <FILE>\n\nUsage: lat read --out <PATH> --csv <FILE> [GROUP]"
+    ),
+    ("diff", "--json", "{F}"): (
+        f"{_MISSING}  <OTHER>\n\nUsage: lat diff --json <FILE> <OTHER>"
+    ),
+    ("merge",): (
+        f"{_MISSING}  --out <PATH>\n  <FILES> <FILES>...\n\n"
+        "Usage: lat merge --out <PATH> <FILES> <FILES>..."
+    ),
+    ("merge", "--tran-issue", "1", "--json"): (
+        f"{_MISSING}  --out <PATH>\n  <FILES> <FILES>...\n\n"
+        "Usage: lat merge --out <PATH> --tran-issue <ISNO> --json <FILES> <FILES>..."
+    ),
+    ("merge", "--json", "--out", "o.ags", "--mode", "strict"): (
+        f"{_MISSING}  <FILES> <FILES>...\n\n"
+        "Usage: lat merge --out <PATH> --json --mode <MODE> <FILES> <FILES>..."
+    ),
+    ("lock", "--password-file", "p", "--level", "3"): (
+        f"{_MISSING}  <INPUT>\n  <OUTPUT>\n\n"
+        "Usage: lat lock --password-file <PATH> --level <LEVEL> <INPUT> <OUTPUT>"
+    ),
+    ("excel", "--groups", "LOCA", "--import"): (
+        f"{_MISSING}  <INPUT>\n  <OUTPUT>\n\n"
+        "Usage: lat excel --groups <CODES> --import <INPUT> <OUTPUT>"
+    ),
+    # Two flags that cannot be used together are refused first, as clap does.
+    ("validate", "--json", "--ndjson"): (
+        "error: the argument '--json' cannot be used with '--ndjson'\n\n"
+        "Usage: lat validate --json <FILE>"
+    ),
+    ("merge", "{F}", "--out", "o.ags"): (
+        "error: 2 values required by '<FILES> <FILES>...'; only 1 was provided\n\n"
+        "Usage: lat merge [OPTIONS] --out <PATH> <FILES> <FILES>..."
+    ),
+    ("merge", "{F}"): (
+        "error: 2 values required by '<FILES> <FILES>...'; only 1 was provided\n\n"
+        "Usage: lat merge [OPTIONS] --out <PATH> <FILES> <FILES>..."
+    ),
+    # The run of files ends at the flag, and is refused there.
+    ("merge", "{F}", "--mode", "bogus"): (
+        "error: 2 values required by '<FILES> <FILES>...'; only 1 was provided\n\n"
+        "Usage: lat merge [OPTIONS] --out <PATH> <FILES> <FILES>..."
+    ),
+    ("read", "{F}", "--json=1"): (
+        "error: unexpected value '1' for '--json' found; no more were expected\n\n"
+        "Usage: lat read --json <FILE> [GROUP]"
+    ),
+    ("read", "{F}", "--json="): (
+        "error: unexpected value '' for '--json' found; no more were expected\n\n"
+        "Usage: lat read --json <FILE> [GROUP]"
+    ),
+    ("read", "--quiet", "{F}", "--json=1"): (
+        "error: unexpected value '1' for '--json' found; no more were expected\n\n"
+        "Usage: lat read --quiet --json <FILE> [GROUP]"
+    ),
+    ("validate", "--out", "o.txt", "{F}", "--json=1"): (
+        "error: unexpected value '1' for '--json' found; no more were expected\n\n"
+        "Usage: lat validate --out <PATH> --json <FILE>"
+    ),
+    # A flag whose value was the word just before is not yet counted by clap.
+    ("validate", "{F}", "--out", "o.txt", "--json=1"): (
+        "error: unexpected value '1' for '--json' found; no more were expected\n\n"
+        "Usage: lat validate --json <FILE>"
+    ),
+    ("validate", "{F}", "--json", "--json=1"): (
+        "error: unexpected value '1' for '--json' found; no more were expected\n\n"
+        "Usage: lat validate --json <FILE>"
+    ),
+    ("validate", "{F}", "--quiet=1"): (
+        "error: unexpected value '1' for '--quiet' found; no more were expected\n\n"
+        "Usage: lat validate --quiet <FILE>"
+    ),
+    ("rules", "--json=1"): (
+        "error: unexpected value '1' for '--json' found; no more were expected\n\n"
+        "Usage: lat rules --json"
+    ),
+    ("--quiet=1", "validate", "{F}"): (
+        "error: unexpected value '1' for '--quiet' found; no more were expected\n\n"
+        "Usage: lat --quiet <COMMAND>"
+    ),
+    ("--quiet=1",): (
+        "error: unexpected value '1' for '--quiet' found; no more were expected\n\n"
+        "Usage: lat --quiet <COMMAND>"
+    ),
+    ("--quiet",): (
+        "error: 'lat' requires a subcommand but one was not provided\n"
+        "  [subcommands: validate, read, fix, diff, merge, certify, rules, census, "
+        "pack, unpack, lock, unlock, excel, help]\n\n"
+        "Usage: lat [OPTIONS] <COMMAND>"
+    ),
+    ("--quiet", "--quiet"): (
+        "error: the argument '--quiet' cannot be used multiple times\n\n"
+        "Usage: lat [OPTIONS] <COMMAND>"
+    ),
+    ("--json",): (
+        "error: unexpected argument '--json' found\n\nUsage: lat [OPTIONS] <COMMAND>"
+    ),
+    ("--quiet", "--json"): (
+        "error: unexpected argument '--json' found\n\nUsage: lat --quiet <COMMAND>"
+    ),
+}
+
+
+@pytest.mark.parametrize(("argv", "said"), list(_CLAP_KINDS.items()))
+def test_clap_refuses_these_and_so_does_this_launcher(
+    capsys: Any, monkeypatch: Any, tmp_path: Any, argv: tuple[str, ...], said: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    code, out, err = _run(capsys, *(a.replace("{F}", str(_CLEAN)) for a in argv))
+    assert (code, out, err) == (5, "", said + _TIP)
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="clap's usage line under a value given to a switch shows the verb's "
+    "derive-generated argument group once one of its members was read "
+    "(`<FILE|GROUP|--json|...>`); this launcher does not know those groups (#1442)",
+)
+def test_a_value_for_a_switch_after_a_read_flag_shows_clap_s_group(
+    capsys: Any,
+) -> None:
+    code, _, err = _run(capsys, "read", "--csv", str(_CLEAN), "--json=1")
+    assert (code, err) == (
+        5,
+        "error: unexpected value '1' for '--json' found; no more were expected\n\n"
+        "Usage: lat read <FILE|GROUP|--json|--csv|--out <PATH>|"
+        "--recover-duplicate-headings|--truncate-excess-fields|--encoding <NAME>>"
+        + _TIP,
+    )
