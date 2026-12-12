@@ -33,8 +33,9 @@ itself from a list:
               could disagree, so a census reading either could lie about the other).
 
 The native binary is the AUTHORITY. `surface-census.json` records what each launcher
-answered, and any difference must be fixed or declared there with a reason and a
-verdict.
+answered, and any difference must be fixed or declared, with a reason and a verdict,
+as a row of the register of differences (`surface-differences.json`, #1440) held by
+`census`.
 
 HOW IT IS GATED WITHOUT NEW CI MINUTES
 --------------------------------------
@@ -71,6 +72,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 SSOT = REPO / "surface-census.json"
 RENDER = REPO / "ags-wiki" / "concepts" / "surface-census.md"
+#: The register of differences (#1440). The census's declared divergences are
+#: its rows held by `census`, one place for every gate's differences.
+REGISTER = REPO / "surface-differences.json"
 
 AUTHORITY = "cli-native"
 
@@ -89,7 +93,7 @@ _LAT_CANDIDATES = [_TARGET / "release" / "lat", _TARGET / "debug" / "lat"]
 
 #: The census schema this generator understands. Bumped whenever a TABLE is added
 #: (1: verbs · 2: + editions/fallback_edition · 3: + encodings · 4: + per-verb flags
-#: · 7: + stdin_verbs),
+#: · 7: + stdin_verbs · 8: + each flag's value_name),
 #: in lockstep with `CENSUS_VERSION` in
 #: `commands/census.rs`, `_cli.py::census`, and `cli.ts::census`.
 #:
@@ -99,7 +103,7 @@ _LAT_CANDIDATES = [_TARGET / "release" / "lat", _TARGET / "debug" / "lat"]
 #: the release `lat` from one commit earlier answered `census` perfectly well and
 #: reported no editions at all. Schema 6 adds `engine`, which is not a table but is
 #: refused-when-missing for exactly that reason.
-CENSUS_VERSION = 7
+CENSUS_VERSION = 8
 
 
 class StaleLauncher(Exception):
@@ -196,6 +200,17 @@ def shape(census: dict) -> dict:
             and a.get("values")
             and a["name"] != "--dict-version"
         },
+        # verb flag -> the value name the flag is shown with (`--out <PATH>`), for
+        # each flag that takes a value. Every launcher reads it from one table,
+        # `laterite-ags4-hostopts`' FLAG_VALUE_NAMES (#1442): the binary's clap,
+        # and the wheel and Node through their bindings. This column is what holds
+        # a launcher to that table, where each used to keep its own copy.
+        "value_names": {
+            f"{v['verb']} {a['name']}": a["value_name"]
+            for v in census.get("verbs", [])
+            for a in v.get("args", [])
+            if a.get("takes_value") and a["name"].startswith("--")
+        },
         # The dictionary editions this launcher accepts for --dict-version. ORDERED:
         # it is a sequence (oldest → newest), and the order is meaningful.
         "editions": list(census.get("editions", [])),
@@ -235,6 +250,38 @@ def take_census() -> dict[str, dict]:
             live["cli-npx"] = shape(c)
 
     return live
+
+
+def census_rows(rows: list[dict]) -> list[dict]:
+    """The register rows this gate holds."""
+    return [r for r in rows if r.get("held_by") == "census"]
+
+
+def declared(rows: list[dict]) -> dict[tuple[str, str, str], dict]:
+    """(table, surface, key) → the row declaring it. A census row's `case` is
+    `<table>:<key>`, and each surface in its `outcomes` is one declaration."""
+    out: dict[tuple[str, str, str], dict] = {}
+    for r in census_rows(rows):
+        table, _, key = r["case"].partition(":")
+        for surface in r.get("outcomes", {}):
+            out[(table, surface, key)] = r
+    return out
+
+
+def census_drift(
+    surfaces: dict[str, dict], rows: list[dict]
+) -> tuple[list[dict], list[tuple[str, str, str]]]:
+    """The divergences no row declares, and the declarations no divergence
+    backs: the gate fails both ways, so the register cannot hold a stale row."""
+    found = divergences(surfaces)
+    keys = {(f["table"], f["surface"], f["key"]) for f in found}
+    decl = declared(rows)
+    undeclared = [f for f in found if (f["table"], f["surface"], f["key"]) not in decl]
+    return undeclared, sorted(set(decl) - keys)
+
+
+def load_register_rows() -> list[dict]:
+    return json.loads(REGISTER.read_text(encoding="utf-8"))["rows"]
 
 
 def divergences(surfaces: dict[str, dict]) -> list[dict]:
@@ -365,6 +412,24 @@ def divergences(surfaces: dict[str, dict]) -> list[dict]:
             if a_vals[key] != s_vals[key]
         )
 
+        # --- Value names (#1442). A flag present on only one side is an `args`
+        # finding already, so only the flags both launchers take are compared.
+        a_names = auth.get("value_names", {})
+        s_names = s.get("value_names", {})
+        found.extend(
+            {
+                "table": "value-names",
+                "surface": name,
+                "key": key,
+                "detail": (
+                    f"`lat {key}` is shown as <{s_names[key]}> on {name}, "
+                    f"<{a_names[key]}> on {AUTHORITY}"
+                ),
+            }
+            for key in sorted(set(a_names) & set(s_names))
+            if a_names[key] != s_names[key]
+        )
+
         # --- Encoding labels: per-label resolution. A launcher that answers UTF-8
         # where the authority answers None has re-added a silent fallback — the bug
         # that let a typo'd label hand back the wrong text with no error.
@@ -403,7 +468,7 @@ def divergences(surfaces: dict[str, dict]) -> list[dict]:
     return found
 
 
-def render(ssot: dict) -> str:
+def render(ssot: dict, rows: list[dict] | None = None) -> str:
     """The committed human view. Generated — never hand-edit."""
     surfaces = ssot["surfaces"]
     names = list(surfaces)
@@ -554,6 +619,42 @@ def render(ssot: dict) -> str:
         "`takes_value: false`. The census's own key column was wrong before it ever ran a",
         "diff; it now asks the **action**, and a test pins it.",
         "",
+        "## Value names",
+        "",
+        "The name each flag's value is shown with in a refusal, as in `--out <PATH>`.",
+        "A ✅ means the launcher shows every flag of that verb under the authority's name.",
+        "",
+        "| verb | " + " | ".join(names) + " |",
+        "|---|" + "---|" * len(names),
+    ]
+    for v in auth_verbs:
+        prefix = f"{v} "
+        auth_names = {
+            k: n
+            for k, n in surfaces[AUTHORITY]["value_names"].items()
+            if k.startswith(prefix)
+        }
+        cells = []
+        for n in names:
+            mine = {
+                k: x
+                for k, x in surfaces[n]["value_names"].items()
+                if k.startswith(prefix)
+            }
+            cells.append(
+                "—"
+                if v not in surfaces[n]["verbs"]
+                else ("✅" if mine == auth_names else "❌")
+            )
+        lines.append(f"| `{v}` | {' | '.join(cells)} |")
+    lines += [
+        "",
+        "Every launcher reads these names from one table, `FLAG_VALUE_NAMES` in",
+        "`laterite-ags4-hostopts` (#1442): the binary's clap, and the wheel and Node through",
+        "their bindings. Each launcher used to keep its own copy, Node as a table and the",
+        "wheel as a `metavar` on every flag. A launcher that stops reading the table shows",
+        "a flag under another name, and this column is what catches it.",
+        "",
         "## Encoding labels",
         "",
         "What each launcher makes of an `--encoding` label. The accepted set is not",
@@ -604,28 +705,31 @@ def render(ssot: dict) -> str:
         "## Declared divergences",
         "",
     ]
-    div = ssot.get("divergences", [])
+    div = declared(load_register_rows() if rows is None else rows)
     if not div:
         lines.append("None — every launcher matches the authority on every table.")
     else:
         lines.append("| table | surface | key | verdict | reason |")
         lines.append("|---|---|---|---|---|")
-        for d in div:
+        for (table, surface, key), d in sorted(div.items()):
             lines.append(
-                f"| {d['table']} | {d['surface']} | `{d['key']}` | "
+                f"| {table} | {surface} | `{key}` | "
                 f"**{d['verdict']}** | {d['reason']} |"
             )
     lines += [
         "",
         "A divergence must be **fixed or declared**, and a declaration that stops being",
-        "true fails the gate too — so the allowlist cannot quietly rot into a list of",
-        "things we have stopped noticing. `known-bug` is a promise to fix and must cite",
-        "an issue; `by-design` is a deliberate, reasoned difference.",
+        "true fails the gate too — so the register cannot quietly rot into a list of",
+        "things we have stopped noticing. Declarations are the rows of the register of",
+        "differences, `surface-differences.json`, held by `census`: its `case` is",
+        "`<table>:<key>`, and each surface in its `outcomes` is one declaration.",
+        "`known-bug` is a promise to fix and must cite an issue; `by-design` is a",
+        "deliberate, reasoned difference.",
         "",
         "## Scope",
         "",
         "Closed so far: **CLI verbs**, **dictionary editions**, **per-verb arguments**,",
-        "**encoding labels**, **stdin**. Still open: the severity / exit-code map.",
+        "**encoding labels**, **stdin**, **value names**. Still open: the severity / exit-code map.",
         "",
         "### What the census cannot see",
         "",
@@ -683,17 +787,15 @@ def main() -> int:
             )
             return 2
 
-        prior = json.loads(SSOT.read_text()) if SSOT.exists() else {}
         ssot = {
             "_comment": (
                 "SSOT for the surface census. `surfaces` is GENERATED by "
-                "tools/gen_census.py; `divergences` is HAND-MAINTAINED — every entry "
-                "needs a verdict ('known-bug' = a promise to fix, with an issue; "
-                "'by-design' = a documented, deliberate difference) and a reason."
+                "tools/gen_census.py. A divergence is declared as a row of the "
+                "register of differences, surface-differences.json, held by "
+                "`census`, never here."
             ),
             "authority": AUTHORITY,
             "surfaces": dict(sorted(live.items())),
-            "divergences": prior.get("divergences", []),
         }
         SSOT.write_text(json.dumps(ssot, indent=2) + "\n")
         RENDER.parent.mkdir(parents=True, exist_ok=True)
@@ -701,13 +803,13 @@ def main() -> int:
         print(f"wrote {SSOT.relative_to(REPO)} + {RENDER.relative_to(REPO)}")
 
         found = divergences(ssot["surfaces"])
-        declared = {(d["table"], d["surface"], d["key"]) for d in ssot["divergences"]}
+        decl = declared(load_register_rows())
         if found:
             print(f"\n{len(found)} divergence(s):")
             for f in found:
                 state = (
                     "declared"
-                    if (f["table"], f["surface"], f["key"]) in declared
+                    if (f["table"], f["surface"], f["key"]) in decl
                     else "UNDECLARED"
                 )
                 print(f"  [{state}] {f['detail']}")
@@ -755,7 +857,13 @@ def main() -> int:
                 f"  verbs: - {v} (the census claims it; the launcher lacks it)",
                 file=sys.stderr,
             )
-        for key in ("editions", "fallback_edition", "encodings", "stdin_verbs"):
+        for key in (
+            "editions",
+            "fallback_edition",
+            "encodings",
+            "stdin_verbs",
+            "value_names",
+        ):
             if recorded[name].get(key) != tables[key]:
                 print(
                     f"  {key}: census says {recorded[name].get(key)!r}, "
@@ -764,37 +872,29 @@ def main() -> int:
                 )
         print("  → run `uv run --no-sync python tools/gen_census.py`", file=sys.stderr)
 
-    declared = {
-        (d["table"], d["surface"], d["key"]) for d in ssot.get("divergences", [])
-    }
-    found = divergences(recorded)
-    keys = {(f["table"], f["surface"], f["key"]) for f in found}
-
-    undeclared = [
-        f for f in found if (f["table"], f["surface"], f["key"]) not in declared
-    ]
+    rows = load_register_rows()
+    undeclared, stale = census_drift(recorded, rows)
     if undeclared:
         ok = False
         print("CENSUS DRIFT — undeclared divergence(s):", file=sys.stderr)
         for f in undeclared:
             print(f"  [{f['table']}] {f['detail']}", file=sys.stderr)
         print(
-            "\nFix the launcher, or declare it in surface-census.json with a verdict "
-            "+ reason.",
+            "\nFix the launcher, or declare it as a row of surface-differences.json "
+            "held by `census`, with a verdict + reason.",
             file=sys.stderr,
         )
 
-    stale = sorted(declared - keys)
     if stale:
         ok = False
         print("STALE divergence(s) — declared but no longer real:", file=sys.stderr)
         for t, s, k in stale:
             print(
-                f"  [{t}] {s}: {k} — remove it from surface-census.json",
+                f"  [{t}] {s}: {k} — delete its row from surface-differences.json",
                 file=sys.stderr,
             )
 
-    if RENDER.read_text() != render(ssot):
+    if RENDER.read_text() != render(ssot, rows):
         ok = False
         print(
             f"{RENDER.relative_to(REPO)} is stale — run "

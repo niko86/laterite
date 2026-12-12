@@ -38,6 +38,11 @@ pub struct Document {
     /// the recovered names its cells are keyed by; the two align by position,
     /// because the recovery renames headings and never adds or drops one.
     pub(crate) file_headings: std::collections::HashMap<String, Vec<String>>,
+    /// The groups the read set aside because their HEADING row names a heading
+    /// twice, each with that heading, in file order (#1440). Not groups of the
+    /// document: [`Document::refusal`] says why each was refused, and a writer
+    /// refuses the document while any remains, so none is dropped unnoticed.
+    pub(crate) refused: Vec<(String, String)>,
 }
 
 impl Document {
@@ -52,6 +57,40 @@ impl Document {
             encoding,
             sliced: false,
             file_headings: std::collections::HashMap::new(),
+            refused: Vec::new(),
+        }
+    }
+
+    /// The groups the read set aside, in file order: each repeats a heading
+    /// (AGS4 Rule 7), so two of its columns would share one name. None of them
+    /// is among [`Document::codes`]; [`Document::refusal`] says why each was
+    /// refused, the error a read naming it in [`crate::ags4::Read::only`] gives.
+    ///
+    /// Writing the document back would drop them, so [`crate::ags4::write`] and
+    /// the `build_*_document` doors refuse it while any remains. Remove one with
+    /// [`Document::remove_group`] to write the rest without it, or read again
+    /// with `recover_duplicate_headings(true)` to keep it under renamed repeats.
+    #[must_use]
+    pub fn refused(&self) -> Vec<&str> {
+        self.refused.iter().map(|(code, _)| code.as_str()).collect()
+    }
+
+    /// Why the read set group `code` aside, or `None` for a group it read (or
+    /// one the file does not hold). See [`Document::refused`].
+    #[must_use]
+    pub fn refusal(&self, code: &str) -> Option<Error> {
+        self.refused
+            .iter()
+            .find(|(group, _)| group == code)
+            .map(|(group, heading)| super::duplicate_heading_error(group, heading))
+    }
+
+    /// The refusal a writer gives this document: that of the first group the
+    /// read set aside, which writing would otherwise drop without a word.
+    pub(crate) fn refuse_set_aside(&self) -> Result<(), Error> {
+        match self.refused.first() {
+            Some((group, heading)) => Err(super::duplicate_heading_error(group, heading)),
+            None => Ok(()),
         }
     }
 
@@ -191,9 +230,13 @@ impl Document {
         Ok(())
     }
 
-    /// Remove a group entirely. Returns whether it was there.
+    /// Remove a group entirely. Returns whether it was there, which a group
+    /// the read set aside (see [`Document::refused`]) was.
     pub fn remove_group(&mut self, code: &str) -> bool {
-        self.parsed.take_group(code).is_some()
+        let before = self.refused.len();
+        self.refused.retain(|(group, _)| group != code);
+        let set_aside = self.refused.len() != before;
+        self.parsed.take_group(code).is_some() || set_aside
     }
 }
 
@@ -338,6 +381,8 @@ impl std::fmt::Debug for Document {
             .field("sliced", &self.sliced)
             // How many recovered groups keep their file's own headings.
             .field("file_headings", &self.file_headings.len())
+            // Codes only: which groups the read set aside, not their headings.
+            .field("refused", &self.refused())
             .finish()
     }
 }

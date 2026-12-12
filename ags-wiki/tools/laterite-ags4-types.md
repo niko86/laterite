@@ -17,7 +17,7 @@ sources: []
 
 <!-- BEGIN GENERATED: crate-card — DO NOT EDIT BY HAND. Regenerate: uv run --no-project python tools/gen_crate_graph.py -->
 > [!note] **Cleared for crates.io** — `laterite-ags4-types` declares `publish = true`, so it is a public API under semver, not an internal detail. It is versioned on its own line.
-> **Used by** — [[laterite-ags4-censor]], [[laterite-ags4-core]], [[laterite-ags4-diff]], [[laterite-ags4-emit]], [[laterite-ags4-merge]], [[laterite-ags4-perf]], [[laterite-ags4-reference]], [[laterite-ags4-tokenizer-wasm]], [[laterite-ags4-validator]], [[laterite-ags4-wasm]], [[laterite-node]], [[laterite-py]].
+> **Used by** — [[laterite]], [[laterite-ags4-censor]], [[laterite-ags4-core]], [[laterite-ags4-diff]], [[laterite-ags4-emit]], [[laterite-ags4-merge]], [[laterite-ags4-perf]], [[laterite-ags4-reference]], [[laterite-ags4-tokenizer-wasm]], [[laterite-ags4-validator]], [[laterite-ags4-wasm]], [[laterite-node]], [[laterite-py]].
 <!-- END GENERATED: crate-card -->
 
 > [!note] Python reaches it through the [[laterite]] wheel's
@@ -60,6 +60,11 @@ above gives) or `Numeric`, which reads a column whose TYPE cell is exactly `XN`
 `ipc::build_group_ipc_with`) take it; the old entries are the default typing.
 Python, Node and the browser build all read `XN` / `U` through it, so the
 surfaces agree by construction (#1255).
+`field_type` (#1443), beside `canonical_type`, is the one table of the type a
+typed group class gives each AGS type, per generator: the Rust crate's
+structs, the Python binding's `#[pyclass]` fields, the `.pyi` stubs and the
+Node classes all read it, so `RL` is text on all four
+([[dec-shared-typed-read]]).
 Read-side casting has a write-side mirror: `ags4_str` (typed value → AGS4
 wire form, laterite-dev#528) — since #790 it takes this crate's own `Cell`
 enum (`Null | Text | Int | Float | Bool`, the emit-side cell representation;

@@ -6,13 +6,14 @@
 use std::io::Read as _;
 use std::process::exit;
 
+use laterite_ags4_hostopts::Refusal;
 use laterite_ags4_trust::{ReaderError, ReaderRequest, Request, check, check_reader};
 use laterite_ags4_validator::{CheckOptions, WorldScope, verdict::Verdict};
 use laterite_cliutil::{Spinner, write_atomic};
 
 use crate::cli::ValidateArgs;
 use crate::commands::cert;
-use crate::commands::common::{apply_dict_args, is_stdin, read_input, refuse_stdin, shown};
+use crate::commands::common::{apply_dict_args, is_stdin, read_input, refuse, shown};
 use crate::render;
 
 /// Build `CheckOptions` from the verb's flags (WARNINGs on by default, like the
@@ -40,11 +41,6 @@ fn options(args: &ValidateArgs) -> CheckOptions {
     opts
 }
 
-/// Why `--check-files` is refused on stdin. The wheel's and the Node `lat`
-/// print the same sentence, held equal by `tools/xcheck/check_cli_content.py`.
-const CHECK_FILES_STDIN: &str = "--check-files cannot be used with '-': Rule 20 looks \
-     for a FILE folder beside the file, and stdin has none";
-
 /// Where the bytes come from: a file, opened and not yet read, or stdin, read.
 enum Input {
     File(std::fs::File),
@@ -55,7 +51,7 @@ pub fn run(args: &ValidateArgs, json: bool, ndjson: bool, quiet: bool) -> ! {
     let opts = options(args);
     let stdin = is_stdin(&args.file);
     if stdin && args.check_files {
-        refuse_stdin(CHECK_FILES_STDIN);
+        refuse(Refusal::StdinCheckFiles);
     }
     // What the report names the input: its path, or `<stdin>`.
     let path = shown(&args.file);

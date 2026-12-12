@@ -30,11 +30,12 @@ use crate::cli::Cli;
 ///    is indistinguishable from a launcher that has nothing to hide. Without the
 ///    bump a stale launcher would quietly opt itself out of the identity check.
 /// 7: + `stdin_verbs` — the verbs that read stdin as `-` (#1310).
+/// 8: + each argument's `value_name`, the name its value is shown with (#1442).
 ///
 /// `tools/gen_census.py` pins a minimum and refuses anything older, so a launcher
 /// built before a table existed fails loudly instead of reporting that table empty.
 /// All three launchers declare this; they must agree.
-pub const CENSUS_VERSION: u32 = 7;
+pub const CENSUS_VERSION: u32 = 8;
 
 /// The encoding labels the census resolves on every surface.
 ///
@@ -86,6 +87,58 @@ fn encodings_json() -> Value {
     Value::Object(m)
 }
 
+/// Every kind of clap error this parser refuses a command line with, each with
+/// a command line that raises it (#1442).
+///
+/// The content gate (`tools/xcheck/check_cli_content.py`) reads the kinds from
+/// the census and needs a case, or a row of the register of differences, for
+/// each. A kind left off this list is a class of refusal no launcher is held
+/// to, so `every_kind_the_parser_can_raise_is_listed` reflects the parser and
+/// fails when a declaration that raises a kind is not matched here; each
+/// witness is run, so a kind listed is one the parser raises. Help and the
+/// version are not refusals: they exit 0.
+pub const CLAP_REFUSALS: &[(&str, &[&str])] = &[
+    (
+        "ArgumentConflict",
+        &["lat", "validate", "f", "--json", "--ndjson"],
+    ),
+    (
+        "InvalidValue",
+        &[
+            "lat",
+            "merge",
+            "a",
+            "b",
+            "--out",
+            "o",
+            "--on-type-clash",
+            "x",
+        ],
+    ),
+    (
+        "ValueValidation",
+        &["lat", "pack", "f", "o", "--level", "x"],
+    ),
+    ("UnknownArgument", &["lat", "validate", "f", "--bogus"]),
+    ("MissingRequiredArgument", &["lat", "validate"]),
+    ("TooFewValues", &["lat", "merge", "a", "--out", "o"]),
+    ("TooManyValues", &["lat", "read", "f", "--json=1"]),
+    ("MissingSubcommand", &["lat", "--quiet"]),
+    ("DisplayHelpOnMissingArgumentOrSubcommand", &["lat"]),
+];
+
+/// The refusals the content gate holds the launchers to: every sentence `lat`
+/// words itself, as `hostopts`' template with each changing part in braces,
+/// and every clap error kind in [`CLAP_REFUSALS`]. Only the binary reports it.
+fn refusals_json() -> Value {
+    let sentences: serde_json::Map<String, Value> = laterite_ags4_hostopts::Refusal::ALL
+        .iter()
+        .map(|r| (r.id().to_string(), json!(r.to_string())))
+        .collect();
+    let clap: Vec<&str> = CLAP_REFUSALS.iter().map(|(kind, _)| *kind).collect();
+    json!({ "sentences": sentences, "clap": clap })
+}
+
 /// Clap's own view of one argument: its long name, whether it takes a value, and
 /// the closed value-set if it has one (`--on-type-clash <error|promote|…>`).
 /// Positionals have no long name and are reported by their value name instead, so a
@@ -112,9 +165,20 @@ fn arg_json(a: &clap::Arg) -> Option<Value> {
         a.get_action(),
         clap::ArgAction::Set | clap::ArgAction::Append
     );
+    // The name a valued flag's value is shown with (`--out <PATH>`), which clap
+    // reads from `hostopts`' table. The other launchers read the same table,
+    // and this is the column they are held to it by.
+    let value_name = (takes_value && a.get_long().is_some())
+        .then(|| {
+            a.get_value_names()
+                .and_then(|n| n.first())
+                .map(ToString::to_string)
+        })
+        .flatten();
     Some(json!({
         "name": name,
         "takes_value": takes_value,
+        "value_name": value_name,
         "required": a.is_required_set(),
         // Only present when clap enforces a closed set — the census diffs these
         // against the other launchers, which is how a stale value enum surfaces.
@@ -190,6 +254,10 @@ pub fn census_json() -> Value {
         // The fourth table: the verbs that read stdin when given `-`. The list
         // the binary refuses `-` by on every other verb, so it is what decides.
         "stdin_verbs": crate::cli::STDIN_VERBS,
+        // Not a table the launchers are diffed on, so the other two do not
+        // report it and `shape()` does not pick it: the refusal classes the
+        // content gate needs a case or a register row for (#1442).
+        "refusals": refusals_json(),
     })
 }
 
@@ -407,6 +475,112 @@ mod tests {
             names.iter().any(|n| n.starts_with('<') && n.ends_with('>')),
             "validate's positional argument is missing from the census: {names:?}"
         );
+    }
+
+    /// Each flag that takes a value reports the name clap shows it with, and
+    /// that name is `hostopts`' (#1442); a switch and a positional report none.
+    #[test]
+    fn census_reports_each_value_flags_name_from_the_shared_table() {
+        let c = census_json();
+        let mut seen = 0;
+        for verb in c["verbs"].as_array().unwrap() {
+            for a in verb["args"].as_array().unwrap() {
+                let name = a["name"].as_str().unwrap();
+                if a["takes_value"] == true && name.starts_with("--") {
+                    assert_eq!(
+                        a["value_name"].as_str(),
+                        laterite_ags4_hostopts::value_name(name),
+                        "{name}"
+                    );
+                    seen += 1;
+                } else {
+                    assert_eq!(a["value_name"], Value::Null, "{name}");
+                }
+            }
+        }
+        assert!(seen > 0);
+    }
+
+    /// Each kind listed is one the parser raises, on the command line beside it.
+    #[test]
+    fn each_listed_clap_kind_is_raised_by_its_witness() {
+        for (kind, argv) in CLAP_REFUSALS {
+            let err = <Cli as clap::Parser>::try_parse_from(*argv)
+                .err()
+                .unwrap_or_else(|| panic!("{argv:?} parses"));
+            assert_eq!(format!("{:?}", err.kind()), *kind, "{argv:?}");
+            assert!(err.use_stderr(), "{kind} is a refusal, not help");
+        }
+    }
+
+    /// The kinds a declaration in the parser can raise are on the list. Clap
+    /// cannot be asked which kinds a parser raises, so each declaration that
+    /// raises one is looked for in the parser itself: a parser that gains one
+    /// the list does not name fails here, before the content gate is blind to
+    /// it.
+    #[test]
+    fn every_kind_the_parser_can_raise_is_listed() {
+        let listed: Vec<&str> = CLAP_REFUSALS.iter().map(|(k, _)| *k).collect();
+        let cmd = Cli::command();
+        let mut args: Vec<clap::Arg> = cmd.get_arguments().cloned().collect();
+        let mut conflicts = false;
+        for sub in cmd.get_subcommands() {
+            args.extend(sub.get_arguments().cloned());
+            conflicts |= sub.get_groups().next().is_some()
+                || sub
+                    .get_arguments()
+                    .any(|a| !sub.get_arg_conflicts_with(a).is_empty());
+        }
+        let valued = |a: &clap::Arg| {
+            matches!(
+                a.get_action(),
+                clap::ArgAction::Set | clap::ArgAction::Append
+            )
+        };
+        // Always: an unknown flag, a subcommand left out, a bare `lat`.
+        let mut needed = vec![
+            "UnknownArgument",
+            "MissingSubcommand",
+            "DisplayHelpOnMissingArgumentOrSubcommand",
+        ];
+        if conflicts || args.iter().any(|a| a.get_long().is_some() && valued(a)) {
+            // A pair refused together, and any single-use flag given twice.
+            needed.push("ArgumentConflict");
+        }
+        if args
+            .iter()
+            .any(|a| !a.get_possible_values().is_empty() && valued(a))
+            || args.iter().any(|a| a.get_long().is_some() && valued(a))
+        {
+            // A value outside a closed set, and an empty or missing one.
+            needed.push("InvalidValue");
+        }
+        if args.iter().any(clap::Arg::is_required_set) {
+            needed.push("MissingRequiredArgument");
+        }
+        if args
+            .iter()
+            .any(|a| a.get_num_args().is_some_and(|n| n.min_values() > 1))
+        {
+            needed.push("TooFewValues");
+        }
+        if args.iter().any(|a| a.get_long().is_some() && !valued(a)) {
+            // `--json=1`: a value for a flag that takes none.
+            needed.push("TooManyValues");
+        }
+        if args.iter().any(|a| {
+            a.get_value_parser().type_id() != clap::builder::ValueParser::string().type_id()
+                && a.get_value_parser().type_id()
+                    != clap::builder::ValueParser::path_buf().type_id()
+                && a.get_possible_values().is_empty()
+                && valued(a)
+        }) {
+            // A number, or a number outside its range.
+            needed.push("ValueValidation");
+        }
+        for kind in needed {
+            assert!(listed.contains(&kind), "the parser can raise {kind}");
+        }
     }
 
     /// Each verb the census says reads stdin is a verb clap dispatches: a name

@@ -198,6 +198,7 @@ fn ts_interfaces_match_the_serde_structs() {
             types: Vec::new(),
             sql_types: Vec::new(),
             excess_rows_truncated: 0,
+            repeated_heading: None,
         }),
     );
 

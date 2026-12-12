@@ -46,6 +46,7 @@ pub mod registry;
 // registry / codec. (#303 Phase 5)
 #[cfg(feature = "transport")]
 pub mod transport;
+pub mod typed_read;
 
 // The README's example is a doctest, not a second copy of one. `cfg(doctest)`
 // means this module exists only while rustdoc collects doctests: it is absent

@@ -392,17 +392,20 @@ fn read_doors(
 }
 
 /// `lat read` exits 6 for a group that repeats a heading, when it is the group
-/// asked for. The facade took `NotAgs4`, so 4, until #1344.
+/// asked for. The facade took `NotAgs4`, so 4, until #1344. A whole read sets
+/// the group aside and its `refusal` is the error (#1441); `only` naming it
+/// refuses the read.
 #[test]
 fn other_a_group_that_repeats_a_heading() {
     let dir = scratch();
     let f = write(&dir, "repeated.ags", REPEATED_HEADING);
     let lat_code = lat(["read".as_ref(), f.as_os_str(), "LOCA".as_ref()]);
     for (door, facade) in read_doors(&f, "LOCA") {
+        let asked = facade.and_then(|doc| doc.refusal("LOCA").map_or(Ok(doc), Err));
         agree(
             &format!("LOCA_ID twice, through {door}"),
             ErrorKind::Other,
-            facade,
+            asked,
             lat_code,
         );
     }
@@ -799,4 +802,9 @@ fn no_lat_counterpart() {
         .expect_err("strict refuses inputs with no TRAN/UNIT/TYPE catalogue");
     assert_eq!(err.kind(), ErrorKind::Emit);
     assert_eq!(err.exit_code(), 6);
+
+    // `lat` has no typed read, and no other command refuses a file for lacking
+    // a PROJ row. The kind belongs to the typed read on the other surfaces
+    // (#1443), and takes the schema-level code they give it.
+    assert_eq!(ErrorKind::NoProj.exit_code(), 6);
 }

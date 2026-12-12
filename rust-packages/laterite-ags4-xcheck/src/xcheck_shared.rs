@@ -29,6 +29,24 @@ pub fn is_refusal_op(op: &str) -> bool {
     op.starts_with("refuse_")
 }
 
+/// The file verbs' value ops whose cases also run the library legs (#1440),
+/// and the refusal op whose door each library leg drives for one. A library's
+/// return value is not a launcher's rendering of it, so those legs report the
+/// call's outcome, and are compared on refusal kind and exit code, not bytes.
+pub fn library_door(op: &str) -> Option<&'static str> {
+    match op {
+        "read_json" | "read_csv" => Some("refuse_read"),
+        "validate_json" | "validate_ndjson" => Some("refuse_validate"),
+        "diff_json" => Some("refuse_diff"),
+        "merge_out" | "merge_json" => Some("refuse_merge"),
+        "fix_dest" | "fix_json" => Some("refuse_fix"),
+        _ => None,
+    }
+}
+
+/// The library legs every file-verb value case runs or excuses in `cannot_run`.
+pub const VALUE_LIBRARY_LEGS: [&str; 3] = ["python", "node", "wasm-engine"];
+
 // --- the case manifest (cases/*.json) --------------------------------
 
 #[derive(Deserialize, Debug, Clone)]
@@ -57,9 +75,10 @@ pub struct Case {
     pub equivalent_to: Option<String>,
     #[serde(default)]
     pub spec_ref: Option<String>,
-    /// What a `refuse_*` case expects every leg to report (#1372). Required on
-    /// those ops and read by no other: the comparator refuses a refusal case
-    /// without one rather than guessing a reference from whichever leg ran.
+    /// What a `refuse_*` case expects every leg to report (#1372), and what a
+    /// file verb's value case expects its library legs to report (#1440).
+    /// Required on those and read on no other case: the comparator refuses
+    /// one without it rather than guessing a reference from whichever leg ran.
     #[serde(default)]
     pub expect: Option<Refusal>,
     /// Leg → why it cannot run this case at all: the verb or the input form does
@@ -182,6 +201,37 @@ pub struct Input {
     /// The options of a `refuse_*` case.
     #[serde(default)]
     pub opts: Option<RefusalOpts>,
+    /// A `read_typed` case's request to read a DATA row wider than its
+    /// headings without the extra values (#1443).
+    #[serde(default)]
+    pub truncate_excess_fields: bool,
+}
+
+// --- the `read_typed` op's shape (#1443) ------------------------------
+//
+// Every leg writes the typed read as the same plain JSON, built from its own
+// classes or structs, never from the engine's tree (but the authority's):
+//
+//   {"tree": NODE, "report": {CODE: {"headings_not_in_dictionary": [..],
+//     "nulled_cells": [{"line", "heading", "value"}], "merged_rows":
+//     [{"line", "into"}], "orphans": [..]}}}
+//   NODE = {"group": CODE, "cells": {HEADING: value}, "children": {CODE: [NODE]}}
+//
+// or {"refusal": {"refused": true, "kind", "exit_code"}}. Headings are named
+// as the file and dictionary name them, whatever casing a surface's fields
+// take; a child list appears only when it has rows; a date is
+// `YYYY-MM-DDTHH:MM:SS` with a fraction only when it has one; and a number
+// with no fraction is written as an integer, because JavaScript has no other
+// way to write one and the comparator does not normalise.
+
+/// A typed number as every leg writes it: whole, as an integer.
+pub fn typed_number(f: f64) -> serde_json::Value {
+    // Within the range an f64 holds every integer of exactly.
+    #[allow(clippy::cast_possible_truncation)]
+    if f.fract() == 0.0 && f.abs() < 9_007_199_254_740_992.0 {
+        return serde_json::Value::from(f as i64);
+    }
+    serde_json::Value::from(f)
 }
 
 /// The `build_typed` knobs, in the shared vocabulary every surface uses.

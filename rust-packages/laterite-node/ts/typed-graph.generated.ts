@@ -2423,8 +2423,8 @@ export class ISTA extends AgsGroup {
   ISTA_BASE: number | null = null;
   ISTA_ANYN: string | null = null;
   ISTA_DPTH: number | null = null;
-  ISTA_RECT: number | null = null;
-  ISTA_RECB: number | null = null;
+  ISTA_RECT: string | null = null;
+  ISTA_RECB: string | null = null;
   ISTA_RCOM: string | null = null;
   ISTA_MIVL: string | null = null;
   ISTA_WVTY: string | null = null;
@@ -2457,7 +2457,7 @@ export class ISTG extends AgsGroup {
   LOCA_ID: string | null = null;
   ISTG_TESN: string | null = null;
   ISTG_TYPE: string | null = null;
-  ISTG_LINK: number | null = null;
+  ISTG_LINK: string | null = null;
   ISTG_STAR: Date | null = null;
   ISTG_END: Date | null = null;
   ISTG_REF: string | null = null;
@@ -4394,7 +4394,7 @@ export class SAMP extends AgsGroup {
   SAMP_ETIM: Date | null = null;
   SAMP_DURN: string | null = null;
   SAMP_CAPT: string | null = null;
-  SAMP_LINK: number | null = null;
+  SAMP_LINK: string | null = null;
   GEOL_STAT: string | null = null;
   FILE_FSET: string | null = null;
   SAMP_RECL: number | null = null;

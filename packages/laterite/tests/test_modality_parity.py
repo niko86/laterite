@@ -933,6 +933,13 @@ _RUST_TO_EXCEL_OUT_DOORS = {
     "file": "ToExcel::to_path",
     "bytes": "Workbook::bytes",
 }
+#: read_typed's INPUT forms, behind the `typed` feature (#1443), so in the
+#: all-features snapshot only.
+_RUST_READ_TYPED_DOORS = {
+    "path": "read_typed",
+    "bytes": "read_typed_bytes",
+    "text": "read_typed_str",
+}
 _RUST_FROM_EXCEL_IN_DOORS = {
     "path": "from_excel",
     "bytes": "from_excel_bytes",
@@ -997,6 +1004,7 @@ _RUST_DOOR_TABLES = (
     ("to_excel", _RUST_TO_EXCEL_OUT_DOORS, "out"),
     ("from_excel", _RUST_FROM_EXCEL_IN_DOORS, "in"),
     ("from_excel", _RUST_FROM_EXCEL_OUT_DOORS, "out"),
+    ("read_typed", _RUST_READ_TYPED_DOORS, "in"),
 )
 
 

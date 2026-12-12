@@ -145,9 +145,12 @@ none. [[tech-stack-wasm]] carries the split and the measurements:
   positional argument for the encoding would have broken the crate's
   inputs-then-one-options-object rule. It refuses a file `read` refuses in
   `read`'s words.
-  The check is local to this crate (`read.rs`), the file still opens, and the
-  app's Explore tab leaves that one group out with a notice rather than
-  failing the tab. `read`'s options object (its third argument,
+  The check is the parse leaf's `repeated_heading`, the one copy
+  (`tests/test_one_repeated_heading_detector.py` fails on any other, #1440);
+  the file still opens, and `meta().repeatedHeading` carries the answer, so
+  the app's Explore tab leaves that one group out with a notice rather than
+  failing the tab, without a test of its own. The `refuse_read` xcheck cases
+  over the repeated-heading fixtures run the `wasm-engine` leg. `read`'s options object (its third argument,
   `ReadOptions`) carries `recoverDuplicateHeadings` (#1308), which renames the
   repeats `NAME__2`, … in `meta` and both row doors, through the parse leaf's
   `suffix_repeated_headings` — the function core's codec uses, so the names

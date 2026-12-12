@@ -21,9 +21,17 @@
       "id": "emit.excel_roundtrip.excel_order",
       "op": "excel_roundtrip",
       "input": { "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/excel_order_sheet.ags" },
-      "legs": ["python"],
+      "legs": ["python", "python-compat"],
       "equivalent_to": "emit.reemit.excel_order_written",
-      "spec_ref": "`to_excel` keeps a file's column order, so this workbook's LOCA sheet holds LOCA_XTRB, LOCA_GL, LOCA_XTRA, LOCA_ID. `from_excel` must write the columns in the order Rule 7 checks, every cell moved with its heading: exactly the reference file's bytes. It wrote the sheet's order, which fails Rule 7 (#1394)."
+      "spec_ref": "`to_excel` keeps a file's column order, so this workbook's LOCA sheet holds LOCA_XTRB, LOCA_GL, LOCA_XTRA, LOCA_ID. `from_excel` must write the columns in the order Rule 7 checks, every cell moved with its heading: exactly the reference file's bytes. It wrote the sheet's order, which fails Rule 7 (#1394). The drop-in's `excel_to_AGS4` still writes the sheet's order, as python-ags4 does, which surface-differences.json records (compat-excel-column-order)."
+    },
+    {
+      "id": "emit.excel_encoding.cp1252",
+      "op": "excel_encoding",
+      "pr": true,
+      "input": { "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/cp1252_cell.ags", "encoding": "windows-1252" },
+      "legs": ["cli-native", "cli-uvx", "cli-npx", "python", "node"],
+      "spec_ref": "A windows-1252 file to Excel. `lat excel --encoding` converts it; the free `to_excel` (Python) and `toExcel` (Node) take no encoding and refuse it as not UTF-8, which surface-differences.json records (to-excel-no-encoding). The browser's `ags4_to_xlsx` takes the encoding, but only the full wasm build has it, and the wasm-engine leg reads the default one."
     }
   ]
 }

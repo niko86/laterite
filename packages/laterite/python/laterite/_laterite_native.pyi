@@ -4163,8 +4163,8 @@ class ISTA:
     ista_base: float | None
     ista_anyn: str | None
     ista_dpth: float | None
-    ista_rect: float | None
-    ista_recb: float | None
+    ista_rect: str | None
+    ista_recb: str | None
     ista_rcom: str | None
     ista_mivl: str | None
     ista_wvty: str | None
@@ -4195,8 +4195,8 @@ class ISTA:
         ista_base: float | None = ...,
         ista_anyn: str | None = ...,
         ista_dpth: float | None = ...,
-        ista_rect: float | None = ...,
-        ista_recb: float | None = ...,
+        ista_rect: str | None = ...,
+        ista_recb: str | None = ...,
         ista_rcom: str | None = ...,
         ista_mivl: str | None = ...,
         ista_wvty: str | None = ...,
@@ -4226,7 +4226,7 @@ class ISTG:
     loca_id: str | None
     istg_tesn: str | None
     istg_type: str | None
-    istg_link: float | None
+    istg_link: str | None
     istg_star: dt.datetime | None
     istg_end: dt.datetime | None
     istg_ref: str | None
@@ -4258,7 +4258,7 @@ class ISTG:
         loca_id: str | None = ...,
         istg_tesn: str | None = ...,
         istg_type: str | None = ...,
-        istg_link: float | None = ...,
+        istg_link: str | None = ...,
         istg_star: dt.datetime | None = ...,
         istg_end: dt.datetime | None = ...,
         istg_ref: str | None = ...,
@@ -7576,7 +7576,7 @@ class SAMP:
     samp_etim: dt.datetime | None
     samp_durn: str | None
     samp_capt: str | None
-    samp_link: float | None
+    samp_link: str | None
     geol_stat: str | None
     file_fset: str | None
     samp_recl: int | None
@@ -7670,7 +7670,7 @@ class SAMP:
         samp_etim: dt.datetime | None = ...,
         samp_durn: str | None = ...,
         samp_capt: str | None = ...,
-        samp_link: float | None = ...,
+        samp_link: str | None = ...,
         geol_stat: str | None = ...,
         file_fset: str | None = ...,
         samp_recl: int | None = ...,
@@ -8765,6 +8765,8 @@ def ags4_to_excel(
 ) -> Any: ...
 def canonical_type(ags_type: Any) -> Any: ...
 def cli_encoding_refusal(label: Any) -> Any: ...
+def cli_refusal(id: Any, args: Any) -> Any: ...
+def cli_value_names() -> Any: ...
 def dict_group_unit_type(edition: Any, group: Any) -> Any: ...
 def diff_files(
     a: Any,
@@ -8811,6 +8813,7 @@ def excel_to_ags4(
     sheet_order: Any = ...,
 ) -> Any: ...
 def excess_fields_refusal(group: Any, line: Any, found: Any, declared: Any) -> Any: ...
+def field_type(ags_type: Any) -> Any: ...
 def fix_file(
     path: Any = ...,
     text: Any = ...,
@@ -8932,6 +8935,13 @@ def transport_unlock(src: Any, dest: Any, password: Any) -> Any: ...
 def transport_unlock_bytes(data: Any, password: Any) -> Any: ...
 def transport_unpack(src: Any, dest: Any) -> Any: ...
 def transport_unpack_bytes(data: Any) -> Any: ...
+def typed_read(
+    path: Any = ...,
+    text: Any = ...,
+    data: Any = ...,
+    encoding: Any = ...,
+    truncate_excess_fields: Any = ...,
+) -> Any: ...
 def with_group(
     source: Any,
     code: Any,

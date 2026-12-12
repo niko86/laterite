@@ -541,6 +541,143 @@ pub fn parse_arrow(
     ))
 }
 
+/// The typed tree of an AGS4 source, as JSON, for `readTyped`, which builds
+/// the generated classes from it (#1443). The source is read as
+/// [`parse_arrow`] reads it; the tree, its linkage and the drop report are
+/// core's `typed_read`, which Python's `read_typed` and the Rust crate build
+/// from too.
+///
+/// `{"groups": [...], "rootGroup": i, "report": {...}}`, the groups parents
+/// first, each `{"code", "custom", "parentGroup", "headings": [[name, type,
+/// tsType]], "rows": [[cell, ...]], "parents": [index or null]}`. A `DT` cell
+/// is its ISO text; `tsType` says which cells the TS side makes a `Date`.
+#[napi]
+#[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
+pub fn read_typed(
+    path: Option<String>,
+    text: Option<String>,
+    data: Option<Uint8Array>,
+    encoding: Option<String>,
+    truncate_excess_fields: Option<bool>,
+) -> Result<String> {
+    use laterite_ags4_core::typed_read::{TypedCell, TypedReadError, read_typed};
+
+    let parsed = if let Some(t) = text {
+        parse_str(&t)
+            .map_err(ValidatorError::from)
+            .map_err(|e| thrown(&e))?
+    } else if let Some(d) = data {
+        let enc = resolve_encoding(encoding.as_deref()).map_err(|e| bad_encoding(&e))?;
+        parse_bytes_lossless(d.as_ref(), enc)
+            .map_err(ValidatorError::from)
+            .map_err(|e| thrown(&e))?
+    } else if let Some(p) = path {
+        let enc = resolve_encoding(encoding.as_deref()).map_err(|e| bad_encoding(&e))?;
+        parse_file_lossless(Path::new(&p), enc).map_err(|e| thrown(&e))?
+    } else {
+        return Err(Error::from_reason(format!(
+            "bad_args{SEP}5{SEP}provide `path`, `text`, or `data`"
+        )));
+    };
+    let tree = read_typed(&parsed, truncate_excess_fields.unwrap_or(false)).map_err(|e| {
+        let code = e.exit_code();
+        match &e {
+            // The words `read` refuses the group in, without its claim that
+            // the other groups still read: here none do.
+            TypedReadError::RepeatedHeading { group, heading } => Error::from_reason(format!(
+                "repeated_heading{SEP}{code}{SEP}group '{group}' repeats the heading '{heading}' \
+                 (AGS4 Rule 7), so it cannot be read as a table: two columns would \
+                 share one name. fix({{ risky: true }}) renames the repeat."
+            )),
+            TypedReadError::ExcessFields {
+                group,
+                line,
+                found,
+                declared,
+            } => Error::from_reason(format!(
+                "excess_fields{SEP}{code}{SEP}{}",
+                laterite_ags4_parse::excess_fields_refusal(
+                    group,
+                    *line,
+                    *found,
+                    *declared,
+                    "{ truncateExcessFields: true }",
+                )
+            )),
+            TypedReadError::NoProj => {
+                Error::from_reason(format!("{}{SEP}{code}{SEP}{e}", e.kind()))
+            }
+        }
+    })?;
+
+    let groups: Vec<Value> = tree
+        .groups
+        .iter()
+        .map(|g| {
+            let headings: Vec<Value> = g
+                .headings
+                .iter()
+                .map(|h| {
+                    let ts = laterite_ags4_types::field_type(&h.ags_type).typescript;
+                    serde_json::json!([h.name, h.ags_type, ts])
+                })
+                .collect();
+            let rows: Vec<Value> = g
+                .rows
+                .iter()
+                .map(|r| {
+                    Value::Array(
+                        r.cells
+                            .iter()
+                            .map(|c| match c {
+                                TypedCell::Null => Value::Null,
+                                TypedCell::Text(s) | TypedCell::Datetime(s) => {
+                                    Value::from(s.as_str())
+                                }
+                                TypedCell::Integer(i) => Value::from(*i),
+                                TypedCell::Decimal(f) => Value::from(*f),
+                                TypedCell::Bool(b) => Value::from(*b),
+                            })
+                            .collect(),
+                    )
+                })
+                .collect();
+            serde_json::json!({
+                "code": g.code,
+                "custom": g.custom,
+                "parentGroup": g.parent_group,
+                "headings": headings,
+                "rows": rows,
+                "parents": g.rows.iter().map(|r| r.parent).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let report: Map<String, Value> = tree
+        .report
+        .groups
+        .iter()
+        .map(|d| {
+            let drops = serde_json::json!({
+                "headingsNotInDictionary": d.headings_not_in_dictionary,
+                "nulledCells": d.nulled_cells.iter().map(|c| serde_json::json!({
+                    "line": c.line, "heading": c.heading, "value": c.value,
+                })).collect::<Vec<_>>(),
+                "mergedRows": d.merged_rows.iter().map(|m| serde_json::json!({
+                    "line": m.line, "into": m.into,
+                })).collect::<Vec<_>>(),
+                "orphans": d.orphans,
+            });
+            (d.code.clone(), drops)
+        })
+        .collect();
+    Ok(serde_json::json!({
+        "groups": groups,
+        "rootGroup": tree.root_group,
+        "report": report,
+    })
+    .to_string())
+}
+
 // --- validate -----------------------------------------------------------
 
 /// One rule violation (omitting `severity` ⇒ error, matching the engine).
@@ -2410,6 +2547,33 @@ pub fn cli_encoding_refusal(label: String) -> Option<String> {
         Ok(_) => None,
         Err(_) => Some(laterite_ags4_hostopts::unknown_encoding("--encoding", &label).message),
     }
+}
+
+/// A refusal the Node `lat` prints, by its id (`stdin_not_read`) and the parts
+/// of it that change, in the Rust binary's words: the one copy is `hostopts`'
+/// `Refusal` (#1442), so the launcher types none of them out. Throws for an id
+/// no refusal has, or the wrong number of parts.
+#[napi]
+#[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
+pub fn cli_refusal(id: String, args: Vec<String>) -> napi::Result<String> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    laterite_ags4_hostopts::Refusal::from_id(&id, &args)
+        .map(|r| r.to_string())
+        .ok_or_else(|| {
+            napi::Error::from_reason(format!("no refusal {id:?} takes {} part(s)", args.len()))
+        })
+}
+
+/// Each `lat` flag that takes a value, and the name its value is shown with
+/// (`--out` → `PATH`): `hostopts`' table, which the binary's clap reads too
+/// (#1442). The Node launcher takes its value names from here.
+#[napi]
+#[must_use]
+pub fn cli_value_names() -> std::collections::HashMap<String, String> {
+    laterite_ags4_hostopts::FLAG_VALUE_NAMES
+        .iter()
+        .map(|(flag, name)| ((*flag).to_string(), (*name).to_string()))
+        .collect()
 }
 
 /// The bundled AGS4 editions, oldest first — `["4.0.3", … "4.2"]`.

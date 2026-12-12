@@ -20,6 +20,27 @@
       },
       {
         "text": "**The Rust crate's `Fixed::skipped()` lists the ABBR code rewrites a fix left undone because they would have given two rows of one group the same KEY, as Python's `FixResult.skipped` does.** Each `SkippedRewrite` names the heading, the spellings left as written, the code they would have become, and the group and KEY they would have collided on. Before, the crate dropped the list and a caller saw only that the codes were unchanged (#1419)."
+      },
+      {
+        "text": "**`laterite-ags4-parse` 0.18.0 has `repeated_heading`, the one test of a HEADING row that names a heading twice.** It returns the first name that comes round again, or `None`. The readers, the validator's Rule 7 check and Python's `read_typed` now all ask it, so they cannot disagree about which groups repeat a heading; `laterite_ags4_core::ags4_codec::repeated_heading` stays, as a re-export of it (#1441)."
+      },
+      {
+        "text": "**The browser package's `meta()` names the heading that stops a group being a table.** `meta(code).repeatedHeading` is the heading the group's HEADING row names twice, which `rows_json()` and `arrow_ipc()` refuse the group for, or `null` when nothing does; under `recoverDuplicateHeadings` it is the name the recovery would still repeat. The web app's Explore tab now reads it there instead of testing the headings itself (#1441)."
+      },
+      {
+        "text": "**Node reads a file as the generated typed classes, and the Rust crate does behind its new `typed` feature.** `readTyped(source, options)` takes a path, bytes or `{ text }` as `read` does, plus `encoding` and `truncateExcessFields`, and returns the generated `PROJ` with every group under its parent; a group the dictionary does not know comes back as an `AgsGroup`. In Rust, `laterite::ags4::read_typed(path).run()` (and `read_typed_bytes`, `read_typed_str`) returns a `TypedRead`, whose `root()` is the generated `Proj` struct: one `#[non_exhaustive]` struct per group, with `Option` fields named in snake case and child lists such as `locas`. `cargo add laterite --features typed` turns it on. All three surfaces, Python's `read_typed` included, now build from one shared tree, so they agree on every row and cell (#1443)."
+      },
+      {
+        "text": "**A typed read reports what it leaves out.** Python `read_typed(..., with_report=True)` returns the root and a report, Node `readTyped(src, { withReport: true })` returns `{ root, report }`, and the Rust crate's `TypedRead::report()` gives the same. Per group, the report lists the file headings the dictionary does not give it, the cells whose text does not read as the heading's type and so became null, the rows merged into an identical earlier row, and the rows whose parent could not be found, each by file line. Without the option, Python and Node return the root alone, as before (#1443)."
+      },
+      {
+        "text": "**`laterite-ags4-core` has `typed_read`, and `laterite-ags4-types` 0.18.0 has `field_type`.** `typed_read::read_typed` turns a parsed file into the tree every surface's typed read builds from: per group, rows of typed cells, each with its parent's index, and the drop report. `field_type` is the one table of the type each typed-class generator gives an AGS type, read by the Python binding's classes and stubs, the Node classes and the Rust crate's structs (#1443)."
+      },
+      {
+        "text": "**A typed read of a file with no PROJ row is the `no_proj` refusal on every surface, exit code 6.** Python raises the new `NoProjError`, which is an `Ags4Error` and still the `RuntimeError` it raised before, so `except RuntimeError` keeps catching it. Node throws `NoProjError`, and the Rust crate's `ErrorKind` gains `NoProj` (#1443)."
+      },
+      {
+        "text": "**`laterite-ags4-hostopts` holds the refusals `lat` words itself, and the name each flag's value is shown with.** `Refusal` is each sentence `lat` prints for a command line or a file it will not take, and `FLAG_VALUE_NAMES` the name after each flag that takes a value, as in `--out <PATH>`. The binary, the Python `lat` and the Node `lat` read both there, so no launcher keeps its own copy and the three cannot word a refusal differently. The surface census records the value name each launcher shows, and the launcher content gate needs a case or a row of the register of differences for every class of refusal the binary raises (#1442)."
       }
     ],
     "changed": [
@@ -73,6 +94,17 @@
       },
       {
         "text": "**`serde` moves to 1.0.230 and `pin-project-lite` to 0.2.19, off releases their authors yanked.** The lock file pinned `serde`, `serde_core` and `serde_derive` 1.0.229 and `pin-project-lite` 0.2.17, so every build from it used versions withdrawn from crates.io, and `cargo deny` warned on all four. `pin-project-lite` yanked its earlier releases because they accepted `pin_project!` input that breaks its pinning guarantees (taiki-e/pin-project-lite#100); `serde`'s release notes give no reason for its yank. No other dependency moves (#1438)."
+      },
+      {
+        "text": "**The docs page of differences between surfaces is generated from a register.** Each accepted difference between the Python, Node, Rust, browser and `lat` surfaces is a row of `surface-differences.json`, and the gates that compare the surfaces fail on a difference with no row and on a row whose difference is gone. The page's entries are unchanged, and a difference that is fixed now leaves the page with its row (#1441)."
+      },
+      {
+        "text": "**Breaking: in Python, a record-link field of the typed classes is `str`, not `float`.** `SAMP.samp_link`, `ISTA.ista_rect`, `ISTA.ista_recb` and `ISTG.istg_link` hold `RL` values, which are delimited references such as `SAMP|BH01|1.00`, so they are text, as the type system has read them since laterite#503. The class took a `float`, which no record link is; `SAMP(samp_link=1.5)` now raises `TypeError`, and `SAMP(samp_link=\"SAMP|BH01|1.00\")` works. The stubs say `str` (#1443).",
+        "breaking": true
+      },
+      {
+        "text": "**Breaking: in Node, a record-link field of the generated typed classes is `string`, not `number`.** `SAMP_LINK`, `ISTA_RECT`, `ISTA_RECB` and `ISTG_LINK` hold `RL` values, which are text; code that assigned a number to one no longer type-checks (#1443).",
+        "breaking": true
       }
     ],
     "deprecated": [],
@@ -170,6 +202,12 @@
       },
       {
         "text": "**The `lat validate --tui` summary panel shows each rule label as the engine reports it.** Its per-rule counts put `R` in front of every label, so `FYI (Related to Rule 8)` showed as `RFYI (Related to Rule 8):1`, and the same for the `Warning` and `Error` labels. `AGS Format Rule 8` still shows as `R8:1` (#1436)."
+      },
+      {
+        "text": "**The Rust crate's `read` refuses only the group that repeats a heading, and reads the rest, as the Python and Node reads do.** Before, one group whose HEADING row names a heading twice refused the whole file. Now `Document::refused` lists such groups, `Document::refusal` gives the error a read naming the group gives, and `write`, `build_document` and `build_unchecked_document` refuse a document holding one until it is removed with `remove_group`, so none is dropped without a word. Unlike Python's and Node's `groups`, `Document::codes()` leaves such a group out, which the page of differences between surfaces records (#1441)."
+      },
+      {
+        "text": "**Python `read_typed` reads a file with a record link.** Any `RL` cell, such as a `SAMP_LINK` of `SAMP|BH01|1.00`, made it raise `TypeError: must be real number, not str`, because the class typed the field as a number while the cell was read as text. The field is now text on every surface (#1443)."
       }
     ],
     "security": [

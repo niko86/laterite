@@ -57,6 +57,10 @@ the PyO3, napi and wasm bindings, the CLI, and (post-#930) the facade.
 `staged_write_io` (#938 — the `io::Error`-shaped twin for hosts whose error
 contract carries the OS shape) · `unknown_encoding` (#1296 — the one
 sentence the three `lat` launchers refuse an `--encoding` label with) ·
+`Refusal` (#1442 — every sentence `lat` words itself, which the binary prints
+and the wheel's and the Node `lat` ask their binding for by id) ·
+`FLAG_VALUE_NAMES` / `value_name` (#1442 — the name each `lat` flag's value is
+shown with, read by clap and by both launchers) · `CLI_DICT_FLAGS` ·
 `OptError`.
 
 ## Where it lives

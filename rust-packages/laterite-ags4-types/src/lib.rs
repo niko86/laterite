@@ -123,6 +123,51 @@ pub fn canonical_type(ags_type: &str) -> Option<CanonicalType> {
     None
 }
 
+/// The type a typed group class gives a field of one AGS type, as each
+/// generator spells it: the Rust crate's structs, the Python binding's
+/// `#[pyclass]` fields, the `.pyi` stubs, and the Node classes.
+///
+/// One table for all four, beside [`canonical_type`] and read off it, because
+/// four hand copies drifted: three of them typed `RL` as a number after
+/// `canonical_type` had made it text, so a typed read of any file with a
+/// record link raised (#1443). A test in the Python package compares what
+/// each generator wrote against this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FieldType {
+    /// The Rust crate's struct field (`laterite`'s `typed` feature). Text for
+    /// a date and time: that crate names no third-party type in its API.
+    pub rust: &'static str,
+    /// The Python binding's `#[pyclass]` field, which PyO3 converts.
+    pub pyo3: &'static str,
+    /// The `.pyi` stub's annotation.
+    pub python: &'static str,
+    /// The Node class field.
+    pub typescript: &'static str,
+}
+
+/// The field type for `ags_type`. A code [`canonical_type`] does not know is
+/// text, as [`parse_value`] reads it.
+#[must_use]
+pub fn field_type(ags_type: &str) -> FieldType {
+    let (rust, pyo3, python, typescript) = match canonical_type(ags_type) {
+        None | Some(CanonicalType::String | CanonicalType::Enum) => {
+            ("String", "String", "str", "string")
+        }
+        Some(CanonicalType::Integer) => ("i64", "i64", "int", "number"),
+        Some(CanonicalType::Decimal) => ("f64", "f64", "float", "number"),
+        Some(CanonicalType::Datetime) => ("String", "NaiveDateTime", "dt.datetime", "Date"),
+        Some(CanonicalType::Date) => ("String", "NaiveDate", "dt.date", "Date"),
+        Some(CanonicalType::Time) => ("String", "NaiveTime", "dt.time", "string"),
+        Some(CanonicalType::Bool) => ("bool", "bool", "bool", "boolean"),
+    };
+    FieldType {
+        rust,
+        pyo3,
+        python,
+        typescript,
+    }
+}
+
 /// AGS spec → DuckDB SQL type. Falls back to VARCHAR on unknown codes
 /// so passthrough rows from AGS4 ingest of an unfamiliar dictionary
 /// still land somewhere queryable.
@@ -813,7 +858,7 @@ pub fn quote_field(value: &str) -> String {
 // it, so a validator could have judged a value by a different formatter than
 // the one that WRITES it (laterite-dev#528). laterite-ags4-excel keeps its own, deliberately
 // divergent formatter (uppercase `E`, bare `"0"` for SF-of-zero) — that
-// divergence is by design and pinned in xcheck-allow.json.
+// divergence is by design and pinned in surface-differences.json.
 
 /// Numeric TYPE counts (the `n` in "3DP" / "3SF" / "3SCI") are read straight
 /// from a file's TYPE spec with no upper bound, and each `format_*` below feeds

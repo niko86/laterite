@@ -24,6 +24,9 @@ export interface GroupMeta {
   /** DATA rows the engine read without their extra values: rows with more
    *  fields than the group has headings (#1416). */
   excessRowsTruncated: number;
+  /** The heading the group's HEADING row names twice, which stops it being a
+   *  table, or null: the engine's answer (#1440). */
+  repeatedHeading: string | null;
 }
 
 /** Coerce a non-null scalar cell value to a display string. AGS cells are

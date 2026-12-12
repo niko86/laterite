@@ -137,6 +137,32 @@ fn cli_encoding_refusal(label: &str) -> Option<String> {
     }
 }
 
+/// A refusal the wheel's `lat` prints, by its id (`stdin_not_read`) and the
+/// parts of it that change, in the Rust binary's words: the one copy is
+/// `hostopts`' `Refusal` (#1442), so the launcher types none of them out.
+/// `ValueError` for an id no refusal has, or the wrong number of parts.
+#[pyfunction]
+#[allow(clippy::needless_pass_by_value)] // PyO3 boundary: owns the extracted list
+fn cli_refusal(id: &str, args: Vec<String>) -> PyResult<String> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    laterite_ags4_hostopts::Refusal::from_id(id, &args)
+        .map(|r| r.to_string())
+        .ok_or_else(|| {
+            pyo3::exceptions::PyValueError::new_err(format!(
+                "no refusal {id:?} takes {} part(s)",
+                args.len()
+            ))
+        })
+}
+
+/// Each `lat` flag that takes a value, and the name its value is shown with
+/// (`--out` → `PATH`): `hostopts`' table, which the binary's clap reads too
+/// (#1442). The wheel's parser takes its value names from here.
+#[pyfunction]
+fn cli_value_names() -> Vec<(&'static str, &'static str)> {
+    laterite_ags4_hostopts::FLAG_VALUE_NAMES.to_vec()
+}
+
 /// The bundled AGS4 editions, oldest first — `["4.0.3", … "4.2"]`.
 ///
 /// GENERATED, all the way down: `DictVersion::ALL` is emitted by the reference
@@ -246,6 +272,8 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(registry_editions, m)?)?;
     m.add_function(wrap_pyfunction!(resolve_encoding_label, m)?)?;
     m.add_function(wrap_pyfunction!(cli_encoding_refusal, m)?)?;
+    m.add_function(wrap_pyfunction!(cli_refusal, m)?)?;
+    m.add_function(wrap_pyfunction!(cli_value_names, m)?)?;
     m.add_function(wrap_pyfunction!(registry_fallback_edition, m)?)?;
     m.add_function(wrap_pyfunction!(registry_type_clash_modes, m)?)?;
     m.add_function(wrap_pyfunction!(registry_missing_tran_modes, m)?)?;

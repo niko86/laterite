@@ -5,6 +5,7 @@
     "Cargo.toml",
     "Cargo.toml.orig",
     "README.md",
+    "build.rs",
     "src/ags4/build.rs",
     "src/ags4/cert.rs",
     "src/ags4/diff.rs",
@@ -15,6 +16,7 @@
     "src/ags4/mod.rs",
     "src/ags4/reference.rs",
     "src/ags4/report.rs",
+    "src/ags4/typed.rs",
     "src/error.rs",
     "src/lib.rs",
     "src/pending_adoptions.rs",
@@ -35,7 +37,8 @@
     "src/lib.rs",
     "src/read_render.rs",
     "src/registry.rs",
-    "src/transport.rs"
+    "src/transport.rs",
+    "src/typed_read.rs"
   ],
   "laterite-ags4-diff": [
     ".cargo_vcs_info.json",

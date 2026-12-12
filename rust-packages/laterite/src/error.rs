@@ -100,6 +100,13 @@ pub enum ErrorKind {
     /// needs a different rewrite, or none. The Python, Node and `lat` surfaces
     /// raise it under the same `key_collision` token and exit code.
     KeyCollision,
+    /// A typed read was given a file with no PROJ row, so its struct graph
+    /// has no root: every AGS4 transfer has exactly one.
+    ///
+    /// Raised by `ags4::read_typed`, behind the `typed` feature, but present
+    /// without it so a caller routing on the shared `no_proj` token, which
+    /// Python's and Node's `NoProjError` carry, has a variant to name (#1443).
+    NoProj,
 }
 
 impl ErrorKind {
@@ -126,6 +133,7 @@ impl ErrorKind {
             ErrorKind::StaleCertificate => "stale_cert",
             ErrorKind::WorldCheckRequiresSource => "world_check_requires_source",
             ErrorKind::KeyCollision => "key_collision",
+            ErrorKind::NoProj => "no_proj",
             ErrorKind::Other => "error",
         }
     }
@@ -135,7 +143,8 @@ impl ErrorKind {
     ///
     /// 3 the file could not be read or found · 4 it is not AGS4 or declares an
     /// edition this build refuses · 5 a bad dictionary or argument · 6 a merge
-    /// refusal, an emit failure, or anything else. The same numbers the Python
+    /// refusal, an emit failure, a typed read with no PROJ row, or anything
+    /// else. The same numbers the Python
     /// and Node surfaces give. 1 is never returned: on `lat` it means the file
     /// was checked and has findings, which is a result, not an error.
     #[must_use]
@@ -156,6 +165,7 @@ impl ErrorKind {
             | ErrorKind::UnitConflict
             | ErrorKind::MissingTran
             | ErrorKind::KeyCollision
+            | ErrorKind::NoProj
             | ErrorKind::Other => 6,
         }
     }

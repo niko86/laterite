@@ -137,6 +137,32 @@ unless an explicit arity was set — so every valued flag in the tool reported
 `takes_value: false`. The census's own key column was wrong before it ever ran a
 diff; it now asks the **action**, and a test pins it.
 
+## Value names
+
+The name each flag's value is shown with in a refusal, as in `--out <PATH>`.
+A ✅ means the launcher shows every flag of that verb under the authority's name.
+
+| verb | cli-native | cli-npx | cli-uvx |
+|---|---|---|---|
+| `certify` | ✅ | ✅ | ✅ |
+| `diff` | ✅ | ✅ | ✅ |
+| `excel` | ✅ | ✅ | ✅ |
+| `fix` | ✅ | ✅ | ✅ |
+| `lock` | ✅ | ✅ | ✅ |
+| `merge` | ✅ | ✅ | ✅ |
+| `pack` | ✅ | ✅ | ✅ |
+| `read` | ✅ | ✅ | ✅ |
+| `rules` | ✅ | ✅ | ✅ |
+| `unlock` | ✅ | ✅ | ✅ |
+| `unpack` | ✅ | ✅ | ✅ |
+| `validate` | ✅ | ✅ | ✅ |
+
+Every launcher reads these names from one table, `FLAG_VALUE_NAMES` in
+`laterite-ags4-hostopts` (#1442): the binary's clap, and the wheel and Node through
+their bindings. Each launcher used to keep its own copy, Node as a table and the
+wheel as a `metavar` on every flag. A launcher that stops reading the table shows
+a flag under another name, and this column is what catches it.
+
 ## Encoding labels
 
 What each launcher makes of an `--encoding` label. The accepted set is not
@@ -204,14 +230,17 @@ launcher content gate, `tools/xcheck/check_cli_content.py`.
 None — every launcher matches the authority on every table.
 
 A divergence must be **fixed or declared**, and a declaration that stops being
-true fails the gate too — so the allowlist cannot quietly rot into a list of
-things we have stopped noticing. `known-bug` is a promise to fix and must cite
-an issue; `by-design` is a deliberate, reasoned difference.
+true fails the gate too — so the register cannot quietly rot into a list of
+things we have stopped noticing. Declarations are the rows of the register of
+differences, `surface-differences.json`, held by `census`: its `case` is
+`<table>:<key>`, and each surface in its `outcomes` is one declaration.
+`known-bug` is a promise to fix and must cite an issue; `by-design` is a
+deliberate, reasoned difference.
 
 ## Scope
 
 Closed so far: **CLI verbs**, **dictionary editions**, **per-verb arguments**,
-**encoding labels**, **stdin**. Still open: the severity / exit-code map.
+**encoding labels**, **stdin**, **value names**. Still open: the severity / exit-code map.
 
 ### What the census cannot see
 

@@ -384,6 +384,7 @@ export function createEngineDispatch(engine: EngineApi, reply: Reply) {
               types: [],
               sql_types: [],
               excessRowsTruncated: 0,
+              repeatedHeading: null,
             };
       });
       reply({ id: req.id, ok: true, kind: "parsed", groups });

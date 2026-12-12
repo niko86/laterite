@@ -234,15 +234,19 @@
         "capability": "read",
         "status": "covered",
         "ops": [
+          "group_codes",
           "read_csv",
           "read_json",
-          "refuse_read"
+          "refusal_shape",
+          "refuse_read",
+          "sql_rows"
         ]
       },
       {
         "capability": "validate",
         "status": "covered",
         "ops": [
+          "cli_stderr",
           "refuse_validate",
           "validate_json",
           "validate_ndjson"
@@ -287,6 +291,7 @@
         "capability": "merge",
         "status": "covered",
         "ops": [
+          "cli_stderr",
           "merge_json",
           "merge_out",
           "refuse_merge"
@@ -319,6 +324,7 @@
         "capability": "to_excel",
         "status": "covered",
         "ops": [
+          "excel_encoding",
           "excel_roundtrip"
         ]
       },
@@ -344,8 +350,10 @@
       },
       {
         "capability": "read_typed",
-        "status": "excluded",
-        "why": "its values are read's values — the typed-graph layer adds host-native object shape with no shared wire form, and agreement is held at the read layer beneath it"
+        "status": "covered",
+        "ops": [
+          "read_typed"
+        ]
       },
       {
         "capability": "read-output-view",
@@ -3285,30 +3293,66 @@
         {
           "surface": "node",
           "spelling": "free",
-          "verbs": [],
-          "input": {},
+          "verbs": [
+            {
+              "name": "readTyped",
+              "in_forms": [
+                "path",
+                "text",
+                "bytes"
+              ],
+              "out_forms": [
+                "handle"
+              ]
+            }
+          ],
+          "input": {
+            "path": "present",
+            "text": "present",
+            "bytes": "present",
+            "file-like": "absent"
+          },
           "output": {
-            "handle": "absent"
+            "handle": "present"
           },
           "gaps": [
             {
-              "direction": "out",
-              "form": "handle",
-              "verdict": "gap",
-              "reason": "Node has the 174 typed-graph classes (for buildAgs4) but no read_typed to populate them FROM a file — the biggest port lift, a real typed-graph reader. Last in the backlog.",
-              "priority": "P3",
-              "related": "node-read-typed"
+              "direction": "in",
+              "form": "file-like",
+              "verdict": "by-design",
+              "reason": "Node has no io.BytesIO-style universal file-like; a caller reads the stream to a Buffer and passes bytes, as for read.",
+              "priority": "by-design"
             }
-          ]
+          ],
+          "note": "The generated `PROJ`, built from core's typed tree, which Python's `read_typed` and the Rust crate build from too (#1443). A group the dictionary does not know comes back as an `AgsGroup`. `{ withReport: true }` adds the drop report."
         },
         {
           "surface": "rust",
-          "spelling": "absent",
-          "verbs": [],
-          "input": {},
-          "output": {},
-          "note": "Absent. The 0.2 milestone this cell used to cite was RETIRED by dec-facade-parity on 2026-08-04 — the facade goes to parity once and then joins the product line, so there is no waypoint release left to hold this for. It is also outside the floor: `read_typed` has no Node sibling to take the intersection with, so parity never owes it. A Rust-native typed-graph reader stays an open question rather than a scheduled one.",
-          "facade_verdict": "planned"
+          "spelling": "chained",
+          "verbs": [
+            {
+              "name": "read_typed/read_typed_bytes/read_typed_str",
+              "in_forms": [
+                "path",
+                "bytes",
+                "text"
+              ],
+              "out_forms": [
+                "handle"
+              ]
+            }
+          ],
+          "input": {
+            "path": "present",
+            "bytes": "present",
+            "text": "present"
+          },
+          "output": {
+            "handle": "present"
+          },
+          "gaps": [],
+          "facade_verdict": "planned",
+          "note": "Behind the default-off `typed` feature (#1443): `TypedRead` with `.root()`, the generated `Proj` graph, and `.report()`, the drop report. One struct per group, built from core's typed tree, which Python and Node build from too."
         },
         {
           "surface": "duckdb",
@@ -3342,7 +3386,7 @@
           "input": {},
           "output": {},
           "gaps": [],
-          "note": "**by-design.** The typed-graph object model is a Python-only surface; every other cell on this row is absent for the same reason. The browser reads to a handle, not to a graph."
+          "note": "**by-design.** The browser reads to a handle, not to a graph, and its typed classes are out of #1440's scope."
         }
       ]
     },
@@ -3535,7 +3579,7 @@
           "verbs": [],
           "input": {},
           "output": {},
-          "note": "**by-design (owner verdict 2026-09-04; admitted by decision 7's revision on dec-facade-parity).** #871 settled that each boundary's Arrow shape is its own answer, and for an in-process Rust caller the honest shape is the engine's own Arrow types — which the facade's no-third-party-type rule (its highest-leverage rule) cannot name. Every buildable facade door is wrong-shaped: a feature-gated arrow-rs surface would let that crate's frequent majors force facade majors, and an IPC-bytes door would make an in-process caller pay an encode/decode across a boundary that does not exist. The door is the engine, and it is REAL (contrast the retired Excel exclusion, whose named door was publish=false): `laterite-ags4-types` is published, and its `arrow` feature is the typed column builder (`arrow_cols` — build_record_batch*/build_column) every surface's table output is built from. A facade `read_typed`/typed-graph accessor remains an open question on its own cell, independent of this verdict.",
+          "note": "**by-design (owner verdict 2026-09-04; admitted by decision 7's revision on dec-facade-parity).** #871 settled that each boundary's Arrow shape is its own answer, and for an in-process Rust caller the honest shape is the engine's own Arrow types — which the facade's no-third-party-type rule (its highest-leverage rule) cannot name. Every buildable facade door is wrong-shaped: a feature-gated arrow-rs surface would let that crate's frequent majors force facade majors, and an IPC-bytes door would make an in-process caller pay an encode/decode across a boundary that does not exist. The door is the engine, and it is REAL (contrast the retired Excel exclusion, whose named door was publish=false): `laterite-ags4-types` is published, and its `arrow` feature is the typed column builder (`arrow_cols` — build_record_batch*/build_column) every surface's table output is built from. The facade's `read_typed` (the `typed` feature, #1443) is a struct graph, not Arrow, and has its own cell.",
           "facade_verdict": "by-design"
         },
         {

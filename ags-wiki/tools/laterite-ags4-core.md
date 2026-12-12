@@ -47,7 +47,10 @@ byte-offset index), `keychain` (deterministic content-addressed row keys,
 SHA-256 → UUIDv8; the implementation moved to [[laterite-ags4-reference]] and
 this module is a path-preserving re-export, mirroring `registry`),
 `read_render` (the ONE `lat read` CSV/JSON renderer every surface shares,
-laterite-dev#530), `transport` (a thin `CliError`-returning face over
+laterite-dev#530), `typed_read` (the typed tree Python's `read_typed`, Node's
+`readTyped` and the Rust crate's `typed` feature build their classes from:
+the linkage, the dictionary casting and the drop report, once; see
+[[dec-shared-typed-read]]), `transport` (a thin `CliError`-returning face over
 [[laterite-transport]]'s zstd + age envelope, behind the default-on
 `transport` feature), and `error` (the shared `CliError`). What is NOT here
 any more: Excel I/O left for [[laterite-ags4-excel]] (2026-06-18), emission

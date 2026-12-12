@@ -204,6 +204,21 @@ export declare function canonicalType(agsType: string): string | null
 export declare function cliEncodingRefusal(label: string): string | null
 
 /**
+ * A refusal the Node `lat` prints, by its id (`stdin_not_read`) and the parts
+ * of it that change, in the Rust binary's words: the one copy is `hostopts`'
+ * `Refusal` (#1442), so the launcher types none of them out. Throws for an id
+ * no refusal has, or the wrong number of parts.
+ */
+export declare function cliRefusal(id: string, args: Array<string>): string
+
+/**
+ * Each `lat` flag that takes a value, and the name its value is shown with
+ * (`--out` → `PATH`): `hostopts`' table, which the binary's clap reads too
+ * (#1442). The Node launcher takes its value names from here.
+ */
+export declare function cliValueNames(): Record<string, string>
+
+/**
  * The `--on-code-case` values merge accepts, in declaration order —
  * `["keep", "standard"]` (#1010). Generated from `CodeCaseMode::ALL`, as
  * `rowOrderModes` is, so the launcher's check and the census read one set.
@@ -350,6 +365,21 @@ export declare function excelToAgs4(xlsxPath: string, agsPath: string, formatNum
  * unrecognised (the union's `fallback_edition`, generated).
  */
 export declare function fallbackEdition(): string
+
+/** [`FieldType`] for `ags_type`; a code the type system does not know is text. */
+export declare function fieldType(agsType: string): FieldType
+
+/**
+ * The field type each typed-class generator gives one AGS type, from the
+ * types leaf's one table (#1443). `tools/generate-typed-graph.mjs` reads the
+ * `typescript` column; the other three are the Rust and Python generators'.
+ */
+export interface FieldType {
+  rust: string
+  pyo3: string
+  python: string
+  typescript: string
+}
 
 /** One rule violation (omitting `severity` ⇒ error, matching the engine). */
 export interface Finding {
@@ -513,6 +543,20 @@ export declare function parseValue(raw: string | undefined | null, agsType: stri
  * `lat read -` took from stdin (#1310), decoded as a file's would be.
  */
 export declare function readGroupsRaw(path?: string | undefined | null, recoverDuplicateHeadings?: boolean | undefined | null, truncateExcessFields?: boolean | undefined | null, encoding?: string | undefined | null, data?: Buffer | undefined | null): string
+
+/**
+ * The typed tree of an AGS4 source, as JSON, for `readTyped`, which builds
+ * the generated classes from it (#1443). The source is read as
+ * [`parse_arrow`] reads it; the tree, its linkage and the drop report are
+ * core's `typed_read`, which Python's `read_typed` and the Rust crate build
+ * from too.
+ *
+ * `{"groups": [...], "rootGroup": i, "report": {...}}`, the groups parents
+ * first, each `{"code", "custom", "parentGroup", "headings": [[name, type,
+ * tsType]], "rows": [[cell, ...]], "parents": [index or null]}`. A `DT` cell
+ * is its ISO text; `tsType` says which cells the TS side makes a `Date`.
+ */
+export declare function readTyped(path?: string | undefined | null, text?: string | undefined | null, data?: Uint8Array | undefined | null, encoding?: string | undefined | null, truncateExcessFields?: boolean | undefined | null): string
 
 /**
  * The bundled standard abbreviation list for `edition` as JSON, in the

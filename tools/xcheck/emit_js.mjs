@@ -23,7 +23,8 @@
 // for a CI job that has built one artifact and not the other; a named leg that
 // cannot load fails the run instead of skipping.
 
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 function loadCases(casesDir, prSubset) {
@@ -79,7 +80,64 @@ async function runNode(cases, repoRoot) {
         return { err: (e?.name ?? "Error").replace(/Error$/, "") };
       }
     }
+    if (op === "read_typed") {
+      // `readTyped(path, { withReport: true })`, for the `read_typed` op (#1443).
+      try {
+        const { root, report } = mod.readTyped(join(repoRoot, aCase.input.fixture), {
+          truncateExcessFields: aCase.input.truncate_excess_fields ?? false,
+          withReport: true,
+        });
+        return { ok: { tree: typedNode(root), report: typedReport(report) } };
+      } catch (e) {
+        return { ok: { refusal: nodeRefusalOf(e, mod) } };
+      }
+    }
+    if (op === "group_codes") {
+      // The groups a read hands back, for the `group_codes` op (#1441).
+      try {
+        return { ok: mod.read(join(repoRoot, aCase.input.fixture)).groups };
+      } catch (e) {
+        return { err: (e?.name ?? "Error").replace(/Error$/, "") };
+      }
+    }
+    if (op === "excel_encoding") {
+      // The free `toExcel(path, out)` on a file that is not UTF-8 (#1440). Its
+      // options take no encoding, so none is passed: what it does with such
+      // a file is the case.
+      const dir = mkdtempSync(join(tmpdir(), "xcheck-"));
+      try {
+        mod.toExcel(join(repoRoot, aCase.input.fixture), join(dir, "out.xlsx"));
+      } catch (e) {
+        return { ok: nodeRefusalOf(e, mod) };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+      return { ok: NOT_REFUSED };
+    }
+    if (op === "sql_rows") {
+      // `sql` resolves to row objects; the columns are the first row's keys,
+      // the shape emit_py.py's `sql_rows` reports (#1440).
+      return mod
+        .read(join(repoRoot, aCase.input.fixture))
+        .sql(aCase.input.sql)
+        .then((rows) => ({
+          ok: {
+            columns: rows.length ? Object.keys(rows[0]) : [],
+            rows: rows.map((r) => Object.values(r).map((v) => (typeof v === "bigint" ? Number(v) : v))),
+          },
+        }))
+        .catch((e) => ({ err: (e?.name ?? "Error").replace(/Error$/, "") }));
+    }
+    if (op === "refusal_shape") {
+      try {
+        mod.read(join(repoRoot, aCase.input.fixture));
+      } catch (e) {
+        return { ok: refusalShape(e, e instanceof mod.Ags4Error) };
+      }
+      return { ok: null };
+    }
     if (op.startsWith("refuse_")) return { ok: nodeRefusal(mod, aCase, repoRoot) };
+    if (op in LIBRARY_DOORS) return { ok: nodeRefusal(mod, libraryCase(aCase), repoRoot) };
     if (op === "registry_abbreviations") {
       // Only the knobs the case sets are passed, so an absent one exercises
       // this surface's own default rather than one restated here.
@@ -107,6 +165,36 @@ async function runNode(cases, repoRoot) {
 // class that stands for two facade kinds reports the one it is named for and
 // the comparator shows the split. `MergeConflictError` carries its own `kind`.
 
+/** The file verbs' value ops, and the refusal door a library leg drives for
+ *  one (#1440): `library_door` in xcheck_shared.rs, which the comparator reads.
+ *  A library's return value is not a launcher's rendering of it, so these legs
+ *  report the call's outcome, compared on refusal kind and exit code. */
+const LIBRARY_DOORS = {
+  read_json: "refuse_read",
+  read_csv: "refuse_read",
+  validate_json: "refuse_validate",
+  validate_ndjson: "refuse_validate",
+  diff_json: "refuse_diff",
+  merge_out: "refuse_merge",
+  merge_json: "refuse_merge",
+  fix_dest: "refuse_fix",
+  fix_json: "refuse_fix",
+};
+
+/** A value case in the shape its refusal door reads. The launcher-only inputs
+ *  are left behind: `flags`, `as` and `out` change what a launcher prints or
+ *  where it writes, never whether the library call refuses. */
+function libraryCase(aCase) {
+  const inp = aCase.input;
+  const input = {};
+  for (const k of ["fixture", "group", "files"]) if (k in inp) input[k] = inp[k];
+  if ("base" in inp) input.files = [inp.base, inp.rev];
+  const opts = { ...(inp.opts ?? {}) };
+  if ("on_type_clash" in inp) opts.on_type_clash = inp.on_type_clash;
+  if (Object.keys(opts).length) input.opts = opts;
+  return { ...aCase, op: LIBRARY_DOORS[aCase.op], input };
+}
+
 /** Node's error classes → the facade's `ErrorKind` tokens. */
 const NODE_KIND = {
   FileNotFoundError: "io",
@@ -115,6 +203,7 @@ const NODE_KIND = {
   BadDictError: "bad_dict",
   StaleCertError: "stale_cert",
   WorldCheckRequiresSourceError: "world_check_requires_source",
+  NoProjError: "no_proj",
   // The base class, raised for a refusal with no class of its own — the
   // facade's `Other`, whose token is `error`.
   Ags4Error: "error",
@@ -125,6 +214,21 @@ const NATIVE_TO_FACADE = { not_utf8: "not_ags4", bad_args: "invalid_argument" };
 const facadeToken = (kind) => NATIVE_TO_FACADE[kind] ?? kind;
 
 const NOT_REFUSED = { refused: false, kind: null, exit_code: null };
+
+/** The attributes a refusal might carry, in every host's spelling: which of
+ *  them a thrown refusal has is its shape (`REFUSAL_FIELDS` in emit_py.py). */
+const REFUSAL_FIELDS = ["exit_code", "exitCode", "kind"];
+
+/** What a surface throws for a file it refuses, as a caller catching it sees
+ *  it, for the `refusal_shape` op (#1440): the class, whether it is the
+ *  surface's `Ags4Error`, and which of `REFUSAL_FIELDS` it carries. */
+function refusalShape(e, isAgs4Error) {
+  return {
+    class: e?.name ?? typeof e,
+    is_ags4_error: isAgs4Error,
+    fields: REFUSAL_FIELDS.filter((f) => e?.[f] !== undefined),
+  };
+}
 
 /** A thrown Node error as a refusal. A class outside laterite's is reported as
  *  itself, never as a guessed token, so the comparator shows what was thrown. */
@@ -138,6 +242,50 @@ function nodeRefusalOf(e, mod) {
     kind,
     exit_code: Number.isInteger(e?.exitCode) ? e.exitCode : null,
   };
+}
+
+/** A typed cell in the `read_typed` op's shared JSON (#1443): a `Date` as
+ *  `YYYY-MM-DDTHH:MM:SS` with a fraction only when it has one. A whole number
+ *  is already written as an integer (`xcheck_shared.rs` says why). */
+function typedValue(v) {
+  if (v instanceof Date) {
+    const [head, frac] = v.toISOString().replace("Z", "").split(".");
+    const kept = (frac ?? "").replace(/0+$/, "");
+    return kept ? `${head}.${kept}` : head;
+  }
+  return v ?? null;
+}
+
+/** One instance of the typed graph, as the `read_typed` op writes it: its
+ *  own fields are the cells, its non-empty arrays the child lists, each under
+ *  the code its rows' class carries. Read off the classes, never the native
+ *  tree. */
+function typedNode(inst) {
+  const cells = {};
+  const children = {};
+  for (const [key, value] of Object.entries(inst)) {
+    if (Array.isArray(value)) {
+      if (value.length) children[value[0].constructor.code] = value.map(typedNode);
+    } else {
+      cells[key] = typedValue(value);
+    }
+  }
+  return { group: inst.constructor.code, cells, children };
+}
+
+/** The report in the op's snake_case spelling. */
+function typedReport(report) {
+  return Object.fromEntries(
+    Object.entries(report).map(([code, d]) => [
+      code,
+      {
+        headings_not_in_dictionary: d.headingsNotInDictionary,
+        nulled_cells: d.nulledCells,
+        merged_rows: d.mergedRows,
+        orphans: d.orphans,
+      },
+    ]),
+  );
 }
 
 /** The case's options in Node's camelCase spelling. */
@@ -285,7 +433,25 @@ async function runWasm(cases, repoRoot) {
   const wasmBytes = readFileSync(new URL("../../web/src/wasm/ags4_wasm_bg.wasm", import.meta.url));
   await glue.default({ module_or_path: wasmBytes });
   const observe = (aCase) => {
+    if (aCase.op === "group_codes") {
+      // The groups a read hands back, for the `group_codes` op (#1441).
+      try {
+        return { ok: glue.read(readFileSync(join(repoRoot, aCase.input.fixture))).group_codes() };
+      } catch (e) {
+        return { err: (e?.message ?? "Error").split("\n")[0] };
+      }
+    }
+    if (aCase.op === "refusal_shape") {
+      try {
+        glue.read(readFileSync(join(repoRoot, aCase.input.fixture)));
+      } catch (e) {
+        // The browser package exports no error class to be one of.
+        return { ok: refusalShape(e, false) };
+      }
+      return { ok: null };
+    }
     if (aCase.op.startsWith("refuse_")) return { ok: wasmRefusal(glue, aCase, repoRoot) };
+    if (aCase.op in LIBRARY_DOORS) return { ok: wasmRefusal(glue, libraryCase(aCase), repoRoot) };
     if (aCase.op === "build_typed") {
       const build = aCase.input?.build;
       if (build == null) return null;
@@ -323,11 +489,13 @@ async function runWasm(cases, repoRoot) {
 // stale while every case still matches, because a stale engine and a current one
 // usually agree. Without this the run would report N-way identity across a surface
 // compiled some time ago; the comparator holds it to the authority's.
-function collect(leg, engine, cases, observe) {
+async function collect(leg, engine, cases, observe) {
   const observations = {};
   for (const aCase of cases) {
     if (!aCase.legs.includes(leg)) continue;
-    const obs = observe(aCase);
+    // Awaited: a door that answers asynchronously (Node's `sql`) hands back
+    // a promise, and the rest hand back their observation.
+    const obs = await observe(aCase);
     if (obs != null) observations[aCase.id] = obs;
   }
   return { schema: 1, leg, engine, cases: observations };

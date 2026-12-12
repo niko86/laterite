@@ -39,6 +39,8 @@ import { FixResult } from "./fix-result";
 import {
   ags4BytesToXlsx,
   cliEncodingRefusal,
+  cliRefusal,
+  cliValueNames,
   editions as nativeEditions,
   engineFingerprint,
   fallbackEdition,
@@ -347,47 +349,29 @@ const SPECS: Record<string, Spec> = {
 };
 const SUBCOMMANDS = new Set(Object.keys(SPECS));
 
-/** clap's value name for a value flag, where the Rust binary sets one: what it
- *  prints after the flag when it refuses it (`--out <PATH>`). A flag not listed
- *  takes clap's default, its own name in capitals (`--level <LEVEL>`). */
-const VALUE_NAMES: Record<string, string> = {
-  dict: "PATH",
-  "dict-rows": "MODE",
-  "dict-version": "V",
-  encoding: "NAME",
-  exclude: "RULES",
-  "fix-out": "PATH",
-  groups: "CODES",
-  index: "PATH",
-  "json-out": "PATH",
-  "log-n": "N",
-  "max-findings-per-rule": "N",
-  "max-rows-per-group": "N",
-  mode: "MODE",
-  only: "RULES",
-  "on-code-case": "MODE",
-  "on-date-mismatch": "SIDE",
-  "on-missing-tran": "MODE",
-  "on-type-clash": "MODE",
-  out: "PATH",
-  "password-file": "PATH",
-  recode: "PATH",
-  "row-order": "ORDER",
-  "tran-date": "DATE",
-  "tran-description": "TEXT",
-  "tran-issue": "ISNO",
-  "tran-producer": "NAME",
-  "tran-recipient": "NAME",
-  "tran-remarks": "TEXT",
-  "tran-status": "STATUS",
-};
+let valueNames: Record<string, string> | undefined;
+
+/** The name a value flag's value is shown with (`--out` -> `PATH`). The table
+ *  is `hostopts`' (#1442), which the binary's clap reads too, so this launcher
+ *  keeps no copy. Asked of the addon on first use, not at module load. */
+function valueName(name: string): string {
+  valueNames ??= cliValueNames();
+  const found = valueNames[`--${name}`];
+  if (found === undefined)
+    throw new Error(`--${name} takes a value and has no name in hostopts`);
+  return found;
+}
 
 /** A flag as clap names it in an error: `--level <LEVEL>`, or `--json` for one
  *  that takes no value. */
 const shown = (name: string): string =>
-  ANY_VALUED.has(name)
-    ? `--${name} <${VALUE_NAMES[name] ?? name.toUpperCase().replace(/-/g, "_")}>`
-    : `--${name}`;
+  ANY_VALUED.has(name) ? `--${name} <${valueName(name)}>` : `--${name}`;
+
+/** A refusal `lat` words itself, in the binary's words: the one copy is
+ *  `hostopts`' `Refusal` (#1442), asked for by its id and the parts that
+ *  change. */
+const refusal = (id: string, ...parts: string[]): string =>
+  cliRefusal(id, parts);
 
 /** Every valued flag across every verb.
  *
@@ -427,7 +411,7 @@ export function census(): unknown {
     // See CENSUS_VERSION in the Rust census — bumped when a TABLE is added, so a
     // launcher built before a table existed fails loudly rather than reporting it
     // empty (which would read as "no drift").
-    census_version: 7,
+    census_version: 8,
     surface: "cli-npx",
     authority: false,
     // The ENGINE this launcher carries, asked of the addon rather than restated
@@ -453,6 +437,11 @@ export function census(): unknown {
             // the census had no per-arg value column, so a launcher accepting a
             // DIFFERENT set of `--on-type-clash` modes was invisible to the diff.
             values: [...(valueSets[f] ?? [])].sort(),
+            // The name the flag's value is shown with, from the shared table
+            // (#1442); none for a switch.
+            value_name: (SPECS[verb]?.valued ?? []).includes(f)
+              ? valueName(f)
+              : null,
           })),
           // Positionals report as `<name>`, as clap does — so the census compares the
           // ARITY of each verb, not just its flags.
@@ -460,6 +449,7 @@ export function census(): unknown {
             name: n,
             takes_value: true,
             values: [] as string[],
+            value_name: null,
           })),
         ].sort((a, b) => a.name.localeCompare(b.name)),
       };
@@ -468,6 +458,7 @@ export function census(): unknown {
       name: `--${f}`,
       takes_value: false,
       values: [] as string[],
+      value_name: null,
     })),
     documented_verbs: [...SUBCOMMANDS].sort(),
     // This launcher keeps NO edition table: `--dict-version` goes straight to the
@@ -763,7 +754,7 @@ function rejectRefusedValues(p: Parsed): void {
       }
       continue;
     }
-    if (v === "" && (set || VALUE_NAMES[name] === "PATH")) {
+    if (v === "" && (set || valueName(name) === "PATH")) {
       usageError(
         `a value is required for '${shown(name)}' but none was supplied${possible}`,
       );
@@ -803,25 +794,16 @@ function rejectRefusedValues(p: Parsed): void {
 function rejectReplaceWithForcedBase(p: Parsed): void {
   const dict = str(p.flags["dict"]);
   if (p.flags["dict-replace"] && dict === undefined)
-    fail(DICT_REPLACE_NO_DICT, 5);
+    fail(refusal("dict_replace_no_dict"), 5);
   if (
     p.flags["dict-replace"] &&
     dict !== undefined &&
     readable(dict) &&
     pin(p) !== undefined
   ) {
-    fail(DICT_REPLACE_FORCED, 5);
+    fail(refusal("dict_replace_forced_base"), 5);
   }
 }
-
-/** The binary's refusal of a forced base beside a full replacement
- *  (`hostopts`' `custom_dict`, in the flags' spelling), held equal by the
- *  content gate. */
-const DICT_REPLACE_FORCED =
-  "--dict-replace cannot be combined with --dict-version (a forced base contradicts a full replacement)";
-/** And of a full replacement with nothing to replace with, likewise (#1417). */
-const DICT_REPLACE_NO_DICT =
-  "--dict-replace needs --dict (a full replacement needs a dictionary to replace the edition with)";
 
 /** Whether `path` is a file this process can read, as the ladder needs before
  *  it gets as far as the contradiction. */
@@ -838,23 +820,11 @@ const note = (msg: string): void => void process.stderr.write(`${msg}\n`);
 
 // ---- stdin (#1310) ----------------------------------------------------
 // `-` reads stdin on the verbs below, and a report names that input `<stdin>`.
-// Both are the binary's (`commands/common.rs`), and so are the refusal
-// sentences; `tools/xcheck/check_cli_content.py` holds them equal.
+// Both are the binary's (`commands/common.rs`), and the refusals are
+// `hostopts`'; `tools/xcheck/check_cli_content.py` holds them equal.
 const STDIN = "-";
 const STDIN_LABEL = "<stdin>";
 const STDIN_VERBS = new Set(["validate", "read", "fix", "certify"]);
-const CHECK_FILES_STDIN =
-  "--check-files cannot be used with '-': Rule 20 looks for a FILE folder " +
-  "beside the file, and stdin has none";
-const IN_PLACE_STDIN =
-  "--in-place cannot be used with '-': there is no file to overwrite; " +
-  "give --fix-out <PATH>";
-const NO_DEST_STDIN =
-  "fix needs --fix-out <PATH> to read '-': there is no file to write the " +
-  "repair beside";
-const NO_OUT_STDIN =
-  "certify needs --out <PATH> to read '-': there is no file to write the " +
-  "certificate beside";
 
 /** Everything on stdin, undecoded, so `--encoding` reads it as a file. */
 const stdinBytes = (): Buffer => readFileSync(0);
@@ -869,10 +839,7 @@ const stdinJson = (doc: string): string =>
  *  refused before the verb opens anything, as the binary refuses it. */
 function rejectStdin(p: Parsed, verb: string): void {
   if (STDIN_VERBS.has(verb) || !p.positionals.includes(STDIN)) return;
-  fail(
-    `'-' reads stdin only on validate, read, fix and certify; ${verb} needs a file path`,
-    5,
-  );
+  fail(refusal("stdin_not_read", verb), 5);
 }
 const str = (v: string | boolean | undefined): string | undefined =>
   typeof v === "string" ? v : undefined;
@@ -944,7 +911,7 @@ function runRead(p: Parsed, json: boolean): number {
   const file = p.positionals[0];
   if (!file) fail("read needs a file", 5);
   const stdin = file === STDIN;
-  if (!stdin && !existsSync(file)) fail(`${file}: not found`, 3);
+  if (!stdin && !existsSync(file)) fail(refusal("not_found", file), 3);
   let raw: {
     order: string[];
     groups: Record<string, { headings: string[]; rows: string[][] }>;
@@ -981,28 +948,19 @@ function runRead(p: Parsed, json: boolean): number {
   if (repeated !== undefined && p.flags["recover-duplicate-headings"])
     // The flag is in use and the name it gives the repeat is taken, so the
     // sentence below would offer what the caller already did.
-    fail(
-      `group '${group}' cannot be read as a table even with ` +
-        "--recover-duplicate-headings: the name that flag gives a repeated " +
-        `heading, '${repeated}', is already a heading of the group (AGS4 ` +
-        "Rule 7). `lat fix --risky` renames the repeat; the other groups in " +
-        "this file read as usual.",
-      6,
-    );
+    fail(refusal("read_suffix_taken", group, repeated), 6);
   if (repeated !== undefined)
-    fail(
-      `group '${group}' repeats the heading '${repeated}' (AGS4 Rule 7), so ` +
-        "it cannot be read as a table: two columns would share one name. " +
-        "`lat fix --risky` renames the repeat, and " +
-        "--recover-duplicate-headings reads the group with the repeat " +
-        "suffixed __2; the other groups in this file read as usual.",
-      6,
-    );
+    fail(refusal("read_repeated_heading", group, repeated), 6);
   const g = raw.groups[group];
   if (!g) {
     const present = raw.order.length ? raw.order.join(", ") : "none";
     fail(
-      `group "${group}" not found in ${stdin ? STDIN_LABEL : file} (present: ${present})`,
+      refusal(
+        "read_group_not_found",
+        group,
+        stdin ? STDIN_LABEL : file,
+        present,
+      ),
       4,
     );
   }
@@ -1167,8 +1125,8 @@ function runValidate(p: Parsed, json: boolean, ndjson: boolean): number {
   // Settled before the file is looked at, as the binary's parser refuses a
   // bad value before it opens anything (#1418).
   const maxFindingsPerRule = intFlag(p, "max-findings-per-rule", USIZE);
-  if (stdin && p.flags["check-files"]) fail(CHECK_FILES_STDIN, 5);
-  if (!stdin && !existsSync(file)) fail(`${file}: not found`, 3);
+  if (stdin && p.flags["check-files"]) fail(refusal("stdin_check_files"), 5);
+  if (!stdin && !existsSync(file)) fail(refusal("not_found", file), 3);
   const source = stdin ? stdinBytes() : file;
   // What the report names the input: its path, or `<stdin>`.
   const label = stdin ? STDIN_LABEL : file;
@@ -1338,7 +1296,7 @@ function runFix(p: Parsed, json: boolean): number {
   const file = p.positionals[0];
   if (!file) fail("fix needs a file", 5);
   const stdin = file === STDIN;
-  if (!stdin && !existsSync(file)) fail(`${file}: not found`, 3);
+  if (!stdin && !existsSync(file)) fail(refusal("not_found", file), 3);
   const onCodeCase = mode<Required<MergeOptions>["onCodeCase"]>(
     p,
     "on-code-case",
@@ -1360,21 +1318,14 @@ function runFix(p: Parsed, json: boolean): number {
     (Object.keys(recode ?? {}).length > 0 || onCodeCase === "standard") &&
     leavesOut("16")
   )
-    fail(
-      "--recode / --on-code-case standard ask for an ABBR code rewrite, " +
-        'which is a rule "16" repair, but --only / --exclude leave rule "16" out',
-      5,
-    );
+    fail(refusal("fix_recode_left_out"), 5);
   if (dateSide === "unit" && p.flags["risky"] && leavesOut("8"))
-    fail(
-      '--on-date-mismatch unit is a rule "8" repair, but --only / --exclude ' +
-        'leave rule "8" out',
-      5,
-    );
+    fail(refusal("fix_unit_left_out"), 5);
   // Stdin has no file to write beside or over, so the repair needs a
   // destination named: refused after the two above, before anything is read.
-  if (stdin && p.flags["in-place"]) fail(IN_PLACE_STDIN, 5);
-  if (stdin && str(p.flags["fix-out"]) === undefined) fail(NO_DEST_STDIN, 5);
+  if (stdin && p.flags["in-place"]) fail(refusal("stdin_in_place"), 5);
+  if (stdin && str(p.flags["fix-out"]) === undefined)
+    fail(refusal("stdin_fix_no_destination"), 5);
   // Native `fixFile` directly (not the library `fix()`), as the uvx launcher reaches
   // `_native.fix_file(dict_path=…)` past its library `fix()`. That was once the only
   // way to the `--dict` overlay (laterite-dev#568); `FixOptions` carries it since #1306.
@@ -1464,7 +1415,7 @@ function runDiff(p: Parsed, json: boolean): number {
   // Settled before a file is looked at: the binary's argument parser refuses
   // a bad value before it opens anything.
   const maxRowsPerGroup = intFlag(p, "max-rows-per-group", USIZE);
-  for (const f of [a, b]) if (!existsSync(f)) fail(`${f}: not found`, 3);
+  for (const f of [a, b]) if (!existsSync(f)) fail(refusal("not_found", f), 3);
   let delta;
   try {
     delta = diff(a, b, {
@@ -1548,16 +1499,7 @@ function tranFromFlags(
     .map(([k]) => k);
   const optionalStated = Boolean(description?.trim() || remarks?.trim());
   if (missing.length === 5 && !optionalStated) return undefined;
-  if (missing.length)
-    fail(
-      `incomplete TRAN: missing ${missing.join(", ")}. All five are REQUIRED ` +
-        "headings (TRAN_ISNO/DATE/PROD/RECV/STAT), so a partial stamp would " +
-        "emit a TRAN that fails Rule 10b. Supply all five, or none to omit " +
-        "TRAN and let Rule 14 report the gap.\n" +
-        "       flags: --tran-issue --tran-date --tran-producer " +
-        "--tran-recipient --tran-status",
-      5,
-    );
+  if (missing.length) fail(refusal("merge_tran_incomplete", ...missing), 5);
   return {
     issue,
     date,
@@ -1572,7 +1514,7 @@ function tranFromFlags(
 function runMerge(p: Parsed, json: boolean): number {
   const files = p.positionals;
   if (files.length < 2) fail("merge needs at least two files", 5);
-  for (const f of files) if (!existsSync(f)) fail(`${f}: not found`, 3);
+  for (const f of files) if (!existsSync(f)) fail(refusal("not_found", f), 3);
   const out = str(p.flags["out"]);
   if (!out) fail("merge needs --out <path>", 5);
 
@@ -1675,8 +1617,9 @@ function runCertify(p: Parsed): number {
   const file = p.positionals[0];
   if (!file) fail("certify needs a file", 5);
   const stdin = file === STDIN;
-  if (stdin && str(p.flags["out"]) === undefined) fail(NO_OUT_STDIN, 5);
-  if (!stdin && !existsSync(file)) fail(`${file}: not found`, 3);
+  if (stdin && str(p.flags["out"]) === undefined)
+    fail(refusal("stdin_certify_no_out"), 5);
+  if (!stdin && !existsSync(file)) fail(refusal("not_found", file), 3);
   try {
     // The encoding belongs on `read` — that is where the bytes are decoded. It used
     // to be dropped here, so `lat certify --encoding cp1252` silently decoded the
@@ -1821,7 +1764,7 @@ function runTransport(verb: string, p: Parsed): number {
   // too, but that `catch` makes it a 6; here every bad `--log-n` is a 5.
   const factors = transportLogNRange();
   const logN = intFlag(p, "log-n", I64, factors);
-  if (!existsSync(input)) fail(`${input}: not found`, 3);
+  if (!existsSync(input)) fail(refusal("not_found", input), 3);
   // Outside the `try`: its `catch` would turn the unreadable file's exit 3 into
   // a schema error, 6 (#1426).
   const password =
@@ -1900,17 +1843,13 @@ function firstRepeatedHeading(
 function runExcel(p: Parsed): number {
   const [input, output] = p.positionals;
   if (!input || !output) fail("excel needs <in> <out>", 5);
-  if (!existsSync(input)) fail(`${input}: not found`, 3);
+  if (!existsSync(input)) fail(refusal("not_found", input), 3);
   let exp: boolean;
   if (p.flags["export"]) exp = true;
   else if (p.flags["import"]) exp = false;
   else if (output.toLowerCase().endsWith(".xlsx")) exp = true;
   else if (output.toLowerCase().endsWith(".ags")) exp = false;
-  else
-    fail(
-      `can't infer direction from output ${output}; pass --export (→ .xlsx) or --import (→ .ags)`,
-      5,
-    );
+  else fail(refusal("excel_direction_unknown", output), 5);
   const recover = Boolean(p.flags["recover-duplicate-headings"]);
   const truncate = Boolean(p.flags["truncate-excess-fields"]);
   const groups = list(p, "groups");
@@ -1926,10 +1865,7 @@ function runExcel(p: Parsed): number {
       "truncate-excess-fields",
     ])
       if (p.flags[flag] !== undefined)
-        fail(
-          `--${flag} applies only to an export (→ .xlsx), and this is an import (→ .ags)`,
-          5,
-        );
+        fail(refusal("excel_export_only", `--${flag}`), 5);
   let done: { sheetsWritten: number; rowsWritten: number; warnings: string[] };
   try {
     if (
@@ -1963,24 +1899,11 @@ function runExcel(p: Parsed): number {
     if (refused !== undefined && recover)
       // The flag is in use and the name it gives the repeat is taken, so the
       // sentence below would offer what the caller already did.
-      fail(
-        `group '${refused[0]}' cannot be written as a worksheet even with ` +
-          "--recover-duplicate-headings: the name that flag gives a repeated " +
-          `heading, '${refused[1]}', is already a heading of the group (AGS4 ` +
-          "Rule 7). `lat fix --risky` renames the repeat.",
-        6,
-      );
+      fail(refusal("excel_suffix_taken", ...refused), 6);
     if (refused !== undefined)
       // The library says this in its own words and points at its own
       // `fix({ risky: true })`; a shell is owed the flags, as the binary gives.
-      fail(
-        `group '${refused[0]}' repeats the heading '${refused[1]}' (AGS4 ` +
-          "Rule 7), so it cannot be written as a worksheet: two columns " +
-          "would share one name. `lat fix --risky` renames the repeat, and " +
-          "--recover-duplicate-headings writes the workbook with the repeat " +
-          "suffixed __2.",
-        6,
-      );
+      fail(refusal("excel_repeated_heading", ...refused), 6);
     fail(flagRemedy((e as Error).message), 6);
   }
   // The converter's own counts and warnings, as the binary prints them: a

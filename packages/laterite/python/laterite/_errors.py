@@ -165,6 +165,20 @@ class MergeConflictError(Ags4Error):
         self.kind: MergeConflictKind | None = kind
 
 
+class NoProjError(Ags4Error, RuntimeError):
+    """[`read_typed`][laterite.ags4.read_typed] was given a file with no PROJ
+    row, so its typed tree has no root: every AGS4 transfer has exactly one.
+
+    A ``RuntimeError`` as well as an ``Ags4Error``: this case was a bare
+    ``RuntimeError`` until #1443, so ``except RuntimeError`` written against
+    that still catches it, and ``except Ags4Error`` now does too. ``exit_code``
+    is ``6``, the class a file unusable as read takes. Node throws its own
+    ``NoProjError``, and the Rust crate's ``ErrorKind::NoProj`` is the same
+    ``no_proj`` token."""
+
+    exit_code = 6
+
+
 # error_kind (from the Rust layer) → exception. "not_found" and "io" are routed
 # inline by `_raise_for`, to whichever `FileNotFoundError` its caller names.
 _KIND_TO_EXC: dict[str, type[Ags4Error]] = {
@@ -188,6 +202,8 @@ _KIND_TO_EXC: dict[str, type[Ags4Error]] = {
     # A requested ABBR code rewrite would give two rows one KEY (#1010).
     "key_collision": MergeConflictError,
     "emit_error": MergeConflictError,
+    # The typed read's own refusal: the file holds no PROJ row (#1443).
+    "no_proj": NoProjError,
 }
 
 

@@ -27,8 +27,8 @@ This register is the **I/O-form** axis of cross-surface parity — does a capabi
 
 - **🔴 P1** (0): —
 - **🟠 P2** (1): build/browser (in.text)
-- **🟡 P3** (4): validate/rust (in.file-like); edit-group/browser (in.handle); transport-pack/browser (in.bytes); read_typed/node (out.handle)
-- **⚪ by-design** (17): intentional absences, rationale in each cell below.
+- **🟡 P3** (3): validate/rust (in.file-like); edit-group/browser (in.handle); transport-pack/browser (in.bytes)
+- **⚪ by-design** (18): intentional absences, rationale in each cell below.
 
 ## Excluded axes
 
@@ -616,8 +616,8 @@ _Notes:_
 | surface (spelling) | path | text | bytes | file-like |
 |---|---|---|---|---|
 | python (free) | ✓ | ✓ | ✓ | ✓ |
-| node (free) |   |   |   |   |
-| rust (absent) |   |   |   |   |
+| node (free) | ✓ | ✓ | ✓ | — |
+| rust (chained) | ✓ | ✓ | ✓ |   |
 | duckdb (n/a) | — | — | — | — |
 | cli (absent) |   |   |   |   |
 | browser (absent) |   |   |   |   |
@@ -627,20 +627,21 @@ _Notes:_
 | surface (spelling) | handle |
 |---|---|
 | python (free) | ✓ |
-| node (free) | — |
-| rust (absent) |   |
+| node (free) | ✓ |
+| rust (chained) | ✓ |
 | duckdb (n/a) | — |
 | cli (absent) |   |
 | browser (absent) |   |
 
 _Findings:_
-- 🟡 P3 · **node** out.handle `node-read-typed` — Node has the 174 typed-graph classes (for buildAgs4) but no read_typed to populate them FROM a file — the biggest port lift, a real typed-graph reader. Last in the backlog.
+- ⚪ by-design · **node** in.file-like — Node has no io.BytesIO-style universal file-like; a caller reads the stream to a Buffer and passes bytes, as for read.
 
 _Notes:_
-- _rust_: Absent. The 0.2 milestone this cell used to cite was RETIRED by dec-facade-parity on 2026-08-04 — the facade goes to parity once and then joins the product line, so there is no waypoint release left to hold this for. It is also outside the floor: `read_typed` has no Node sibling to take the intersection with, so parity never owes it. A Rust-native typed-graph reader stays an open question rather than a scheduled one.
+- _node_: The generated `PROJ`, built from core's typed tree, which Python's `read_typed` and the Rust crate build from too (#1443). A group the dictionary does not know comes back as an `AgsGroup`. `{ withReport: true }` adds the drop report.
+- _rust_: Behind the default-off `typed` feature (#1443): `TypedRead` with `.root()`, the generated `Proj` graph, and `.report()`, the drop report. One struct per group, built from core's typed tree, which Python and Node build from too.
 - _duckdb_: **by-design.** This capability is defined as reading into the typed-graph object model — the generated group classes. `read_ags` returns a typed RELATION, which is a different thing and is already recorded under `read`. A SQL surface has no object model to return.
 - _cli_: **by-design.** `read_typed` hands back an in-process object model, and a CLI has no process to hold the graph in. The surface promise is the reason: the CLI is a file tool — path in, file out, no in-memory objects, no caller-supplied data structures.
-- _browser_: **by-design.** The typed-graph object model is a Python-only surface; every other cell on this row is absent for the same reason. The browser reads to a handle, not to a graph.
+- _browser_: **by-design.** The browser reads to a handle, not to a graph, and its typed classes are out of #1440's scope.
 
 ### read-output-view — Output-shaping of a read (xn / u numeric coercion).
 
@@ -709,7 +710,7 @@ _Notes:_
 _Notes:_
 - _python_: The capsule-bearing pyo3-arrow table, born-typed from the file's TYPE row, zero-copy over the Arrow PyCapsule interface — the exact shape build_ags4 consumes, so the read half of the zero-copy round trip #852 opened the write half of (#860). keys= is the same tri-state as .table()'s; no frame is materialised and the SQL engine is never touched.
 - _node_: Arrow by construction — table() returns an arrow-js Table — but a DECODE of the boundary's IPC bytes, not a capsule hand-over: napi has no capsule analog (the Buffers ARE the boundary; the perf ledger's node lane records the cost). **Settled by #871 (2026-09-02): by-design — each boundary's Arrow shape is its own answer, and node's is the decoded arrow-js Table.** A public un-decoded-IPC door (`arrowIpc`) was spiked and REJECTED: arrow-js decode/re-encode are zero-copy and cost loose milliseconds per whole-file sweep, while the door would hand out raw MUTABLE Buffers beside a zero-copy decoder (aliasing and postMessage-detach hazards against every decoded view), be uncached by contract (silent keychain rebuilds on repeat keyed calls — caching instead would alias mutable memory across callers, worse), and make the IPC framing itself public contract. The spike — accessor, time bench, peak-RSS/retention probe — is preserved on `prototype/node-arrow-ipc`; the measured cells are on #871.
-- _rust_: **by-design (owner verdict 2026-09-04; admitted by decision 7's revision on dec-facade-parity).** #871 settled that each boundary's Arrow shape is its own answer, and for an in-process Rust caller the honest shape is the engine's own Arrow types — which the facade's no-third-party-type rule (its highest-leverage rule) cannot name. Every buildable facade door is wrong-shaped: a feature-gated arrow-rs surface would let that crate's frequent majors force facade majors, and an IPC-bytes door would make an in-process caller pay an encode/decode across a boundary that does not exist. The door is the engine, and it is REAL (contrast the retired Excel exclusion, whose named door was publish=false): `laterite-ags4-types` is published, and its `arrow` feature is the typed column builder (`arrow_cols` — build_record_batch*/build_column) every surface's table output is built from. A facade `read_typed`/typed-graph accessor remains an open question on its own cell, independent of this verdict.
+- _rust_: **by-design (owner verdict 2026-09-04; admitted by decision 7's revision on dec-facade-parity).** #871 settled that each boundary's Arrow shape is its own answer, and for an in-process Rust caller the honest shape is the engine's own Arrow types — which the facade's no-third-party-type rule (its highest-leverage rule) cannot name. Every buildable facade door is wrong-shaped: a feature-gated arrow-rs surface would let that crate's frequent majors force facade majors, and an IPC-bytes door would make an in-process caller pay an encode/decode across a boundary that does not exist. The door is the engine, and it is REAL (contrast the retired Excel exclusion, whose named door was publish=false): `laterite-ags4-types` is published, and its `arrow` feature is the typed column builder (`arrow_cols` — build_record_batch*/build_column) every surface's table output is built from. The facade's `read_typed` (the `typed` feature, #1443) is a struct graph, not Arrow, and has its own cell.
 - _duckdb_: **by-design.** read_ags already returns a typed RELATION — the engine's own Arrow-speaking object, recorded under read; a separate raw-table door would duplicate it.
 - _cli_: **by-design.** The CLI hands back files and text, not in-process objects; lat read --csv/--json is its data-out door.
 - _browser_: Arrow IPC bytes — the browser boundary's Arrow shape (a capsule cannot cross wasm). **Settled by #871 (2026-09-02): by-design** — each boundary's Arrow shape is its own answer: Python the capsule, node the decoded arrow-js Table, the browser these IPC bytes. No surface owes another surface's shape; the node cell's note records the spiked-and-rejected pass-through.

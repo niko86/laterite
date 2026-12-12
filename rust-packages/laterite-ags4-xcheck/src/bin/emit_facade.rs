@@ -1,6 +1,7 @@
 //! `emit-facade` — the Rust FACADE leg of the cross-surface output-value gate.
 //!
-//! Writes `rust-facade.json` for the `refuse_*` cases (#1372) by driving the
+//! Writes `rust-facade.json` for the `refuse_*` cases (#1372), and the
+//! `group_codes` (#1441) and `read_typed` (#1443) ones, by driving the
 //! published `laterite` crate, the one a stranger depends on, and never an
 //! engine crate. The point is the facade's own error mapping: `emit-cases`
 //! reaches the engines directly, so it would agree with them even where the
@@ -41,15 +42,22 @@ fn outcome<T>(r: Result<T, laterite::Error>) -> Refusal {
     }
 }
 
-/// `ags4::read(path).run()`. The facade parses the whole file before it hands
-/// back a document, so a group-level refusal is a whole-file one here (as
-/// `surface-differences.md` records); a case's `group` changes nothing.
-fn read(fixture: &Path, opts: &RefusalOpts) -> Refusal {
+/// `ags4::read(path).run()`, then the case's `group`, as the library legs
+/// read its rows. A group the read set aside answers with its
+/// `Document::refusal` (#1440); a row with more fields than headings still
+/// refuses the whole file here, as `surface-differences.json` records.
+fn read(fixture: &Path, opts: &RefusalOpts, group: Option<&str>) -> Refusal {
     let mut r = ags4::read(fixture);
     if let Some(label) = &opts.encoding {
         r = r.encoding(label);
     }
-    outcome(r.run())
+    outcome(
+        r.run()
+            .and_then(|doc| match group.and_then(|code| doc.refusal(code)) {
+                Some(refusal) => Err(refusal),
+                None => Ok(()),
+            }),
+    )
 }
 
 fn validate(repo_root: &Path, fixture: &Path, opts: &RefusalOpts) -> Refusal {
@@ -157,14 +165,101 @@ fn certify(repo_root: &Path, fixture: &Path, opts: &RefusalOpts) -> Refusal {
     }))
 }
 
+/// `ags4::read(path).run()?.codes()`: the groups a read hands back, for the
+/// `group_codes` op. A group the read set aside is not among them (#1441).
+fn group_codes(fixture: &Path) -> Observation {
+    match ags4::read(fixture).run() {
+        Ok(doc) => Observation::Ok(serde_json::json!(doc.codes())),
+        Err(e) => Observation::Err(e.kind_str().to_string()),
+    }
+}
+
+/// `ags4::read_typed(path).run()`, walked from its root through the structs'
+/// `TypedGroup`, for the `read_typed` op (#1443). The shape is the one
+/// `xcheck_shared.rs` describes.
+fn read_typed(fixture: &Path, truncate: bool) -> Observation {
+    use laterite::ags4::typed::{TypedGroup, TypedValue};
+    use serde_json::{Map, Value, json};
+
+    fn node(g: &dyn TypedGroup) -> Value {
+        let cells: Map<String, Value> = g
+            .cells()
+            .into_iter()
+            .map(|(h, v)| {
+                let v = match v {
+                    None => Value::Null,
+                    Some(TypedValue::Text(s) | TypedValue::Datetime(s)) => Value::from(s),
+                    Some(TypedValue::Integer(i)) => Value::from(i),
+                    Some(TypedValue::Decimal(f)) => shared::typed_number(f),
+                    Some(TypedValue::Bool(b)) => Value::from(b),
+                    Some(other) => panic!("a typed value this leg does not know: {other:?}"),
+                };
+                (h.to_string(), v)
+            })
+            .collect();
+        let mut children: Map<String, Value> = Map::new();
+        for child in g.children() {
+            let rows = children
+                .entry(child.code().to_string())
+                .or_insert_with(|| Value::Array(Vec::new()));
+            if let Value::Array(rows) = rows {
+                rows.push(node(child));
+            }
+        }
+        json!({"group": g.code(), "cells": cells, "children": children})
+    }
+
+    let read = match ags4::read_typed(fixture)
+        .truncate_excess_fields(truncate)
+        .run()
+    {
+        Ok(read) => read,
+        Err(e) => {
+            return Observation::Ok(json!({"refusal": {
+                "refused": true, "kind": e.kind_str(), "exit_code": e.exit_code(),
+            }}));
+        }
+    };
+    let report: Map<String, Value> = read
+        .report()
+        .groups()
+        .iter()
+        .map(|d| {
+            (
+                d.code().to_string(),
+                json!({
+                    "headings_not_in_dictionary": d.headings_not_in_dictionary(),
+                    "nulled_cells": d.nulled_cells().iter().map(|c| json!({
+                        "line": c.line(), "heading": c.heading(), "value": c.value(),
+                    })).collect::<Vec<_>>(),
+                    "merged_rows": d.merged_rows().iter().map(|m| json!({
+                        "line": m.line(), "into": m.into(),
+                    })).collect::<Vec<_>>(),
+                    "orphans": d.orphans(),
+                }),
+            )
+        })
+        .collect();
+    Observation::Ok(json!({"tree": node(read.root()), "report": report}))
+}
+
 fn observe(case: &Case, repo_root: &Path) -> Option<Observation> {
+    if case.op == "read_typed" {
+        return Some(read_typed(
+            &repo_root.join(case.input.fixture.as_ref()?),
+            case.input.truncate_excess_fields,
+        ));
+    }
+    if case.op == "group_codes" {
+        return Some(group_codes(&repo_root.join(case.input.fixture.as_ref()?)));
+    }
     if !is_refusal_op(&case.op) {
         return None;
     }
     let opts = case.input.opts.clone().unwrap_or_default();
     let fixture = case.input.fixture.as_ref().map(|f| repo_root.join(f));
     let refusal = match case.op.as_str() {
-        "refuse_read" => read(&fixture?, &opts),
+        "refuse_read" => read(&fixture?, &opts, case.input.group.as_deref()),
         "refuse_validate" => validate(repo_root, &fixture?, &opts),
         "refuse_merge" => merge(repo_root, case.input.files.as_ref()?, &opts),
         "refuse_fix" => fix(&fixture?, &opts),

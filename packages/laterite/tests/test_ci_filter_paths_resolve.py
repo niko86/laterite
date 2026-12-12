@@ -37,10 +37,11 @@ def _filter_paths() -> list[tuple[str, str]]:
 
     Parsed textually so the guard needs no YAML dependency: the block is
     `<name>:` headers followed by `- '<path>'  # comment` lines, sitting between
-    `filters: |` and the next top-level job.
+    `filters: |` and the first line indented less than the block, which is a
+    later step of the `changes` job (the xcheck leg plan, #1440) or the next job.
     """
     text = CI_YML.read_text(encoding="utf-8")
-    m = re.search(r"\n {10}filters: \|\n(.*?)\n {2}\w", text, re.S)
+    m = re.search(r"\n {10}filters: \|\n(.*?)\n(?= {0,10}\S)", text, re.S)
     assert m, "could not locate the `filters:` block in ci.yml"
     out: list[tuple[str, str]] = []
     current: str | None = None
