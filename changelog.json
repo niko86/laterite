@@ -115,6 +115,9 @@
       },
       {
         "text": "**A typed read's report no longer lists the file-metadata groups as orphans.** TRAN, UNIT, TYPE, ABBR, DICT and FILE have no parent in the standard, so every row of them was listed under `orphans`. They describe the file, not the project, and the report now leaves them out, in Python, Node and the Rust crate alike. A second PROJ row is still an orphan (#1443)."
+        },
+        {
+        "text": "**`lat`'s usage line under a refused command line lists the flags given, and no argument group.** After a flag of some verbs, the binary wrote the verb's arguments as one group, as in `Usage: lat read <FILE|GROUP|--json|--csv|...>`. It now writes `Usage: lat read --csv --json <FILE> [GROUP]`, as the Python and Node `lat` do. `--in-place` with `--fix-out`, and `--export` with `--import`, are refused in the same words as before (#1442)."
       }
     ],
     "deprecated": [],
@@ -221,6 +224,15 @@
       },
       {
         "text": "**Node `buildAgs4` writes a custom group's rows.** Given a typed tree from `readTyped`, it walked only the children the dictionary declares, so a group the dictionary does not know, which `readTyped` hangs off LOCA, was left out of the file with no warning. It now writes that group with its headings and rows, as Python's `build_ags4` does (#1443)."
+        },
+        {
+        "text": "**The Python `lat` leaves a `--quiet` written before the verb out of the usage line under two flags that cannot be used together.** `lat --quiet validate f.ags --json --ndjson` printed `Usage: lat validate --quiet --json <FILE>`, where the binary and the Node `lat` print `Usage: lat validate --json <FILE>` (#1442)."
+      },
+      {
+        "text": "**The Python `lat merge` takes files written on both sides of a flag.** `lat merge a.ags b.ags --json c.ags d.ags --out m.ags` was refused with exit `5`, where the binary and the Node `lat` merge all four (#1442)."
+      },
+      {
+        "text": "**The Node `lat merge` refuses one file on its own between two flags.** `lat merge a.ags --json b.ags --out m.ags` merged the two, where the binary and the Python `lat` exit `5`: each run of files between flags needs two or more (#1442)."
       }
     ],
     "security": [

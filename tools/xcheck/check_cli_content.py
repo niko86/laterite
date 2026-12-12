@@ -619,6 +619,20 @@ CHECKS: list[tuple[str, str, list[str]]] = [
         ["--quiet=1", "validate", _CLEAN],
     ),
     ("refusal.no_verb", "refusal", ["--quiet"]),
+    # The binary declares no argument group, so a usage line lists the flags
+    # read; a root `--quiet` is not listed under a refused pair; and each run
+    # of `merge`'s files between flags is two or more (#1442).
+    (
+        "refusal.value_for_a_switch_after_a_flag",
+        "refusal",
+        ["read", "--csv", _CLEAN, "--json=1"],
+    ),
+    (
+        "refusal.conflict_after_root_quiet",
+        "refusal",
+        ["--quiet", "validate", _CLEAN, "--json", "--ndjson"],
+    ),
+    ("refusal.merge_run_of_one", "refusal", ["merge", _CLEAN, "--json", _CLEAN]),
     # `merge --mode`, as the libraries' `mode` (#1419): the report under
     # `autofix`, whose byte count is the padded value's, and the refusal
     # under `strict`.
@@ -1073,6 +1087,7 @@ CLASS_CASES: dict[str, tuple[str, ...]] = {
     "sentence:merge_tran_incomplete": ("refusal.merge_tran_incomplete",),
     "clap:ArgumentConflict": (
         "refusal.conflict_json_ndjson",
+        "refusal.conflict_after_root_quiet",
         "refusal.conflict_warning_dials",
         "refusal.conflict_read_json_csv",
         "refusal.conflict_fix_destination",
@@ -1117,11 +1132,12 @@ CLASS_CASES: dict[str, tuple[str, ...]] = {
         "refusal.missing_operands",
         "refusal.merge_missing_out",
     ),
-    "clap:TooFewValues": ("refusal.merge_one_file",),
+    "clap:TooFewValues": ("refusal.merge_one_file", "refusal.merge_run_of_one"),
     "clap:TooManyValues": (
         "refusal.value_for_a_switch",
         "refusal.value_for_a_switch_after_a_value",
         "refusal.value_for_quiet_before_verb",
+        "refusal.value_for_a_switch_after_a_flag",
     ),
     "clap:MissingSubcommand": ("refusal.no_verb",),
     "clap:DisplayHelpOnMissingArgumentOrSubcommand": ("register:bare-lat-wording",),
