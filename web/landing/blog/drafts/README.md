@@ -73,32 +73,17 @@ folium now warns need an API key. It is not used by this series. Whether to
 retire it, link it, or fold the new notebook's map into it is undecided; if it
 goes, `ags-wiki/design/reliquary.md` is where that is recorded first.
 
-## Fix in laterite first
-
-These posts carry caveats for gaps in laterite. The plan is to close the gaps
-before posting, then take the caveat out and re-run `check_posts.py`, which
-will fail on any number that changed.
-
-| Issue | Post | What comes out when it is fixed                              |
-| ----- | ---- | ------------------------------------------------------------ |
-| #1246 | 1    | The warning about an unknown hole ID returning empty frames  |
-| #1245 | 2    | The note that type `U` depths in the BGS export read as text |
-| #1241 | 4    | Step 3 by hand: ISO dates under a `dd/mm/yyyy` unit          |
-| #1242 | 4    | Step 2 by hand, for rows identical in every field            |
-| #1243 | 4    | Step 5 by hand: the undeclared concatenator                  |
-| #1244 | 4    | Passing the file's units and types back into `build_ags4`    |
-| #1249 | 5    | The types check after a merge that turned a number into text |
-
 ## What each post has to get right
 
 Found by running each post's code on a fresh install of the released wheel
-(0.17.1) against two public datasets: Fugro's Hollandse Kust (zuid) site III
+(0.17.1, and again on 0.19.0) against two public datasets: Fugro's Hollandse Kust (zuid) site III
 boreholes from RVO, and a BGS export of Crossrail boreholes at Farringdon.
 
 **Post 1**
 
 - `PROJ` is not part of the fan-out. A log's header needs `ags["PROJ"]` as well.
-- A hole ID that is not in the file returns empty frames with no warning (#1246).
+- A hole ID that is not in the file returns empty frames with a warning;
+  `strict=True` raises instead.
 
 **Post 2**
 
@@ -107,7 +92,8 @@ boreholes from RVO, and a BGS export of Crossrail boreholes at Farringdon.
   `ags.types(group)`.
 - The Fugro files declare depths `2DP`: numbers. The BGS export declares most
   columns `X` and some depths `U`, so its sample and final depths are text,
-  though its stratum depths are numbers (#1245).
+  though its stratum depths are numbers. `u="numeric"` reads the `U` ones as
+  numbers.
 - Use the Fugro data for this post.
 
 **Post 3**
@@ -125,8 +111,11 @@ boreholes from RVO, and a BGS export of Crossrail boreholes at Farringdon.
 **Post 4**
 
 - `post-4-clean-a-real-file/clean_recipe.py` takes one BGS Crossrail file from
-  its findings as sent to none, in eight steps. `.fix()` clears the line
-  endings, which is most of them; the rest is seven small edits by hand.
+  its findings as sent to none, in six steps. `.fix()` clears the line
+  endings, the dates and the repeated rows, which is most of them;
+  `risky=True` with `on_date_mismatch="unit"` corrects the date unit instead
+  and declares the concatenator. The rest is five small edits by hand, each
+  put back with `with_group`.
 - It is a worked example for that file, not a general cleaner. On the other
   two Crossrail files it leaves one and three findings; on files from other
   projects it fails, because their groups differ.
@@ -137,8 +126,9 @@ boreholes from RVO, and a BGS export of Crossrail boreholes at Farringdon.
   is the file's own bookkeeping: UNIT, DICT, ABBR and TRAN.
 - The safe fix does nothing on the Fugro files, which are nearly clean. Use the
   BGS file.
-- The manual steps need the file's own units and types passed back into
-  `build_ags4` (#1244). Gaps this exposed: #1241, #1242, #1243.
+- Rebuilding a group through `build_ags4` or `with_group` writes a
+  `dd/mm/yyyy` date in ISO form (#1448). The recipe avoids it by correcting
+  the unit to `yyyy-mm-dd`, which the dates already match.
 
 **Post 5**
 

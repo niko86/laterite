@@ -147,7 +147,7 @@ def main() -> int:
             "post 4  check.py",
             [python, script("check.py"), str(crossrail), str(work / "fixed.ags")],
             work,
-            ["1488 errors, 13 warnings", "94 errors left"],
+            ["1488 errors, 13 warnings", "66 errors left"],
         )
         run(
             "post 4  clean_recipe.py",
@@ -158,7 +158,7 @@ def main() -> int:
                 str(work / "cleaned.ags"),
             ],
             work,
-            ["1. fix()                                  94", "13 warning(s) remain"],
+            ["1. fix(risky=True)                        65", "13 warning(s) remain"],
         )
 
         lat = shutil.which("lat")

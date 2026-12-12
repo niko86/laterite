@@ -26,9 +26,9 @@ report.findings.group_by("rule").len()
 fixed = ags.fix()
 ```
 
-94 left. The rest took seven small edits by hand, each one a decision. Then the file validates clean, and not one borehole, stratum or sample value has changed.
+66 left: it also rewrote the dates to match their declared unit and dropped three repeated rows. The rest are decisions, such as which side of a date mismatch is wrong and which of two definitions to keep. One more call to `fix()` and five small edits by hand, and the file validates clean, with not one borehole, stratum or sample value changed.
 
-All eight steps, and which of them laterite should be doing for you: [link]
+All six steps, and the decision in each: [link]
 
 Contains British Geological Survey materials ©NERC 2026.
 

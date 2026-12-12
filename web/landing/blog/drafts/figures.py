@@ -39,12 +39,10 @@ ABOUT = {
 
 # Errors left after each step of post 4's clean_recipe.py, as it prints them.
 STEPS = [
-    (".fix()", 94),
-    ("duplicates", 75),
-    ("date unit", 51),
-    ("unused units", 32),
-    ("TRAN", 31),
-    ("codes, units", 24),
+    (".fix(risky)", 65),
+    ("repeated codes", 47),
+    ("unused units", 28),
+    ("codes", 24),
     ("rename, declare", 1),
     ("stale DICT row", 0),
 ]
