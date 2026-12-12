@@ -47,6 +47,118 @@ function toNodeGroups(build) {
   ]);
 }
 
+// The parts of a query sentence each surface spells its own way, Node's
+// spelling first and the neutral one the comparator sees second (#1444). The
+// sentences are rendered once, in `laterite_ags4_core::query`, from exactly
+// these spellings; emit_py.py maps Python's onto the same neutral ones.
+const QUERY_SPELLINGS = [
+  ["finish with frame();", "finish with <terminals>;"],
+  ["table(code)/frames()", "<fanout>"],
+  ["table(code) / frames()", "<fanout>"],
+  ['query("SELECT … FROM …")', "<query>"],
+  ['{ by: "_id" }', "<by_id>"],
+  [" or undefined (got ", " or <absent> (got "],
+  ["a null in ", "a <null> in "],
+];
+
+/** A value as Node's not-found sentence shows it. */
+const show = (v) => (typeof v === "string" ? JSON.stringify(v) : String(v));
+
+/** `sentence` with Node's spelling of a call made neutral: each value a
+ * not-found list names as its position in the case, `<v3>`. A group or `by`
+ * literal is JSON already. */
+function neutral(sentence, values) {
+  let out = sentence.replace(/check has\(("(?:[^"\\]|\\.)*")\) first/, "check $1 present first");
+  for (const [spelling, n] of QUERY_SPELLINGS) out = out.split(spelling).join(n);
+  const sep = " values matched no row ";
+  const at = out.indexOf(sep);
+  if (at < 0) return out;
+  const head = out.slice(0, at + sep.length);
+  const tail = out.slice(at + sep.length);
+  const colon = tail.indexOf(": ");
+  if (colon < 0) return out;
+  const where = tail.slice(0, colon + 2);
+  const named = tail.slice(colon + 2);
+  const parts = [];
+  let start = 0;
+  values.forEach((v, i) => {
+    const r = show(v);
+    const next = named.slice(start + r.length, start + r.length + 2);
+    if (named.startsWith(r, start) && (next === "" || next === ", ")) {
+      parts.push(`<v${i}>`);
+      start += r.length + 2;
+    }
+  });
+  const rest = start < named.length ? named.slice(start) : "";
+  return head + where + parts.join(", ") + (rest ? `, ${rest}` : "");
+}
+
+/** A cell as plain JSON both legs agree on. */
+const plain = (v) => (typeof v === "bigint" ? Number(v) : v);
+
+/** An `AgsQuery` chain, for the `query` op (#1444): see emit_py.py's `query`. */
+async function nodeQuery(mod, aCase, repoRoot) {
+  const inp = aCase.input;
+  const h = mod.read(join(repoRoot, inp.fixture), inp.read ?? {});
+  let values = [];
+  for (const step of inp.steps ?? []) if ("at" in step) values = step.values;
+  const caught = [];
+  const original = process.emitWarning;
+  process.emitWarning = (w) => caught.push(String(w));
+  const out = {};
+  const rows = (rs) => ({
+    columns: rs.length ? Object.keys(rs[0]) : [],
+    rows: rs.map((r) => Object.values(r).map(plain)),
+  });
+  try {
+    let q = h;
+    for (const step of inp.steps ?? []) {
+      if ("at" in step) {
+        const opts = {};
+        if ("by" in step) opts.by = step.by;
+        if ("strict" in step) opts.strict = step.strict;
+        q = q.at(step.at, step.values, opts);
+      } else if ("query" in step) q = q.query(step.query);
+      else if ("filter" in step) q = q.filter(step.filter);
+      else if ("select" in step) q = q.select(...step.select);
+    }
+    const term = inp.terminal;
+    if ("table" in term) out.result = rows(await q.table(term.table));
+    else if ("frame" in term) out.result = rows(await q.frame());
+    else if ("groups" in term) out.result = q.groups;
+    else if ("found" in term) {
+      values = term.values;
+      const found = [];
+      for (const v of values) {
+        const before = caught.length;
+        const q1 = h.at(term.found, [v]);
+        let selected = 0;
+        for (const g of q1.groups) selected += (await q1.table(g)).length;
+        found.push({ warned: caught.length > before, rows: selected });
+        caught.length = before;
+      }
+      out.found = found;
+      h.at(term.found, values);
+    }
+  } catch (e) {
+    const kind =
+      e instanceof TypeError
+        ? "misuse"
+        : e instanceof mod.Ags4Error
+          ? e.exitCode === 6
+            ? "refused"
+            : "value"
+          : "unknown";
+    out.error = { kind };
+    if (kind === "misuse" || kind === "value") out.error.sentence = neutral(e.message, values);
+  } finally {
+    process.emitWarning = original;
+    h.close();
+  }
+  out.warnings = caught.map((w) => neutral(w, values));
+  return { ok: out };
+}
+
 async function runNode(cases, repoRoot) {
   const mod = await import(new URL("../../rust-packages/laterite-node/dist/index.mjs", import.meta.url));
   const observe = (aCase) => {
@@ -102,6 +214,7 @@ async function runNode(cases, repoRoot) {
       }
       return { ok: NOT_REFUSED };
     }
+    if (op === "query") return nodeQuery(mod, aCase, repoRoot);
     if (op === "sql_rows") {
       // `sql` resolves to row objects; the columns are the first row's keys,
       // the shape emit_py.py's `sql_rows` reports (#1440).

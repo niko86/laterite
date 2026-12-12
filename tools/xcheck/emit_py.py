@@ -28,6 +28,7 @@ import argparse
 import json
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import laterite
 
@@ -104,6 +105,141 @@ def sql_rows(fixture: Path, query: str) -> dict:
     }
 
 
+# The parts of a query sentence each surface spells its own way, Python's
+# spelling first and the neutral one the comparator sees second (#1444). The
+# sentences are rendered once, in `laterite_ags4_core::query`, from exactly
+# these spellings; emit_js.mjs maps Node's onto the same neutral ones.
+QUERY_SPELLINGS = [
+    (".frame()/.to_polars()/.to_pandas()/.relation()", "<terminals>"),
+    ("q[code]/.frames()", "<fanout>"),
+    ("q[code] / q.frames()", "<fanout>"),
+    (".query('SELECT … FROM …')", "<query>"),
+    ('by="_id"', "<by_id>"),
+    (" by= takes", " by takes"),
+    (" or None (got ", " or <absent> (got "),
+    ("a None in ", "a <null> in "),
+    (".at(", "at("),
+    (".query()", "query()"),
+    (".filter()", "filter()"),
+]
+
+
+def _neutral(sentence: str, literals: list, values: list) -> str:
+    """`sentence` with Python's spelling of a call made neutral: each literal
+    the case names (a group, a `by`) as JSON, and each value a not-found list
+    names as its position in the case, `<v3>`."""
+    for literal in literals:
+        sentence = sentence.replace(repr(literal), json.dumps(literal))
+    sentence = sentence.replace(" in the file first", " present first")
+    for spelling, neutral in QUERY_SPELLINGS:
+        sentence = sentence.replace(spelling, neutral)
+    head, sep, tail = sentence.partition(" values matched no row ")
+    if not sep:
+        return sentence
+    where, colon, named = tail.partition(": ")
+    rendered = [repr(v) for v in values]
+    out: list[str] = []
+    start = 0
+    for i, r in enumerate(rendered):
+        if named.startswith(r, start) and named[start + len(r) :][:2] in ("", ", "):
+            out.append(f"<v{i}>")
+            start += len(r) + 2
+    rest = named[start:] if start < len(named) else ""
+    return f"{head}{sep}{where}{colon}{', '.join(out)}{', ' + rest if rest else ''}"
+
+
+def _query_error(exc: BaseException) -> str:
+    """The kind of error a query step raised, in words both surfaces share:
+    a call the caller wrote wrong (`misuse`), a group that cannot be a table
+    (`refused`), a group not in the file (`unknown`), or a value refused
+    (`value`)."""
+    if isinstance(exc, TypeError):
+        return "misuse"
+    if isinstance(exc, laterite.Ags4Error):
+        return "refused"
+    if isinstance(exc, KeyError):
+        return "unknown"
+    return "value"
+
+
+def _plain(v: object) -> object:
+    """A cell as plain JSON both legs agree on: a whole float as an int."""
+    return int(v) if isinstance(v, float) and v.is_integer() else v
+
+
+def query(fixture: Path, inp: dict) -> dict:
+    """An `AgsQuery` chain, for the `query` op (#1444): the steps the case
+    lists, then its terminal. The observation is the rows (or groups) it
+    gives, the warnings it raised and the error it stopped on, each sentence
+    with the call made neutral (see `_neutral`). A `found` terminal asks
+    `.at(group, [v])` of each value alone and records whether it warned and
+    how many rows it selected across every group the filter reaches."""
+    import warnings
+
+    h = laterite.read(fixture, **inp.get("read", {}))
+    literals: list = []
+    values: list = []
+    for step in inp.get("steps", []):
+        if "at" in step:
+            literals.append(step["at"])
+            values = step["values"]
+            if "by" in step:
+                literals.append(step["by"])
+    out: dict = {}
+
+    def rows(frame: Any) -> dict:
+        return {
+            "columns": list(frame.columns),
+            "rows": [[_plain(v) for v in r] for r in frame.rows()],
+        }
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            # The file, then whatever each step returns: an `AgsQuery`.
+            q: Any = h
+            for step in inp.get("steps", []):
+                if "at" in step:
+                    kw = {k: step[k] for k in ("by", "strict") if k in step}
+                    q = q.at(step["at"], step["values"], **kw)
+                elif "query" in step:
+                    q = q.query(step["query"])
+                elif "filter" in step:
+                    q = q.filter(step["filter"])
+                elif "select" in step:
+                    q = q.select(*step["select"])
+            term = inp["terminal"]
+            if "table" in term:
+                out["result"] = rows(q[term["table"]])
+            elif "frame" in term:
+                out["result"] = rows(q.to_polars())
+            elif "groups" in term:
+                out["result"] = q.groups
+            elif "found" in term:
+                group = term["found"]
+                literals.append(group)
+                values = term["values"]
+                found = []
+                for v in values:
+                    with warnings.catch_warnings(record=True) as one:
+                        warnings.simplefilter("always")
+                        q1 = h.at(group, [v])
+                        selected = sum(q1[g].height for g in q1.groups)
+                    found.append({"warned": bool(one), "rows": selected})
+                out["found"] = found
+                h.at(group, values)
+        except Exception as e:
+            out["error"] = {"kind": _query_error(e)}
+            if out["error"]["kind"] in ("misuse", "value"):
+                out["error"]["sentence"] = _neutral(str(e), literals, values)
+    out["warnings"] = [
+        _neutral(str(w.message), literals, values)
+        for w in caught
+        if issubclass(w.category, UserWarning)
+    ]
+    return {"ok": out}
+
+
 def excel_encoding(fixture: Path) -> dict:
     """The free `laterite.to_excel(path, out)` on a file that is not UTF-8,
     for the `excel_encoding` op (#1440), as `{refused, kind, exit_code}`. The
@@ -127,6 +263,8 @@ def observe_python(case: dict, repo_root: Path) -> dict | None:
             return {"err": type(e).__name__}
     if op == "excel_encoding":
         return excel_encoding(repo_root / case["input"]["fixture"])
+    if op == "query":
+        return query(repo_root / case["input"]["fixture"], case["input"])
     if op == "sql_rows":
         try:
             return sql_rows(repo_root / case["input"]["fixture"], case["input"]["sql"])
