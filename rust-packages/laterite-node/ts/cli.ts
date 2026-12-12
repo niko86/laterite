@@ -482,6 +482,8 @@ export function census(): unknown {
 
 interface Parsed {
   positionals: string[];
+  /** Where in argv each of `positionals` was written, in step with it. */
+  ats: number[];
   flags: Record<string, string | boolean>;
   /** Every flag as written, in order and with its repeats: `flags` keeps only
    *  the last of a flag given twice, and neither that nor the order the usage
@@ -499,6 +501,7 @@ interface Parsed {
 
 function parseArgs(argv: string[], valued: Set<string>): Parsed {
   const positionals: string[] = [];
+  const ats: number[] = [];
   const flags: Record<string, string | boolean> = {};
   const given: string[] = [];
   const forms: Parsed["forms"] = [];
@@ -510,6 +513,7 @@ function parseArgs(argv: string[], valued: Set<string>): Parsed {
     if (a === undefined) continue;
     if (a === "--") {
       positionals.push(...argv.slice(i + 1));
+      for (let j = i + 1; j < argv.length; j++) ats.push(j);
       runs.push(argv.length - i - 1);
       break;
     }
@@ -537,12 +541,13 @@ function parseArgs(argv: string[], valued: Set<string>): Parsed {
     } else {
       if (positionals.length === 0) lead = given.length;
       positionals.push(a);
+      ats.push(i);
       if (after) runs.push(1);
       else runs.push((runs.pop() ?? 0) + 1);
       after = false;
     }
   }
-  return { positionals, flags, given, lead, forms, runs };
+  return { positionals, ats, flags, given, lead, forms, runs };
 }
 
 /** Which verb is this argv running, and was it written? Decided BEFORE the
@@ -683,10 +688,10 @@ function rejectTooFewFiles(p: Parsed, verb: string, spec: Spec): void {
   );
 }
 
-/** Refuse a missing operand, or `merge` without `--out`, as clap does: once
- *  the whole line is read, and after two flags that cannot be used together. */
-function rejectMissing(p: Parsed, verb: string, spec: Spec): void {
-  const listed = [
+/** The flags the verb requires and the operands it takes that the line does
+ *  not give, as clap lists them. */
+function missingArguments(p: Parsed, spec: Spec): string[] {
+  return [
     ...requiredFlags(spec)
       .filter((f) => p.flags[f] === undefined)
       .map(shown),
@@ -694,6 +699,12 @@ function rejectMissing(p: Parsed, verb: string, spec: Spec): void {
       (o, i) => !o.startsWith("[") && p.positionals[i] === undefined,
     ),
   ];
+}
+
+/** Refuse a missing operand, or `merge` without `--out`, as clap does: once
+ *  the whole line is read, and after two flags that cannot be used together. */
+function rejectMissing(p: Parsed, verb: string, spec: Spec): void {
+  const listed = missingArguments(p, spec);
   if (listed.length > 0)
     usageError(
       "the following required arguments were not provided:",
@@ -709,11 +720,43 @@ function rejectMissing(p: Parsed, verb: string, spec: Spec): void {
  *  and so was any typo — `--no-warnigs` left the caller sure warnings were off. */
 function rejectUnknownFlags(p: Parsed, verb: string, spec: Spec): void {
   const known = new Set<string>([...GLOBAL_FLAGS, ...(spec.flags ?? [])]);
+  // On a line missing an operand or a required flag, clap's whole refusal,
+  // as the wheel words it there too (#1440).
+  const missing = missingArguments(p, spec).length > 0;
   for (const key of Object.keys(p.flags)) {
     if (!known.has(key)) {
+      if (missing) rejectUnknownFlag(p, verb, spec, key, [...known]);
       fail(`\`${verb}\` does not accept --${key}`, 5);
     }
   }
+}
+
+/** Refuse `--key`, a flag the verb does not know, as clap does. clap suggests
+ *  the most similar long flag the verb has, `--help` among them. Its usage
+ *  line is the verb's general form if it read nothing before the flag, and
+ *  otherwise what it read, the suggestion counted as given. */
+function rejectUnknownFlag(
+  p: Parsed,
+  verb: string,
+  spec: Spec,
+  key: string,
+  known: string[],
+): never {
+  const i = p.given.indexOf(key);
+  const at = p.forms[i]?.at ?? Infinity;
+  const used = [...new Set(p.given.slice(0, i))];
+  const operand = p.ats.some((a) => a < at);
+  const near = similar(key, [...known, "help"]);
+  if (near !== undefined && !used.includes(near)) used.push(near);
+  usageError(
+    `unexpected argument '--${key}' found`,
+    used.length > 0 || operand
+      ? readUsage(verb, spec, used)
+      : ["lat", verb, "[OPTIONS]", ...operands(spec)].join(" "),
+    near === undefined
+      ? `to pass '--${key}' as a value, use '-- --${key}'`
+      : `a similar argument exists: '--${near}'`,
+  );
 }
 
 /** Refuse an operand past the ones the verb takes, in clap's words, as the
@@ -2189,6 +2232,7 @@ export function main(argv: string[] = process.argv.slice(2)): number {
     // flag is refused below whatever it took.
     if (p.positionals[0] === verb) {
       p.positionals.shift();
+      p.ats.shift();
       // The verb opened the first run of operands, and is not one.
       const first = (p.runs.shift() ?? 1) - 1;
       if (first > 0) p.runs.unshift(first);

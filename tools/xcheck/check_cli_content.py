@@ -633,6 +633,21 @@ CHECKS: list[tuple[str, str, list[str]]] = [
         ["--quiet", "validate", _CLEAN, "--json", "--ndjson"],
     ),
     ("refusal.merge_run_of_one", "refusal", ["merge", _CLEAN, "--json", _CLEAN]),
+    # A flag the verb does not know, on a line missing an operand or `--out`:
+    # clap's whole refusal, its tip and the usage line of what it read before
+    # the flag. The flag is named without its `=value`, and a near miss is
+    # suggested and read as given (#1440).
+    ("refusal.unknown_flag_missing_operand", "refusal", ["validate", "--bogus=1"]),
+    (
+        "refusal.unknown_flag_near_miss_missing_operand",
+        "refusal",
+        ["validate", "--quiet", "--jsno"],
+    ),
+    (
+        "refusal.unknown_flag_missing_out",
+        "refusal",
+        ["merge", _CLEAN, _CLEAN, "--bogus=1"],
+    ),
     # `merge --mode`, as the libraries' `mode` (#1419): the report under
     # `autofix`, whose byte count is the padded value's, and the refusal
     # under `strict`.
@@ -1125,6 +1140,9 @@ CLASS_CASES: dict[str, tuple[str, ...]] = {
         "refusal.flag_before_verb_after_quiet",
         "refusal.flag_value_before_verb",
         "refusal.extra_operand",
+        "refusal.unknown_flag_missing_operand",
+        "refusal.unknown_flag_near_miss_missing_operand",
+        "refusal.unknown_flag_missing_out",
         "register:unknown-flag-wording",
     ),
     "clap:MissingRequiredArgument": (

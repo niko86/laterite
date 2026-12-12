@@ -622,7 +622,7 @@ class _Parser(argparse.ArgumentParser):
 
         argparse asks this once the whole line is read, and so does clap, after
         two flags that cannot be used together. A flag the verb does not know
-        is clap's to refuse first, as it reads it; `main` words that one.
+        is clap's to refuse first, as it reads it, in its words.
         """
         _refuse_conflicts(self, self._ns)
         words = (
@@ -632,8 +632,8 @@ class _Parser(argparse.ArgumentParser):
         )
         unknown = next(
             (
-                w
-                for w in words
+                i
+                for i, w in enumerate(words)
                 if w.startswith("-")
                 and w != _STDIN
                 and w.split("=", 1)[0] not in self._option_string_actions
@@ -641,8 +641,7 @@ class _Parser(argparse.ArgumentParser):
             None,
         )
         if unknown is not None:
-            print(f"error: unexpected argument {unknown!r}", file=sys.stderr)
-            raise SystemExit(5)
+            self._unknown_flag(words, unknown)
         listed = [
             _shown(a)
             for a in self._actions
@@ -659,6 +658,46 @@ class _Parser(argparse.ArgumentParser):
             "the following required arguments were not provided:",
             listed=listed,
             usage=_read_usage(self, given),
+        )
+
+    def _unknown_flag(self, words: list[str], at: int) -> NoReturn:
+        """Refuse `words[at]`, a flag the verb does not know, as clap does.
+
+        clap names the flag without its `=value`, and suggests the most similar
+        long flag the verb has, `--help` among them. Its usage line is the
+        verb's general form if it read nothing before the flag, and otherwise
+        what it read, the suggestion counted as given.
+        """
+        flag = words[at].split("=", 1)[0]
+        used: list[argparse.Action] = []
+        operand = False
+        before = iter(words[:at])
+        for w in before:
+            action = self._option_string_actions.get(w.split("=", 1)[0])
+            if action is None:
+                operand = True
+                continue
+            if action not in used:
+                used.append(action)
+            if action.nargs != 0 and "=" not in w:
+                next(before, None)
+        # clap's own `--help` is a flag of every verb; this parser has none.
+        longs = {
+            s[2:]: a for s, a in self._option_string_actions.items() if s[:2] == "--"
+        }
+        longs["help"] = argparse.Action(["--help"], "help", nargs=0)
+        near = _similar(flag[2:], longs) if flag.startswith("--") else None
+        if near is None:
+            tip = f"to pass '{flag}' as a value, use '-- {flag}'"
+        else:
+            tip = f"a similar argument exists: '--{near}'"
+            if longs[near] not in used:
+                used.append(longs[near])
+        read = _written(self, used) or operand
+        _usage_error(
+            f"unexpected argument '{flag}' found",
+            tip=tip,
+            usage=_read_usage(self, used) if read else _usage(self),
         )
 
 

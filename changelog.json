@@ -125,7 +125,7 @@
         "breaking": true
       },
       {
-        "text": "**The Python and Node `lat` word four more refusals as the binary does.** A missing operand, `merge` given one file, a value given to a flag that takes none, and `--quiet` with no verb each printed a line of the launcher's own, or Python's usage block. Each now prints the binary's message and usage line, and the operands it lists, and the launcher content gate holds the three equal. The exit code, `5`, is unchanged. A bare `lat` still prints one line where the binary prints its help (#1442)."
+        "text": "**The Python and Node `lat` word five more refusals as the binary does.** A missing operand, a flag the verb does not know on a line that also lacks an operand or `merge`'s `--out`, `merge` given one file, a value given to a flag that takes none, and `--quiet` with no verb each printed a line of the launcher's own, or Python's usage block. Each now prints the binary's message, any tip under it, its usage line and the operands it lists, and the launcher content gate holds the three equal. The exit code, `5`, is unchanged. A bare `lat` still prints one line where the binary prints its help (#1442)."
       },
       {
         "text": "**A typed read's report lists as orphans only rows whose parent cannot be found.** Every group the dictionary gives no parent was listed under `orphans` row by row, though it has no parent to find: TRAN, UNIT, TYPE, ABBR, DICT and FILE, and LBSG, PREM and STND. The report now reads that from the dictionary and leaves them out, in Python, Node and the Rust crate alike. A second PROJ row is still an orphan (#1443)."
