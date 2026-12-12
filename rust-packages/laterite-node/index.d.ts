@@ -16,6 +16,30 @@ export declare const __napiBindingTarget: 'native' | 'wasm32-wasi' | 'wasm32-was
  * bytes are returned, so peak residency is one batch.
  */
 export declare class Reading {
+  /**
+   * Check one `at(group, values, { by })` call against the file (the
+   * core's rules). `literal` and `byLiteral` are the group and `by` as
+   * Node writes them; `by` is `undefined`, `"_id"`, or anything else,
+   * which is refused.
+   */
+  queryAt(group: string, literal: string, by: string | undefined | null, byDefined: boolean, byLiteral: string, values: Array<Array<string>>, opts: QueryReadOptions): QueryAtCheck
+  /** The related groups of a fan-out query. */
+  queryGroups(state: QueryBuilderState, opts: QueryReadOptions): QueryGroups
+  /**
+   * The statement reading `code` of a fan-out query, without its
+   * `_id` / `_parent_id`.
+   */
+  queryFanout(code: string, state: QueryBuilderState, opts: QueryReadOptions): QueryStatement
+  /**
+   * The statement naming the groups a single-result query reads, for the
+   * client's table-name extraction.
+   */
+  queryTables(state: QueryBuilderState): QueryTables
+  /**
+   * The statement a single-result query runs. `columns` are the base's
+   * `[name, engine type]`.
+   */
+  querySingle(state: QueryBuilderState, columns: Array<Array<string>>, opts: QueryReadOptions): QueryStatement
   /** Group codes in file order (the order to load tables in). */
   groupCodes(): Array<string>
   /**
@@ -510,6 +534,97 @@ export declare function parseArrow(path?: string | undefined | null, text?: stri
  * `"YYYY-MM-DD"` / `"HH:MM:SS"`), unknown code → the trimmed input.
  */
 export declare function parseValue(raw: string | undefined | null, agsType: string): any
+
+/** The outcome of checking one `at()` call against the file. */
+export interface QueryAtCheck {
+  error?: QueryRefusal
+  nullWarning?: string
+  /** A group the check had to read that cannot be a table. */
+  refused?: string
+  asked: number
+  missing: number
+  /** The positions of the first missing values a warning names. */
+  shown: Array<number>
+  /** The groups whose cells the check read. */
+  read: Array<string>
+}
+
+/** A query's builder state, as the TypeScript side holds it. */
+export interface QueryBuilderState {
+  filters: Array<QueryFilter>
+  base?: string
+  predicates: Array<string>
+  projection?: Array<string>
+}
+
+/** One `at()` filter of a query, as the TypeScript side holds it. */
+export interface QueryFilter {
+  group: string
+  /** `"_id"`, or absent for the `{group}_ID` key. */
+  by?: string
+  /** Each value as `[kind, text]`. */
+  values: Array<Array<string>>
+}
+
+/** The related groups of a fan-out query, or why it was refused. */
+export interface QueryGroups {
+  groups: Array<string>
+  error?: QueryRefusal
+}
+
+/**
+ * One parameter of a statement: `kind` is `text`, `bool`, `bigint`,
+ * `double`, or `engine-` and the value's own kind; `value` its text. A
+ * number goes over as text and the statement casts it back, because the
+ * client picks a number's type from its size.
+ */
+export interface QueryParam {
+  kind: string
+  value: string
+}
+
+/** The read options a handle's query reads under. */
+export interface QueryReadOptions {
+  recover: boolean
+  truncate: boolean
+  contentHash: boolean
+}
+
+/**
+ * Why the core refused: a sentence (`id` names it, so the TypeScript side
+ * picks its error class), or a group that is not (`unknown`) or cannot be
+ * (`refused`) a table.
+ */
+export interface QueryRefusal {
+  id?: string
+  sentence?: string
+  refused?: string
+  unknown?: string
+}
+
+/**
+ * One of the query builder's sentences, by its id (`not_found`) and the
+ * parts of it that change, in Node's syntax: the one copy is the core's
+ * `Sentence` (#1444). Throws for an id no sentence has, or parts that do not
+ * fit it.
+ */
+export declare function querySentence(id: string, args: Array<string>): string
+
+/** A built statement, or why it was refused. */
+export interface QueryStatement {
+  sql?: string
+  params: Array<QueryParam>
+  error?: QueryRefusal
+}
+
+/**
+ * The statement naming the groups a single-result query reads, or why it
+ * was refused.
+ */
+export interface QueryTables {
+  sql?: string
+  error?: QueryRefusal
+}
 
 /**
  * Raw group cells for the Node CLI `lat read` — a JSON string

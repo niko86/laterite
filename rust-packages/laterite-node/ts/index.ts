@@ -1660,7 +1660,15 @@ export function fromExcel(
 
 export { Ags4File } from "./ags4-file";
 export type { WithGroupOptions } from "./ags4-file";
-export { AgsSubset, type AtBy, type AtOptions, type Filter } from "./subset";
+export {
+  AgsQuery,
+  // Re-exported on purpose: the old name still resolves for callers.
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
+  AgsSubset,
+  type AtBy,
+  type AtOptions,
+  type Filter,
+} from "./query";
 export type { DuckdbStats, QueryOptions, Row } from "./duckdb";
 export { BuildResult, BuildSaved, type BuildFinding } from "./build-result";
 export { FixResult, type AppliedFix, type SkippedRewrite } from "./fix-result";

@@ -1,20 +1,11 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { type Table, tableFromIPC, tableToIPC } from "apache-arrow";
 import {
-  type Data,
-  DataType,
-  type Table,
-  type Timestamp,
-  tableFromIPC,
-  tableToIPC,
-} from "apache-arrow";
-import {
-  columnSqlType,
   DuckEngine,
   dropInternalColumns,
   type DuckdbStats,
   type QueryOptions,
-  quoteId,
   type Row,
 } from "./duckdb";
 import { Ags4Error, fromNativeError, raiseFor } from "./errors";
@@ -41,14 +32,7 @@ import { rowsToTable } from "./group-table";
 import type { ExcelStats, GroupMeta } from "./native";
 import { Reading, Sidecar, parseArrow, runCheck, withGroupIpc } from "./native";
 import { Report, findingsCap } from "./report";
-import {
-  AgsSubset,
-  type AtOptions,
-  atFilter,
-  type Filter,
-  keyColumn,
-  keyTest,
-} from "./subset";
+import { AgsQuery, type AtOptions } from "./query";
 
 /** DuckDB's error for a statement naming a table it does not hold, capturing
  * the name as the statement spelt it (unquoted, without its schema). */
@@ -117,7 +101,6 @@ export class Ags4File {
   #engine: DuckEngine | null = null;
   // {group: the parent its `_parent_id` hashes into}, read once on the first
   // `at(…, { by: "_id" })` — the only caller that needs parentage.
-  #parents: Record<string, string> | null = null;
   // Memoised AGS4 re-emit (the `text`/`bytes` getters; the emit is O(size)).
   #text?: string;
   #bytes?: Buffer;
@@ -331,8 +314,7 @@ export class Ags4File {
     return table;
   }
 
-  /** One keys-less Table, built and not cached — `#keylessTable` caches it,
-   * `_cells` reads one column and lets it go. */
+  /** One keys-less Table, built and not cached — `#keylessTable` caches it. */
   #buildKeyless(code: string, contentHash: boolean): Table {
     const refusal = this.#refusal(code);
     if (refusal !== undefined) throw refusal;
@@ -844,12 +826,67 @@ export class Ags4File {
     for (const code of this.groups) await this.#register(code, engine);
   }
 
+  /** Load the groups `statement` names into the engine — all of them where
+   * it names none, or the client cannot read it (or exactly `only`, where
+   * given) — leaving out a group that
+   * cannot be a table, and return what a statement reading one of those is
+   * refused with, keyed lower-case as the engine matches a table name.
+   *
+   * The client's own table-name extraction does the reading, so CTEs,
+   * subqueries, quoting and case are its parser's business. It refuses some
+   * valid SQL (`JOIN … USING`, several statements, `?` marks), a catalog
+   * query such as `SHOW TABLES` names no group, and a client too old to have
+   * it has none; each loads every group, so no statement's result depends on
+   * this narrowing. Mirrors laterite-py's `_register_referenced`. */
+  async #loadFor(
+    engine: DuckEngine,
+    statement: string | undefined,
+    only?: string[],
+  ): Promise<Map<string, Ags4Error>> {
+    let load = only;
+    if (load === undefined) {
+      const named = (
+        statement === undefined ? [] : engine.tableNames(statement)
+      ).map((n) => n.toLowerCase());
+      const codes = this.groups.filter((c) => named.includes(c.toLowerCase()));
+      load = codes.length > 0 ? codes : this.groups;
+    }
+    const refused = new Map<string, Ags4Error>();
+    for (const code of load) {
+      const refusal = this.#refusal(code);
+      if (refusal === undefined) await this.#register(code, engine);
+      else refused.set(code.toLowerCase(), refusal);
+    }
+    return refused;
+  }
+
+  /** Run `sql` on the engine, turning the engine's report of a missing table
+   * that is a group left out for its refusal into that refusal: the caller is
+   * owed the reason it is not there, not the news that it is missing. */
+  async #run(
+    engine: DuckEngine,
+    sql: string,
+    params: unknown[] | undefined,
+    opts: QueryOptions,
+    refused: Map<string, Ags4Error>,
+  ): Promise<Row[] | Table> {
+    try {
+      return await (opts.arrow
+        ? engine.queryArrow(sql, params)
+        : engine.query(sql, params));
+    } catch (error) {
+      const missing = MISSING_TABLE.exec((error as Error).message)?.[1];
+      throw refused.get(missing?.toLowerCase() ?? "") ?? error;
+    }
+  }
+
   /** Run SQL over the file's groups by their clean names — e.g.
    * `await ags.sql("SELECT * FROM SAMP JOIN LOCA USING (LOCA_ID) WHERE …")`.
-   * Any group may be referenced, so this loads them all into the engine —
-   * all but a group that cannot be a table (see {@link table}), which a
-   * statement naming it is refused for; a statement naming only the others
-   * runs.
+   * Only the groups the statement names are loaded into the engine; one the
+   * client cannot read that way (`JOIN … USING`, several statements, a catalog
+   * query) loads them all. A group that cannot be a table (see {@link table})
+   * is never loaded: a statement reading it is refused, and a statement
+   * naming only the others runs.
    *
    * @param query SQL referencing groups by their bare AGS code as table names.
    * @param opts `{ arrow: true }` returns a born-typed arrow-js `Table` (loads the
@@ -862,130 +899,117 @@ export class Ags4File {
   sql(query: string, opts?: QueryOptions): Promise<Row[] | Table>;
   async sql(query: string, opts: QueryOptions = {}): Promise<Row[] | Table> {
     const engine = await this.#getEngine();
-    // One group that cannot be a table must not stop a statement that never
-    // names it, so it is left out of the engine rather than loaded. Keyed
-    // lower-case, as the engine matches a table name.
-    const refused = new Map<string, Ags4Error>();
-    for (const code of this.groups) {
-      const refusal = this.#refusal(code);
-      if (refusal === undefined) await this.#register(code, engine);
-      else refused.set(code.toLowerCase(), refusal);
-    }
-    try {
-      return await (opts.arrow
-        ? engine.queryArrow(query)
-        : engine.query(query));
-    } catch (error) {
-      // The engine reports the table it could not find. Where that is a group
-      // left out above, the caller is owed the reason it is not there, not
-      // the news that it is missing.
-      const missing = MISSING_TABLE.exec((error as Error).message)?.[1];
-      throw refused.get(missing?.toLowerCase() ?? "") ?? error;
-    }
+    const refused = await this.#loadFor(engine, query);
+    return this.#run(engine, query, undefined, opts, refused);
   }
 
   /** Filter to a parent entity's records — `ags.at("LOCA", ["BH01", "BH02"])`
-   * returns a view whose `table(code)` yields only the rows whose `{group}_ID`
-   * is in `values`. Chain to narrow (`.at("SAMP", […])`); `sub.groups` is the
-   * related groups, `sub.frames()` pulls them all. Groups carrying none of the
-   * keys pass through. Throws when no group in the file carries `{group}_ID`
-   * (`GEOL` has none), so a loop over files checks `has(group)` first. A `null`
-   * value warns: a blank ID reads as null, which matches no row.
-   *
-   * A value is **not found** when no group carrying the key column has a row
-   * with it: a mistyped, wrong-case or padded ID. It selects nothing, so it
-   * warns (`process.emitWarning`), naming the values not found (the first few,
-   * then a count of the rest), and the result is what it would have been;
-   * `{ strict: true }` throws instead. Found is what the filter matches. A
-   * value is compared as the key column's own type and matches a cell only
-   * when the two are equal; nothing is rounded. Text matches a text key as
-   * written. A number matches a text cell written as that number in plain
-   * decimal: `12.5` finds `"12.50"`, `13` does not, and no number finds `inf`
-   * or `1_000`. Text written as a plain decimal number matches a numeric key:
-   * `"7"` finds `7`. A value that cannot be compared (`"abc"` against a
-   * numeric key, an object) matches no row and is reported not found. An
-   * empty `values` asks for nothing and
-   * stays silent, and a `null` is left out of this check (it has the warning
-   * above). This is the one read `at()` makes before `table()`: the key
-   * column of the group named, then of the other groups carrying it only while
-   * a value is still unaccounted for.
+   * returns an {@link AgsQuery} whose `table(code)` yields only the rows whose
+   * `{group}_ID` is in `values`. Chain to narrow (`.at("SAMP", […])`);
+   * `q.groups` is the related groups, `q.frames()` pulls them all. Groups
+   * carrying none of the keys pass through. Throws when no group in the file
+   * carries `{group}_ID` (`GEOL` has none), so a loop over files checks
+   * `has(group)` first. See {@link AgsQuery.at} for what a value matches, the
+   * not-found warning and `{ strict: true }`.
    *
    * `{ by: "_id" }` keys on row identity instead, for a group whose `{group}_ID`
    * is optional or absent: `ags.at("SAMP", ids, { by: "_id" })` keeps the SAMP
    * rows whose `_id` is in `ids` and the rows of SAMP's **direct** children whose
    * `_parent_id` is. Then `table(code)` rejects for a group no filter reaches,
-   * rather than hand it back whole. For any other predicate, use
-   * `sql("… WHERE …")`.
+   * rather than hand it back whole. For any other predicate,
+   * `query("SELECT …").filter("…")`.
    *
    * @param group The parent group whose `{group}_ID` key drives the filter.
    * @param values The id values to keep (empty matches nothing).
-   * @param opts `{ by: "_id" }` filters the synthetic row identity, checked the
-   *   same way against `group`'s `_id` and its direct children's `_parent_id`;
+   * @param opts `{ by: "_id" }` filters the synthetic row identity;
    *   `{ strict: true }` throws for a value not found.
-   * @returns An `AgsSubset` view; further `.at()` calls accumulate filters.
+   * @returns An `AgsQuery`; further `.at()` calls accumulate filters.
    * @throws {Ags4Error} No group in the file carries `{group}_ID`; with
    *   `{ by: "_id" }`, neither `group` nor a direct child of it is in the file;
    *   with `{ strict: true }`, a value in `values` was not found. */
-  at(
-    group: string,
-    values: Iterable<unknown>,
-    opts: AtOptions = {},
-  ): AgsSubset {
-    return new AgsSubset(this, [atFilter(this, group, values, opts)]);
+  at(group: string, values: Iterable<unknown>, opts: AtOptions = {}): AgsQuery {
+    return new AgsQuery(this).at(group, values, opts);
   }
 
-  /** @internal — the group `code`'s `_parent_id` hashes into, if any. */
-  _parentOf(code: string): string | undefined {
-    this.#parents ??= this.#reading.parents();
-    return this.#parents[code];
+  /** Start a lazy, chainable query over the file's groups by clean name — the
+   * chainable counterpart to {@link sql}. Keep building (`filter()`,
+   * `select()`, `at()`) and finish with `frame()` (rows) or
+   * `frame({ arrow: true })` (an arrow-js `Table`). */
+  query(sql: string): AgsQuery {
+    return new AgsQuery(this, { base: sql });
   }
 
-  /** @internal — the relational table's columns: the headings plus the
-   * synthetic `_id`/`_parent_id`, which a keyless group lacks. */
-  _columns(code: string): Set<string> {
-    return new Set(this.#rawTable(code).schema.fields.map((f) => f.name));
+  /** Apply `fn(this, ...args)` and return its result: slot your own step into
+   * a chain (`read(p).pipe(myStep).validate()`). */
+  pipe<A extends unknown[], R>(
+    fn: (file: Ags4File, ...args: A) => R,
+    ...args: A
+  ): R {
+    return fn(this, ...args);
   }
 
-  /** @internal — the engine type of one column of `code`'s relational table,
-   * which decides how an `at()` value is compared with it. */
-  _sqlType(code: string, column: string): string {
-    return columnSqlType(this.#meta(code), column);
+  /** Load YOUR data into the engine as table `name`, so `sql()` and
+   * `query()` can join it against the AGS groups. `data` is an arrow-js
+   * `Table`, typed by its schema, or an array of row objects, each column
+   * typed by its first non-null value: a `number` is `DOUBLE`, a `bigint`
+   * `BIGINT`, a `boolean` `BOOLEAN`, a `Date` `TIMESTAMP`, and anything else
+   * `VARCHAR`. A table already registered under `name` is replaced.
+   * @throws If the optional `@duckdb/node-api` peer is absent. */
+  async register(name: string, data: Table | Row[]): Promise<void> {
+    const engine = await this.#getEngine();
+    await engine.registerData(name, data);
   }
 
-  /** @internal — the UNIT of one column of `code`, `""` for a column that is
-   * no heading (`_id`). A `DT` key's UNIT decides how an `at()` value is read
-   * as a date or time. */
-  _unit(code: string, column: string): string {
-    const meta = this.#meta(code);
-    return meta.units[meta.headings.indexOf(column)] ?? "";
+  /** @internal — the native handle the query rules are asked of. */
+  _queryReading(): Reading {
+    return this.#reading;
   }
 
-  /** @internal — the cells of one column of `code`, for `at()`'s not-found
-   * check; none where the group has no such column (a keyless group's ids).
-   *
-   * A heading is read off a table built without the row identities — keying
-   * is the dominant cost of a group's table and the check never reads an id —
-   * and that table is not cached, so a walk over every group carrying a key
-   * holds one at a time. The ids exist only on the keyed table, which
-   * `table()` builds for the same group anyway, so that one is cached. */
-  _cells(code: string, column: string, keyed: boolean): Iterable<unknown> {
-    const table = keyed
-      ? this.#rawTable(code)
-      : (this.#framesKeyless.get(code) ??
-        this.#tables.get(code) ??
-        this.#buildKeyless(code, false));
-    const vector = table.getChild(column);
-    if (vector === null) return [];
-    // arrow-js reads a timestamp back as milliseconds in a JS number, which
-    // cannot hold every microsecond of a late enough date. The check compares
-    // the microseconds the engine holds, as a time of day already reads.
-    if (DataType.isTimestamp(vector.type))
-      return (vector.data as Data<Timestamp>[]).flatMap((chunk) =>
-        Array.from({ length: chunk.length }, (_, i) =>
-          chunk.getValid(i) ? chunk.values[i] : null,
-        ),
-      );
-    return vector;
+  /** @internal — the read options the query rules read this handle under. */
+  _queryOptions(): {
+    recover: boolean;
+    truncate: boolean;
+    contentHash: boolean;
+  } {
+    return {
+      recover: this.#recover,
+      truncate: this.#truncate,
+      contentHash: this.#contentHash,
+    };
+  }
+
+  /** @internal — what reading group `code` raises: its refusal, or the
+   * error for a group not in the file. */
+  _groupRefusal(code: string): Error {
+    return (
+      this.#refusal(code) ??
+      new Error(`group ${JSON.stringify(code)} not in file`)
+    );
+  }
+
+  /** @internal — the columns of a single-result query's base, with their
+   * engine types, once the groups `statement` names are loaded. */
+  async _baseColumns(statement: string, base: string): Promise<string[][]> {
+    const engine = await this.#getEngine();
+    const refused = await this.#loadFor(engine, statement);
+    try {
+      return await engine.describe(base);
+    } catch (error) {
+      const missing = MISSING_TABLE.exec((error as Error).message)?.[1];
+      throw refused.get(missing?.toLowerCase() ?? "") ?? error;
+    }
+  }
+
+  /** @internal — run a statement the query rules built, loading `groups`
+   * first. */
+  async _runQuery(
+    built: { sql: string; params: unknown[] },
+    groups: string[],
+    opts: QueryOptions,
+  ): Promise<Row[] | Table> {
+    const engine = await this.#getEngine();
+    const refused = await this.#loadFor(engine, built.sql, groups);
+    return this.#run(engine, built.sql, built.params, opts, refused);
   }
 
   /** The raw `@duckdb/node-api` connection — every engine feature — seeded with
@@ -1000,60 +1024,6 @@ export class Ags4File {
       await this.#registerAll(engine);
       return engine.connection;
     })();
-  }
-
-  /** @internal — backs `AgsSubset.table`: `code` filtered by every applicable
-   * key (an empty value list matches nothing; groups carrying no key pass). */
-  async _filteredRows(
-    code: string,
-    filters: Filter[],
-    opts: QueryOptions = {},
-  ): Promise<Row[] | Table> {
-    const cols = this._columns(code);
-    const reached = filters.map((f) => keyColumn(this, f, code, cols));
-    // A heading filter's pass-through is old, tested behaviour (PROJ after
-    // `at("LOCA", …)`). An identity filter asks for the rows at one entity, so
-    // a group it cannot reach handed back whole would mix every borehole's
-    // rows into the answer (laterite-py #1093).
-    if (
-      reached.every((k) => k === undefined) &&
-      filters.some(([, by]) => by !== undefined)
-    ) {
-      throw new Ags4Error(
-        `no at() filter reaches ${code}: a { by: "_id" } filter narrows its ` +
-          `group and that group's direct children only — add an at() that ` +
-          `reaches ${code}, or read it from the file`,
-      );
-    }
-    const engine = await this.#getEngine();
-    await this.#register(code, engine);
-    const clauses: string[] = [];
-    const params: unknown[] = [];
-    for (const [i, [, , values]] of filters.entries()) {
-      const key = reached[i];
-      if (key === undefined) continue;
-      if (values.length === 0 || !cols.has(key)) {
-        clauses.push("FALSE"); // an empty selection matches nothing
-      } else {
-        const test = keyTest(
-          key,
-          this._sqlType(code, key),
-          values,
-          this._unit(code, key),
-        );
-        clauses.push(test.sql);
-        params.push(...test.params);
-      }
-    }
-    const where = clauses.length > 0 ? clauses.join(" AND ") : "TRUE";
-    // Strip the synthetic key columns from this FRAME surface (the engine table
-    // keeps them for joins; the `.at()` accessor returns AGS data). A passthrough
-    // group has none, so a plain `*`. (#303)
-    const select = cols.has("_id") ? "* EXCLUDE (_id, _parent_id)" : "*";
-    const sql = `SELECT ${select} FROM ${quoteId(code)} WHERE ${where}`;
-    return opts.arrow
-      ? engine.queryArrow(sql, params)
-      : engine.query(sql, params);
   }
 
   // --- lifecycle -----------------------------------------------------------

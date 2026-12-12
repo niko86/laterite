@@ -67,7 +67,7 @@ buildAgs4(proj); // walks the tree → valid AGS4
 
 ## SQL across groups (optional)
 
-`sql()` / `at()` need the optional peer `@duckdb/node-api`:
+`sql()`, `query()` and `at()` terminals need the optional peer `@duckdb/node-api`:
 
 ```bash
 npm install @duckdb/node-api
@@ -85,6 +85,13 @@ const rows = await ags.sql(
 
 // key-filter a location's whole related record set
 const frames = await ags.at("LOCA", ["BH01", "BH02"]).frames();
+
+// one result, built up a step at a time
+const deep = await ags
+  .query("SELECT * FROM SAMP")
+  .filter("SAMP_TOP > 1.0")
+  .select("LOCA_ID", "SAMP_ID")
+  .frame();
 
 // opt into arrow-js Table output (loads DuckDB's `arrow` community extension)
 const table = await ags.sql("SELECT * FROM LOCA", { arrow: true });

@@ -862,6 +862,7 @@ module.exports.merge = nativeBinding.merge
 module.exports.missingTranModes = nativeBinding.missingTranModes
 module.exports.parseArrow = nativeBinding.parseArrow
 module.exports.parseValue = nativeBinding.parseValue
+module.exports.querySentence = nativeBinding.querySentence
 module.exports.readGroupsRaw = nativeBinding.readGroupsRaw
 module.exports.registryAbbreviationsJson = nativeBinding.registryAbbreviationsJson
 module.exports.registryAncestorChain = nativeBinding.registryAncestorChain
