@@ -642,7 +642,7 @@ def render(ssot: dict, rows: list[dict] | None = None) -> str:
                 if k.startswith(prefix)
             }
             cells.append(
-                "—"
+                "absent"
                 if v not in surfaces[n]["verbs"]
                 else ("✅" if mine == auth_names else "❌")
             )
@@ -719,7 +719,7 @@ def render(ssot: dict, rows: list[dict] | None = None) -> str:
     lines += [
         "",
         "A divergence must be **fixed or declared**, and a declaration that stops being",
-        "true fails the gate too — so the register cannot quietly rot into a list of",
+        "true fails the gate too, so the register cannot quietly rot into a list of",
         "things we have stopped noticing. Declarations are the rows of the register of",
         "differences, `surface-differences.json`, held by `census`: its `case` is",
         "`<table>:<key>`, and each surface in its `outcomes` is one declaration.",

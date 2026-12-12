@@ -3,8 +3,8 @@
 //! leaves out (#1443).
 //!
 //! The tree is host-neutral on purpose. Python, Node and the Rust crate each
-//! build their own classes from it, so the linkage — which row is whose
-//! child — exists here and nowhere else. It was Python's alone until then,
+//! build their own classes from it, so the linkage (which row is whose
+//! child) exists here and nowhere else. It was Python's alone until then,
 //! written in Python; this is a port of it, and that code's behaviour is the
 //! contract (see `dec-shared-typed-read` in the wiki):
 //!

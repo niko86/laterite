@@ -5,7 +5,7 @@ import { Ags4Error } from "./errors";
 import { querySentence } from "./native";
 
 /** What an `at()` filter keys on: `undefined` (the default) is the group's
- * `{group}_ID` heading; `"_id"` is the synthetic row identity — the group's own
+ * `{group}_ID` heading; `"_id"` is the synthetic row identity: the group's own
  * `_id`, its direct children's `_parent_id`. */
 export type AtBy = "_id";
 
@@ -15,7 +15,7 @@ export interface AtOptions {
    * (`SAMP_ID`) or absent (`GEOL`). */
   by?: AtBy;
   /** `true` throws `Ags4Error` for a value no row carries, instead of
-   * warning — for a script that must not carry on past a missing hole. */
+   * warning, for a script that must not carry on past a missing hole. */
   strict?: boolean;
 }
 
@@ -98,7 +98,7 @@ function bind(p: { kind: string; value: string }): unknown {
 const MISUSE = new Set(["mixed_modes", "no_base", "by_id_single_result"]);
 
 /**
- * A lazy, chainable query over an `Ags4File`'s engine — the one type returned
+ * A lazy, chainable query over an `Ags4File`'s engine: the one type returned
  * by `Ags4File.at()` and `Ags4File.query()`. Nothing runs until a terminal.
  * Every chaining method returns a NEW `AgsQuery`. Two modes share the type,
  * as in laterite-py:
@@ -249,7 +249,7 @@ export class AgsQuery {
     });
   }
 
-  /** Set (or replace) the SQL the single result reads from — e.g.
+  /** Set (or replace) the SQL the single result reads from, e.g.
    * `query("SELECT * FROM LOCA JOIN SAMP USING (LOCA_ID)")`. */
   query(sql: string): AgsQuery {
     return this.#with({ base: sql });
@@ -276,7 +276,7 @@ export class AgsQuery {
     return fn(this, ...args);
   }
 
-  /** The related groups — those at least one filter reaches with a column to
+  /** The related groups: those at least one filter reaches with a column to
    * filter on (a `{ by: "_id" }` child that carries no ids is left out).
    * @throws {TypeError} The query carries `query()` / `filter()` /
    *   `select()`, which the fan-out accessors don't apply. */
@@ -289,7 +289,7 @@ export class AgsQuery {
 
   /**
    * `code` filtered by every applicable key, as JS-native row objects by
-   * default — or a born-typed arrow-js `Table` with `{ arrow: true }`. A group
+   * default, or a born-typed arrow-js `Table` with `{ arrow: true }`. A group
    * carrying none of the keys passes through unfiltered, unless a
    * `{ by: "_id" }` filter is present.
    *
@@ -315,7 +315,7 @@ export class AgsQuery {
   }
 
   /**
-   * `{group: rows}` for every related group, each filtered — a location's
+   * `{group: rows}` for every related group, each filtered: a location's
    * whole related record set in one call. Returns arrow-js `Table`s with
    * `{ arrow: true }`, JS-native row objects otherwise.
    *
@@ -336,7 +336,7 @@ export class AgsQuery {
   }
 
   /**
-   * The single result, as row objects — or a born-typed arrow-js `Table` with
+   * The single result, as row objects, or a born-typed arrow-js `Table` with
    * `{ arrow: true }`. The base is `query(sql)`'s; `at()` filters on a column
    * the base has, and `filter()` predicates, narrow it; `select()` projects.
    * Only the groups the base and the predicates name are loaded.

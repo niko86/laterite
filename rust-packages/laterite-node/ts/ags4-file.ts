@@ -931,7 +931,7 @@ export class Ags4File {
     return new AgsQuery(this).at(group, values, opts);
   }
 
-  /** Start a lazy, chainable query over the file's groups by clean name — the
+  /** Start a lazy, chainable query over the file's groups by clean name: the
    * chainable counterpart to {@link sql}. Keep building (`filter()`,
    * `select()`, `at()`) and finish with `frame()` (rows) or
    * `frame({ arrow: true })` (an arrow-js `Table`). */
