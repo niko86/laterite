@@ -2938,6 +2938,34 @@ describe("cli (in-process): clap's own refusals, in its words", () => {
     // Each run of files between flags is two or more.
     [["merge", "{F}", "--json", "{F}"], TOO_FEW],
     [["merge", "{F}", "{F}", "--json", "{F}", "--out", "{T}/o.ags"], TOO_FEW],
+    // A short flag is a flag, never a file: clap refuses one the verb does
+    // not know, under the verb's general usage, or the root's ahead of a verb.
+    [
+      ["validate", "-x"],
+      "error: unexpected argument '-x' found\n\n" +
+        "  tip: to pass '-x' as a value, use '-- -x'\n\n" +
+        "Usage: lat validate [OPTIONS] <FILE>",
+    ],
+    [
+      ["validate", "--json", "-x"],
+      "error: unexpected argument '-x' found\n\n" +
+        "  tip: to pass '-x' as a value, use '-- -x'\n\n" +
+        "Usage: lat validate [OPTIONS] <FILE>",
+    ],
+    [
+      ["merge", "{F}", "-x"],
+      "error: unexpected argument '-x' found\n\n" +
+        "  tip: to pass '-x' as a value, use '-- -x'\n\n" +
+        "Usage: lat merge [OPTIONS] --out <PATH> <FILES> <FILES>...",
+    ],
+    [
+      ["-x"],
+      "error: unexpected argument '-x' found\n\nUsage: lat [OPTIONS] <COMMAND>",
+    ],
+    [
+      ["-x", "validate", "{F}"],
+      "error: unexpected argument '-x' found\n\nUsage: lat [OPTIONS] <COMMAND>",
+    ],
   ];
 
   it.each(CASES)("lat %j", (argv, said) => {

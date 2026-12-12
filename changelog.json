@@ -257,6 +257,9 @@
         "text": "**The Node `lat merge` refuses one file on its own between two flags.** `lat merge a.ags --json b.ags --out m.ags` merged the two, where the binary and the Python `lat` exit `5`: each run of files between flags needs two or more (#1442)."
       },
       {
+        "text": "**The Node `lat` refuses a short flag it does not know.** `lat validate -x` read `-x` as a file name and exited `3` with `-x: not found`. A word that starts with `-`, other than `-` itself, is now a flag: an unknown one exits `5` in the binary's words, as the binary and the Python `lat` do (#1442)."
+      },
+      {
         "text": "**Python `.at()` counts repeated values the way Node does.** Two equal values that cannot be compared with a column, such as two `b\"7\"`, counted as one value asked, and a list holding a value Python cannot hash counted every repeat in it. Now a value that cannot be compared counts on its own, and repeats of any other value count once, whatever else the list holds: the count in the not-found warning comes from the rules both surfaces share (#1444)."
       }
     ],

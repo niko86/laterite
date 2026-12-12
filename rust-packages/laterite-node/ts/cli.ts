@@ -484,6 +484,9 @@ interface Parsed {
   positionals: string[];
   /** Where in argv each of `positionals` was written, in step with it. */
   ats: number[];
+  /** Each short flag (`-x`) as written and where: `lat` declares none, so
+   *  every one is refused, never read as an operand. */
+  shorts: { word: string; at: number }[];
   flags: Record<string, string | boolean>;
   /** Every flag as written, in order and with its repeats: `flags` keeps only
    *  the last of a flag given twice, and neither that nor the order the usage
@@ -502,6 +505,7 @@ interface Parsed {
 function parseArgs(argv: string[], valued: Set<string>): Parsed {
   const positionals: string[] = [];
   const ats: number[] = [];
+  const shorts: Parsed["shorts"] = [];
   const flags: Record<string, string | boolean> = {};
   const given: string[] = [];
   const forms: Parsed["forms"] = [];
@@ -538,6 +542,9 @@ function parseArgs(argv: string[], valued: Set<string>): Parsed {
       } else {
         flags[key] = true;
       }
+    } else if (a.startsWith("-") && a !== STDIN) {
+      shorts.push({ word: a, at: i });
+      after = true;
     } else {
       if (positionals.length === 0) lead = given.length;
       positionals.push(a);
@@ -547,7 +554,7 @@ function parseArgs(argv: string[], valued: Set<string>): Parsed {
       after = false;
     }
   }
-  return { positionals, ats, flags, given, lead, forms, runs };
+  return { positionals, ats, shorts, flags, given, lead, forms, runs };
 }
 
 /** Which verb is this argv running, and was it written? Decided BEFORE the
@@ -562,7 +569,7 @@ function parseArgs(argv: string[], valued: Set<string>): Parsed {
 function pickVerb(argv: string[]): { verb: string; explicit: boolean } {
   for (const a of argv) {
     if (a === "--") break;
-    if (a.startsWith("--")) continue;
+    if (a.startsWith("-") && a !== STDIN) continue;
     if (SUBCOMMANDS.has(a) || a === "census")
       return { verb: a, explicit: true };
     return { verb: "validate", explicit: false };
@@ -623,7 +630,9 @@ function rejectRootFlags(argv: string[]): void {
     if (a.startsWith("--quiet=")) rootValue(a.slice("--quiet=".length));
     usageError(
       `unexpected argument '${a.split("=")[0]}' found`,
-      quiet ? "lat --quiet <COMMAND>" : "lat [OPTIONS] <COMMAND>",
+      quiet && a.startsWith("--")
+        ? "lat --quiet <COMMAND>"
+        : "lat [OPTIONS] <COMMAND>",
     );
   }
   // Each verb clap lists, in its order: `census` is the hidden door `main`
@@ -723,38 +732,46 @@ function rejectUnknownFlags(p: Parsed, verb: string, spec: Spec): void {
   // On a line missing an operand or a required flag, clap's whole refusal,
   // as the wheel words it there too (#1440).
   const missing = missingArguments(p, spec).length > 0;
-  for (const key of Object.keys(p.flags)) {
-    if (!known.has(key)) {
-      if (missing) rejectUnknownFlag(p, verb, spec, key, [...known]);
-      fail(`\`${verb}\` does not accept --${key}`, 5);
-    }
-  }
+  const unknown = [
+    ...Object.keys(p.flags)
+      .filter((key) => !known.has(key))
+      .map((key) => ({
+        word: `--${key}`,
+        at: p.forms[p.given.indexOf(key)]?.at ?? Infinity,
+      })),
+    ...p.shorts,
+  ].sort((a, b) => a.at - b.at)[0];
+  if (unknown === undefined) return;
+  if (missing) rejectUnknownFlag(p, verb, spec, unknown, [...known]);
+  fail(`\`${verb}\` does not accept ${unknown.word}`, 5);
 }
 
-/** Refuse `--key`, a flag the verb does not know, as clap does. clap suggests
+/** Refuse `word`, a flag the verb does not know, as clap does. clap suggests
  *  the most similar long flag the verb has, `--help` among them. Its usage
- *  line is the verb's general form if it read nothing before the flag, and
- *  otherwise what it read, the suggestion counted as given. */
+ *  line is the verb's general form under a short flag, or if it read nothing
+ *  before the flag, and otherwise what it read, the suggestion counted as
+ *  given. */
 function rejectUnknownFlag(
   p: Parsed,
   verb: string,
   spec: Spec,
-  key: string,
+  { word, at }: { word: string; at: number },
   known: string[],
 ): never {
-  const i = p.given.indexOf(key);
-  const at = p.forms[i]?.at ?? Infinity;
-  const used = [...new Set(p.given.slice(0, i))];
+  const long = word.startsWith("--");
+  const used = [
+    ...new Set(p.given.filter((_, i) => (p.forms[i]?.at ?? Infinity) < at)),
+  ];
   const operand = p.ats.some((a) => a < at);
-  const near = similar(key, [...known, "help"]);
+  const near = long ? similar(word.slice(2), [...known, "help"]) : undefined;
   if (near !== undefined && !used.includes(near)) used.push(near);
   usageError(
-    `unexpected argument '--${key}' found`,
-    used.length > 0 || operand
+    `unexpected argument '${word}' found`,
+    long && (used.length > 0 || operand)
       ? readUsage(verb, spec, used)
       : ["lat", verb, "[OPTIONS]", ...operands(spec)].join(" "),
     near === undefined
-      ? `to pass '--${key}' as a value, use '-- --${key}'`
+      ? `to pass '${word}' as a value, use '-- ${word}'`
       : `a similar argument exists: '--${near}'`,
   );
 }
@@ -2216,13 +2233,21 @@ export function main(argv: string[] = process.argv.slice(2)): number {
   if (
     !explicit &&
     !argv.includes("--") &&
-    argv.every((a) => a.startsWith("--"))
+    argv.every((a) => a.startsWith("-") && a !== STDIN)
   ) {
     if (argv.length === 0) fail("a subcommand or input file is required", 5);
     if (!argv.includes("--version")) rejectRootFlags(argv);
   }
 
   const p = parseArgs(argv, new Set(spec.valued ?? []));
+  // A short flag ahead of the first operand is the root command's to clap,
+  // which refuses it under its general usage.
+  const leading = p.shorts.find((s) => s.at < (p.ats[0] ?? Infinity));
+  if (leading !== undefined)
+    usageError(
+      `unexpected argument '${leading.word}' found`,
+      "lat [OPTIONS] <COMMAND>",
+    );
   // Drop the verb itself from the positionals when it was written out explicitly;
   // a bare `lat <file>` never put one there, and neither did a line whose
   // first operand only happens to spell a verb.

@@ -648,6 +648,15 @@ CHECKS: list[tuple[str, str, list[str]]] = [
         "refusal",
         ["merge", _CLEAN, _CLEAN, "--bogus=1"],
     ),
+    # clap meets the unknown flag before a run of one file closes, so refuses
+    # it first; and a short flag is a flag, refused, never read as a file.
+    ("refusal.unknown_flag_before_one_file", "refusal", ["merge", "--ot", _CLEAN]),
+    ("refusal.unknown_short_flag", "refusal", ["validate", "-x"]),
+    (
+        "refusal.unknown_short_flag_before_verb",
+        "refusal",
+        ["-x", "validate", _CLEAN],
+    ),
     # `merge --mode`, as the libraries' `mode` (#1419): the report under
     # `autofix`, whose byte count is the padded value's, and the refusal
     # under `strict`.
@@ -1143,6 +1152,9 @@ CLASS_CASES: dict[str, tuple[str, ...]] = {
         "refusal.unknown_flag_missing_operand",
         "refusal.unknown_flag_near_miss_missing_operand",
         "refusal.unknown_flag_missing_out",
+        "refusal.unknown_flag_before_one_file",
+        "refusal.unknown_short_flag",
+        "refusal.unknown_short_flag_before_verb",
         "register:unknown-flag-wording",
     ),
     "clap:MissingRequiredArgument": (
