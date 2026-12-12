@@ -520,7 +520,7 @@
             },
             "browser": {
               "verdict": "planned",
-              "reason": "The package has no export for it yet. Until it does, rebuild the file with `build_ags4`; see [Known differences](../reference/surface-differences.md#replacing-one-group-of-a-file-you-read)."
+              "reason": "The package has no export for it yet. Until it does, rebuild the file with `build_ags4`; see [Edit one group and write the file back](../cookbook/edit-one-group.md)."
             }
           }
         },

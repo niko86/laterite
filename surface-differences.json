@@ -260,24 +260,6 @@
       }
     },
     {
-      "id": "with-group-not-everywhere",
-      "held_by": "none",
-      "case": null,
-      "outcomes": {
-        "python": "Ags4File.with_group",
-        "node": "Ags4File.withGroup",
-        "wasm-engine": "no such call",
-        "rust-facade": "no such call; laterite_ags4_emit::with_group with the arrow feature"
-      },
-      "verdict": "by-design",
-      "reason": "The call takes Arrow data. The browser package has not gained it, and the facade crate does not expose Arrow.",
-      "user_facing": {
-        "section": "In code",
-        "title": "Replacing one group of a file you read",
-        "body": "Python's `Ags4File.with_group` and Node's `Ags4File.withGroup` replace one group\nand copy every other group byte for byte. The browser package has no such call\nyet, and `lat` has no verb for it. The `laterite` Rust crate has none by design:\nthe call takes Arrow data, which that crate does not expose, so Rust callers use\n`laterite_ags4_emit::with_group` from the `laterite-ags4-emit` crate with its\n`arrow` feature.\n\nExample: `ags.with_group(\"ABBR\", abbr)` in Python returns the whole file with\nonly `ABBR` rewritten.\n\n**Do this instead:** in the browser, rebuild the file with `build_ags4`,\npassing every group's own `UNIT` and `TYPE` rows. Every group is then written\nafresh, so compare by value, not byte for byte. See\n[Edit one group and write the file back](../cookbook/edit-one-group.md)."
-      }
-    },
-    {
       "id": "bare-lat-wording",
       "held_by": "xcheck",
       "case": "cli.stderr.bare",
