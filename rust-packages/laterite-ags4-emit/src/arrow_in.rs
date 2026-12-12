@@ -29,7 +29,7 @@ use arrow::record_batch::RecordBatch;
 use arrow::util::display::{ArrayFormatter, FormatOptions};
 use laterite_ags4_types::{Cell, ags4_str, dt_to_unit_precision};
 use laterite_ags4_validator::effective_dict::EffectiveDict;
-use laterite_ags4_validator::{DictVersion, Dictionary};
+use laterite_ags4_validator::{DictVersion, Dictionary, iso_dt_in_unit_layout};
 
 use crate::emit::{EmitStream, OwnedGroup, resolved_meta_parts};
 use crate::{EmitError, EmitOpts, EmitResult};
@@ -385,9 +385,12 @@ pub(crate) fn resolved_group_from_arrow(
                 let cell = cell_value(batch.column(c).as_ref(), r);
                 row.push(match (cell, dt_units.get(c).and_then(Option::as_deref)) {
                     // A temporal fallback string, rendered at its declared
-                    // precision when that is lossless (#695) — then verbatim,
-                    // like every string.
-                    (Cell::Text(s), Some(unit)) => dt_to_unit_precision(&s, unit).unwrap_or(s),
+                    // precision when that is lossless (#695), else in its
+                    // declared layout when that is lossless (#1448); then
+                    // verbatim, like every string.
+                    (Cell::Text(s), Some(unit)) => dt_to_unit_precision(&s, unit)
+                        .or_else(|| iso_dt_in_unit_layout(&s, unit))
+                        .unwrap_or(s),
                     (Cell::Text(s), None) => s,
                     // Typed scalars: the canonical wire form. The Cell here
                     // is stack-only (no Text), so nothing was allocated to
@@ -561,6 +564,45 @@ mod tests {
             ),
             "2021-08-09T00:00:00",
             "a caller-written string stays the caller's"
+        );
+    }
+
+    /// #1448. A typed date under a UNIT that is not ISO-shaped is written in
+    /// that UNIT's layout, as it is for the ISO precisions (#695): Arrow's
+    /// ISO text under `dd/mm/yyyy` is a Rule 8 failure the file did not have
+    /// before it was read.
+    #[test]
+    fn a_temporal_column_is_written_in_its_units_layout() {
+        let rendered = |col: ArrayRef, unit: &str| {
+            let schema = Schema::new(vec![Field::new("LOCA_STAR", col.data_type().clone(), true)]);
+            let batch = RecordBatch::try_new(Arc::new(schema.clone()), vec![col]).unwrap();
+            let mut g = arrow_group("LOCA", schema, vec![batch]);
+            g.units = Some(HashMap::from([("LOCA_STAR".to_string(), unit.to_string())]));
+            owned_group_from_arrow(g, &Dictionary::bundled(DictVersion::V4_2), None).rows[0][0]
+                .clone()
+        };
+        // 2021-08-09, as a date and as a midnight datetime.
+        let date = || -> ArrayRef { Arc::new(Date32Array::from(vec![18848])) };
+        let midnight =
+            || -> ArrayRef { Arc::new(TimestampMillisecondArray::from(vec![MIDNIGHT_MS])) };
+        let afternoon =
+            || -> ArrayRef { Arc::new(TimestampMillisecondArray::from(vec![AFTERNOON_MS])) };
+
+        assert_eq!(rendered(date(), "dd/mm/yyyy"), "09/08/2021");
+        assert_eq!(rendered(midnight(), "dd/mm/yyyy"), "09/08/2021");
+        assert_eq!(rendered(date(), "mm/dd/yyyy"), "08/09/2021");
+        assert_eq!(rendered(midnight(), "mm/dd/yyyy"), "08/09/2021");
+        assert_eq!(
+            rendered(afternoon(), "dd/mm/yyyy hh:mm"),
+            "09/08/2021 14:30"
+        );
+        assert_eq!(rendered(date(), "dd/mm/yyyy hh:mm"), "09/08/2021 00:00");
+        // A real time under a date-only layout would be lost: refused, so the
+        // value is left for Rule 8 to report.
+        assert_eq!(
+            rendered(afternoon(), "dd/mm/yyyy"),
+            "2021-08-09T14:30:00",
+            "a lossy render must be refused, not applied"
         );
     }
 

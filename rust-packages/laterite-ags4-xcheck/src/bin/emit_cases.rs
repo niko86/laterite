@@ -140,6 +140,89 @@ fn build_typed(groups: &[BuildGroup], build_opts: Option<&BuildOpts>) -> Observa
     }
 }
 
+/// The `build_dated` op (#1448): the build door fed as a dataframe feeds it,
+/// through the emit leaf's Arrow door, with each `dates` heading's ISO text
+/// cast to a typed `Date32` (a date) or `Timestamp` (a datetime, when a value
+/// carries a time). That is the only way a typed date reaches the emit leaf,
+/// and the form `with_group` and every surface's build door hand it over in.
+/// The case's `units` and `mode` are applied as every surface's `units=` and
+/// `mode=` apply them.
+fn build_dated(groups: &[BuildGroup], build_opts: Option<&BuildOpts>) -> Observation {
+    use arrow::array::{ArrayRef, RecordBatch, StringArray};
+    use arrow::datatypes::{DataType, Field, Schema, TimeUnit};
+    use std::sync::Arc;
+
+    let mut inputs = Vec::with_capacity(groups.len());
+    for g in groups {
+        let mut fields = Vec::with_capacity(g.headings.len());
+        let mut cols: Vec<ArrayRef> = Vec::with_capacity(g.headings.len());
+        for (i, heading) in g.headings.iter().enumerate() {
+            let mut text = Vec::with_capacity(g.rows.len());
+            for row in &g.rows {
+                match row.get(i) {
+                    None | Some(laterite_ags4_emit::Cell::Null) => text.push(None),
+                    Some(laterite_ags4_emit::Cell::Text(s)) => text.push(Some(s.as_str())),
+                    Some(other) => {
+                        return Observation::Err(format!(
+                            "build_dated takes text cells: {other:?}"
+                        ));
+                    }
+                }
+            }
+            let has_time = text.iter().flatten().any(|s| s.contains('T'));
+            let col: ArrayRef = Arc::new(StringArray::from(text));
+            let col = if g.dates.contains(heading) {
+                let to = if has_time {
+                    DataType::Timestamp(TimeUnit::Millisecond, None)
+                } else {
+                    DataType::Date32
+                };
+                match arrow::compute::cast(&col, &to) {
+                    Ok(c) => c,
+                    Err(e) => return Observation::Err(format!("cast {heading}: {e}")),
+                }
+            } else {
+                col
+            };
+            fields.push(Field::new(heading, col.data_type().clone(), true));
+            cols.push(col);
+        }
+        let schema = Arc::new(Schema::new(fields));
+        let batch = match RecordBatch::try_new(schema.clone(), cols) {
+            Ok(b) => b,
+            Err(e) => return Observation::Err(format!("{e}")),
+        };
+        let units = build_opts
+            .and_then(|o| o.units.as_ref())
+            .and_then(|u| u.get(&g.code))
+            .map(|m| m.clone().into_iter().collect());
+        inputs.push(laterite_ags4_emit::ArrowGroup {
+            code: g.code.clone(),
+            schema,
+            batches: vec![batch],
+            units,
+            types: None,
+        });
+    }
+    let mode = match build_opts.and_then(|o| o.mode.as_deref()) {
+        None | Some("autofix") => laterite_ags4_emit::EmitMode::AutoFix,
+        Some("report") => laterite_ags4_emit::EmitMode::Report,
+        Some("strict") => laterite_ags4_emit::EmitMode::Strict,
+        Some(other) => return Observation::Err(format!("unknown mode {other:?}")),
+    };
+    let opts = laterite_ags4_emit::EmitOpts {
+        mode,
+        ..laterite_ags4_emit::EmitOpts::default()
+    };
+    match laterite_ags4_emit::emit_ags4_from_arrow(inputs, &opts) {
+        Ok(res) => match String::from_utf8(res.bytes) {
+            Ok(text) => Observation::Ok(serde_json::Value::String(text)),
+            Err(e) => Observation::Err(format!("NotUtf8: {e}")),
+        },
+        Err(e) => Observation::Err(format!("{e:?}")),
+    }
+}
+
 /// The judge-free build door (#858/#882): `emit_ags4_unchecked` — the same
 /// dictionary fills and cell formatting as `build_typed`'s orchestrator,
 /// MINUS the verdict. The cross-surface value question is the door's whole
@@ -315,6 +398,10 @@ fn observe(case: &Case, repo_root: &std::path::Path) -> Option<Observation> {
         "build_unchecked_typed" => {
             let groups = case.input.build.as_ref()?;
             Some(build_unchecked_typed(groups))
+        }
+        "build_dated" => {
+            let groups = case.input.build.as_ref()?;
+            Some(build_dated(groups, case.input.build_opts.as_ref()))
         }
         "read_typed" => {
             let fixture = case.input.fixture.as_ref()?;

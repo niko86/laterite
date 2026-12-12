@@ -496,6 +496,111 @@
         "wasm-engine"
       ],
       "spec_ref": "The door's defining value question: a STRING `\"1.0\"` under the 2DP heading LOCA_GL is data the judged AutoFix door rewrites to `\"1.00\"` \u2014 unchecked must keep it VERBATIM, identically on every surface. A surface that quietly judged (or quietly reformatted) diverges here and nowhere on the clean case."
+    },
+    {
+      "id": "emit.build.dated_unit_layout",
+      "op": "build_dated",
+      "pr": true,
+      "input": {
+        "build": [
+          {
+            "code": "PROJ",
+            "headings": [
+              "PROJ_ID"
+            ],
+            "rows": [
+              [
+                "P1"
+              ]
+            ]
+          },
+          {
+            "code": "LOCA",
+            "headings": [
+              "LOCA_ID",
+              "LOCA_STAR",
+              "LOCA_ENDD"
+            ],
+            "rows": [
+              [
+                "BH1",
+                "2009-02-18",
+                "2009-02-20T00:00:00"
+              ]
+            ],
+            "dates": [
+              "LOCA_STAR",
+              "LOCA_ENDD"
+            ]
+          }
+        ],
+        "build_opts": {
+          "mode": "report",
+          "units": {
+            "LOCA": {
+              "LOCA_STAR": "dd/mm/yyyy",
+              "LOCA_ENDD": "mm/dd/yyyy"
+            }
+          }
+        }
+      },
+      "legs": [
+        "rust-leaf",
+        "python",
+        "node"
+      ],
+      "equivalent_to": "emit.build.dated_unit_layout_by_hand",
+      "spec_ref": "AGS4 Rule 8: a DT value is written in the format its UNIT declares (#1448). A typed date, and a typed datetime at midnight, under the non-ISO UNITs `dd/mm/yyyy` and `mm/dd/yyyy` must be written in those layouts by every surface's build door in `report` mode, where no autofix repairs the cell afterwards: byte for byte what the same dates typed by hand in those layouts produce. Before the fix each surface wrote Arrow's ISO text."
+    },
+    {
+      "id": "emit.build.dated_unit_layout_by_hand",
+      "op": "build_dated",
+      "pr": true,
+      "input": {
+        "build": [
+          {
+            "code": "PROJ",
+            "headings": [
+              "PROJ_ID"
+            ],
+            "rows": [
+              [
+                "P1"
+              ]
+            ]
+          },
+          {
+            "code": "LOCA",
+            "headings": [
+              "LOCA_ID",
+              "LOCA_STAR",
+              "LOCA_ENDD"
+            ],
+            "rows": [
+              [
+                "BH1",
+                "18/02/2009",
+                "02/20/2009"
+              ]
+            ]
+          }
+        ],
+        "build_opts": {
+          "mode": "report",
+          "units": {
+            "LOCA": {
+              "LOCA_STAR": "dd/mm/yyyy",
+              "LOCA_ENDD": "mm/dd/yyyy"
+            }
+          }
+        }
+      },
+      "legs": [
+        "rust-leaf",
+        "python",
+        "node"
+      ],
+      "spec_ref": "The reference for `emit.build.dated_unit_layout`: the same dates as caller-written strings, already in their UNITs' layouts, which every build door writes verbatim."
     }
   ]
 }

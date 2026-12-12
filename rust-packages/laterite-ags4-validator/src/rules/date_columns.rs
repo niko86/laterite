@@ -232,6 +232,30 @@ fn rewritten(unit: &str, dt: NaiveDateTime) -> Option<String> {
     (dt_conforms(&out, unit) && dt_moment(&out, unit) == Some(dt)).then_some(out)
 }
 
+/// An ISO date or datetime (`2009-02-18`, `2009-02-18T14:30:00`, as Arrow
+/// writes a typed temporal cell) written in the layout `unit` declares:
+/// `("2009-02-18", "dd/mm/yyyy")` gives `Some("18/02/2009")`.
+///
+/// `None` when `unit` is not a layout the date repairs write towards, or when
+/// the result would lose something: it is accepted only when Rule 8 passes it
+/// and it reads back as the same moment, so a real time under a date-only
+/// UNIT is refused. A value carrying a timezone is not read.
+///
+/// The emit path's way into the date repairs' own writer (#1448), so a typed
+/// date leaving through a build is spelled by the same layout knowledge, never
+/// a second copy of it.
+#[must_use]
+pub fn iso_dt_in_unit_layout(iso: &str, unit: &str) -> Option<String> {
+    let dt = NaiveDateTime::parse_from_str(iso, "%Y-%m-%dT%H:%M:%S%.f")
+        .ok()
+        .or_else(|| {
+            NaiveDate::parse_from_str(iso, "%Y-%m-%d")
+                .ok()?
+                .and_hms_opt(0, 0, 0)
+        })?;
+    rewritten(unit.trim(), dt)
+}
+
 /// How one value that fails Rule 8 reads.
 #[derive(Debug)]
 pub(crate) enum Reading {

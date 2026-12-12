@@ -379,6 +379,14 @@ def observe_python(case: dict, repo_root: Path) -> dict | None:
             return build_unchecked_typed(build)
         except Exception as e:
             return {"err": type(e).__name__}
+    if op == "build_dated":
+        build = case["input"].get("build")
+        if build is None:
+            return None
+        try:
+            return build_dated(build, case["input"].get("build_opts"))
+        except Exception as e:
+            return {"err": type(e).__name__}
     if op.startswith("refuse_"):
         return {"ok": refusal(case, repo_root)}
     if op in LIBRARY_DOORS:
@@ -583,6 +591,34 @@ def build_unchecked_typed(groups: list[dict]) -> dict:
         for g in groups
     }
     return {"ok": laterite.build_ags4_unchecked(tables).decode("utf-8")}
+
+
+def build_dated(groups: list[dict], opts: dict | None = None) -> dict:
+    """`laterite.build_ags4` fed typed dates (#1448): each group's `dates`
+    headings cast from their ISO text to `pl.Date`, or to `pl.Datetime` when a
+    value carries a time, the way `read` hands a DT column back. The case's
+    `units` and `mode` go in as `build_ags4`'s own."""
+    import polars as pl
+
+    tables = {}
+    for g in groups:
+        frame = pl.DataFrame(g["rows"], schema=g["headings"], orient="row")
+        for h in g.get("dates", []):
+            has_time = any("T" in v for v in frame[h].drop_nulls())
+            frame = frame.with_columns(
+                pl.col(h).str.to_datetime("%Y-%m-%dT%H:%M:%S")
+                if has_time
+                else pl.col(h).str.to_date("%Y-%m-%d")
+            )
+        tables[g["code"]] = frame
+    opts = opts or {}
+    return {
+        "ok": laterite.build_ags4(
+            tables,
+            units=opts.get("units"),
+            mode=opts.get("mode", "autofix"),
+        ).text
+    }
 
 
 # --- the `python-compat` leg (the python-ags4 shim) ------------------
