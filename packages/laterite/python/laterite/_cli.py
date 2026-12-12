@@ -72,27 +72,22 @@ _FIXABLE_RULES = tuple(
 )
 
 #: The operand that reads stdin on the verbs that can (#1310), and what a report
-#: names that input. Both are the binary's (`commands/common.rs`), and so are the
-#: refusal sentences below; `tools/xcheck/check_cli_content.py` holds them equal.
+#: names that input. Both are the binary's (`commands/common.rs`);
+#: `tools/xcheck/check_cli_content.py` holds them equal.
 _STDIN = "-"
 _STDIN_LABEL = "<stdin>"
 _STDIN_VERBS = ("validate", "read", "fix", "certify")
-_CHECK_FILES_STDIN = (
-    "--check-files cannot be used with '-': Rule 20 looks for a FILE folder "
-    "beside the file, and stdin has none"
-)
-_IN_PLACE_STDIN = (
-    "--in-place cannot be used with '-': there is no file to overwrite; "
-    "give --fix-out <PATH>"
-)
-_NO_DEST_STDIN = (
-    "fix needs --fix-out <PATH> to read '-': there is no file to write the "
-    "repair beside"
-)
-_NO_OUT_STDIN = (
-    "certify needs --out <PATH> to read '-': there is no file to write the "
-    "certificate beside"
-)
+
+#: The name each flag's value is shown with (`--out` -> `PATH`). The table is
+#: `hostopts`' (#1442), which the binary's clap reads too, so this launcher keeps
+#: no copy: every value flag takes its `metavar` from here as it is added.
+_VALUE_NAMES = dict(_native.cli_value_names())
+
+
+def _refusal(name: str, *parts: str) -> str:
+    """A refusal `lat` words itself, in the binary's words: the one copy is
+    `hostopts`' `Refusal` (#1442), asked for by its id and the parts that change."""
+    return _native.cli_refusal(name, list(parts))
 
 
 def _stdin_bytes() -> bytes:
@@ -305,7 +300,7 @@ def _shown(action: argparse.Action) -> str:
     flag = action.option_strings[-1]
     if action.nargs == 0:
         return flag
-    return f"{flag} <{action.metavar or action.dest.upper()}>"
+    return f"{flag} <{action.metavar}>"
 
 
 def _usage(
@@ -491,6 +486,11 @@ class _Parser(argparse.ArgumentParser):
 
     def add_argument(self, *args: Any, **kwargs: Any) -> argparse.Action:
         action = super().add_argument(*args, **kwargs)
+        if action.option_strings and action.nargs != 0:
+            # The name clap shows this flag's value with, from the one table
+            # (#1442). A value flag the table does not name stops here, at
+            # parser build, rather than being shown under a name of its own.
+            action.metavar = _VALUE_NAMES[max(action.option_strings, key=len)]
         # Every text-valued flag, so one added later is read this way too. A
         # whole-number flag is an `_Int`, which refuses in clap's words itself.
         takes_text = action.nargs is None and not isinstance(action, _Int | _List)
@@ -764,18 +764,6 @@ _CERT_WHY = {
     ),
 }
 
-# The binary's refusal of a forced base beside a full replacement (`hostopts`'
-# `custom_dict`, in the flags' spelling), held equal by the content gate.
-_DICT_REPLACE_FORCED = (
-    "--dict-replace cannot be combined with --dict-version "
-    "(a forced base contradicts a full replacement)"
-)
-# And of a full replacement with nothing to replace with, likewise (#1417).
-_DICT_REPLACE_NO_DICT = (
-    "--dict-replace needs --dict "
-    "(a full replacement needs a dictionary to replace the edition with)"
-)
-
 
 def _with_cert(args: argparse.Namespace, data: bytes | None = None) -> dict:
     """`--index <cert>`: give a `.ags.idx` certificate first refusal at the verdict.
@@ -866,7 +854,7 @@ def _with_cert(args: argparse.Namespace, data: bytes | None = None) -> dict:
 def _run_validate(args: argparse.Namespace) -> int:
     stdin = args.file == _STDIN
     if stdin and args.check_files:
-        print(f"error: {_CHECK_FILES_STDIN}", file=sys.stderr)
+        print(f"error: {_refusal('stdin_check_files')}", file=sys.stderr)
         return 5
     data = _stdin_bytes() if stdin else None
     r = _with_cert(args, data) if args.index else _engine(args, data)
@@ -986,28 +974,19 @@ def _run_fix(args: argparse.Namespace) -> int:
     # `--on-date-mismatch unit` without `--risky` is the engine's and comes
     # between the two, so the second waits for `--risky`.
     if (recode or args.on_code_case == "standard") and leaves_out("16"):
-        print(
-            "error: --recode / --on-code-case standard ask for an ABBR code "
-            'rewrite, which is a rule "16" repair, but --only / --exclude leave '
-            'rule "16" out',
-            file=sys.stderr,
-        )
+        print(f"error: {_refusal('fix_recode_left_out')}", file=sys.stderr)
         return 5
     if args.on_date_mismatch == "unit" and args.risky and leaves_out("8"):
-        print(
-            'error: --on-date-mismatch unit is a rule "8" repair, but --only / '
-            '--exclude leave rule "8" out',
-            file=sys.stderr,
-        )
+        print(f"error: {_refusal('fix_unit_left_out')}", file=sys.stderr)
         return 5
     # Stdin has no file to write beside or over, so the repair needs a
     # destination named: refused after the two above, before anything is read.
     stdin = args.file == _STDIN
     if stdin and args.in_place:
-        print(f"error: {_IN_PLACE_STDIN}", file=sys.stderr)
+        print(f"error: {_refusal('stdin_in_place')}", file=sys.stderr)
         return 5
     if stdin and args.fix_out is None:
-        print(f"error: {_NO_DEST_STDIN}", file=sys.stderr)
+        print(f"error: {_refusal('stdin_fix_no_destination')}", file=sys.stderr)
         return 5
     r = _native.fix_file(
         path=None if stdin else args.file,
@@ -1201,15 +1180,8 @@ def _tran_from_args(args: argparse.Namespace) -> TranStamp | None:
     if len(missing) == 5 and not stated_optional:
         return None  # nothing stated: no merge-TRAN, and that is reported
     if missing:
-        # The binary's two lines, word for word (#1417); the caller exits 5.
-        raise ValueError(
-            f"error: incomplete TRAN: missing {', '.join(missing)}. All five are "
-            "REQUIRED headings (TRAN_ISNO/DATE/PROD/RECV/STAT), so a partial "
-            "stamp would emit a TRAN that fails Rule 10b. Supply all five, or "
-            "none to omit TRAN and let Rule 14 report the gap.\n"
-            "       flags: --tran-issue --tran-date --tran-producer "
-            "--tran-recipient --tran-status"
-        )
+        # The binary's two lines (#1417); the caller exits 5.
+        raise ValueError(f"error: {_refusal('merge_tran_incomplete', *missing)}")
     from . import TranStamp as _TranStamp
 
     parts.update({k: v for k, v in optional.items() if (v or "").strip()})
@@ -1237,7 +1209,7 @@ def _run_merge(args: argparse.Namespace) -> int:
         return 5
     for f in args.files:
         if not Path(f).exists():
-            print(f"error: {f}: not found", file=sys.stderr)
+            print(f"error: {_refusal('not_found', str(f))}", file=sys.stderr)
             return 3
 
     recode, code = _read_recode(args.recode)
@@ -1375,7 +1347,7 @@ def _run_certify(args: argparse.Namespace) -> int:
 
     stdin = args.file == _STDIN
     if stdin and args.out is None:
-        print(f"error: {_NO_OUT_STDIN}", file=sys.stderr)
+        print(f"error: {_refusal('stdin_certify_no_out')}", file=sys.stderr)
         return 5
     dv = None if args.dict_version == "auto" else args.dict_version
     ckw = {"dictionary": args.dict, "dict_replace": args.dict_replace}
@@ -1392,7 +1364,7 @@ def _run_certify(args: argparse.Namespace) -> int:
             else handle.certify(dict_version=dv, **ckw)
         )
     except FileNotFoundError:
-        print(f"error: {args.file}: not found", file=sys.stderr)
+        print(f"error: {_refusal('not_found', str(args.file))}", file=sys.stderr)
         return 3
     except Ags4Error as e:
         # An error-carrying file is refused by the mint, in the mint's own words.
@@ -1487,7 +1459,7 @@ def _run_read(args: argparse.Namespace) -> int:
 
     stdin = args.file == _STDIN
     if not stdin and not Path(args.file).exists():
-        print(f"error: {args.file}: not found", file=sys.stderr)
+        print(f"error: {_refusal('not_found', str(args.file))}", file=sys.stderr)
         return 3
     try:
         raw = _native.read_groups_raw(
@@ -1512,25 +1484,12 @@ def _run_read(args: argparse.Namespace) -> int:
     if args.group in raw["refused"] and args.recover_duplicate_headings:
         # The flag is in use and the name it gives the repeat is taken, so the
         # sentence below would offer what the caller already did.
-        print(
-            f"error: group '{args.group}' cannot be read as a table even with "
-            "--recover-duplicate-headings: the name that flag gives a repeated "
-            f"heading, '{raw['refused'][args.group]}', is already a heading of "
-            "the group (AGS4 Rule 7). `lat fix --risky` renames the repeat; the "
-            "other groups in this file read as usual.",
-            file=sys.stderr,
-        )
+        why = _refusal("read_suffix_taken", args.group, raw["refused"][args.group])
+        print(f"error: {why}", file=sys.stderr)
         return 6
     if args.group in raw["refused"]:
-        print(
-            f"error: group '{args.group}' repeats the heading "
-            f"'{raw['refused'][args.group]}' (AGS4 Rule 7), so it cannot be read "
-            "as a table: two columns would share one name. `lat fix --risky` "
-            "renames the repeat, and --recover-duplicate-headings reads the group "
-            "with the repeat suffixed __2; the other groups in this file read as "
-            "usual.",
-            file=sys.stderr,
-        )
+        why = _refusal("read_repeated_heading", args.group, raw["refused"][args.group])
+        print(f"error: {why}", file=sys.stderr)
         return 6
     if args.group is None:
         body = (
@@ -1542,13 +1501,9 @@ def _run_read(args: argparse.Namespace) -> int:
 
     if args.group not in raw["groups"]:
         present = ", ".join(order) or "none"
-        # Double-quoted, as the binary's `{:?}` and Node quote it; `!r` put
-        # single quotes here (#1418).
-        print(
-            f"error: group {_json.dumps(args.group, ensure_ascii=False)} not found in "
-            f"{_STDIN_LABEL if stdin else args.file} (present: {present})",
-            file=sys.stderr,
-        )
+        file = _STDIN_LABEL if stdin else str(args.file)
+        why = _refusal("read_group_not_found", args.group, file, present)
+        print(f"error: {why}", file=sys.stderr)
         return 4
 
     g = raw["groups"][args.group]
@@ -1618,7 +1573,7 @@ def _run_pack(args: argparse.Namespace) -> int:
     from . import transport
 
     if not Path(args.input).exists():
-        print(f"error: {args.input}: not found", file=sys.stderr)
+        print(f"error: {_refusal('not_found', str(args.input))}", file=sys.stderr)
         return 3
     try:
         transport.pack(args.input, dest=args.output, level=args.level)
@@ -1635,7 +1590,7 @@ def _run_unpack(args: argparse.Namespace) -> int:
     from . import transport
 
     if not Path(args.input).exists():
-        print(f"error: {args.input}: not found", file=sys.stderr)
+        print(f"error: {_refusal('not_found', str(args.input))}", file=sys.stderr)
         return 3
     try:
         transport.unpack(args.input, dest=args.output)
@@ -1652,7 +1607,7 @@ def _run_lock(args: argparse.Namespace) -> int:
     from . import transport
 
     if not Path(args.input).exists():
-        print(f"error: {args.input}: not found", file=sys.stderr)
+        print(f"error: {_refusal('not_found', str(args.input))}", file=sys.stderr)
         return 3
     try:
         pw = _resolve_password(args.password_file, "Passphrase to lock with: ")
@@ -1680,7 +1635,7 @@ def _run_unlock(args: argparse.Namespace) -> int:
     from . import transport
 
     if not Path(args.input).exists():
-        print(f"error: {args.input}: not found", file=sys.stderr)
+        print(f"error: {_refusal('not_found', str(args.input))}", file=sys.stderr)
         return 3
     try:
         pw = _resolve_password(args.password_file, "Passphrase to unlock: ")
@@ -1705,7 +1660,7 @@ def _run_excel(args: argparse.Namespace) -> int:
     import laterite
 
     if not Path(args.input).exists():
-        print(f"error: {args.input}: not found", file=sys.stderr)
+        print(f"error: {_refusal('not_found', str(args.input))}", file=sys.stderr)
         return 3
     if args.export:
         export = True
@@ -1718,11 +1673,8 @@ def _run_excel(args: argparse.Namespace) -> int:
         elif ext == ".ags":
             export = False
         else:
-            print(
-                f"error: can't infer direction from output {args.output}; "
-                "pass --export (→ .xlsx) or --import (→ .ags)",
-                file=sys.stderr,
-            )
+            why = _refusal("excel_direction_unknown", str(args.output))
+            print(f"error: {why}", file=sys.stderr)
             return 5
     # A workbook has no encoding and is imported whole, and the recovery names
     # headings a file is read under, so on an import these would be dropped
@@ -1735,11 +1687,7 @@ def _run_excel(args: argparse.Namespace) -> int:
             ("--truncate-excess-fields", args.truncate_excess_fields or None),
         ):
             if given is not None:
-                print(
-                    f"error: {flag} applies only to an export (→ .xlsx), and this "
-                    "is an import (→ .ags)",
-                    file=sys.stderr,
-                )
+                print(f"error: {_refusal('excel_export_only', flag)}", file=sys.stderr)
                 return 5
     try:
         if export and (
@@ -1782,27 +1730,14 @@ def _run_excel(args: argparse.Namespace) -> int:
         if refused is not None and recover:
             # The flag is in use and the name it gives the repeat is taken, so
             # the sentence below would offer what the caller already did.
-            group, heading = refused
-            print(
-                f"error: group '{group}' cannot be written as a worksheet even "
-                "with --recover-duplicate-headings: the name that flag gives a "
-                f"repeated heading, '{heading}', is already a heading of the "
-                "group (AGS4 Rule 7). `lat fix --risky` renames the repeat.",
-                file=sys.stderr,
-            )
+            why = _refusal("excel_suffix_taken", *refused)
+            print(f"error: {why}", file=sys.stderr)
             return 6
         if refused is not None:
             # The library says this in its own words and points at its own
             # `fix(risky=True)`; a shell is owed the flags, as the binary gives.
-            group, heading = refused
-            print(
-                f"error: group '{group}' repeats the heading '{heading}' (AGS4 "
-                "Rule 7), so it cannot be written as a worksheet: two columns "
-                "would share one name. `lat fix --risky` renames the repeat, and "
-                "--recover-duplicate-headings writes the workbook with the repeat "
-                "suffixed __2.",
-                file=sys.stderr,
-            )
+            why = _refusal("excel_repeated_heading", *refused)
+            print(f"error: {why}", file=sys.stderr)
             return 6
         print(f"error: {_flag_remedy(_unlabelled(e))}", file=sys.stderr)
         return _failure_code(e)
@@ -1862,13 +1797,13 @@ def _global_parent() -> _Parser:
 
 def _dict_parent() -> _Parser:
     p = _Parser(add_help=False)
-    p.add_argument("--dict-version", choices=_DICT_CHOICES, default="auto", metavar="V")
-    p.add_argument("--dict", metavar="PATH")
+    p.add_argument("--dict-version", choices=_DICT_CHOICES, default="auto")
+    p.add_argument("--dict")
     # (with --dict) treat the custom dictionary as a FULL REPLACEMENT — no base edition
     # contributes. Mirrors the native `DictArgs::dict_replace`; contradicts --dict-version
     # (the native/library reject the pair with exit 5). (laterite-dev#568)
     p.add_argument("--dict-replace", dest="dict_replace", action="store_true")
-    p.add_argument("--encoding", metavar="NAME")
+    p.add_argument("--encoding")
     return p
 
 
@@ -1998,11 +1933,11 @@ def _build_parser() -> argparse.ArgumentParser:
     # three launchers was not — `--index` was an unknown-argument error on this one.
     # The flags census is what made that visible: every earlier gate compared VERB
     # names, and `validate` was present on all three.
-    pv.add_argument("--index", metavar="PATH")
-    pv.add_argument("--out", metavar="PATH")
-    pv.add_argument("--json-out", metavar="PATH")
+    pv.add_argument("--index")
+    pv.add_argument("--out")
+    pv.add_argument("--json-out")
     # Keep at most N findings per rule; the verdict and counts still cover them all.
-    pv.add_argument("--max-findings-per-rule", action=_Int, held=_USIZE, metavar="N")
+    pv.add_argument("--max-findings-per-rule", action=_Int, held=_USIZE)
     # The two severity dials contradict each other: one hides the warning tier,
     # the other makes it fatal (#321).
     pv.conflicts = (("json", "ndjson"), ("no_warnings", "warnings_as_errors"))
@@ -2012,12 +1947,12 @@ def _build_parser() -> argparse.ArgumentParser:
     prd.add_argument("group", nargs="?")
     prd.add_argument("--json", action="store_true")
     prd.add_argument("--csv", action="store_true")
-    prd.add_argument("--out", metavar="PATH")
+    prd.add_argument("--out")
     # Mirrors the Rust binary's flag exactly — `lat read` must accept the same
     # surface on both, or the cross-surface output gate diverges.
     prd.add_argument("--recover-duplicate-headings", action="store_true")
     prd.add_argument("--truncate-excess-fields", action="store_true")
-    prd.add_argument("--encoding", metavar="NAME")
+    prd.add_argument("--encoding")
     prd.conflicts = (("json", "csv"),)
 
     pf = sub.add_parser("fix", add_help=False, parents=[gp, dp])
@@ -2025,24 +1960,22 @@ def _build_parser() -> argparse.ArgumentParser:
     pf.add_argument("--json", action="store_true")
     pf.add_argument("--risky", action="store_true")
     pf.add_argument("--in-place", action="store_true")
-    pf.add_argument("--fix-out", metavar="PATH")
+    pf.add_argument("--fix-out")
     pf.add_argument(
         "--on-code-case",
         dest="on_code_case",
         choices=_CODE_CASE_CHOICES,
         default="keep",
-        metavar="MODE",
     )
-    pf.add_argument("--recode", dest="recode", metavar="PATH")
+    pf.add_argument("--recode", dest="recode")
     pf.add_argument(
         "--on-date-mismatch",
         dest="on_date_mismatch",
         choices=_DATE_MISMATCH_CHOICES,
         default="values",
-        metavar="SIDE",
     )
-    pf.add_argument("--only", action=_List, items=_FIXABLE_RULES, metavar="RULES")
-    pf.add_argument("--exclude", action=_List, items=_FIXABLE_RULES, metavar="RULES")
+    pf.add_argument("--only", action=_List, items=_FIXABLE_RULES)
+    pf.add_argument("--exclude", action=_List, items=_FIXABLE_RULES)
     pf.conflicts = (("in_place", "fix_out"),)
 
     pdf = sub.add_parser("diff", add_help=False, parents=[gp, dp])
@@ -2050,61 +1983,54 @@ def _build_parser() -> argparse.ArgumentParser:
     pdf.add_argument("other")
     pdf.add_argument("--json", action="store_true")
     # Rows listed per group in `--json`; the counts still cover them all.
-    pdf.add_argument("--max-rows-per-group", action=_Int, held=_USIZE, metavar="N")
+    pdf.add_argument("--max-rows-per-group", action=_Int, held=_USIZE)
     pdf.add_argument("--truncate-excess-fields", action="store_true")
 
     pm = sub.add_parser("merge", add_help=False, parents=[gp, dp])
     pm.add_argument("files", nargs="+")
     pm.add_argument("--json", action="store_true")
-    pm.add_argument("--out", required=True, metavar="PATH")
+    pm.add_argument("--out", required=True)
     pm.add_argument(
         "--on-type-clash",
         dest="on_type_clash",
         choices=_CLASH_CHOICES,
         default="error",
-        metavar="MODE",
     )
     pm.add_argument(
         "--on-missing-tran",
         dest="on_missing_tran",
         choices=_MISSING_TRAN_CHOICES,
         default="reconcile",
-        metavar="MODE",
     )
     pm.add_argument(
         "--dict-rows",
         dest="dict_rows",
         choices=_DICT_ROWS_CHOICES,
         default="keep",
-        metavar="MODE",
     )
     pm.add_argument(
         "--row-order",
         dest="row_order",
         choices=_ROW_ORDER_CHOICES,
         default="input",
-        metavar="ORDER",
     )
     pm.add_argument(
         "--on-code-case",
         dest="on_code_case",
         choices=_CODE_CASE_CHOICES,
         default="keep",
-        metavar="MODE",
     )
-    pm.add_argument("--recode", dest="recode", metavar="PATH")
-    pm.add_argument("--tran-issue", dest="tran_issue", metavar="ISNO")
-    pm.add_argument("--tran-date", dest="tran_date", metavar="DATE")
-    pm.add_argument("--tran-producer", dest="tran_producer", metavar="NAME")
-    pm.add_argument("--tran-recipient", dest="tran_recipient", metavar="NAME")
-    pm.add_argument("--tran-status", dest="tran_status", metavar="STATUS")
-    pm.add_argument("--tran-description", dest="tran_description", metavar="TEXT")
-    pm.add_argument("--tran-remarks", dest="tran_remarks", metavar="TEXT")
+    pm.add_argument("--recode", dest="recode")
+    pm.add_argument("--tran-issue", dest="tran_issue")
+    pm.add_argument("--tran-date", dest="tran_date")
+    pm.add_argument("--tran-producer", dest="tran_producer")
+    pm.add_argument("--tran-recipient", dest="tran_recipient")
+    pm.add_argument("--tran-status", dest="tran_status")
+    pm.add_argument("--tran-description", dest="tran_description")
+    pm.add_argument("--tran-remarks", dest="tran_remarks")
     pm.add_argument("--truncate-excess-fields", action="store_true")
     # The library's `mode`, with its default (#1419).
-    pm.add_argument(
-        "--mode", choices=_WRITE_MODE_CHOICES, default="report", metavar="MODE"
-    )
+    pm.add_argument("--mode", choices=_WRITE_MODE_CHOICES, default="report")
 
     pc = sub.add_parser("certify", add_help=False, parents=[gp, dp])
     pc.add_argument("file")
@@ -2113,7 +2039,7 @@ def _build_parser() -> argparse.ArgumentParser:
     # that record and skipped the check. Delete the FILE/ tree in between and the file
     # still reported clean. A certificate is a statement about bytes; the directory beside
     # them is not one. Use `lat validate --check-files`, which runs it live.
-    pc.add_argument("--out", metavar="PATH")
+    pc.add_argument("--out")
 
     pr = sub.add_parser("rules", add_help=False, parents=[gp])
     pr.add_argument("--json", action="store_true")
@@ -2131,15 +2057,13 @@ def _build_parser() -> argparse.ArgumentParser:
     pl.add_argument("input")
     pl.add_argument("output")
     pl.add_argument("--level", action=_Int, within=_ZSTD_LEVELS, default=9)
-    pl.add_argument(
-        "--log-n", dest="log_n", action=_Int, within=_LOG_N, metavar="N", default=None
-    )
-    pl.add_argument("--password-file", dest="password_file", metavar="PATH")
+    pl.add_argument("--log-n", dest="log_n", action=_Int, within=_LOG_N, default=None)
+    pl.add_argument("--password-file", dest="password_file")
 
     pul = sub.add_parser("unlock", add_help=False, parents=[gp])
     pul.add_argument("input")
     pul.add_argument("output")
-    pul.add_argument("--password-file", dest="password_file", metavar="PATH")
+    pul.add_argument("--password-file", dest="password_file")
 
     pe = sub.add_parser("excel", add_help=False, parents=[gp])
     pe.add_argument("input")
@@ -2153,8 +2077,8 @@ def _build_parser() -> argparse.ArgumentParser:
     # The binary's flags, by the names `lat read` gives them.
     pe.add_argument("--recover-duplicate-headings", action="store_true")
     pe.add_argument("--truncate-excess-fields", action="store_true")
-    pe.add_argument("--groups", action=_List, metavar="CODES")
-    pe.add_argument("--encoding", metavar="NAME")
+    pe.add_argument("--groups", action=_List)
+    pe.add_argument("--encoding")
 
     return p
 
@@ -2180,6 +2104,9 @@ def _arg_json(a: argparse.Action) -> dict:
         "takes_value": bool(takes_value),
         "required": bool(a.required),
         "values": sorted(a.choices or getattr(a, "items", None) or []),
+        # The name the flag's value is shown with, which `_Parser.add_argument`
+        # took from the shared table (#1442); none for a switch or an operand.
+        "value_name": a.metavar if a.option_strings and takes_value else None,
     }
 
 
@@ -2222,7 +2149,7 @@ def census() -> dict:
         # See CENSUS_VERSION in the Rust census — bumped when a TABLE is added, so a
         # launcher built before a table existed fails loudly rather than reporting it
         # empty (which would read as "no drift").
-        "census_version": 7,
+        "census_version": 8,
         "surface": "cli-uvx",
         "authority": False,
         # The ENGINE this launcher carries, asked of the native module rather than
@@ -2347,11 +2274,7 @@ def main(argv: list[str] | None = None) -> int:
     operands = [getattr(args, k, None) for k in ("file", "other", "input", "output")]
     operands += getattr(args, "files", None) or []
     if args.cmd not in _STDIN_VERBS and _STDIN in operands:
-        print(
-            "error: '-' reads stdin only on validate, read, fix and certify; "
-            f"{args.cmd} needs a file path",
-            file=sys.stderr,
-        )
+        print(f"error: {_refusal('stdin_not_read', args.cmd)}", file=sys.stderr)
         return 5
 
     # After the flags are settled and before anything is opened, as the binary
@@ -2365,7 +2288,7 @@ def main(argv: list[str] | None = None) -> int:
     # not what was typed here. Asked where the binary's ladder asks them: before
     # the input is opened, and the pair once the dictionary has read (#1418).
     if getattr(args, "dict_replace", False) and args.dict is None:
-        print(f"error: {_DICT_REPLACE_NO_DICT}", file=sys.stderr)
+        print(f"error: {_refusal('dict_replace_no_dict')}", file=sys.stderr)
         return 5
     if (
         getattr(args, "dict_replace", False)
@@ -2374,7 +2297,7 @@ def main(argv: list[str] | None = None) -> int:
         and Path(args.dict).is_file()
         and _pin(args) is not None
     ):
-        print(f"error: {_DICT_REPLACE_FORCED}", file=sys.stderr)
+        print(f"error: {_refusal('dict_replace_forced_base')}", file=sys.stderr)
         return 5
 
     if args.cmd == "rules":

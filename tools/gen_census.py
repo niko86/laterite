@@ -93,7 +93,7 @@ _LAT_CANDIDATES = [_TARGET / "release" / "lat", _TARGET / "debug" / "lat"]
 
 #: The census schema this generator understands. Bumped whenever a TABLE is added
 #: (1: verbs · 2: + editions/fallback_edition · 3: + encodings · 4: + per-verb flags
-#: · 7: + stdin_verbs),
+#: · 7: + stdin_verbs · 8: + each flag's value_name),
 #: in lockstep with `CENSUS_VERSION` in
 #: `commands/census.rs`, `_cli.py::census`, and `cli.ts::census`.
 #:
@@ -103,7 +103,7 @@ _LAT_CANDIDATES = [_TARGET / "release" / "lat", _TARGET / "debug" / "lat"]
 #: the release `lat` from one commit earlier answered `census` perfectly well and
 #: reported no editions at all. Schema 6 adds `engine`, which is not a table but is
 #: refused-when-missing for exactly that reason.
-CENSUS_VERSION = 7
+CENSUS_VERSION = 8
 
 
 class StaleLauncher(Exception):
@@ -199,6 +199,17 @@ def shape(census: dict) -> dict:
             if a.get("takes_value")
             and a.get("values")
             and a["name"] != "--dict-version"
+        },
+        # verb flag -> the value name the flag is shown with (`--out <PATH>`), for
+        # each flag that takes a value. Every launcher reads it from one table,
+        # `laterite-ags4-hostopts`' FLAG_VALUE_NAMES (#1442): the binary's clap,
+        # and the wheel and Node through their bindings. This column is what holds
+        # a launcher to that table, where each used to keep its own copy.
+        "value_names": {
+            f"{v['verb']} {a['name']}": a["value_name"]
+            for v in census.get("verbs", [])
+            for a in v.get("args", [])
+            if a.get("takes_value") and a["name"].startswith("--")
         },
         # The dictionary editions this launcher accepts for --dict-version. ORDERED:
         # it is a sequence (oldest → newest), and the order is meaningful.
@@ -401,6 +412,24 @@ def divergences(surfaces: dict[str, dict]) -> list[dict]:
             if a_vals[key] != s_vals[key]
         )
 
+        # --- Value names (#1442). A flag present on only one side is an `args`
+        # finding already, so only the flags both launchers take are compared.
+        a_names = auth.get("value_names", {})
+        s_names = s.get("value_names", {})
+        found.extend(
+            {
+                "table": "value-names",
+                "surface": name,
+                "key": key,
+                "detail": (
+                    f"`lat {key}` is shown as <{s_names[key]}> on {name}, "
+                    f"<{a_names[key]}> on {AUTHORITY}"
+                ),
+            }
+            for key in sorted(set(a_names) & set(s_names))
+            if a_names[key] != s_names[key]
+        )
+
         # --- Encoding labels: per-label resolution. A launcher that answers UTF-8
         # where the authority answers None has re-added a silent fallback — the bug
         # that let a typo'd label hand back the wrong text with no error.
@@ -590,6 +619,42 @@ def render(ssot: dict, rows: list[dict] | None = None) -> str:
         "`takes_value: false`. The census's own key column was wrong before it ever ran a",
         "diff; it now asks the **action**, and a test pins it.",
         "",
+        "## Value names",
+        "",
+        "The name each flag's value is shown with in a refusal, as in `--out <PATH>`.",
+        "A ✅ means the launcher shows every flag of that verb under the authority's name.",
+        "",
+        "| verb | " + " | ".join(names) + " |",
+        "|---|" + "---|" * len(names),
+    ]
+    for v in auth_verbs:
+        prefix = f"{v} "
+        auth_names = {
+            k: n
+            for k, n in surfaces[AUTHORITY]["value_names"].items()
+            if k.startswith(prefix)
+        }
+        cells = []
+        for n in names:
+            mine = {
+                k: x
+                for k, x in surfaces[n]["value_names"].items()
+                if k.startswith(prefix)
+            }
+            cells.append(
+                "—"
+                if v not in surfaces[n]["verbs"]
+                else ("✅" if mine == auth_names else "❌")
+            )
+        lines.append(f"| `{v}` | {' | '.join(cells)} |")
+    lines += [
+        "",
+        "Every launcher reads these names from one table, `FLAG_VALUE_NAMES` in",
+        "`laterite-ags4-hostopts` (#1442): the binary's clap, and the wheel and Node through",
+        "their bindings. Each launcher used to keep its own copy, Node as a table and the",
+        "wheel as a `metavar` on every flag. A launcher that stops reading the table shows",
+        "a flag under another name, and this column is what catches it.",
+        "",
         "## Encoding labels",
         "",
         "What each launcher makes of an `--encoding` label. The accepted set is not",
@@ -664,7 +729,7 @@ def render(ssot: dict, rows: list[dict] | None = None) -> str:
         "## Scope",
         "",
         "Closed so far: **CLI verbs**, **dictionary editions**, **per-verb arguments**,",
-        "**encoding labels**, **stdin**. Still open: the severity / exit-code map.",
+        "**encoding labels**, **stdin**, **value names**. Still open: the severity / exit-code map.",
         "",
         "### What the census cannot see",
         "",
@@ -792,7 +857,13 @@ def main() -> int:
                 f"  verbs: - {v} (the census claims it; the launcher lacks it)",
                 file=sys.stderr,
             )
-        for key in ("editions", "fallback_edition", "encodings", "stdin_verbs"):
+        for key in (
+            "editions",
+            "fallback_edition",
+            "encodings",
+            "stdin_verbs",
+            "value_names",
+        ):
             if recorded[name].get(key) != tables[key]:
                 print(
                     f"  {key}: census says {recorded[name].get(key)!r}, "

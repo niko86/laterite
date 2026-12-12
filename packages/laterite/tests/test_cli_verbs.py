@@ -652,38 +652,14 @@ def test_an_invalid_number_is_refused_in_the_binarys_words(
     assert not (tmp_path / "never").exists()
 
 
-#: clap's value name for each value flag, as the binary prints it in a refusal.
+#: The name the binary shows each value flag's value with, as the surface census
+#: records it (#1442): the launcher reads the same table through its binding, and
+#: the census is what holds it to the binary.
 _VALUE_NAMES = {
-    "--dict": "PATH",
-    "--dict-rows": "MODE",
-    "--dict-version": "V",
-    "--encoding": "NAME",
-    "--exclude": "RULES",
-    "--fix-out": "PATH",
-    "--groups": "CODES",
-    "--index": "PATH",
-    "--json-out": "PATH",
-    "--level": "LEVEL",
-    "--log-n": "N",
-    "--max-findings-per-rule": "N",
-    "--max-rows-per-group": "N",
-    "--mode": "MODE",
-    "--only": "RULES",
-    "--on-code-case": "MODE",
-    "--on-date-mismatch": "SIDE",
-    "--on-missing-tran": "MODE",
-    "--on-type-clash": "MODE",
-    "--out": "PATH",
-    "--password-file": "PATH",
-    "--recode": "PATH",
-    "--row-order": "ORDER",
-    "--tran-date": "DATE",
-    "--tran-description": "TEXT",
-    "--tran-issue": "ISNO",
-    "--tran-producer": "NAME",
-    "--tran-recipient": "NAME",
-    "--tran-remarks": "TEXT",
-    "--tran-status": "STATUS",
+    key.split(" ", 1)[1]: name
+    for key, name in json.loads(
+        (Path(__file__).resolve().parents[3] / "surface-census.json").read_text("utf-8")
+    )["surfaces"]["cli-native"]["value_names"].items()
 }
 
 
