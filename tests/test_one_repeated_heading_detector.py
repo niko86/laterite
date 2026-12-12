@@ -11,30 +11,34 @@ This scan fails on any other predicate of that shape in the shipped sources, in
 the style of `test_error_domain_parity.py`. There is no exception (#1440): the
 browser engine asks the parse leaf too, and the web app reads the engine's
 answer from `meta()`. The `refuse_read` xcheck cases over the repeated-heading
-fixtures still run the `wasm-engine` leg. The scan prints what it did not read,
-since a filter nobody can see is a blind spot with a green tick.
+fixtures still run the `wasm-engine` leg. The scan prints what it did not read
+(the files it skips, those its globs leave out, the directories it does not
+walk) and the shape matches it let go for want of a heading near them, since a
+filter nobody can see is a blind spot with a green tick.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 from _tools import REPO
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
-#: Where a copy could hide: every shipped source tree, by language.
-TREES: dict[str, tuple[str, tuple[str, ...]]] = {
-    "rust": ("rust-packages", ("*/src/**/*.rs",)),
-    "python": ("packages/laterite/python", ("**/*.py",)),
-    "node": ("rust-packages/laterite-node/ts", ("**/*.ts",)),
-    "web": ("web/src", ("**/*.ts", "**/*.tsx")),
+#: Where a copy could hide: every shipped source tree, by language. A file of
+#: the tree's language that no glob takes is counted as left out, never silent.
+TREES: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
+    "rust": ("rust-packages", ("*/src/**/*.rs", "*/build.rs"), (".rs",)),
+    "python": ("packages/laterite/python", ("**/*.py",), (".py",)),
+    "node": ("rust-packages/laterite-node/ts", ("**/*.ts",), (".ts",)),
+    "web": ("web/src", ("**/*.ts", "**/*.tsx"), (".ts", ".tsx")),
 }
+
+#: Directories not walked at all, and why. Each one pruned is printed.
+PRUNED = {"target": "build output", "node_modules": "installed packages"}
 
 #: Files inside those trees that are not read, and why. Printed on every run.
 NOT_READ = (
@@ -74,32 +78,61 @@ class Scan:
     hits: dict[str, list[int]] = field(default_factory=dict)
     read: dict[str, int] = field(default_factory=dict)
     not_read: dict[str, int] = field(default_factory=dict)
+    #: Directory -> why it was not walked.
+    pruned: dict[str, str] = field(default_factory=dict)
+    #: Shape matches with no heading named near them: not a finding, but input
+    #: the scan looked at and let go.
+    dropped: dict[str, list[int]] = field(default_factory=dict)
 
     def summary(self) -> str:
         reads = ", ".join(f"{t} {n}" for t, n in self.read.items())
         skips = ", ".join(f"{why} {n}" for why, n in self.not_read.items()) or "none"
-        return f"read {reads} file(s); not read: {skips}"
+        dirs = ", ".join(f"{d} ({why})" for d, why in self.pruned.items())
+        matches = sum(len(v) for v in self.dropped.values())
+        return (
+            f"read {reads} file(s); not read: {skips}; "
+            f"{len(self.pruned)} dir(s) not walked{f': {dirs}' if dirs else ''}; "
+            f"{matches} shape match(es) with no heading near"
+        )
+
+
+def _walk(root: Path, base: str, exts: tuple[str, ...], out: Scan) -> list[Path]:
+    """Every file of the tree's language, pruning (and recording) PRUNED dirs."""
+    found: list[Path] = []
+    for here, dirs, files in os.walk(root / base):
+        for d in sorted(dirs):
+            if d in PRUNED:
+                out.pruned[(Path(here) / d).relative_to(root).as_posix()] = PRUNED[d]
+        dirs[:] = sorted(d for d in dirs if d not in PRUNED)
+        found.extend(Path(here) / f for f in sorted(files) if f.endswith(exts))
+    return found
 
 
 def scan(root: Path) -> Scan:
     out = Scan()
-    for tree, (base, globs) in TREES.items():
+    for tree, (base, globs, exts) in TREES.items():
         out.read[tree] = 0
-        for pattern in globs:
-            for path in sorted((root / base).glob(pattern)):
-                rel = path.relative_to(root).as_posix()
-                why = next((w for rx, w in NOT_READ if rx.search(rel)), None)
-                if why is not None:
-                    out.not_read[why] = out.not_read.get(why, 0) + 1
+        globbed = {p for pattern in globs for p in (root / base).glob(pattern)}
+        for path in _walk(root, base, exts, out):
+            rel = path.relative_to(root).as_posix()
+            why = next((w for rx, w in NOT_READ if rx.search(rel)), None)
+            if why is None and path not in globbed:
+                why = "outside the globs"
+            if why is not None:
+                out.not_read[why] = out.not_read.get(why, 0) + 1
+                continue
+            out.read[tree] += 1
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+            for i, line in enumerate(lines):
+                if not any(s.search(line) for s in SHAPES):
                     continue
-                out.read[tree] += 1
-                lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-                for i, line in enumerate(lines):
-                    if not any(s.search(line) for s in SHAPES):
-                        continue
-                    near = lines[max(0, i - WINDOW) : i + WINDOW + 1]
-                    if any("heading" in n.lower() for n in near):
-                        out.hits.setdefault(rel, []).append(i + 1)
+                near = lines[max(0, i - WINDOW) : i + WINDOW + 1]
+                bucket = (
+                    out.hits
+                    if any("heading" in n.lower() for n in near)
+                    else out.dropped
+                )
+                bucket.setdefault(rel, []).append(i + 1)
     return out
 
 
@@ -182,6 +215,49 @@ def test_a_copy_in_a_test_file_is_not_read_and_is_counted(tmp_path: Path) -> Non
     found = scan(tmp_path)
     assert found.hits == {}
     assert found.not_read == {"a test": 1}
+
+
+def test_a_build_script_is_read(tmp_path: Path) -> None:
+    """A `build.rs` ships its output, so a copy there is a copy."""
+    target = tmp_path / "rust-packages/x/build.rs"
+    target.parent.mkdir(parents=True)
+    target.write_text(PLANTED["rust-packages/x/src/lib.rs"], encoding="utf-8")
+    assert "rust-packages/x/build.rs" in scan(tmp_path).hits
+
+
+def test_a_file_the_globs_leave_out_is_counted(tmp_path: Path) -> None:
+    target = tmp_path / "rust-packages/x/benches/b.rs"
+    target.parent.mkdir(parents=True)
+    target.write_text(PLANTED["rust-packages/x/src/lib.rs"], encoding="utf-8")
+    found = scan(tmp_path)
+    assert found.hits == {}
+    assert found.not_read == {"outside the globs": 1}
+    assert "outside the globs 1" in found.summary()
+
+
+def test_a_build_output_dir_is_not_walked_and_is_counted(tmp_path: Path) -> None:
+    target = tmp_path / "rust-packages/target/debug/build/x/out/gen.rs"
+    target.parent.mkdir(parents=True)
+    target.write_text(PLANTED["rust-packages/x/src/lib.rs"], encoding="utf-8")
+    found = scan(tmp_path)
+    assert found.hits == {}
+    assert found.pruned == {"rust-packages/target": "build output"}
+    assert "1 dir(s) not walked" in found.summary()
+
+
+def test_a_shape_with_no_heading_near_is_dropped_and_counted(tmp_path: Path) -> None:
+    target = tmp_path / "rust-packages/x/src/lib.rs"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "fn dup(rows: &[String]) -> Option<&String> {\n"
+        "    let mut seen = HashSet::new();\n"
+        "    rows.iter().find(|r| !seen.insert(*r))\n}\n",
+        encoding="utf-8",
+    )
+    found = scan(tmp_path)
+    assert found.hits == {}
+    assert found.dropped == {"rust-packages/x/src/lib.rs": [3]}
+    assert "1 shape match(es) with no heading near" in found.summary()
 
 
 def test_a_scan_of_an_empty_tree_reads_nothing(tmp_path: Path) -> None:
