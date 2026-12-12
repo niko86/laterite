@@ -1008,6 +1008,7 @@ pub struct laterite_ags4_core::typed_read::TypedTree
 pub laterite_ags4_core::typed_read::TypedTree::groups: alloc::vec::Vec<laterite_ags4_core::typed_read::TypedGroup>
 pub laterite_ags4_core::typed_read::TypedTree::report: laterite_ags4_core::typed_read::DropReport
 pub laterite_ags4_core::typed_read::TypedTree::root_group: usize
+pub laterite_ags4_core::typed_read::TypedTree::roots: alloc::vec::Vec<(alloc::string::String, usize)>
 impl core::clone::Clone for laterite_ags4_core::typed_read::TypedTree
 pub fn laterite_ags4_core::typed_read::TypedTree::clone(&self) -> Self
 impl core::cmp::PartialEq for laterite_ags4_core::typed_read::TypedTree
@@ -1023,3 +1024,4 @@ impl core::marker::UnsafeUnpin for laterite_ags4_core::typed_read::TypedTree
 impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::typed_read::TypedTree
 impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::typed_read::TypedTree
 pub fn laterite_ags4_core::typed_read::read_typed(&laterite_ags4_parse::ParsedFile, bool) -> core::result::Result<laterite_ags4_core::typed_read::TypedTree, laterite_ags4_core::typed_read::TypedReadError>
+pub fn laterite_ags4_core::typed_read::root_codes() -> alloc::vec::Vec<&'static str>

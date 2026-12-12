@@ -150,3 +150,42 @@ fn refusals_take_the_kinds_every_surface_shares() {
     let err = ags4::read_typed_bytes(Vec::new()).run().expect_err("empty");
     assert_eq!(err.kind(), ErrorKind::NotAgs4);
 }
+
+#[test]
+fn the_other_roots_stand_beside_proj_with_their_children() {
+    let read = ags4::read_typed(input("typed_roots.ags"))
+        .run()
+        .expect("reads");
+    assert_eq!(read.root().proj_id.as_deref(), Some("P1"));
+    let roots = read.roots();
+    let refs: Vec<_> = roots.lbsg.iter().map(|g| g.lbsg_ref.as_deref()).collect();
+    assert_eq!(refs, [Some("SCHED1"), Some("SCHED2")]);
+    let tests: Vec<_> = roots.lbsg[0]
+        .lbsts
+        .iter()
+        .map(|t| t.lbst_test.as_deref())
+        .collect();
+    assert_eq!(tests, [Some("MC")]);
+    assert!(roots.lbsg[1].lbsts.is_empty());
+    assert_eq!(roots.prem.len(), 1);
+    assert_eq!(roots.stnd[0].stnd_ref.as_deref(), Some("BS 5930"));
+    // Parentless by the dictionary, so never orphans; an LBST whose LBSG is
+    // missing is one.
+    let codes: Vec<_> = read
+        .report()
+        .groups()
+        .iter()
+        .map(GroupDrops::code)
+        .collect();
+    assert_eq!(codes, ["LBST"]);
+    assert_eq!(read.report().group("LBST").expect("LBST").orphans(), [37]);
+}
+
+#[test]
+fn the_roots_struct_has_a_field_for_every_root_core_builds() {
+    // `Roots` is written by hand, so this holds it to the dictionary.
+    assert_eq!(
+        laterite_ags4_core::typed_read::root_codes(),
+        ["LBSG", "PREM", "STND"]
+    );
+}

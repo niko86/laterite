@@ -240,7 +240,35 @@ fn read_typed(fixture: &Path, truncate: bool) -> Observation {
             )
         })
         .collect();
-    Observation::Ok(json!({"tree": node(read.root()), "report": report}))
+    let r = read.roots();
+    let mut roots = Map::new();
+    let lists: [(&str, Vec<&dyn TypedGroup>); 3] = [
+        (
+            "LBSG",
+            r.lbsg.iter().map(|g| g as &dyn TypedGroup).collect(),
+        ),
+        (
+            "PREM",
+            r.prem.iter().map(|g| g as &dyn TypedGroup).collect(),
+        ),
+        (
+            "STND",
+            r.stnd.iter().map(|g| g as &dyn TypedGroup).collect(),
+        ),
+    ];
+    for (code, rows) in lists {
+        if !rows.is_empty() {
+            roots.insert(
+                code.to_string(),
+                Value::Array(rows.into_iter().map(node).collect()),
+            );
+        }
+    }
+    Observation::Ok(json!({
+        "tree": node(read.root()),
+        "report": report,
+        "roots": roots,
+    }))
 }
 
 fn observe(case: &Case, repo_root: &Path) -> Option<Observation> {

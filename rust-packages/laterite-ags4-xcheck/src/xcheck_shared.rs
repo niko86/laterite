@@ -214,12 +214,13 @@ pub struct Input {
 //
 //   {"tree": NODE, "report": {CODE: {"headings_not_in_dictionary": [..],
 //     "nulled_cells": [{"line", "heading", "value"}], "merged_rows":
-//     [{"line", "into"}], "orphans": [..]}}}
+//     [{"line", "into"}], "orphans": [..]}}, "roots": {CODE: [NODE]}}
 //   NODE = {"group": CODE, "cells": {HEADING: value}, "children": {CODE: [NODE]}}
 //
-// or {"refusal": {"refused": true, "kind", "exit_code"}}. Headings are named
+// or {"refusal": {"refused": true, "kind", "exit_code"}}. `roots` holds the
+// roots beside PROJ (LBSG, PREM, STND). Headings are named
 // as the file and dictionary name them, whatever casing a surface's fields
-// take; a child list appears only when it has rows; a date is
+// take; a child or root list appears only when it has rows; a date is
 // `YYYY-MM-DDTHH:MM:SS` with a fraction only when it has one; and a number
 // with no fraction is written as an integer, because JavaScript has no other
 // way to write one and the comparator does not normalise.

@@ -195,11 +195,15 @@ async function runNode(cases, repoRoot) {
     if (op === "read_typed") {
       // `readTyped(path, { withReport: true })`, for the `read_typed` op (#1443).
       try {
-        const { root, report } = mod.readTyped(join(repoRoot, aCase.input.fixture), {
+        const { root, report, roots } = mod.readTyped(join(repoRoot, aCase.input.fixture), {
           truncateExcessFields: aCase.input.truncate_excess_fields ?? false,
           withReport: true,
         });
-        return { ok: { tree: typedNode(root), report: typedReport(report) } };
+        const rootRows = {};
+        for (const [code, rows] of Object.entries(roots)) {
+          if (rows.length > 0) rootRows[code] = rows.map(typedNode);
+        }
+        return { ok: { tree: typedNode(root), report: typedReport(report), roots: rootRows } };
       } catch (e) {
         return { ok: { refusal: nodeRefusalOf(e, mod) } };
       }

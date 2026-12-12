@@ -57,7 +57,9 @@ When `merge` refuses, it throws `MergeConflictError`, and its `kind` says why:
 returns its `PROJ`, each group under its parent (`proj.locas`, a LOCA's
 `samps`). It takes a path, bytes or `{ text }` as `read` does, plus
 `encoding` and `truncateExcessFields`; `{ withReport: true }` returns
-`{ root, report }`, the report naming per group what the graph leaves out. Its
+`{ root, report, roots }`. The report names per group what the graph leaves
+out, and `roots` maps LBSG, PREM and STND, the groups with no parent beside
+PROJ, to their rows, each with its children. Its
 cells follow the dictionary's type for each heading, where `read` follows the
 file's TYPE row. A group the dictionary does not know comes back as an
 `AgsGroup`, and a file with no PROJ row throws `NoProjError` (`exitCode` `6`).

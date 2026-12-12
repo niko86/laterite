@@ -6134,6 +6134,26 @@ impl core::marker::Unpin for laterite::ags4::typed::Ress
 impl core::marker::UnsafeUnpin for laterite::ags4::typed::Ress
 impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::typed::Ress
 impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::typed::Ress
+#[non_exhaustive] pub struct laterite::ags4::typed::Roots
+pub laterite::ags4::typed::Roots::lbsg: alloc::vec::Vec<laterite::ags4::typed::Lbsg>
+pub laterite::ags4::typed::Roots::prem: alloc::vec::Vec<laterite::ags4::typed::Prem>
+pub laterite::ags4::typed::Roots::stnd: alloc::vec::Vec<laterite::ags4::typed::Stnd>
+impl core::clone::Clone for laterite::ags4::typed::Roots
+pub fn laterite::ags4::typed::Roots::clone(&self) -> Self
+impl core::cmp::PartialEq for laterite::ags4::typed::Roots
+pub fn laterite::ags4::typed::Roots::eq(&self, &Self) -> bool
+impl core::default::Default for laterite::ags4::typed::Roots
+pub fn laterite::ags4::typed::Roots::default() -> Self
+impl core::fmt::Debug for laterite::ags4::typed::Roots
+pub fn laterite::ags4::typed::Roots::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite::ags4::typed::Roots
+impl core::marker::Freeze for laterite::ags4::typed::Roots
+impl core::marker::Send for laterite::ags4::typed::Roots
+impl core::marker::Sync for laterite::ags4::typed::Roots
+impl core::marker::Unpin for laterite::ags4::typed::Roots
+impl core::marker::UnsafeUnpin for laterite::ags4::typed::Roots
+impl core::panic::unwind_safe::RefUnwindSafe for laterite::ags4::typed::Roots
+impl core::panic::unwind_safe::UnwindSafe for laterite::ags4::typed::Roots
 #[non_exhaustive] pub struct laterite::ags4::typed::Rplt
 pub laterite::ags4::typed::Rplt::file_fset: core::option::Option<alloc::string::String>
 pub laterite::ags4::typed::Rplt::loca_id: core::option::Option<alloc::string::String>
@@ -7226,6 +7246,7 @@ impl laterite::ags4::typed::TypedRead
 pub fn laterite::ags4::typed::TypedRead::into_root(self) -> laterite::ags4::typed::Proj
 pub fn laterite::ags4::typed::TypedRead::report(&self) -> &laterite::ags4::typed::DropReport
 pub fn laterite::ags4::typed::TypedRead::root(&self) -> &laterite::ags4::typed::Proj
+pub fn laterite::ags4::typed::TypedRead::roots(&self) -> &laterite::ags4::typed::Roots
 impl core::clone::Clone for laterite::ags4::typed::TypedRead
 pub fn laterite::ags4::typed::TypedRead::clone(&self) -> Self
 impl core::cmp::PartialEq for laterite::ags4::typed::TypedRead
@@ -9134,6 +9155,7 @@ impl laterite::ags4::typed::TypedRead
 pub fn laterite::ags4::typed::TypedRead::into_root(self) -> laterite::ags4::typed::Proj
 pub fn laterite::ags4::typed::TypedRead::report(&self) -> &laterite::ags4::typed::DropReport
 pub fn laterite::ags4::typed::TypedRead::root(&self) -> &laterite::ags4::typed::Proj
+pub fn laterite::ags4::typed::TypedRead::roots(&self) -> &laterite::ags4::typed::Roots
 impl core::clone::Clone for laterite::ags4::typed::TypedRead
 pub fn laterite::ags4::typed::TypedRead::clone(&self) -> Self
 impl core::cmp::PartialEq for laterite::ags4::typed::TypedRead

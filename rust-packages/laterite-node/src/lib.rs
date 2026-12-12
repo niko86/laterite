@@ -548,7 +548,8 @@ pub fn parse_arrow(
 /// core's `typed_read`, which Python's `read_typed` and the Rust crate build
 /// from too.
 ///
-/// `{"groups": [...], "rootGroup": i, "report": {...}}`, the groups parents
+/// `{"groups": [...], "rootGroup": i, "roots": {code: i or null}, "report":
+/// {...}}`, the groups parents
 /// first, each `{"code", "custom", "parentGroup", "headings": [[name, type,
 /// tsType]], "rows": [[cell, ...]], "parents": [index or null]}`. A `DT` cell
 /// is its ISO text; `tsType` says which cells the TS side makes a `Date`.
@@ -671,9 +672,20 @@ pub fn read_typed(
             (d.code.clone(), drops)
         })
         .collect();
+    // Every root beside PROJ, by code, with its group's index, or null when
+    // the file holds no such group: the caller's `roots` has every code.
+    let roots: serde_json::Map<String, serde_json::Value> =
+        laterite_ags4_core::typed_read::root_codes()
+            .into_iter()
+            .map(|code| {
+                let at = tree.roots.iter().find(|(c, _)| c == code).map(|&(_, i)| i);
+                (code.to_string(), serde_json::json!(at))
+            })
+            .collect();
     Ok(serde_json::json!({
         "groups": groups,
         "rootGroup": tree.root_group,
+        "roots": roots,
         "report": report,
     })
     .to_string())

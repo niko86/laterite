@@ -30,9 +30,9 @@ export interface GroupDrops {
   nulledCells: { line: number; heading: string; value: string }[];
   /** Rows identical to an earlier one, merged into it (`into` is its line). */
   mergedRows: { line: number; into: number }[];
-  /** The lines of rows whose parent could not be found, which the class
-   *  graph cannot reach. Never the rows of TRAN, UNIT, TYPE, ABBR, DICT or
-   *  FILE, which describe the file and have no parent to find. */
+  /** The lines of rows whose declared parent could not be found, which the
+   *  class graph cannot reach. Never the rows of a group the dictionary
+   *  gives no parent. */
   orphans: number[];
 }
 
@@ -40,10 +40,17 @@ export interface GroupDrops {
  *  nothing is not listed. */
 export type DropReport = Record<string, GroupDrops>;
 
-/** The root of a typed read, and what the typed view left out. */
+/** The root of a typed read, what the typed view left out, and the other
+ *  roots. */
 export interface TypedRead {
   root: PROJ;
   report: DropReport;
+  /** The roots beside PROJ: every group the dictionary gives no parent,
+   *  other than PROJ and the groups that describe the file (TRAN, UNIT, TYPE,
+   *  ABBR, DICT, FILE). Each code (`LBSG`, `PREM`, `STND`) maps to its rows,
+   *  each with its children (an LBSG's `lbsts`), or to `[]` when the file
+   *  holds none. */
+  roots: Record<string, AgsGroup[]>;
 }
 
 interface NativeGroup {
@@ -58,6 +65,7 @@ interface NativeGroup {
 interface NativeTree {
   groups: NativeGroup[];
   rootGroup: number;
+  roots: Record<string, number | null>;
   report: DropReport;
 }
 
@@ -106,8 +114,9 @@ function customClass(code: string, headings: string[]): GroupClass {
  * {@link AgsGroup} with one field per heading, typed by the file's TYPE row,
  * under its LOCA. Python's `read_typed` builds the same tree.
  *
- * Pass `{ withReport: true }` for a {@link TypedRead} of the root and a
- * {@link DropReport} of what the typed view left out.
+ * Pass `{ withReport: true }` for a {@link TypedRead} of the root, a
+ * {@link DropReport} of what the typed view left out, and the roots beside
+ * PROJ (LBSG, PREM, STND).
  *
  * @throws {FileNotFoundError} The path could not be opened.
  * @throws {NotAgs4Error} The input is not AGS4, or holds a byte `encoding`
@@ -183,5 +192,10 @@ export function readTyped(
   }
   // The native read refuses a file with no PROJ row, so the root is there.
   const root = built[tree.rootGroup]?.[0] as PROJ;
-  return opts.withReport ? { root, report: tree.report } : root;
+  if (!opts.withReport) return root;
+  const roots: Record<string, AgsGroup[]> = {};
+  for (const [code, at] of Object.entries(tree.roots)) {
+    roots[code] = at === null ? [] : (built[at] ?? []);
+  }
+  return { root, report: tree.report, roots };
 }

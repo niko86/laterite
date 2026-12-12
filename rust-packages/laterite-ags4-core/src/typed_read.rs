@@ -16,11 +16,14 @@
 //!   order; the first parent row with that tuple wins.
 //! * Rows whose dictionary cells are identical, as written, are one row: the
 //!   first stands, the rest are merged into it.
-//! * A row whose parent cannot be found stays in the tree with no parent: an
-//!   orphan. The first PROJ row is the root; any other PROJ row is an orphan.
-//!   The file-metadata groups (TRAN, UNIT, TYPE, ABBR, DICT, FILE) have no
-//!   parent by the standard, so the drop report does not list their rows as
-//!   orphans, though they stay out of the graph as before.
+//! * A row whose declared parent cannot be found stays in the tree with no
+//!   parent: an orphan. A group the dictionary gives no parent has none to
+//!   find, so its rows are never orphans. The first PROJ row is the root;
+//!   any other PROJ row is an orphan.
+//! * The graph has more than one root. Beside PROJ, every group the
+//!   dictionary gives no parent is a root, with its children under it (LBST
+//!   under LBSG), except the groups that describe the file (TRAN, UNIT, TYPE,
+//!   ABBR, DICT, FILE), which stay out of it.
 //! * A HEADING row that names a heading twice refuses the file, as does a
 //!   DATA row with more fields than headings unless truncation is asked for.
 //!   A file with no PROJ row has no root and is refused.
@@ -39,10 +42,26 @@ use crate::registry::{GroupDescriptor, registry};
 /// has any, are not known either, so this decides only where it sits.
 const CUSTOM_PARENT: &str = "LOCA";
 
-/// The groups that describe the file rather than the project. The standard
-/// gives them no parent, so the tree leaves their rows parentless, but that is
-/// where they belong, so the drop report does not list them as orphans.
+/// The groups that describe the file rather than the project. The dictionary
+/// gives them no parent, as it gives LBSG, PREM and STND none, and cannot tell
+/// the two kinds apart, so this list does. These stay out of the typed graph;
+/// every other parentless group but PROJ is a root of it ([`root_codes`]).
 const FILE_METADATA: [&str; 6] = ["TRAN", "UNIT", "TYPE", "ABBR", "DICT", "FILE"];
+
+/// The groups whose rows are roots of the typed graph beside the PROJ row:
+/// every group the dictionary gives no parent, except PROJ and the groups
+/// that describe the file. In code order.
+#[must_use]
+pub fn root_codes() -> Vec<&'static str> {
+    let mut codes: Vec<&'static str> = registry()
+        .iter()
+        .filter(|g| g.parent.is_none())
+        .map(|g| g.code.as_str())
+        .filter(|&c| c != "PROJ" && !FILE_METADATA.contains(&c))
+        .collect();
+    codes.sort_unstable();
+    codes
+}
 
 /// Joins a row's shared-KEY values into one lookup key. A line feed then a
 /// NUL cannot occur inside an AGS4 value, so a row missing a KEY cell cannot
@@ -123,9 +142,9 @@ pub struct GroupDrops {
     pub headings_not_in_dictionary: Vec<String>,
     pub nulled_cells: Vec<NulledCell>,
     pub merged_rows: Vec<MergedRow>,
-    /// The lines of rows with no parent, which the class graph cannot reach.
-    /// Rows of the file-metadata groups are never listed: they have no
-    /// parent to find.
+    /// The lines of rows whose declared parent cannot be found, which the
+    /// class graph cannot reach. A group the dictionary gives no parent has
+    /// none to find, so its rows are never listed.
     pub orphans: Vec<u32>,
 }
 
@@ -152,6 +171,9 @@ pub struct TypedTree {
     pub groups: Vec<TypedGroup>,
     /// The PROJ group's index in `groups`. Its first row is the root.
     pub root_group: usize,
+    /// Each [`root_codes`] group the file holds, by code, with its index in
+    /// `groups`: every row of it is a root beside the PROJ row.
+    pub roots: Vec<(String, usize)>,
     pub report: DropReport,
 }
 
@@ -366,10 +388,13 @@ pub fn read_typed(
                 let tuple = encode(&parent_shared, &cell);
                 lookup.get(&(p, code, tuple)).copied()
             });
+            // An orphan is a row whose declared parent cannot be found. A
+            // group the dictionary gives no parent has none to find, except
+            // that a PROJ row after the first is not the root.
             if parent.is_none() {
                 if code == "PROJ" && root.is_none() {
                     root = Some(position[code]);
-                } else if !FILE_METADATA.contains(&code) {
+                } else if code == "PROJ" || parent_code.is_some() {
                     drop.orphans.push(data_row.line);
                 }
             }
@@ -400,6 +425,10 @@ pub fn read_typed(
     }
 
     let root_group = root.ok_or(TypedReadError::NoProj)?;
+    let roots = root_codes()
+        .into_iter()
+        .filter_map(|c| position.get(c).map(|&i| (c.to_string(), i)))
+        .collect();
     let report = DropReport {
         groups: order
             .iter()
@@ -410,6 +439,7 @@ pub fn read_typed(
     Ok(TypedTree {
         groups,
         root_group,
+        roots,
         report,
     })
 }

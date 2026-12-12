@@ -305,10 +305,22 @@ def read_typed(fixture: Path, truncate: bool) -> dict:
     from laterite.ags4 import read_typed as door
 
     try:
-        root, report = door(fixture, truncate_excess_fields=truncate, with_report=True)
+        root, report, roots = door(
+            fixture, truncate_excess_fields=truncate, with_report=True
+        )
     except Exception as e:
         return {"ok": {"refusal": refusal_of(e)}}
-    return {"ok": {"tree": _typed_node(root), "report": report}}
+    return {
+        "ok": {
+            "tree": _typed_node(root),
+            "report": report,
+            "roots": {
+                code: [_typed_node(r) for r in rows]
+                for code, rows in roots.items()
+                if rows
+            },
+        }
+    }
 
 
 def observe_python(case: dict, repo_root: Path) -> dict | None:

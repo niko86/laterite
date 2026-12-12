@@ -282,7 +282,20 @@ fn read_typed(path: &std::path::Path, truncate: bool) -> Observation {
             )
         })
         .collect();
-    Observation::Ok(json!({"tree": node(&tree, tree.root_group, 0), "report": report}))
+    let mut roots = Map::new();
+    for (code, g) in &tree.roots {
+        let rows: Vec<Value> = (0..tree.groups[*g].rows.len())
+            .map(|r| node(&tree, *g, r))
+            .collect();
+        if !rows.is_empty() {
+            roots.insert(code.clone(), Value::Array(rows));
+        }
+    }
+    Observation::Ok(json!({
+        "tree": node(&tree, tree.root_group, 0),
+        "report": report,
+        "roots": roots,
+    }))
 }
 
 fn observe(case: &Case, repo_root: &std::path::Path) -> Option<Observation> {

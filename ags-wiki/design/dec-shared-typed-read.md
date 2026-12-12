@@ -59,13 +59,26 @@ contract is Python's behaviour before the port, unchanged:
 
 New with the tree is the **drop report**: per group, the file headings the
 dictionary does not give it, the cells that became null, the merged rows and
-the orphans, each by file line.
+the orphans, each by file line. An orphan is a row whose declared parent
+cannot be found, so a group the dictionary gives no parent has none; a second
+PROJ row is still one.
 
-The surfaces: Python's `read_typed` (the report with `with_report=True`),
-Node's `readTyped` (`{ withReport: true }`; a custom group is an `AgsGroup`),
-and the Rust crate's `ags4::read_typed` behind the default-off `typed` feature
-(`TypedRead`, with `.root()` and `.report()`; a custom group is a `CustomRow`
-under `Loca::custom`). Classes carry no parent links, and each surface keeps
+The graph has **more than one root**. Beside PROJ, every group the dictionary
+gives no parent is a root with its children (LBST under LBSG): today LBSG,
+PREM and STND, from `root_codes` in
+`repo:rust-packages/laterite-ags4-core/src/typed_read.rs`. TRAN, UNIT, TYPE,
+ABBR, DICT and FILE have no parent either, but they describe the file, not the
+project, and stay out of the graph. The dictionary cannot tell those two kinds
+apart, so a short fixed list in core does, the one place every surface reads.
+
+The surfaces: Python's `read_typed` (`with_report=True` gives
+`TypedRead(root, report, roots)`), Node's `readTyped` (`{ withReport: true }`
+gives `{ root, report, roots }`; a custom group is an `AgsGroup`), and the
+Rust crate's `ags4::read_typed` behind the default-off `typed` feature
+(`TypedRead`, with `.root()`, `.report()` and `.roots()`; a custom group is a
+`CustomRow` under `Loca::custom`). The plain read returns the PROJ root alone
+on every surface. Rust's `Roots` names its fields, so a test holds them to
+`root_codes`. Classes carry no parent links, and each surface keeps
 its own field-name casing.
 
 The field types are one table, `field_type` in
@@ -102,9 +115,10 @@ validator's business (O-59), and the report says which cells did not read.
   from `GroupData`.
 - A custom group shares no KEY with LOCA, so every row of it hangs off the
   first LOCA, as Python's read always did.
-- The file-metadata groups (TRAN, UNIT, TYPE, ABBR, DICT, FILE) have no parent
-  by the standard. The report leaves their rows out of `orphans` on every
-  surface, by the owner's ruling on #1443; a second PROJ row is still one.
+- Orphans and roots follow the owner's rulings on #1443. A dictionary edit
+  that adds a parentless group makes it a root on every surface, unless it
+  joins the file-metadata list; Rust's `Roots` then needs a field, which its
+  test asks for.
 
 ## Related
 

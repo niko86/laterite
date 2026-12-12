@@ -1,5 +1,5 @@
-//! The typed read: an AGS4 file as one struct per group, rooted at its PROJ
-//! (`typed` feature, #1443).
+//! The typed read: an AGS4 file as one struct per group, rooted at its PROJ,
+//! with LBSG, PREM and STND as [`Roots`] beside it (`typed` feature, #1443).
 //!
 //! The tree, its linkage and the [`DropReport`] are the engine's typed read,
 //! which Python's `read_typed` and Node's `readTyped` build their classes from
@@ -197,9 +197,9 @@ impl GroupDrops {
     pub fn merged_rows(&self) -> &[MergedRow] {
         &self.merged_rows
     }
-    /// The file lines of rows whose parent could not be found. The struct
-    /// graph cannot reach them. Never the rows of TRAN, UNIT, TYPE, ABBR,
-    /// DICT or FILE, which describe the file and have no parent to find.
+    /// The file lines of rows whose declared parent could not be found. The
+    /// struct graph cannot reach them. Never the rows of a group the
+    /// dictionary gives no parent.
     #[must_use]
     pub fn orphans(&self) -> &[u32] {
         &self.orphans
@@ -229,14 +229,34 @@ impl DropReport {
     }
 }
 
-/// A typed read: the [`Proj`] graph and what it leaves out.
+/// The roots of the typed graph beside the PROJ row: the rows of every group
+/// the dictionary gives no parent, other than PROJ and the groups that
+/// describe the file (TRAN, UNIT, TYPE, ABBR, DICT, FILE), each with its
+/// children. A list is empty when the file holds no such group.
+#[non_exhaustive]
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Roots {
+    pub lbsg: Vec<Lbsg>,
+    pub prem: Vec<Prem>,
+    pub stnd: Vec<Stnd>,
+}
+
+/// A typed read: the [`Proj`] graph, the other roots, and what the typed
+/// view leaves out.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TypedRead {
     root: Proj,
+    roots: Roots,
     report: DropReport,
 }
 
 impl TypedRead {
+    /// The roots beside the PROJ row: LBSG, PREM and STND, each with its
+    /// children.
+    #[must_use]
+    pub fn roots(&self) -> &Roots {
+        &self.roots
+    }
     /// The file's PROJ row, every group under its parent.
     #[must_use]
     pub fn root(&self) -> &Proj {
@@ -379,9 +399,11 @@ impl ReadTyped {
 
 /// The struct graph from the engine's tree: children before parents, so each
 /// row is whole, with its own children, when it is pushed onto its parent.
-/// A row with no parent other than the root is left out, as it is on every
-/// surface.
+/// A row with no parent, other than the root and the other roots, is left
+/// out, as it is on every surface.
 fn build(tree: engine::TypedTree) -> TypedRead {
+    let root_groups: Vec<usize> = tree.roots.iter().map(|&(_, i)| i).collect();
+    let mut roots = Roots::default();
     let report = DropReport {
         groups: tree
             .report
@@ -448,6 +470,12 @@ fn build(tree: engine::TypedTree) -> TypedRead {
             match (group.parent_group, row.parent) {
                 (Some(pg), Some(pr)) => waiting[pg][pr].push(built),
                 _ if gi == tree.root_group && ri == 0 => root = Some(built),
+                _ if root_groups.contains(&gi) => match built {
+                    AnyGroup::Lbsg(g) => roots.lbsg.push(g),
+                    AnyGroup::Prem(g) => roots.prem.push(g),
+                    AnyGroup::Stnd(g) => roots.stnd.push(g),
+                    _ => {}
+                },
                 _ => {}
             }
         }
@@ -455,5 +483,9 @@ fn build(tree: engine::TypedTree) -> TypedRead {
     let Some(AnyGroup::Proj(root)) = root else {
         unreachable!("the engine's root is the first row of its PROJ group")
     };
-    TypedRead { root, report }
+    TypedRead {
+        root,
+        roots,
+        report,
+    }
 }

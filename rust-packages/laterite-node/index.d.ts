@@ -666,7 +666,8 @@ export declare function readGroupsRaw(path?: string | undefined | null, recoverD
  * core's `typed_read`, which Python's `read_typed` and the Rust crate build
  * from too.
  *
- * `{"groups": [...], "rootGroup": i, "report": {...}}`, the groups parents
+ * `{"groups": [...], "rootGroup": i, "roots": {code: i or null}, "report":
+ * {...}}`, the groups parents
  * first, each `{"code", "custom", "parentGroup", "headings": [[name, type,
  * tsType]], "rows": [[cell, ...]], "parents": [index or null]}`. A `DT` cell
  * is its ISO text; `tsType` says which cells the TS side makes a `Date`.

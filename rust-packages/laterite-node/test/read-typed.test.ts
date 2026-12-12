@@ -6,10 +6,13 @@ import { describe, expect, it } from "vitest";
 import {
   Ags4Error,
   AgsGroup,
+  LBSG,
   LOCA,
   NoProjError,
+  PREM,
   PROJ,
   SAMP,
+  STND,
   buildAgs4,
   read,
   readTyped,
@@ -63,6 +66,32 @@ describe("readTyped", () => {
     expect(row["ZZTS_VAL"]).toBe(123.4);
     expect(row["ZZTS_WHEN"]).toEqual(new Date("2024-03-01T00:00:00Z"));
     expect(row["ZZTS_NOTE"]).toBe("first");
+  });
+
+  it("builds the other roots beside PROJ, each with its children", () => {
+    // LBSG, PREM and STND have no parent in the dictionary, so they are roots,
+    // never orphans; an LBST whose LBSG is missing is one (#1443).
+    const path = join(inputs, "typed_roots.ags");
+    expect(readTyped(path)).toBeInstanceOf(PROJ);
+    const { root, report, roots } = readTyped(path, { withReport: true });
+    expect(root.PROJ_ID).toBe("P1");
+    expect(Object.keys(roots).sort()).toEqual(["LBSG", "PREM", "STND"]);
+    const [sched1, sched2] = roots.LBSG as [LBSG, LBSG];
+    expect([sched1.LBSG_REF, sched2.LBSG_REF]).toEqual(["SCHED1", "SCHED2"]);
+    expect(sched1.lbsts.map((t) => t.LBST_TEST)).toEqual(["MC"]);
+    expect(sched2.lbsts).toEqual([]);
+    expect((roots.PREM as PREM[]).map((p) => p.PREM_COMP)).toEqual([
+      "Desk study",
+    ]);
+    expect((roots.STND as STND[]).map((s) => s.STND_REF)).toEqual(["BS 5930"]);
+    expect(report).toEqual({
+      LBST: {
+        headingsNotInDictionary: [],
+        nulledCells: [],
+        mergedRows: [],
+        orphans: [37],
+      },
+    });
   });
 
   it("reports what the typed view leaves out", () => {

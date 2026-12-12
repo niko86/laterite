@@ -23,7 +23,15 @@
       "pr": true,
       "input": { "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/typed_orphans.ags" },
       "legs": ["rust-leaf", "python", "node", "rust-facade"],
-      "spec_ref": "A SAMP row whose LOCA_ID names no LOCA, and a second PROJ row: both stay out of the graph and are the report's orphans. The file-metadata groups (TRAN, UNIT, TYPE, ABBR, DICT, FILE) have no parent in the standard either, but they describe the file rather than the project, so the report does not list their rows."
+      "spec_ref": "A SAMP row whose LOCA_ID names no LOCA, and a second PROJ row: both stay out of the graph and are the report's orphans. The file-metadata groups (TRAN, UNIT, TYPE, ABBR, DICT, FILE) have no parent in the dictionary, so their rows are never orphans; they describe the file, so they stay out of the graph."
+    },
+    {
+      "id": "read_typed.roots",
+      "op": "read_typed",
+      "pr": true,
+      "input": { "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/typed_roots.ags" },
+      "legs": ["rust-leaf", "python", "node", "rust-facade"],
+      "spec_ref": "LBSG, PREM and STND have no parent in the dictionary, so they are roots beside PROJ, each with its children: an LBST under the LBSG its LBSG_REF names. Their rows are never orphans; an LBST whose LBSG is missing is one. TRAN and UNIT describe the file and stay out of the graph."
     },
     {
       "id": "read_typed.custom",

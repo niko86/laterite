@@ -1362,9 +1362,10 @@ fn parse_source(
 /// builds its classes from it (#1443). Parsed as [`parse_primitives`] parses
 /// with `lossless`; the tree and the linkage are core's `typed_read`.
 ///
-/// `{"ok": True, "groups": [...], "root_group": i, "report": {...}}`, the
-/// groups parents first, each `{"code", "custom", "parent_group", "headings":
-/// [(name, type)], "rows": [[cell, ...]], "parents": [index or None]}`. A
+/// `{"ok": True, "groups": [...], "root_group": i, "roots": {code: i or None},
+/// "report": {...}}`, the groups parents first, each `{"code", "custom",
+/// "parent_group", "headings": [(name, type)], "rows": [[cell, ...]],
+/// "parents": [index or None]}`. A
 /// refusal is the usual failure dict: `repeated_heading` carries `group` and
 /// `heading` for the Python sentence, `excess_fields` and `no_proj` their
 /// own.
@@ -1493,6 +1494,14 @@ fn typed_read(
     d.set_item("ok", true)?;
     d.set_item("groups", groups)?;
     d.set_item("root_group", tree.root_group)?;
+    // Every root beside PROJ, by code, with its group's index, or None when
+    // the file holds no such group: the caller's `roots` has every code.
+    let roots = PyDict::new(py);
+    for code in laterite_ags4_core::typed_read::root_codes() {
+        let at = tree.roots.iter().find(|(c, _)| c == code).map(|&(_, i)| i);
+        roots.set_item(code, at)?;
+    }
+    d.set_item("roots", roots)?;
     d.set_item("report", report)?;
     Ok(d)
 }

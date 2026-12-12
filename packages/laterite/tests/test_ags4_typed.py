@@ -272,7 +272,7 @@ def test_read_typed_reports_what_the_typed_view_leaves_out() -> None:
     )
     got = read_typed(text=src, with_report=True)
     assert isinstance(got, TypedRead)
-    root, report = got
+    root, report, _ = got
     assert [loc.loca_id for loc in root.locas] == ["BH01", "BH02"]
     assert root.locas[1].loca_gl is None
     assert report == {
@@ -339,12 +339,46 @@ def test_read_typed_does_not_report_file_metadata_rows_as_orphans() -> None:
         '"TYPE","X","X"\n'
         '"DATA","FS1","log.pdf"\n'
     )
-    _, report = read_typed(text=src, with_report=True)
+    report = read_typed(text=src, with_report=True).report
     assert report == {
         "PROJ": {
             "headings_not_in_dictionary": [],
             "nulled_cells": [],
             "merged_rows": [],
             "orphans": [6],
+        },
+    }
+
+
+def test_read_typed_builds_the_other_roots_beside_proj() -> None:
+    """#1443: LBSG, PREM and STND have no parent in the dictionary, so they are
+    roots beside PROJ, each with its children (LBST under LBSG). With the
+    report they come back as ``roots``; their rows are never orphans, while an
+    LBST whose LBSG is missing is one. The PROJ root is unchanged."""
+    from pathlib import Path
+
+    from laterite.ags4 import TypedRead, read_typed
+
+    fixture = (
+        Path(__file__).resolve().parents[3]
+        / "rust-packages/laterite-ags4-xcheck/cases/inputs/typed_roots.ags"
+    )
+    assert type(read_typed(fixture)).__name__ == "PROJ"
+    got = read_typed(fixture, with_report=True)
+    assert isinstance(got, TypedRead)
+    root, report, roots = got
+    assert root.proj_id == "P1"
+    assert sorted(roots) == ["LBSG", "PREM", "STND"]
+    assert [g.lbsg_ref for g in roots["LBSG"]] == ["SCHED1", "SCHED2"]
+    assert [t.lbst_test for t in roots["LBSG"][0].lbsts] == ["MC"]
+    assert roots["LBSG"][1].lbsts == []
+    assert [p.prem_comp for p in roots["PREM"]] == ["Desk study"]
+    assert [s.stnd_ref for s in roots["STND"]] == ["BS 5930"]
+    assert report == {
+        "LBST": {
+            "headings_not_in_dictionary": [],
+            "nulled_cells": [],
+            "merged_rows": [],
+            "orphans": [37],
         },
     }

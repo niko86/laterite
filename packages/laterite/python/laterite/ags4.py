@@ -37,7 +37,8 @@ __all__ = ["TypedRead", "read_typed"]
 
 class TypedRead(NamedTuple):
     """What [`read_typed`][laterite.ags4.read_typed] returns with
-    ``with_report=True``: the root, and what the typed view left out."""
+    ``with_report=True``: the root, what the typed view left out, and the
+    other roots."""
 
     #: The root PROJ instance, as ``read_typed`` returns it alone.
     root: Any
@@ -47,10 +48,15 @@ class TypedRead(NamedTuple):
     #: ``nulled_cells`` (``{"line", "heading", "value"}`` for a cell whose text
     #: does not read as its type), ``merged_rows`` (``{"line", "into"}`` for a
     #: row identical to an earlier one) and ``orphans`` (the lines of rows
-    #: whose parent could not be found, which the graph cannot reach; never
-    #: the rows of TRAN, UNIT, TYPE, ABBR, DICT or FILE, which describe the
-    #: file and have no parent to find).
+    #: whose declared parent could not be found, which the graph cannot
+    #: reach; never the rows of a group the dictionary gives no parent).
     report: dict[str, dict[str, Any]]
+    #: The roots beside PROJ: every group the dictionary gives no parent,
+    #: other than PROJ and the groups that describe the file (TRAN, UNIT,
+    #: TYPE, ABBR, DICT, FILE). Each code (``LBSG``, ``PREM``, ``STND``) maps
+    #: to its rows, each with its children (an LBSG's ``lbsts``), or to an
+    #: empty list when the file holds none.
+    roots: dict[str, list[Any]]
 
 
 def read_typed(
@@ -113,15 +119,17 @@ def read_typed(
             --truncate-excess-fields`` does, instead of refusing the file
             (keyword-only); default ``False``.
         with_report: Return a [`TypedRead`][laterite.ags4.TypedRead] of the
-            root and a report of what the typed view left out, instead of the
-            root alone (keyword-only); default ``False``.
+            root, a report of what the typed view left out, and the roots
+            beside PROJ (LBSG, PREM, STND), instead of the root alone
+            (keyword-only); default ``False``.
 
     Returns:
         The root PROJ instance, with descendant groups attached under their
         ``<child code lower>s`` lists. Standard groups are the compiled
         ``#[pyclass]`` types; custom / passthrough groups are dynamic classes minted
         via `laterite.dynamic.get_or_register`. With ``with_report``, a
-        [`TypedRead`][laterite.ags4.TypedRead] of that root and the report.
+        [`TypedRead`][laterite.ags4.TypedRead] of that root, the report and
+        the other roots.
 
     Raises:
         FileNotFoundError: if a resolved path does not exist.
@@ -174,7 +182,10 @@ def read_typed(
 
     root = built[tree["root_group"]][0]
     if with_report:
-        return TypedRead(root, tree["report"])
+        roots = {
+            code: [] if at is None else built[at] for code, at in tree["roots"].items()
+        }
+        return TypedRead(root, tree["report"], roots)
     return root
 
 
