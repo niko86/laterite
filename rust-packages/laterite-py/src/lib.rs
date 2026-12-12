@@ -54,6 +54,7 @@ use pyo3_arrow::PyTable;
 mod ags_types_fns;
 mod emit_typed;
 mod excel_fns;
+mod query_fns;
 mod registry_fns;
 mod transport_fns;
 mod typed_graph;
@@ -1879,6 +1880,176 @@ impl Reading {
         let schema = batch.schema();
         Ok(Some(PyTable::try_new(vec![batch], schema)?))
     }
+
+    // --- the query builder's rules (laterite_ags4_core::query, #1444) -----
+    //
+    // `AgsQuery` asks these; each answers `(kind, payload)` (see
+    // `query_fns`). The handle's read options travel with each call because
+    // the Python `Ags4File` holds them, not this parse.
+
+    /// Check one `.at(group, values, by=by)` call against the file: the
+    /// sentence refusing it, or `(null_warning, refused_group, asked,
+    /// missing, shown, read)` — `shown` the positions of the first missing
+    /// values a warning names, `read` the groups whose cells the check read.
+    /// `literal` and `by_literal` are `repr(group)` and `repr(by)`.
+    #[pyo3(signature = (group, literal, by, by_literal, values, xn="string", u="string", recover=false, truncate=false))]
+    #[allow(clippy::too_many_arguments)] // PyO3 boundary: one positional per host value
+    fn query_at<'py>(
+        &self,
+        py: Python<'py>,
+        group: &str,
+        literal: &str,
+        by: &Bound<'py, PyAny>,
+        by_literal: &str,
+        values: &Bound<'py, PyAny>,
+        xn: &str,
+        u: &str,
+        recover: bool,
+        truncate: bool,
+    ) -> PyResult<(&'static str, Bound<'py, PyAny>)> {
+        use laterite_ags4_core::query::{By, FileView, NAMES_SHOWN, Sentence, Syntax};
+        let by = if by.is_none() {
+            By::Key
+        } else if by.extract::<&str>().is_ok_and(|b| b == "_id") {
+            By::Id
+        } else {
+            let sentence = Sentence::BadBy {
+                literal: by_literal,
+            };
+            let payload = (sentence.id(), sentence.render(Syntax::Python));
+            return Ok(("error", payload.into_pyobject(py)?.into_any()));
+        };
+        let values = values
+            .try_iter()?
+            .map(|v| v.map(|v| query_fns::value(&v)))
+            .collect::<PyResult<Vec<_>>>()?;
+        let view = FileView::new(
+            &self.parsed,
+            &self.recovered,
+            self.only.as_deref(),
+            read_typing(xn, u)?,
+        )
+        .with_options(recover, truncate, false);
+        match view.check_at(group, literal, by, &values, Syntax::Python) {
+            Ok(c) => {
+                let shown: Vec<usize> = c.missing.iter().take(NAMES_SHOWN).copied().collect();
+                let payload = (
+                    c.null_warning,
+                    c.refused,
+                    c.asked,
+                    c.missing.len(),
+                    shown,
+                    c.read,
+                );
+                Ok(("ok", payload.into_pyobject(py)?.into_any()))
+            }
+            Err(e) => query_fns::error(py, e),
+        }
+    }
+
+    /// The related groups of a fan-out query over `state` (`(filters, base,
+    /// predicates, projection)`), or the refusal.
+    #[pyo3(signature = (state, xn="string", u="string", recover=false, truncate=false))]
+    fn query_groups<'py>(
+        &self,
+        py: Python<'py>,
+        state: &Bound<'py, PyAny>,
+        xn: &str,
+        u: &str,
+        recover: bool,
+        truncate: bool,
+    ) -> PyResult<(&'static str, Bound<'py, PyAny>)> {
+        use laterite_ags4_core::query::{FileView, Syntax};
+        let state = query_fns::State::extract(state)?;
+        let view = FileView::new(
+            &self.parsed,
+            &self.recovered,
+            self.only.as_deref(),
+            read_typing(xn, u)?,
+        )
+        .with_options(recover, truncate, false);
+        match view.related_groups(&state.view(), Syntax::Python) {
+            Ok(groups) => Ok(("ok", groups.into_pyobject(py)?.into_any())),
+            Err(e) => query_fns::error(py, e),
+        }
+    }
+
+    /// The statement reading `code` of a fan-out query over `state`, as
+    /// `(sql, params)`. `strip_ids` leaves `_id` / `_parent_id` out of it.
+    #[pyo3(signature = (code, state, strip_ids, xn="string", u="string", recover=false, truncate=false, content_hash=false))]
+    #[allow(clippy::too_many_arguments)] // PyO3 boundary: one positional per host value
+    fn query_fanout<'py>(
+        &self,
+        py: Python<'py>,
+        code: &str,
+        state: &Bound<'py, PyAny>,
+        strip_ids: bool,
+        xn: &str,
+        u: &str,
+        recover: bool,
+        truncate: bool,
+        content_hash: bool,
+    ) -> PyResult<(&'static str, Bound<'py, PyAny>)> {
+        use laterite_ags4_core::query::{FileView, Projection, Syntax};
+        let state = query_fns::State::extract(state)?;
+        let view = FileView::new(
+            &self.parsed,
+            &self.recovered,
+            self.only.as_deref(),
+            read_typing(xn, u)?,
+        )
+        .with_options(recover, truncate, content_hash);
+        let projection = if strip_ids {
+            Projection::WithoutIds
+        } else {
+            Projection::All
+        };
+        query_fns::statement(
+            py,
+            view.fanout(code, &state.view(), projection, Syntax::Python),
+        )
+    }
+
+    /// The statement naming the groups a single-result query over `state`
+    /// reads, for the engine's table-name extraction, or the refusal.
+    fn query_tables<'py>(
+        &self,
+        py: Python<'py>,
+        state: &Bound<'py, PyAny>,
+    ) -> PyResult<(&'static str, Bound<'py, PyAny>)> {
+        use laterite_ags4_core::query::{Syntax, single_result_tables};
+        let state = query_fns::State::extract(state)?;
+        match single_result_tables(&state.view(), Syntax::Python) {
+            Ok(sql) => Ok(("ok", sql.into_pyobject(py)?.into_any())),
+            Err(e) => query_fns::error(py, e),
+        }
+    }
+
+    /// The statement a single-result query over `state` runs, as `(sql,
+    /// params)`. `columns` are the base's `(name, engine type)`.
+    #[pyo3(signature = (state, columns, xn="string", u="string"))]
+    #[allow(clippy::needless_pass_by_value)] // PyO3 boundary: owns the extracted list
+    fn query_single<'py>(
+        &self,
+        py: Python<'py>,
+        state: &Bound<'py, PyAny>,
+        columns: Vec<(String, String)>,
+        xn: &str,
+        u: &str,
+    ) -> PyResult<(&'static str, Bound<'py, PyAny>)> {
+        use laterite_ags4_core::query::{FileView, Syntax};
+        let state = query_fns::State::extract(state)?;
+        let view = FileView::new(
+            &self.parsed,
+            &self.recovered,
+            self.only.as_deref(),
+            read_typing(xn, u)?,
+        );
+        query_fns::statement(
+            py,
+            view.single_result(&state.view(), &columns, Syntax::Python),
+        )
+    }
 }
 
 /// A read-only handle to an `.ags.idx` validity **certificate** + byte-offset
@@ -2508,6 +2679,7 @@ fn _laterite_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(emit_typed::emit_ags4_compat, m)?)?;
     m.add_function(wrap_pyfunction!(emit_typed::emit_ags4_compat_to_path, m)?)?;
     m.add_class::<PySidecar>()?;
+    query_fns::register(m)?;
     registry_fns::register(m)?;
     ags_types_fns::register(m)?;
     transport_fns::register(m)?;
