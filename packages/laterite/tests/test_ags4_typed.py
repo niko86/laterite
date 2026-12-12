@@ -199,3 +199,97 @@ def test_read_typed_trims_a_padded_heading() -> None:
     repeat = _TINY_AGS.replace('"LOCA_TYPE","LOCA_GL"', '"LOCA_GL"," LOCA_GL"')
     with pytest.raises(laterite.Ags4Error, match="repeats the heading 'LOCA_GL'"):
         read_typed(text=repeat)
+
+
+_SAMP_WITH_LINK = (
+    '"GROUP","PROJ"\n'
+    '"HEADING","PROJ_ID"\n'
+    '"UNIT",""\n'
+    '"TYPE","ID"\n'
+    '"DATA","P1"\n'
+    '"GROUP","LOCA"\n'
+    '"HEADING","LOCA_ID"\n'
+    '"UNIT",""\n'
+    '"TYPE","ID"\n'
+    '"DATA","BH01"\n'
+    '"GROUP","SAMP"\n'
+    '"HEADING","LOCA_ID","SAMP_TOP","SAMP_REF","SAMP_TYPE","SAMP_ID","SAMP_LINK"\n'
+    '"UNIT","","m","","","",""\n'
+    '"TYPE","ID","2DP","X","PA","ID","RL"\n'
+    '"DATA","BH01","1.00","1","B","S1","SAMP|BH01|1.00"\n'
+)
+
+
+def test_read_typed_reads_a_record_link_as_text() -> None:
+    """#1443: an `RL` cell is a delimited reference (`GROUP|KEY|KEY`), text on
+    every surface. The class field was typed `float`, so reading any file with
+    a record link raised `TypeError` instead of returning the tree."""
+    from laterite.ags4 import read_typed
+
+    (samp,) = read_typed(text=_SAMP_WITH_LINK).locas[0].samps
+    assert samp.samp_link == "SAMP|BH01|1.00"
+
+
+def test_read_typed_refuses_a_file_with_no_proj_by_name() -> None:
+    """#1443: no PROJ row is a named refusal, `NoProjError`. It is still the
+    `RuntimeError` this raised before, so code catching that keeps working."""
+    import laterite
+    from laterite.ags4 import read_typed
+
+    no_proj = _TINY_AGS.split("\n\n", 1)[1]
+    with pytest.raises(laterite.NoProjError) as refused:
+        read_typed(text=no_proj)
+    assert isinstance(refused.value, RuntimeError)
+    assert isinstance(refused.value, laterite.Ags4Error)
+    assert refused.value.exit_code == 6
+    assert "no PROJ row" in str(refused.value)
+
+
+def test_read_typed_reports_what_the_typed_view_leaves_out() -> None:
+    """#1443: with `with_report=True` the read hands back the root and, per
+    group, the headings the dictionary does not give it, the cells that became
+    null, the rows merged into an identical earlier one, and the orphans."""
+    from laterite.ags4 import TypedRead, read_typed
+
+    src = (
+        '"GROUP","PROJ"\n'
+        '"HEADING","PROJ_ID"\n'
+        '"UNIT",""\n'
+        '"TYPE","ID"\n'
+        '"DATA","P1"\n'
+        '"GROUP","LOCA"\n'
+        '"HEADING","LOCA_ID","LOCA_ZZXX","LOCA_GL"\n'
+        '"UNIT","","","m"\n'
+        '"TYPE","ID","X","2DP"\n'
+        '"DATA","BH01","a","12.50"\n'
+        '"DATA","BH02","b","level"\n'
+        '"DATA","BH01","c","12.50"\n'
+        '"GROUP","SAMP"\n'
+        '"HEADING","LOCA_ID","SAMP_TOP","SAMP_REF","SAMP_TYPE","SAMP_ID"\n'
+        '"UNIT","","m","","",""\n'
+        '"TYPE","ID","2DP","X","PA","ID"\n'
+        '"DATA","BH99","1.00","1","B","S1"\n'
+    )
+    got = read_typed(text=src, with_report=True)
+    assert isinstance(got, TypedRead)
+    root, report = got
+    assert [loc.loca_id for loc in root.locas] == ["BH01", "BH02"]
+    assert root.locas[1].loca_gl is None
+    assert report == {
+        "LOCA": {
+            "headings_not_in_dictionary": ["LOCA_ZZXX"],
+            "nulled_cells": [{"line": 11, "heading": "LOCA_GL", "value": "level"}],
+            # Row 12 differs from row 10 only under a heading the typed view
+            # does not keep, so it is the same row.
+            "merged_rows": [{"line": 12, "into": 10}],
+            "orphans": [],
+        },
+        "SAMP": {
+            "headings_not_in_dictionary": [],
+            "nulled_cells": [],
+            "merged_rows": [],
+            "orphans": [17],
+        },
+    }
+    # Without the flag, the root alone, as before.
+    assert type(read_typed(text=src)).__name__ == "PROJ"

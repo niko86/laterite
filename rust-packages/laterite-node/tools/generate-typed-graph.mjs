@@ -8,6 +8,7 @@
 // Exports `generateRegistry` / `generateTypedGraph` (pure, dict → string) so the
 // drift test can regenerate in-memory and compare.
 import { readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -27,37 +28,16 @@ const HEADER =
   "// AUTO-GENERATED from ags_dictionary.json by tools/generate-typed-graph.mjs.\n" +
   "// DO NOT EDIT — re-run the generator after a dictionary change.\n\n";
 
-// Port of `generate_pyi.py::_STRING_TYPES` / `_py_type`, to TS.
-const STRING_TYPES = new Set([
-  "ID",
-  "X",
-  "PA",
-  "PT",
-  "PU",
-  "T",
-  "U",
-  "DMS",
-  "MC",
-  "XN",
-]);
+// The native addon, for the field-type table every typed-class generator reads
+// (the types leaf's `field_type`, #1443). A copy kept here typed `RL` as a
+// number after the leaf had made it text.
+const native = createRequire(import.meta.url)("../index.js");
 
 /** AGS spec type code → the TS type a typed-graph field carries. (Only this
  * generator calls it — the drift test imports the generate* entry points, so
  * the former `export` decoration was the unused bit; knip, #866.) */
 function tsType(agsType) {
-  const t = (agsType || "").trim().toUpperCase();
-  if (STRING_TYPES.has(t)) return "string";
-  if (t === "0DP") return "number";
-  if (t === "DT") return "Date";
-  if (t === "YN") return "boolean";
-  if (t === "RL") return "number";
-  for (const suffix of ["DP", "SF", "SCI"]) {
-    if (t.endsWith(suffix)) {
-      const prefix = t.slice(0, -suffix.length);
-      if (prefix && /^\d+$/.test(prefix)) return "number";
-    }
-  }
-  return "string";
+  return native.fieldType(agsType ?? "").typescript;
 }
 
 /** parent code → its direct child codes, alphabetically (stable output). */

@@ -41,7 +41,10 @@ It re-exports rather than reimplements. The engine crates
 [[laterite-ags4-reference]], [[laterite-ags4-validator]]) stay independently
 publishable and independently useful; this crate is the curated surface over
 them, and `unstable-engine` is the escape hatch for callers who want the raw
-crates without waiting for the facade to grow a verb.
+crates without waiting for the facade to grow a verb. Two default-off features
+add verbs: `excel` (XLSX in both directions) and `typed` (`ags4::read_typed`,
+one generated struct per group from `repo:rust-packages/laterite/build.rs`,
+built from core's typed tree; see [[dec-shared-typed-read]]).
 
 ## Its version line — the product's
 

@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "id": "read_typed.standard",
+      "op": "read_typed",
+      "pr": true,
+      "input": { "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/typed_standard.ags" },
+      "legs": ["rust-leaf", "python", "node", "rust-facade"],
+      "spec_ref": "A file every group of which the dictionary knows, each under its parent by the KEY headings they share. Each cell is cast by its heading's dictionary type: a decimal, a whole number, a date, a YN and an `RL` record link, which is text on every surface (#1443)."
+    },
+    {
+      "id": "read_typed.merged",
+      "op": "read_typed",
+      "pr": true,
+      "input": { "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/typed_merged.ags" },
+      "legs": ["rust-leaf", "python", "node", "rust-facade"],
+      "spec_ref": "Rows identical in every heading the group types are one row, the first; the later ones are the report's merged rows. A GEOL row that differs from them only by a trailing space in a cell is its own row: rows are compared as written."
+    },
+    {
+      "id": "read_typed.orphans",
+      "op": "read_typed",
+      "pr": true,
+      "input": { "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/typed_orphans.ags" },
+      "legs": ["rust-leaf", "python", "node", "rust-facade"],
+      "spec_ref": "A SAMP row whose LOCA_ID names no LOCA, and a second PROJ row: both stay out of the graph and are the report's orphans."
+    },
+    {
+      "id": "read_typed.custom",
+      "op": "read_typed",
+      "pr": true,
+      "input": { "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/typed_custom.ags" },
+      "legs": ["rust-leaf", "python", "node", "rust-facade"],
+      "spec_ref": "A group the dictionary does not know hangs off LOCA, each heading typed by the file's TYPE row (a short TYPE row reads as X). It shares no KEY with LOCA, so every row finds the first LOCA, as Python's read always did."
+    },
+    {
+      "id": "read_typed.not_in_dictionary",
+      "op": "read_typed",
+      "pr": true,
+      "input": { "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/typed_not_in_dictionary.ags" },
+      "legs": ["rust-leaf", "python", "node", "rust-facade"],
+      "spec_ref": "A LOCA heading the dictionary does not give the group: its cells are not in the graph, and the report names the heading."
+    },
+    {
+      "id": "read_typed.nulled",
+      "op": "read_typed",
+      "pr": true,
+      "input": { "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/typed_nulled.ags" },
+      "legs": ["rust-leaf", "python", "node", "rust-facade"],
+      "spec_ref": "Cells whose text does not read as their heading's dictionary type, whatever the TYPE row says, are null, and the report lists each with its line and text. A blank cell is absent, not a drop."
+    },
+    {
+      "id": "read_typed.no_proj",
+      "op": "read_typed",
+      "pr": true,
+      "input": { "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/typed_no_proj.ags" },
+      "legs": ["rust-leaf", "python", "node", "rust-facade"],
+      "spec_ref": "A file with no PROJ row has no root: the no_proj refusal, exit code 6, on every surface."
+    },
+    {
+      "id": "read_typed.repeated_heading",
+      "op": "read_typed",
+      "pr": true,
+      "input": { "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/repeated_heading.ags" },
+      "legs": ["rust-leaf", "python", "node", "rust-facade"],
+      "spec_ref": "A HEADING row that names a heading twice refuses the whole file, as `read` refuses that group, exit code 6."
+    },
+    {
+      "id": "read_typed.excess_fields",
+      "op": "read_typed",
+      "pr": true,
+      "input": { "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/excess_fields.ags" },
+      "legs": ["rust-leaf", "python", "node", "rust-facade"],
+      "spec_ref": "A DATA row with more fields than headings refuses the file unless truncation is asked for, as `read` refuses it, exit code 6."
+    },
+    {
+      "id": "read_typed.excess_fields.truncated",
+      "op": "read_typed",
+      "pr": true,
+      "input": { "fixture": "rust-packages/laterite-ags4-xcheck/cases/inputs/excess_fields.ags", "truncate_excess_fields": true },
+      "legs": ["rust-leaf", "python", "node", "rust-facade"],
+      "spec_ref": "The same row read with truncation: its extra field is dropped and the file reads."
+    }
+  ]
+}

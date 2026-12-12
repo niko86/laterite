@@ -53,6 +53,15 @@ When `merge` refuses, it throws `MergeConflictError`, and its `kind` says why:
 `"emit_error"`. Every kind is that one class with `exitCode` `6`, so a
 `catch` that tests `instanceof MergeConflictError` still catches all of them.
 
+`readTyped(source, options)` reads a file as the generated typed classes and
+returns its `PROJ`, each group under its parent (`proj.locas`, a LOCA's
+`samps`). It takes a path, bytes or `{ text }` as `read` does, plus
+`encoding` and `truncateExcessFields`; `{ withReport: true }` returns
+`{ root, report }`, the report naming per group what the graph leaves out. Its
+cells follow the dictionary's type for each heading, where `read` follows the
+file's TYPE row. A group the dictionary does not know comes back as an
+`AgsGroup`, and a file with no PROJ row throws `NoProjError` (`exitCode` `6`).
+
 ```js
 import { read, validate, buildAgs4 } from "laterite";
 ```

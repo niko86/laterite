@@ -154,7 +154,10 @@ ID/X → Utf8). Engine crates reused unchanged:
   analog); the `agsTypes`/`registry`/`transport` namespaces; the 174
   TS-generated typed-graph classes (`import { PROJ, LOCA } from "laterite"`) —
   the full AGS4 union (#173 repointed `generate-typed-graph.mjs` at
-  `ags_dictionary.json`; 92 was the pre-#173/AGS5-only count).
+  `ags_dictionary.json`; 92 was the pre-#173/AGS5-only count), each field typed
+  by the types leaf's `field_type` table through the native `fieldType`; and
+  `readTyped` (`ts/typed-read.ts`, #1443), which fills them from core's typed
+  tree ([[dec-shared-typed-read]]).
 
 **`registry`'s tree walks are now native, not re-implemented (2026-07-17,
 laterite-dev#532, part of the laterite-dev#527 leaf-convergence arc).** `ts/registry.ts`'s

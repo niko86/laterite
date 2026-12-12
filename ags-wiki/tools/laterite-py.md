@@ -73,7 +73,8 @@ the read path's `arrow` feature) — the machine-derived full set lives in
 [[crate-dependency-graph]], which cannot drift. Built **only via maturin** (`maturin develop` /
 `maturin build`), never a bare `cargo build`; the cdylib loads in Python
 as `laterite._laterite_native`. Its `build.rs` also emits the typed-graph
-`#[pyclass]` codegen — since laterite-dev#475's follow-up (laterite-dev#493) it does so via
+`#[pyclass]` codegen, each field typed by the types leaf's `field_type` table
+(#1443, [[dec-shared-typed-read]]), where a hand copy had typed `RL` as `f64` — since laterite-dev#475's follow-up (laterite-dev#493) it does so via
 [[laterite-ags4-reference]]'s `union::union_groups()` as a build-dependency,
 not by hand-parsing `ags_dictionary.json` itself. That retired the workspace's
 **third** independent reader of the union JSON (the reference leaf's own

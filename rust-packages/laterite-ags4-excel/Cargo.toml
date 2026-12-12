@@ -74,7 +74,7 @@ tempfile = "3"
 # gate imports the real authority so any drift between them is a red test, not a
 # silent double-implementation. Dev-only: no runtime coupling, and `laterite-ags4-types`
 # is a leaf, so there is no dependency cycle.
-laterite-ags4-types = { path = "../laterite-ags4-types", version = "0.17.0" }
+laterite-ags4-types = { path = "../laterite-ags4-types", version = "0.18.0" }
 # `ags4_str` takes a `serde_json::Value`; the gate builds one with `json!`.
 serde_json = "1"
 # TEST-ONLY: the import tests hold what Excel import writes to Rule 7 with the
