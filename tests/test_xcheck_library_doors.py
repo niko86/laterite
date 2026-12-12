@@ -61,15 +61,13 @@ def disagreements(rust: str, py: str, js: str) -> list[str]:
         "emit_js.mjs": js_doors(js),
     }
     authority = copies["xcheck_shared.rs"]
-    out = []
-    for name, doors in copies.items():
-        for op in sorted(set(authority) | set(doors)):
-            if authority.get(op) != doors.get(op):
-                out.append(
-                    f"{name}: {op} -> {doors.get(op)!r}, "
-                    f"xcheck_shared.rs says {authority.get(op)!r}"
-                )
-    return out
+    return [
+        f"{name}: {op} -> {doors.get(op)!r}, "
+        f"xcheck_shared.rs says {authority.get(op)!r}"
+        for name, doors in copies.items()
+        for op in sorted(set(authority) | set(doors))
+        if authority.get(op) != doors.get(op)
+    ]
 
 
 @pytest.fixture(scope="module")
