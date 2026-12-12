@@ -117,7 +117,7 @@
         "breaking": true
       },
       {
-        "text": "**Breaking: Node `at()` passes a `BigInt` beyond 64 bits as a float.** It now crosses to the shared rules as a float, as a Python `int` that size does, so both surfaces match it, and warn of it, alike (#1444).",
+        "text": "**Breaking: Node `at()` passes a `BigInt` beyond 64 bits as a float.** It now crosses to the shared rules as a float, as a Python `int` that size does, so both surfaces match it, and warn of it, alike. In Python, such an `int` filtering a column the caller's own `query()` SQL made, rather than a group's column, is now bound as a float too, where it matched nothing (#1444).",
         "breaking": true
       },
       {
@@ -132,6 +132,10 @@
       },
       {
         "text": "**`lat`'s usage line under a refused command line lists the flags given, and no argument group.** After a flag of some verbs, the binary wrote the verb's arguments as one group, as in `Usage: lat read <FILE|GROUP|--json|--csv|...>`. It now writes `Usage: lat read --csv --json <FILE> [GROUP]`, as the Python and Node `lat` do. `--in-place` with `--fix-out`, and `--export` with `--import`, are refused in the same words as before (#1442)."
+      },
+      {
+        "text": "**Breaking: Python `q[code]` leaves `_id` and `_parent_id` out of a group the file's DICT keys.** A filtered table of a group the bundled dictionary does not hold, but the file declares with KEY headings, kept the two identity columns, where a dictionary group's dropped them. It now drops them too, as `ags[code]` and Node's `table()` do. `read(..., keys=True)` still keeps them (#1444).",
+        "breaking": true
       }
     ],
     "deprecated": [
@@ -251,6 +255,9 @@
       },
       {
         "text": "**The Node `lat merge` refuses one file on its own between two flags.** `lat merge a.ags --json b.ags --out m.ags` merged the two, where the binary and the Python `lat` exit `5`: each run of files between flags needs two or more (#1442)."
+      },
+      {
+        "text": "**Python `.at()` counts repeated values the way Node does.** Two equal values that cannot be compared with a column, such as two `b\"7\"`, counted as one value asked, and a list holding a value Python cannot hash counted every repeat in it. Now a value that cannot be compared counts on its own, and repeats of any other value count once, whatever else the list holds: the count in the not-found warning comes from the rules both surfaces share (#1444)."
       }
     ],
     "security": [

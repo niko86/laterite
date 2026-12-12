@@ -228,6 +228,18 @@ def test_by_id_honours_the_frame_key_default():
     assert set(keyed["_parent_id"].to_list()) == {sid}
 
 
+def test_a_dict_declared_groups_frame_follows_the_key_default_too():
+    # XSMP is keyed by the file's DICT, not the dictionary: its frame drops the
+    # identity columns as a dictionary group's does, as Node's does (#1444).
+    h = lat.read(text=AGS)
+    sid = _samp_id(h, "BH01", 1.0)
+    frame = h.at("SAMP", [sid], by="_id")["XSMP"]
+    assert "_id" not in frame.columns
+    assert "_parent_id" not in frame.columns
+    keyed = lat.read(text=AGS, keys=True).at("SAMP", [sid], by="_id")["XSMP"]
+    assert set(keyed["_parent_id"].to_list()) == {sid}
+
+
 def test_by_id_on_a_group_absent_with_its_children_raises():
     with pytest.raises(ValueError, match="NOPE"):
         lat.read(text=AGS).at("NOPE", ["x"], by="_id")

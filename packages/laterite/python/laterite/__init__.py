@@ -974,17 +974,6 @@ class Ags4File:
             return rel.df()
         return frame_from_arrow(rel)
 
-    def _frame_select(self, code: str) -> str:
-        """Projection that DROPS the synthetic key columns for a FRAME. The
-        relational table always carries ``_id``/``_parent_id`` (see ``_register``);
-        the frame accessor hides them unless asked. A passthrough group (absent
-        from the dictionary) never had them, so it's a plain ``*``.
-
-        ``_content_hash`` is deliberately NOT stripped: unlike the ids it is only
-        present when the caller explicitly asked for it at ``read()``, so hiding
-        it again would make the flag a no-op."""
-        return "* EXCLUDE (_id, _parent_id)" if _GROUPS.get(code) is not None else "*"
-
     def table(self, code: str, *, keys: bool | None = None) -> Any:
         """One group, materialised to the handle's backend (born-typed). By
         default the synthetic ``_id``/``_parent_id`` key columns are dropped; pass
@@ -2035,8 +2024,9 @@ class AgsQuery:
         ``by="_id"`` filter is present, when it raises ``ValueError`` instead."""
         p = self._parent
         # Strip the synthetic _id/_parent_id for the frame unless the handle was
-        # read(keys=True) — same default as the direct accessor (#303).
-        strip = not p._keys and _GROUPS.get(code) is not None
+        # read(keys=True), as the direct accessor (#303) and Node do: a group
+        # the file's DICT keys loses them too (#1444).
+        strip = not p._keys
         sql, params = self._answer(
             *p._p["_handle"].query_fanout(
                 code, self._state(), strip, *p._query_options(), p._content_hash

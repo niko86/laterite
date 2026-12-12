@@ -30,6 +30,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 | [Unreleased](#unreleased) | Node `at()` counts a value given twice as one, by Python's rule. |
 | [Unreleased](#unreleased) | Node `at()` passes a `BigInt` beyond 64 bits as a float. |
 | [Unreleased](#unreleased) | the Node `lat` refuses a value given to a flag that takes none. |
+| [Unreleased](#unreleased) | Python `q[code]` leaves `_id` and `_parent_id` out of a group the file's DICT keys. |
 | [0.18.0](#0180--2026-12-03) | `.at()` matches a date or time key as a date or time. |
 | [0.18.0](#0180--2026-12-03) | plain `fix` no longer rewrites a lone odd date. |
 | [0.18.0](#0180--2026-12-03) | `nan`, `inf` and `infinity` now fail validation in a `TYPE U` column. |
@@ -127,11 +128,12 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **Breaking: in Python, a record-link field of the typed classes is `str`, not `float`.** `SAMP.samp_link`, `ISTA.ista_rect`, `ISTA.ista_recb` and `ISTG.istg_link` hold `RL` values, which are delimited references such as `SAMP|BH01|1.00`, so they are text, as the type system has read them since laterite#503. The class took a `float`, which no record link is; `SAMP(samp_link=1.5)` now raises `TypeError`, and `SAMP(samp_link="SAMP|BH01|1.00")` works. The stubs say `str` (#1443).
 - **Breaking: in Node, a record-link field of the generated typed classes is `string`, not `number`.** `SAMP_LINK`, `ISTA_RECT`, `ISTA_RECB` and `ISTG_LINK` hold `RL` values, which are text; code that assigned a number to one no longer type-checks (#1443).
 - **Breaking: Node `at()` counts a value given twice as one, by Python's rule.** `1`, `1n`, `1.0` and `true` are one value, so the not-found warning's count of values asked and not found counts them once, where it counted each (#1444).
-- **Breaking: Node `at()` passes a `BigInt` beyond 64 bits as a float.** It now crosses to the shared rules as a float, as a Python `int` that size does, so both surfaces match it, and warn of it, alike (#1444).
+- **Breaking: Node `at()` passes a `BigInt` beyond 64 bits as a float.** It now crosses to the shared rules as a float, as a Python `int` that size does, so both surfaces match it, and warn of it, alike. In Python, such an `int` filtering a column the caller's own `query()` SQL made, rather than a group's column, is now bound as a float too, where it matched nothing (#1444).
 - **Breaking: the Node `lat` refuses a value given to a flag that takes none.** `lat read delivery.ags --json=1` read the flag as `--json`, dropped the value and ran the verb. It now exits `5` in the binary's words, as the binary and the Python `lat` do, and so does `--quiet=1` ahead of a verb (#1442).
 - **The Python and Node `lat` word four more refusals as the binary does.** A missing operand, `merge` given one file, a value given to a flag that takes none, and `--quiet` with no verb each printed a line of the launcher's own, or Python's usage block. Each now prints the binary's message and usage line, and the operands it lists, and the launcher content gate holds the three equal. The exit code, `5`, is unchanged. A bare `lat` still prints one line where the binary prints its help (#1442).
 - **A typed read's report lists as orphans only rows whose parent cannot be found.** Every group the dictionary gives no parent was listed under `orphans` row by row, though it has no parent to find: TRAN, UNIT, TYPE, ABBR, DICT and FILE, and LBSG, PREM and STND. The report now reads that from the dictionary and leaves them out, in Python, Node and the Rust crate alike. A second PROJ row is still an orphan (#1443).
 - **`lat`'s usage line under a refused command line lists the flags given, and no argument group.** After a flag of some verbs, the binary wrote the verb's arguments as one group, as in `Usage: lat read <FILE|GROUP|--json|--csv|...>`. It now writes `Usage: lat read --csv --json <FILE> [GROUP]`, as the Python and Node `lat` do. `--in-place` with `--fix-out`, and `--export` with `--import`, are refused in the same words as before (#1442).
+- **Breaking: Python `q[code]` leaves `_id` and `_parent_id` out of a group the file's DICT keys.** A filtered table of a group the bundled dictionary does not hold, but the file declares with KEY headings, kept the two identity columns, where a dictionary group's dropped them. It now drops them too, as `ags[code]` and Node's `table()` do. `read(..., keys=True)` still keeps them (#1444).
 
 ### Deprecated
 
@@ -176,6 +178,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **The Python `lat` leaves a `--quiet` written before the verb out of the usage line under two flags that cannot be used together.** `lat --quiet validate f.ags --json --ndjson` printed `Usage: lat validate --quiet --json <FILE>`, where the binary and the Node `lat` print `Usage: lat validate --json <FILE>` (#1442).
 - **The Python `lat merge` takes files written on both sides of a flag.** `lat merge a.ags b.ags --json c.ags d.ags --out m.ags` was refused with exit `5`, where the binary and the Node `lat` merge all four (#1442).
 - **The Node `lat merge` refuses one file on its own between two flags.** `lat merge a.ags --json b.ags --out m.ags` merged the two, where the binary and the Python `lat` exit `5`: each run of files between flags needs two or more (#1442).
+- **Python `.at()` counts repeated values the way Node does.** Two equal values that cannot be compared with a column, such as two `b"7"`, counted as one value asked, and a list holding a value Python cannot hash counted every repeat in it. Now a value that cannot be compared counts on its own, and repeats of any other value count once, whatever else the list holds: the count in the not-found warning comes from the rules both surfaces share (#1444).
 
 ### Security
 
