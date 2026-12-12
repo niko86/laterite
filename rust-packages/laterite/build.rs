@@ -163,6 +163,54 @@ fn emit_struct(out: &mut String, code: &str, g: &GroupDescriptor, children: &[&s
         );
     }
     out.push_str("}\n\n");
+
+    // The walk every struct offers through `TypedGroup`, so a caller can read
+    // any group without naming its struct.
+    let _ = writeln!(out, "impl TypedGroup for {name} {{");
+    // The trait's `&str` is borrowed from a `CustomRow`; a struct's is static.
+    out.push_str("    #[allow(clippy::unnecessary_literal_bound)]\n");
+    let _ = writeln!(out, "    fn code(&self) -> &str {{\n        {code:?}\n    }}\n");
+    out.push_str("    fn cells(&self) -> Vec<(&str, Option<TypedValue>)> {\n        vec![\n");
+    for h in &g.headings {
+        let field = h.name.to_ascii_lowercase();
+        let ctor = if laterite_ags4_types::canonical_type(&h.ags_type)
+            == Some(laterite_ags4_types::CanonicalType::Datetime)
+        {
+            "Datetime"
+        } else {
+            match laterite_ags4_types::field_type(&h.ags_type).rust {
+                "i64" => "Integer",
+                "f64" => "Decimal",
+                "bool" => "Bool",
+                _ => "Text",
+            }
+        };
+        // Text is cloned; the numbers and booleans are `Copy`.
+        let read = if laterite_ags4_types::field_type(&h.ags_type).rust == "String" {
+            format!("self.{field}.clone()")
+        } else {
+            format!("self.{field}")
+        };
+        let _ = writeln!(
+            out,
+            "            ({:?}, {read}.map(TypedValue::{ctor})),",
+            h.name
+        );
+    }
+    out.push_str("        ]\n    }\n\n");
+    out.push_str("    fn children(&self) -> Vec<&dyn TypedGroup> {\n");
+    out.push_str("        #[allow(unused_mut)]\n        let mut out: Vec<&dyn TypedGroup> = Vec::new();\n");
+    for &kid in children {
+        let _ = writeln!(
+            out,
+            "        out.extend(self.{}s.iter().map(|c| c as &dyn TypedGroup));",
+            kid.to_ascii_lowercase()
+        );
+    }
+    if code == "LOCA" {
+        out.push_str("        out.extend(self.custom.iter().map(|c| c as &dyn TypedGroup));\n");
+    }
+    out.push_str("        out\n    }\n}\n\n");
 }
 
 /// Dictionary text as one doc-comment line: no line breaks, and no square

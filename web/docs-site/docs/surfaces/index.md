@@ -18,8 +18,9 @@ validator.
 Every one of these is **[in beta](../reference/support.md)**, and so is the
 **Rust crate** (`cargo add laterite`), which joined the product line at 0.12.0.
 It reads, validates, fixes, builds, merges, diffs, certifies, packs and locks,
-and converts to and from Excel. Its main gaps against Python and Node are SQL
-query, Arrow output and the typed group classes. It is a library for Rust
+converts to and from Excel, and reads into typed group structs behind its
+`typed` feature. Its main gaps against Python and Node are SQL query and Arrow
+output. It is a library for Rust
 programs rather than a door you pick from this table, so the tour below sticks
 to the five above.
 

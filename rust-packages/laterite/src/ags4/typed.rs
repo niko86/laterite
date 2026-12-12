@@ -44,7 +44,38 @@ fn boolean(c: Option<TypedCell>) -> Option<bool> {
     }
 }
 
-/// One cell of a [`CustomRow`], typed by the file's TYPE row.
+/// What every group struct, and [`CustomRow`], offers for reading it without
+/// naming its type: a generic walk of the graph.
+pub trait TypedGroup: std::fmt::Debug {
+    /// The group's code, as the file names it.
+    fn code(&self) -> &str;
+    /// Each heading the group types, in dictionary order (file order for a
+    /// [`CustomRow`]), with its cell.
+    fn cells(&self) -> Vec<(&str, Option<TypedValue>)>;
+    /// The rows under this one: each child group's list in turn, by code,
+    /// and for a LOCA row its [`Loca::custom`] rows last.
+    fn children(&self) -> Vec<&dyn TypedGroup>;
+}
+
+impl TypedGroup for CustomRow {
+    fn code(&self) -> &str {
+        &self.code
+    }
+
+    fn cells(&self) -> Vec<(&str, Option<TypedValue>)> {
+        self.cells
+            .iter()
+            .map(|(h, v)| (h.as_str(), v.clone()))
+            .collect()
+    }
+
+    fn children(&self) -> Vec<&dyn TypedGroup> {
+        Vec::new()
+    }
+}
+
+/// One cell, as [`TypedGroup::cells`] gives it: for a [`CustomRow`], typed by
+/// the file's TYPE row.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub enum TypedValue {

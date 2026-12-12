@@ -80,6 +80,18 @@ async function runNode(cases, repoRoot) {
         return { err: (e?.name ?? "Error").replace(/Error$/, "") };
       }
     }
+    if (op === "read_typed") {
+      // `readTyped(path, { withReport: true })`, for the `read_typed` op (#1443).
+      try {
+        const { root, report } = mod.readTyped(join(repoRoot, aCase.input.fixture), {
+          truncateExcessFields: aCase.input.truncate_excess_fields ?? false,
+          withReport: true,
+        });
+        return { ok: { tree: typedNode(root), report: typedReport(report) } };
+      } catch (e) {
+        return { ok: { refusal: nodeRefusalOf(e, mod) } };
+      }
+    }
     if (op === "group_codes") {
       // The groups a read hands back, for the `group_codes` op (#1441).
       try {
@@ -191,6 +203,7 @@ const NODE_KIND = {
   BadDictError: "bad_dict",
   StaleCertError: "stale_cert",
   WorldCheckRequiresSourceError: "world_check_requires_source",
+  NoProjError: "no_proj",
   // The base class, raised for a refusal with no class of its own — the
   // facade's `Other`, whose token is `error`.
   Ags4Error: "error",
@@ -229,6 +242,50 @@ function nodeRefusalOf(e, mod) {
     kind,
     exit_code: Number.isInteger(e?.exitCode) ? e.exitCode : null,
   };
+}
+
+/** A typed cell in the `read_typed` op's shared JSON (#1443): a `Date` as
+ *  `YYYY-MM-DDTHH:MM:SS` with a fraction only when it has one. A whole number
+ *  is already written as an integer (`xcheck_shared.rs` says why). */
+function typedValue(v) {
+  if (v instanceof Date) {
+    const [head, frac] = v.toISOString().replace("Z", "").split(".");
+    const kept = (frac ?? "").replace(/0+$/, "");
+    return kept ? `${head}.${kept}` : head;
+  }
+  return v ?? null;
+}
+
+/** One instance of the typed graph, as the `read_typed` op writes it: its
+ *  own fields are the cells, its non-empty arrays the child lists, each under
+ *  the code its rows' class carries. Read off the classes, never the native
+ *  tree. */
+function typedNode(inst) {
+  const cells = {};
+  const children = {};
+  for (const [key, value] of Object.entries(inst)) {
+    if (Array.isArray(value)) {
+      if (value.length) children[value[0].constructor.code] = value.map(typedNode);
+    } else {
+      cells[key] = typedValue(value);
+    }
+  }
+  return { group: inst.constructor.code, cells, children };
+}
+
+/** The report in the op's snake_case spelling. */
+function typedReport(report) {
+  return Object.fromEntries(
+    Object.entries(report).map(([code, d]) => [
+      code,
+      {
+        headings_not_in_dictionary: d.headingsNotInDictionary,
+        nulled_cells: d.nulledCells,
+        merged_rows: d.mergedRows,
+        orphans: d.orphans,
+      },
+    ]),
+  );
 }
 
 /** The case's options in Node's camelCase spelling. */

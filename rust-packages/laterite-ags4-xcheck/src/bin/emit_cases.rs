@@ -194,6 +194,93 @@ fn registry_abbreviations(edition: Option<&str>, shape: Option<&str>) -> Observa
     }
 }
 
+/// The engine's typed tree, walked from its root as each surface walks its
+/// own classes: the reference for the `read_typed` op (#1443). Orphans are in
+/// the tree and out of the walk, as they are out of every surface's graph.
+fn read_typed(path: &std::path::Path, truncate: bool) -> Observation {
+    use laterite_ags4_core::typed_read::{TypedCell, TypedTree, read_typed};
+    use serde_json::{Map, Value, json};
+
+    fn node(tree: &TypedTree, g: usize, r: usize) -> Value {
+        let group = &tree.groups[g];
+        let cells: Map<String, Value> = group
+            .headings
+            .iter()
+            .zip(&group.rows[r].cells)
+            .map(|(h, c)| {
+                let v = match c {
+                    TypedCell::Null => Value::Null,
+                    TypedCell::Text(s) | TypedCell::Datetime(s) => Value::from(s.as_str()),
+                    TypedCell::Integer(i) => Value::from(*i),
+                    TypedCell::Decimal(f) => shared::typed_number(*f),
+                    TypedCell::Bool(b) => Value::from(*b),
+                };
+                (h.name.clone(), v)
+            })
+            .collect();
+        let mut children = Map::new();
+        for (ci, child) in tree.groups.iter().enumerate() {
+            if child.parent_group != Some(g) {
+                continue;
+            }
+            let rows: Vec<Value> = child
+                .rows
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| row.parent == Some(r))
+                .map(|(ri, _)| node(tree, ci, ri))
+                .collect();
+            if !rows.is_empty() {
+                children.insert(child.code.clone(), Value::Array(rows));
+            }
+        }
+        json!({"group": group.code, "cells": cells, "children": children})
+    }
+
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) => return Observation::Err(format!("Io: {e}")),
+    };
+    let refusal = |kind: &str, code: i32| {
+        Observation::Ok(json!({"refusal": {"refused": true, "kind": kind, "exit_code": code}}))
+    };
+    // UTF-8, as every leg decodes a fixture no case names an encoding for.
+    let utf8 = laterite_ags4_parse::resolve_encoding(None).expect("utf-8 resolves");
+    let parsed = match laterite_ags4_parse::parse_bytes_lossless(&bytes, utf8) {
+        Ok(p) => p,
+        Err(e) => {
+            let e = laterite_ags4_validator::ValidatorError::from(e);
+            let kind = if e.kind() == "not_utf8" { "not_ags4" } else { e.kind() };
+            return refusal(kind, e.exit_code());
+        }
+    };
+    let tree = match read_typed(&parsed, truncate) {
+        Ok(t) => t,
+        Err(e) => return refusal(e.kind(), e.exit_code()),
+    };
+    let report: Map<String, Value> = tree
+        .report
+        .groups
+        .iter()
+        .map(|d| {
+            (
+                d.code.clone(),
+                json!({
+                    "headings_not_in_dictionary": d.headings_not_in_dictionary,
+                    "nulled_cells": d.nulled_cells.iter().map(|c| json!({
+                        "line": c.line, "heading": c.heading, "value": c.value,
+                    })).collect::<Vec<_>>(),
+                    "merged_rows": d.merged_rows.iter().map(|m| json!({
+                        "line": m.line, "into": m.into,
+                    })).collect::<Vec<_>>(),
+                    "orphans": d.orphans,
+                }),
+            )
+        })
+        .collect();
+    Observation::Ok(json!({"tree": node(&tree, tree.root_group, 0), "report": report}))
+}
+
 fn observe(case: &Case, repo_root: &std::path::Path) -> Option<Observation> {
     match case.op.as_str() {
         "reemit_canonical" => {
@@ -211,6 +298,13 @@ fn observe(case: &Case, repo_root: &std::path::Path) -> Option<Observation> {
         "build_unchecked_typed" => {
             let groups = case.input.build.as_ref()?;
             Some(build_unchecked_typed(groups))
+        }
+        "read_typed" => {
+            let fixture = case.input.fixture.as_ref()?;
+            Some(read_typed(
+                &repo_root.join(fixture),
+                case.input.truncate_excess_fields,
+            ))
         }
         "registry_abbreviations" => Some(registry_abbreviations(
             case.input.edition.as_deref(),

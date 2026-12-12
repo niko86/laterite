@@ -201,6 +201,37 @@ pub struct Input {
     /// The options of a `refuse_*` case.
     #[serde(default)]
     pub opts: Option<RefusalOpts>,
+    /// A `read_typed` case's request to read a DATA row wider than its
+    /// headings without the extra values (#1443).
+    #[serde(default)]
+    pub truncate_excess_fields: bool,
+}
+
+// --- the `read_typed` op's shape (#1443) ------------------------------
+//
+// Every leg writes the typed read as the same plain JSON, built from its own
+// classes or structs, never from the engine's tree (but the authority's):
+//
+//   {"tree": NODE, "report": {CODE: {"headings_not_in_dictionary": [..],
+//     "nulled_cells": [{"line", "heading", "value"}], "merged_rows":
+//     [{"line", "into"}], "orphans": [..]}}}
+//   NODE = {"group": CODE, "cells": {HEADING: value}, "children": {CODE: [NODE]}}
+//
+// or {"refusal": {"refused": true, "kind", "exit_code"}}. Headings are named
+// as the file and dictionary name them, whatever casing a surface's fields
+// take; a child list appears only when it has rows; a date is
+// `YYYY-MM-DDTHH:MM:SS` with a fraction only when it has one; and a number
+// with no fraction is written as an integer, because JavaScript has no other
+// way to write one and the comparator does not normalise.
+
+/// A typed number as every leg writes it: whole, as an integer.
+pub fn typed_number(f: f64) -> serde_json::Value {
+    // Within the range an f64 holds every integer of exactly.
+    #[allow(clippy::cast_possible_truncation)]
+    if f.fract() == 0.0 && f.abs() < 9_007_199_254_740_992.0 {
+        return serde_json::Value::from(f as i64);
+    }
+    serde_json::Value::from(f)
 }
 
 /// The `build_typed` knobs, in the shared vocabulary every surface uses.

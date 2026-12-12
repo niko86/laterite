@@ -26,6 +26,18 @@
       },
       {
         "text": "**The browser package's `meta()` names the heading that stops a group being a table.** `meta(code).repeatedHeading` is the heading the group's HEADING row names twice, which `rows_json()` and `arrow_ipc()` refuse the group for, or `null` when nothing does; under `recoverDuplicateHeadings` it is the name the recovery would still repeat. The web app's Explore tab now reads it there instead of testing the headings itself (#1441)."
+      },
+      {
+        "text": "**Node reads a file as the generated typed classes, and the Rust crate does behind its new `typed` feature.** `readTyped(source, options)` takes a path, bytes or `{ text }` as `read` does, plus `encoding` and `truncateExcessFields`, and returns the generated `PROJ` with every group under its parent; a group the dictionary does not know comes back as an `AgsGroup`. In Rust, `laterite::ags4::read_typed(path).run()` (and `read_typed_bytes`, `read_typed_str`) returns a `TypedRead`, whose `root()` is the generated `Proj` struct: one `#[non_exhaustive]` struct per group, with `Option` fields named in snake case and child lists such as `locas`. `cargo add laterite --features typed` turns it on. All three surfaces, Python's `read_typed` included, now build from one shared tree, so they agree on every row and cell (#1443)."
+      },
+      {
+        "text": "**A typed read reports what it leaves out.** Python `read_typed(..., with_report=True)` returns the root and a report, Node `readTyped(src, { withReport: true })` returns `{ root, report }`, and the Rust crate's `TypedRead::report()` gives the same. Per group, the report lists the file headings the dictionary does not give it, the cells whose text does not read as the heading's type and so became null, the rows merged into an identical earlier row, and the rows whose parent could not be found, each by file line. Without the option, Python and Node return the root alone, as before (#1443)."
+      },
+      {
+        "text": "**`laterite-ags4-core` has `typed_read`, and `laterite-ags4-types` 0.18.0 has `field_type`.** `typed_read::read_typed` turns a parsed file into the tree every surface's typed read builds from: per group, rows of typed cells, each with its parent's index, and the drop report. `field_type` is the one table of the type each typed-class generator gives an AGS type, read by the Python binding's classes and stubs, the Node classes and the Rust crate's structs (#1443)."
+      },
+      {
+        "text": "**A typed read of a file with no PROJ row is the `no_proj` refusal on every surface, exit code 6.** Python raises the new `NoProjError`, which is an `Ags4Error` and still the `RuntimeError` it raised before, so `except RuntimeError` keeps catching it. Node throws `NoProjError`, and the Rust crate's `ErrorKind` gains `NoProj` (#1443)."
       }
     ],
     "changed": [
@@ -82,6 +94,12 @@
       },
       {
         "text": "**The docs page of differences between surfaces is generated from a register.** Each accepted difference between the Python, Node, Rust, browser and `lat` surfaces is a row of `surface-differences.json`, and the gates that compare the surfaces fail on a difference with no row and on a row whose difference is gone. The page's entries are unchanged, and a difference that is fixed now leaves the page with its row (#1441)."
+      },
+      {
+        "text": "**Breaking: in Python, a record-link field of the typed classes is `str`, not `float`.** `SAMP.samp_link`, `ISTA.ista_rect`, `ISTA.ista_recb` and `ISTG.istg_link` hold `RL` values, which are delimited references such as `SAMP|BH01|1.00`, so they are text, as the type system has read them since laterite#503. The class took a `float`, which no record link is; `SAMP(samp_link=1.5)` now raises `TypeError`, and `SAMP(samp_link=\"SAMP|BH01|1.00\")` works. The stubs say `str` (#1443)."
+      },
+      {
+        "text": "**Breaking: in Node, a record-link field of the generated typed classes is `string`, not `number`.** `SAMP_LINK`, `ISTA_RECT`, `ISTA_RECB` and `ISTG_LINK` hold `RL` values, which are text; code that assigned a number to one no longer type-checks (#1443)."
       }
     ],
     "deprecated": [],
@@ -182,6 +200,9 @@
       },
       {
         "text": "**The Rust crate's `read` refuses only the group that repeats a heading, and reads the rest, as the Python and Node reads do.** Before, one group whose HEADING row names a heading twice refused the whole file. Now `Document::refused` lists such groups, `Document::refusal` gives the error a read naming the group gives, and `write`, `build_document` and `build_unchecked_document` refuse a document holding one until it is removed with `remove_group`, so none is dropped without a word. Unlike Python's and Node's `groups`, `Document::codes()` leaves such a group out, which the page of differences between surfaces records (#1441)."
+      },
+      {
+        "text": "**Python `read_typed` reads a file with a record link.** Any `RL` cell, such as a `SAMP_LINK` of `SAMP|BH01|1.00`, made it raise `TypeError: must be real number, not str`, because the class typed the field as a number while the cell was read as text. The field is now text on every surface (#1443)."
       }
     ],
     "security": [

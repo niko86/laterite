@@ -5,7 +5,10 @@
 use std::path::PathBuf;
 
 use laterite::ErrorKind;
-use laterite::ags4::{self, typed::TypedValue};
+use laterite::ags4::{
+    self,
+    typed::{GroupDrops, TypedValue},
+};
 
 fn input(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -66,7 +69,7 @@ fn the_report_lists_what_the_typed_view_leaves_out() {
         .run()
         .expect("reads");
     let report = read.report();
-    let codes: Vec<_> = report.groups().iter().map(|g| g.code()).collect();
+    let codes: Vec<_> = report.groups().iter().map(GroupDrops::code).collect();
     assert_eq!(codes, ["PROJ", "SAMP"]);
     assert_eq!(report.group("PROJ").expect("PROJ").orphans(), [6]);
     assert_eq!(report.group("SAMP").expect("SAMP").orphans(), [19]);

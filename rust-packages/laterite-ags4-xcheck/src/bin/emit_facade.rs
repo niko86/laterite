@@ -1,7 +1,7 @@
 //! `emit-facade` — the Rust FACADE leg of the cross-surface output-value gate.
 //!
 //! Writes `rust-facade.json` for the `refuse_*` cases (#1372), and the
-//! `group_codes` ones (#1441), by driving the
+//! `group_codes` (#1441) and `read_typed` (#1443) ones, by driving the
 //! published `laterite` crate, the one a stranger depends on, and never an
 //! engine crate. The point is the facade's own error mapping: `emit-cases`
 //! reaches the engines directly, so it would agree with them even where the
@@ -174,7 +174,82 @@ fn group_codes(fixture: &Path) -> Observation {
     }
 }
 
+/// `ags4::read_typed(path).run()`, walked from its root through the structs'
+/// `TypedGroup`, for the `read_typed` op (#1443). The shape is the one
+/// `xcheck_shared.rs` describes.
+fn read_typed(fixture: &Path, truncate: bool) -> Observation {
+    use laterite::ags4::typed::{TypedGroup, TypedValue};
+    use serde_json::{Map, Value, json};
+
+    fn node(g: &dyn TypedGroup) -> Value {
+        let cells: Map<String, Value> = g
+            .cells()
+            .into_iter()
+            .map(|(h, v)| {
+                let v = match v {
+                    None => Value::Null,
+                    Some(TypedValue::Text(s) | TypedValue::Datetime(s)) => Value::from(s),
+                    Some(TypedValue::Integer(i)) => Value::from(i),
+                    Some(TypedValue::Decimal(f)) => shared::typed_number(f),
+                    Some(TypedValue::Bool(b)) => Value::from(b),
+                    Some(other) => panic!("a typed value this leg does not know: {other:?}"),
+                };
+                (h.to_string(), v)
+            })
+            .collect();
+        let mut children: Map<String, Value> = Map::new();
+        for child in g.children() {
+            let rows = children
+                .entry(child.code().to_string())
+                .or_insert_with(|| Value::Array(Vec::new()));
+            if let Value::Array(rows) = rows {
+                rows.push(node(child));
+            }
+        }
+        json!({"group": g.code(), "cells": cells, "children": children})
+    }
+
+    let read = match ags4::read_typed(fixture)
+        .truncate_excess_fields(truncate)
+        .run()
+    {
+        Ok(read) => read,
+        Err(e) => {
+            return Observation::Ok(json!({"refusal": {
+                "refused": true, "kind": e.kind_str(), "exit_code": e.exit_code(),
+            }}));
+        }
+    };
+    let report: Map<String, Value> = read
+        .report()
+        .groups()
+        .iter()
+        .map(|d| {
+            (
+                d.code().to_string(),
+                json!({
+                    "headings_not_in_dictionary": d.headings_not_in_dictionary(),
+                    "nulled_cells": d.nulled_cells().iter().map(|c| json!({
+                        "line": c.line(), "heading": c.heading(), "value": c.value(),
+                    })).collect::<Vec<_>>(),
+                    "merged_rows": d.merged_rows().iter().map(|m| json!({
+                        "line": m.line(), "into": m.into(),
+                    })).collect::<Vec<_>>(),
+                    "orphans": d.orphans(),
+                }),
+            )
+        })
+        .collect();
+    Observation::Ok(json!({"tree": node(read.root()), "report": report}))
+}
+
 fn observe(case: &Case, repo_root: &Path) -> Option<Observation> {
+    if case.op == "read_typed" {
+        return Some(read_typed(
+            &repo_root.join(case.input.fixture.as_ref()?),
+            case.input.truncate_excess_fields,
+        ));
+    }
     if case.op == "group_codes" {
         return Some(group_codes(&repo_root.join(case.input.fixture.as_ref()?)));
     }

@@ -117,8 +117,70 @@ def excel_encoding(fixture: Path) -> dict:
     return {"ok": {"refused": False, "kind": None, "exit_code": None}}
 
 
+def _typed_value(v: object) -> object:
+    """A typed cell in the `read_typed` op's shared JSON (#1443): a date as
+    `YYYY-MM-DDTHH:MM:SS` with a fraction only when it has one, a whole float
+    as an integer (`xcheck_shared.rs` says why)."""
+    import datetime as dt
+
+    if isinstance(v, dt.datetime):
+        text = v.isoformat(timespec="microseconds")
+        head, frac = text.split(".")
+        frac = frac.rstrip("0")
+        return f"{head}.{frac}" if frac else head
+    if isinstance(v, float) and v.is_integer():
+        return int(v)
+    return v
+
+
+def _typed_node(inst: object) -> dict:
+    """One instance of the typed graph, as the `read_typed` op writes it:
+    the cells under the headings' own names, and each non-empty child list
+    under its group's code. Read off the classes, never the native tree."""
+    from laterite.registry import GROUPS, child_groups
+
+    code = getattr(type(inst), "_ags_code", type(inst).__name__)
+    if code in GROUPS:
+        names = [h.name for h in GROUPS[code].headings]
+        kids = [c.code for c in child_groups(code)]
+    else:
+        names = [name for name, _ in type(inst)._ags_heading_specs]
+        kids = []
+    cells = {n: _typed_value(getattr(inst, n.lower())) for n in names}
+    children: dict[str, list] = {}
+    for kid in kids:
+        rows = getattr(inst, f"{kid.lower()}s")
+        if rows:
+            children[kid] = [_typed_node(r) for r in rows]
+    # A custom group hangs off its parent through an attribute of its own.
+    for value in getattr(inst, "__dict__", {}).values():
+        if isinstance(value, list) and value:
+            kid = type(value[0])._ags_code
+            children[kid] = [_typed_node(r) for r in value]
+    return {"group": code, "cells": cells, "children": children}
+
+
+def read_typed(fixture: Path, truncate: bool) -> dict:
+    """`laterite.ags4.read_typed(path, with_report=True)`, for the
+    `read_typed` op (#1443), in the shape `xcheck_shared.rs` describes."""
+    from laterite.ags4 import read_typed as door
+
+    try:
+        root, report = door(
+            fixture, truncate_excess_fields=truncate, with_report=True
+        )
+    except Exception as e:
+        return {"ok": {"refusal": refusal_of(e)}}
+    return {"ok": {"tree": _typed_node(root), "report": report}}
+
+
 def observe_python(case: dict, repo_root: Path) -> dict | None:
     op = case["op"]
+    if op == "read_typed":
+        return read_typed(
+            repo_root / case["input"]["fixture"],
+            case["input"].get("truncate_excess_fields", False),
+        )
     if op == "group_codes":
         # The groups a read hands back, for the `group_codes` op (#1441).
         try:
@@ -195,6 +257,7 @@ _REFUSAL_KIND: dict[type, str] = {
     laterite.BadDictError: "bad_dict",
     laterite.StaleCertError: "stale_cert",
     laterite.WorldCheckRequiresSourceError: "world_check_requires_source",
+    laterite.NoProjError: "no_proj",
     # The base class is what this surface raises for a refusal it gives no
     # class of its own — the facade's `Other`, whose token is `error`.
     laterite.Ags4Error: "error",
