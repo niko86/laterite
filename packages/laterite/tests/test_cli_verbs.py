@@ -2162,6 +2162,30 @@ _CLAP_KINDS = {
         "error: 2 values required by '<FILES> <FILES>...'; only 1 was provided\n\n"
         "Usage: lat merge [OPTIONS] --out <PATH> <FILES> <FILES>..."
     ),
+    # A flag the verb does not know, met before a run of one file closes, is
+    # refused first, as clap reads it; a known flag closing the run first
+    # leaves the run's refusal (above).
+    ("merge", "--ot", "{F}"): (
+        "error: unexpected argument '--ot' found\n\n"
+        "  tip: a similar argument exists: '--on-type-clash'\n\n"
+        "Usage: lat merge --out <PATH> --on-type-clash <MODE> <FILES> <FILES>..."
+    ),
+    ("merge", "{F}", "--ot"): (
+        "error: unexpected argument '--ot' found\n\n"
+        "  tip: a similar argument exists: '--on-type-clash'\n\n"
+        "Usage: lat merge --out <PATH> --on-type-clash <MODE> <FILES> <FILES>..."
+    ),
+    ("merge", "{F}", "-x"): (
+        "error: unexpected argument '-x' found\n\n"
+        "  tip: to pass '-x' as a value, use '-- -x'\n\n"
+        "Usage: lat merge [OPTIONS] --out <PATH> <FILES> <FILES>..."
+    ),
+    # Under a short flag clap prints the verb's general usage, whatever it read.
+    ("validate", "--json", "-x"): (
+        "error: unexpected argument '-x' found\n\n"
+        "  tip: to pass '-x' as a value, use '-- -x'\n\n"
+        "Usage: lat validate [OPTIONS] <FILE>"
+    ),
 }
 
 

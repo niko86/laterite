@@ -693,12 +693,40 @@ class _Parser(argparse.ArgumentParser):
             tip = f"a similar argument exists: '--{near}'"
             if longs[near] not in used:
                 used.append(longs[near])
-        read = _written(self, used) or operand
+        # Under a short flag clap prints the general form, whatever it read.
+        read = flag.startswith("--") and (_written(self, used) or operand)
         _usage_error(
             f"unexpected argument '{flag}' found",
             tip=tip,
             usage=_read_usage(self, used) if read else _usage(self),
         )
+
+    def _unknown_before_run_closes(self) -> int | None:
+        """Where a flag the verb does not know sits, if clap meets it before a
+        known flag closes the first run of operands; else None.
+
+        clap refuses such a flag as it reads it, so it is refused before a run
+        of one file that it, rather than a known flag, follows or ends.
+        """
+        words = (
+            self._words[: self._words.index("--")]
+            if "--" in self._words
+            else self._words
+        )
+        operand = False
+        it = enumerate(words)
+        for i, w in it:
+            if not w.startswith("-") or w == _STDIN:
+                operand = True
+                continue
+            action = self._option_string_actions.get(w.split("=", 1)[0])
+            if action is None:
+                return i
+            if operand:
+                return None
+            if action.nargs != 0 and "=" not in w:
+                next(it, None)
+        return None
 
 
 class _Files(argparse._StoreAction):
@@ -717,6 +745,13 @@ class _Files(argparse._StoreAction):
         option_string: str | None = None,
     ) -> None:
         if len(values) < 2:
+            if isinstance(parser, _Parser):
+                at = parser._unknown_before_run_closes()
+                if at is not None:
+                    words = parser._words
+                    parser._unknown_flag(
+                        words[: words.index("--")] if "--" in words else words, at
+                    )
             _usage_error(
                 f"2 values required by '{_operand(self)}'; "
                 f"only {len(values)} was provided",
