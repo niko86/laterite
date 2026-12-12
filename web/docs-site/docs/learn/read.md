@@ -36,4 +36,33 @@ the file came from.
 Curious _how_ the dtype gets fixed from the AGS TYPE row? See
 [how this works → born-typed](../concepts/born-typed.md).
 
+## As a typed graph
+
+`read_typed` reads the whole file as one object graph instead: the PROJ row is
+the root, and each group hangs off its parent under a list named for it
+(`proj.locas`, a LOCA's `samps`).
+
+```python
+--8<-- "python/ex10_read_typed.py:code"
+```
+
+```text
+--8<-- "python/ex10_read_typed.out"
+```
+
+The two reads type cells differently. `read` follows the file's TYPE row. The
+typed read follows the **dictionary**: a `LOCA_GL` is a `float` whatever the
+TYPE row declares, and a cell whose text does not read as that type is `None`.
+A group the dictionary does not know has no dictionary type, so its TYPE row
+decides, and it hangs off LOCA.
+
+Pass `with_report=True` for the root and a report of what the graph leaves
+out, per group: headings the dictionary does not give it, cells that became
+`None`, rows merged into an identical earlier one, and rows whose parent could
+not be found. A file with no PROJ row raises `NoProjError`.
+
+Node has the same read as `readTyped`, and the Rust crate has it behind its
+`typed` feature as `ags4::read_typed`. All three build from one shared tree,
+so they agree on every row and every cell.
+
 Next → [Validate in Python](./validate.md)

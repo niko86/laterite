@@ -548,3 +548,211 @@ pub fn laterite_ags4_core::transport::unlock(&std::path::Path, &std::path::Path,
 pub fn laterite_ags4_core::transport::unlock_bytes(&[u8], &str) -> core::result::Result<alloc::vec::Vec<u8>, laterite_ags4_core::error::CliError>
 pub fn laterite_ags4_core::transport::unpack(&std::path::Path, &std::path::Path) -> core::result::Result<laterite_transport::UnpackStats, laterite_ags4_core::error::CliError>
 pub fn laterite_ags4_core::transport::unpack_bytes(&[u8]) -> core::result::Result<alloc::vec::Vec<u8>, laterite_ags4_core::error::CliError>
+pub mod laterite_ags4_core::typed_read
+pub enum laterite_ags4_core::typed_read::TypedCell
+pub laterite_ags4_core::typed_read::TypedCell::Bool(bool)
+pub laterite_ags4_core::typed_read::TypedCell::Datetime(alloc::string::String)
+pub laterite_ags4_core::typed_read::TypedCell::Decimal(f64)
+pub laterite_ags4_core::typed_read::TypedCell::Integer(i64)
+pub laterite_ags4_core::typed_read::TypedCell::Null
+pub laterite_ags4_core::typed_read::TypedCell::Text(alloc::string::String)
+impl core::clone::Clone for laterite_ags4_core::typed_read::TypedCell
+pub fn laterite_ags4_core::typed_read::TypedCell::clone(&self) -> Self
+impl core::cmp::PartialEq for laterite_ags4_core::typed_read::TypedCell
+pub fn laterite_ags4_core::typed_read::TypedCell::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite_ags4_core::typed_read::TypedCell
+pub fn laterite_ags4_core::typed_read::TypedCell::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite_ags4_core::typed_read::TypedCell
+impl core::marker::Freeze for laterite_ags4_core::typed_read::TypedCell
+impl core::marker::Send for laterite_ags4_core::typed_read::TypedCell
+impl core::marker::Sync for laterite_ags4_core::typed_read::TypedCell
+impl core::marker::Unpin for laterite_ags4_core::typed_read::TypedCell
+impl core::marker::UnsafeUnpin for laterite_ags4_core::typed_read::TypedCell
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::typed_read::TypedCell
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::typed_read::TypedCell
+pub enum laterite_ags4_core::typed_read::TypedReadError
+pub laterite_ags4_core::typed_read::TypedReadError::ExcessFields
+pub laterite_ags4_core::typed_read::TypedReadError::ExcessFields::declared: usize
+pub laterite_ags4_core::typed_read::TypedReadError::ExcessFields::found: usize
+pub laterite_ags4_core::typed_read::TypedReadError::ExcessFields::group: alloc::string::String
+pub laterite_ags4_core::typed_read::TypedReadError::ExcessFields::line: u32
+pub laterite_ags4_core::typed_read::TypedReadError::NoProj
+pub laterite_ags4_core::typed_read::TypedReadError::RepeatedHeading
+pub laterite_ags4_core::typed_read::TypedReadError::RepeatedHeading::group: alloc::string::String
+pub laterite_ags4_core::typed_read::TypedReadError::RepeatedHeading::heading: alloc::string::String
+impl laterite_ags4_core::typed_read::TypedReadError
+pub fn laterite_ags4_core::typed_read::TypedReadError::exit_code(&self) -> i32
+pub fn laterite_ags4_core::typed_read::TypedReadError::kind(&self) -> &'static str
+impl core::clone::Clone for laterite_ags4_core::typed_read::TypedReadError
+pub fn laterite_ags4_core::typed_read::TypedReadError::clone(&self) -> Self
+impl core::cmp::Eq for laterite_ags4_core::typed_read::TypedReadError
+impl core::cmp::PartialEq for laterite_ags4_core::typed_read::TypedReadError
+pub fn laterite_ags4_core::typed_read::TypedReadError::eq(&self, &Self) -> bool
+impl core::error::Error for laterite_ags4_core::typed_read::TypedReadError
+impl core::fmt::Debug for laterite_ags4_core::typed_read::TypedReadError
+pub fn laterite_ags4_core::typed_read::TypedReadError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for laterite_ags4_core::typed_read::TypedReadError
+pub fn laterite_ags4_core::typed_read::TypedReadError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite_ags4_core::typed_read::TypedReadError
+impl core::marker::Freeze for laterite_ags4_core::typed_read::TypedReadError
+impl core::marker::Send for laterite_ags4_core::typed_read::TypedReadError
+impl core::marker::Sync for laterite_ags4_core::typed_read::TypedReadError
+impl core::marker::Unpin for laterite_ags4_core::typed_read::TypedReadError
+impl core::marker::UnsafeUnpin for laterite_ags4_core::typed_read::TypedReadError
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::typed_read::TypedReadError
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::typed_read::TypedReadError
+pub struct laterite_ags4_core::typed_read::DropReport
+pub laterite_ags4_core::typed_read::DropReport::groups: alloc::vec::Vec<laterite_ags4_core::typed_read::GroupDrops>
+impl core::clone::Clone for laterite_ags4_core::typed_read::DropReport
+pub fn laterite_ags4_core::typed_read::DropReport::clone(&self) -> Self
+impl core::cmp::Eq for laterite_ags4_core::typed_read::DropReport
+impl core::cmp::PartialEq for laterite_ags4_core::typed_read::DropReport
+pub fn laterite_ags4_core::typed_read::DropReport::eq(&self, &Self) -> bool
+impl core::default::Default for laterite_ags4_core::typed_read::DropReport
+pub fn laterite_ags4_core::typed_read::DropReport::default() -> Self
+impl core::fmt::Debug for laterite_ags4_core::typed_read::DropReport
+pub fn laterite_ags4_core::typed_read::DropReport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite_ags4_core::typed_read::DropReport
+impl core::marker::Freeze for laterite_ags4_core::typed_read::DropReport
+impl core::marker::Send for laterite_ags4_core::typed_read::DropReport
+impl core::marker::Sync for laterite_ags4_core::typed_read::DropReport
+impl core::marker::Unpin for laterite_ags4_core::typed_read::DropReport
+impl core::marker::UnsafeUnpin for laterite_ags4_core::typed_read::DropReport
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::typed_read::DropReport
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::typed_read::DropReport
+pub struct laterite_ags4_core::typed_read::GroupDrops
+pub laterite_ags4_core::typed_read::GroupDrops::code: alloc::string::String
+pub laterite_ags4_core::typed_read::GroupDrops::headings_not_in_dictionary: alloc::vec::Vec<alloc::string::String>
+pub laterite_ags4_core::typed_read::GroupDrops::merged_rows: alloc::vec::Vec<laterite_ags4_core::typed_read::MergedRow>
+pub laterite_ags4_core::typed_read::GroupDrops::nulled_cells: alloc::vec::Vec<laterite_ags4_core::typed_read::NulledCell>
+pub laterite_ags4_core::typed_read::GroupDrops::orphans: alloc::vec::Vec<u32>
+impl core::clone::Clone for laterite_ags4_core::typed_read::GroupDrops
+pub fn laterite_ags4_core::typed_read::GroupDrops::clone(&self) -> Self
+impl core::cmp::Eq for laterite_ags4_core::typed_read::GroupDrops
+impl core::cmp::PartialEq for laterite_ags4_core::typed_read::GroupDrops
+pub fn laterite_ags4_core::typed_read::GroupDrops::eq(&self, &Self) -> bool
+impl core::default::Default for laterite_ags4_core::typed_read::GroupDrops
+pub fn laterite_ags4_core::typed_read::GroupDrops::default() -> Self
+impl core::fmt::Debug for laterite_ags4_core::typed_read::GroupDrops
+pub fn laterite_ags4_core::typed_read::GroupDrops::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite_ags4_core::typed_read::GroupDrops
+impl core::marker::Freeze for laterite_ags4_core::typed_read::GroupDrops
+impl core::marker::Send for laterite_ags4_core::typed_read::GroupDrops
+impl core::marker::Sync for laterite_ags4_core::typed_read::GroupDrops
+impl core::marker::Unpin for laterite_ags4_core::typed_read::GroupDrops
+impl core::marker::UnsafeUnpin for laterite_ags4_core::typed_read::GroupDrops
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::typed_read::GroupDrops
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::typed_read::GroupDrops
+pub struct laterite_ags4_core::typed_read::MergedRow
+pub laterite_ags4_core::typed_read::MergedRow::into: u32
+pub laterite_ags4_core::typed_read::MergedRow::line: u32
+impl core::clone::Clone for laterite_ags4_core::typed_read::MergedRow
+pub fn laterite_ags4_core::typed_read::MergedRow::clone(&self) -> Self
+impl core::cmp::Eq for laterite_ags4_core::typed_read::MergedRow
+impl core::cmp::PartialEq for laterite_ags4_core::typed_read::MergedRow
+pub fn laterite_ags4_core::typed_read::MergedRow::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite_ags4_core::typed_read::MergedRow
+pub fn laterite_ags4_core::typed_read::MergedRow::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite_ags4_core::typed_read::MergedRow
+impl core::marker::Freeze for laterite_ags4_core::typed_read::MergedRow
+impl core::marker::Send for laterite_ags4_core::typed_read::MergedRow
+impl core::marker::Sync for laterite_ags4_core::typed_read::MergedRow
+impl core::marker::Unpin for laterite_ags4_core::typed_read::MergedRow
+impl core::marker::UnsafeUnpin for laterite_ags4_core::typed_read::MergedRow
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::typed_read::MergedRow
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::typed_read::MergedRow
+pub struct laterite_ags4_core::typed_read::NulledCell
+pub laterite_ags4_core::typed_read::NulledCell::heading: alloc::string::String
+pub laterite_ags4_core::typed_read::NulledCell::line: u32
+pub laterite_ags4_core::typed_read::NulledCell::value: alloc::string::String
+impl core::clone::Clone for laterite_ags4_core::typed_read::NulledCell
+pub fn laterite_ags4_core::typed_read::NulledCell::clone(&self) -> Self
+impl core::cmp::Eq for laterite_ags4_core::typed_read::NulledCell
+impl core::cmp::PartialEq for laterite_ags4_core::typed_read::NulledCell
+pub fn laterite_ags4_core::typed_read::NulledCell::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite_ags4_core::typed_read::NulledCell
+pub fn laterite_ags4_core::typed_read::NulledCell::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite_ags4_core::typed_read::NulledCell
+impl core::marker::Freeze for laterite_ags4_core::typed_read::NulledCell
+impl core::marker::Send for laterite_ags4_core::typed_read::NulledCell
+impl core::marker::Sync for laterite_ags4_core::typed_read::NulledCell
+impl core::marker::Unpin for laterite_ags4_core::typed_read::NulledCell
+impl core::marker::UnsafeUnpin for laterite_ags4_core::typed_read::NulledCell
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::typed_read::NulledCell
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::typed_read::NulledCell
+pub struct laterite_ags4_core::typed_read::TypedGroup
+pub laterite_ags4_core::typed_read::TypedGroup::code: alloc::string::String
+pub laterite_ags4_core::typed_read::TypedGroup::custom: bool
+pub laterite_ags4_core::typed_read::TypedGroup::headings: alloc::vec::Vec<laterite_ags4_core::typed_read::TypedHeading>
+pub laterite_ags4_core::typed_read::TypedGroup::parent: core::option::Option<alloc::string::String>
+pub laterite_ags4_core::typed_read::TypedGroup::parent_group: core::option::Option<usize>
+pub laterite_ags4_core::typed_read::TypedGroup::rows: alloc::vec::Vec<laterite_ags4_core::typed_read::TypedRow>
+impl core::clone::Clone for laterite_ags4_core::typed_read::TypedGroup
+pub fn laterite_ags4_core::typed_read::TypedGroup::clone(&self) -> Self
+impl core::cmp::PartialEq for laterite_ags4_core::typed_read::TypedGroup
+pub fn laterite_ags4_core::typed_read::TypedGroup::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite_ags4_core::typed_read::TypedGroup
+pub fn laterite_ags4_core::typed_read::TypedGroup::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite_ags4_core::typed_read::TypedGroup
+impl core::marker::Freeze for laterite_ags4_core::typed_read::TypedGroup
+impl core::marker::Send for laterite_ags4_core::typed_read::TypedGroup
+impl core::marker::Sync for laterite_ags4_core::typed_read::TypedGroup
+impl core::marker::Unpin for laterite_ags4_core::typed_read::TypedGroup
+impl core::marker::UnsafeUnpin for laterite_ags4_core::typed_read::TypedGroup
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::typed_read::TypedGroup
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::typed_read::TypedGroup
+pub struct laterite_ags4_core::typed_read::TypedHeading
+pub laterite_ags4_core::typed_read::TypedHeading::ags_type: alloc::string::String
+pub laterite_ags4_core::typed_read::TypedHeading::name: alloc::string::String
+impl core::clone::Clone for laterite_ags4_core::typed_read::TypedHeading
+pub fn laterite_ags4_core::typed_read::TypedHeading::clone(&self) -> Self
+impl core::cmp::Eq for laterite_ags4_core::typed_read::TypedHeading
+impl core::cmp::PartialEq for laterite_ags4_core::typed_read::TypedHeading
+pub fn laterite_ags4_core::typed_read::TypedHeading::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite_ags4_core::typed_read::TypedHeading
+pub fn laterite_ags4_core::typed_read::TypedHeading::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite_ags4_core::typed_read::TypedHeading
+impl core::marker::Freeze for laterite_ags4_core::typed_read::TypedHeading
+impl core::marker::Send for laterite_ags4_core::typed_read::TypedHeading
+impl core::marker::Sync for laterite_ags4_core::typed_read::TypedHeading
+impl core::marker::Unpin for laterite_ags4_core::typed_read::TypedHeading
+impl core::marker::UnsafeUnpin for laterite_ags4_core::typed_read::TypedHeading
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::typed_read::TypedHeading
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::typed_read::TypedHeading
+pub struct laterite_ags4_core::typed_read::TypedRow
+pub laterite_ags4_core::typed_read::TypedRow::cells: alloc::vec::Vec<laterite_ags4_core::typed_read::TypedCell>
+pub laterite_ags4_core::typed_read::TypedRow::line: u32
+pub laterite_ags4_core::typed_read::TypedRow::parent: core::option::Option<usize>
+impl core::clone::Clone for laterite_ags4_core::typed_read::TypedRow
+pub fn laterite_ags4_core::typed_read::TypedRow::clone(&self) -> Self
+impl core::cmp::PartialEq for laterite_ags4_core::typed_read::TypedRow
+pub fn laterite_ags4_core::typed_read::TypedRow::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite_ags4_core::typed_read::TypedRow
+pub fn laterite_ags4_core::typed_read::TypedRow::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite_ags4_core::typed_read::TypedRow
+impl core::marker::Freeze for laterite_ags4_core::typed_read::TypedRow
+impl core::marker::Send for laterite_ags4_core::typed_read::TypedRow
+impl core::marker::Sync for laterite_ags4_core::typed_read::TypedRow
+impl core::marker::Unpin for laterite_ags4_core::typed_read::TypedRow
+impl core::marker::UnsafeUnpin for laterite_ags4_core::typed_read::TypedRow
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::typed_read::TypedRow
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::typed_read::TypedRow
+pub struct laterite_ags4_core::typed_read::TypedTree
+pub laterite_ags4_core::typed_read::TypedTree::groups: alloc::vec::Vec<laterite_ags4_core::typed_read::TypedGroup>
+pub laterite_ags4_core::typed_read::TypedTree::report: laterite_ags4_core::typed_read::DropReport
+pub laterite_ags4_core::typed_read::TypedTree::root_group: usize
+impl core::clone::Clone for laterite_ags4_core::typed_read::TypedTree
+pub fn laterite_ags4_core::typed_read::TypedTree::clone(&self) -> Self
+impl core::cmp::PartialEq for laterite_ags4_core::typed_read::TypedTree
+pub fn laterite_ags4_core::typed_read::TypedTree::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite_ags4_core::typed_read::TypedTree
+pub fn laterite_ags4_core::typed_read::TypedTree::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite_ags4_core::typed_read::TypedTree
+impl core::marker::Freeze for laterite_ags4_core::typed_read::TypedTree
+impl core::marker::Send for laterite_ags4_core::typed_read::TypedTree
+impl core::marker::Sync for laterite_ags4_core::typed_read::TypedTree
+impl core::marker::Unpin for laterite_ags4_core::typed_read::TypedTree
+impl core::marker::UnsafeUnpin for laterite_ags4_core::typed_read::TypedTree
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::typed_read::TypedTree
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::typed_read::TypedTree
+pub fn laterite_ags4_core::typed_read::read_typed(&laterite_ags4_parse::ParsedFile, bool) -> core::result::Result<laterite_ags4_core::typed_read::TypedTree, laterite_ags4_core::typed_read::TypedReadError>

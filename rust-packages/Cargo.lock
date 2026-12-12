@@ -2171,6 +2171,7 @@ dependencies = [
  "laterite-ags4-parse",
  "laterite-ags4-reference",
  "laterite-ags4-trust",
+ "laterite-ags4-types",
  "laterite-ags4-validator",
  "serde_json",
 ]
@@ -2377,7 +2378,7 @@ dependencies = [
 
 [[package]]
 name = "laterite-ags4-types"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "arrow",
  "chrono",

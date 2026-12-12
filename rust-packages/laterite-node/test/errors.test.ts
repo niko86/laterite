@@ -24,6 +24,7 @@ import {
   BadDictError,
   FileNotFoundError,
   MergeConflictError,
+  NoProjError,
   NotAgs4Error,
   UnsupportedEditionError,
   WorldCheckRequiresSourceError,
@@ -72,6 +73,9 @@ describe("the error-kind map is not behind its producers", () => {
     // `read` throws the base class for the row (`Ags4File._excessRefusal`);
     // `diff` and `merge` refuse it as `read` does (#1416).
     "excess_fields",
+    // `read` throws the base class for a group that names a heading twice;
+    // `readTyped` refuses the file for it as `read` refuses the group (#1443).
+    "repeated_heading",
   ]);
 
   it("names only produced kinds as the base by contract", () => {
@@ -116,6 +120,7 @@ describe("makeError", () => {
     ["missing_tran", MergeConflictError],
     ["key_collision", MergeConflictError],
     ["emit_error", MergeConflictError],
+    ["no_proj", NoProjError],
   ])("maps %s", (kind, cls) => {
     const e = makeError(kind, 7, "boom");
     expect(e).toBeInstanceOf(cls);

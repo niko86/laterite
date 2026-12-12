@@ -140,6 +140,27 @@ impl core::marker::Unpin for laterite_ags4_types::ExactDecimal
 impl core::marker::UnsafeUnpin for laterite_ags4_types::ExactDecimal
 impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_types::ExactDecimal
 impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_types::ExactDecimal
+pub struct laterite_ags4_types::FieldType
+pub laterite_ags4_types::FieldType::pyo3: &'static str
+pub laterite_ags4_types::FieldType::python: &'static str
+pub laterite_ags4_types::FieldType::rust: &'static str
+pub laterite_ags4_types::FieldType::typescript: &'static str
+impl core::clone::Clone for laterite_ags4_types::FieldType
+pub fn laterite_ags4_types::FieldType::clone(&self) -> Self
+impl core::cmp::Eq for laterite_ags4_types::FieldType
+impl core::cmp::PartialEq for laterite_ags4_types::FieldType
+pub fn laterite_ags4_types::FieldType::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite_ags4_types::FieldType
+pub fn laterite_ags4_types::FieldType::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for laterite_ags4_types::FieldType
+impl core::marker::StructuralPartialEq for laterite_ags4_types::FieldType
+impl core::marker::Freeze for laterite_ags4_types::FieldType
+impl core::marker::Send for laterite_ags4_types::FieldType
+impl core::marker::Sync for laterite_ags4_types::FieldType
+impl core::marker::Unpin for laterite_ags4_types::FieldType
+impl core::marker::UnsafeUnpin for laterite_ags4_types::FieldType
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_types::FieldType
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_types::FieldType
 pub struct laterite_ags4_types::ReadTyping
 pub laterite_ags4_types::ReadTyping::u: laterite_ags4_types::ReadMode
 pub laterite_ags4_types::ReadTyping::xn: laterite_ags4_types::ReadMode
@@ -173,6 +194,7 @@ pub fn laterite_ags4_types::decimal_places(&str) -> core::option::Option<usize>
 pub fn laterite_ags4_types::display_hint(&str) -> core::option::Option<alloc::string::String>
 pub fn laterite_ags4_types::dt_micros_for_unit(&str, &str) -> core::option::Option<i64>
 pub fn laterite_ags4_types::dt_to_unit_precision(&str, &str) -> core::option::Option<alloc::string::String>
+pub fn laterite_ags4_types::field_type(&str) -> laterite_ags4_types::FieldType
 pub fn laterite_ags4_types::format_ndp(f64, usize) -> alloc::string::String
 pub fn laterite_ags4_types::format_nsci(f64, usize) -> alloc::string::String
 pub fn laterite_ags4_types::format_nsf(f64, usize) -> alloc::string::String

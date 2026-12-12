@@ -64,8 +64,9 @@
 //! The crate is at **parity** with the Python and Node surfaces as the
 //! capability register measures it: each verb takes the inputs and gives the
 //! outputs the weaker of those two does, with Arrow output left out by design.
-//! That is a floor on verbs, not on everything the two offer: SQL query and the
-//! typed group classes are not here, and not every option is either. It carries the
+//! That is a floor on verbs, not on everything the two offer: SQL query is not
+//! here, and not every option is either. The typed group structs are, behind
+//! the `typed` feature (`ags4::read_typed`). It carries the
 //! **product version**: `cargo add laterite` and `pip install laterite` name
 //! the same release. While the product line is pre-1.0 a breaking change takes
 //! the minor, and Cargo will not carry you across a `0.x` minor on the caret

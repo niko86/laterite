@@ -34,6 +34,7 @@ export {
   diff as nativeDiff,
   merge as nativeMerge,
   readGroupsRaw,
+  readTyped as nativeReadTyped,
   renderReadCsv,
   renderReadJson,
   emitAgs4FromIpc,

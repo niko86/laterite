@@ -1670,11 +1670,19 @@ export {
   FileNotFoundError,
   MergeConflictError,
   type MergeConflictKind,
+  NoProjError,
   NotAgs4Error,
   StaleCertError,
   UnsupportedEditionError,
   WorldCheckRequiresSourceError,
 } from "./errors";
+export {
+  readTyped,
+  type DropReport,
+  type GroupDrops,
+  type ReadTypedOptions,
+  type TypedRead,
+} from "./typed-read";
 export { Report, type RuleFinding } from "./report";
 export { engineFingerprint, engineVersion, version } from "./native";
 export type { ExcelStats, Finding, GroupMeta, Sidecar } from "./native";

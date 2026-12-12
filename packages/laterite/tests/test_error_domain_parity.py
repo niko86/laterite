@@ -80,7 +80,11 @@ _MERGE = {
     "key_collision": 6,
     "emit_error": 6,
 }
-_ALL = {**_PRODUCER, **_CONSUMER_ONLY, **_MERGE}
+# The typed read (`laterite-ags4-core::typed_read::TypedReadError`) refuses a
+# file with no PROJ row: the typed graph is rooted at PROJ, so there is nothing
+# to return. A schema-level refusal, so it shares exit 6 with the merge kinds.
+_TYPED_READ = {"no_proj": 6}
+_ALL = {**_PRODUCER, **_CONSUMER_ONLY, **_MERGE, **_TYPED_READ}
 
 
 def test_python_kind_table_matches_canonical():
