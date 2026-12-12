@@ -235,7 +235,7 @@
         "kind": "error",
         "exit_code": 6
       },
-      "spec_ref": "One of the edge cases that hold the browser engine's own repeated-heading test to the parse leaf's (#1440): LOCA_REM named three times, the second and third apart. Every surface refuses LOCA."
+      "spec_ref": "LOCA_REM named three times, the second and third apart (#1440). Every surface, the browser engine included, asks the parse leaf's one repeated-heading test, and refuses LOCA."
     },
     {
       "id": "refuse.read.repeated_heading_padded",
@@ -251,7 +251,7 @@
         "kind": "error",
         "exit_code": 6
       },
-      "spec_ref": "An edge case for the browser engine's own repeated-heading test (#1440): LOCA_ID written once plain and once padded with spaces. Every reader trims a heading before the test, so the two are one name and every surface refuses LOCA."
+      "spec_ref": "LOCA_ID written once plain and once padded with spaces (#1440). Every reader trims a heading before the parse leaf's repeated-heading test, so the two are one name and every surface refuses LOCA."
     },
     {
       "id": "refuse.validate.dictionary_missing",
