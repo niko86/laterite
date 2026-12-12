@@ -34,6 +34,11 @@ pub mod effective_dict;
 pub mod error;
 pub mod index;
 pub mod keychain;
+// The query builder's rules (`at()`, its not-found check, the statements and
+// their parameters, the mixing-modes guard and the sentences), shared by
+// Python's and Node's `AgsQuery` (#1444). Engine-free: each host runs the
+// statements on its own engine. Not re-exported by the `laterite` facade.
+pub mod query;
 // The `lat read` output formats. Lives beside the read codec that produces the
 // rows: every surface (the `lat` binary, laterite-py, laterite-node) renders
 // `read --json` / `--csv` through these, instead of each hand-writing its own

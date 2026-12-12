@@ -528,6 +528,273 @@ pub fn laterite_ags4_core::index::parse_group_slice_with(&[u8], laterite_ags4_co
 pub type laterite_ags4_core::index::Range = (u64, u64)
 pub mod laterite_ags4_core::keychain
 pub use laterite_ags4_core::keychain::<<laterite_ags4_reference::keychain::*>>
+pub mod laterite_ags4_core::query
+pub enum laterite_ags4_core::query::By
+pub laterite_ags4_core::query::By::Id
+pub laterite_ags4_core::query::By::Key
+impl core::clone::Clone for laterite_ags4_core::query::By
+pub fn laterite_ags4_core::query::By::clone(&self) -> Self
+impl core::cmp::Eq for laterite_ags4_core::query::By
+impl core::cmp::PartialEq for laterite_ags4_core::query::By
+pub fn laterite_ags4_core::query::By::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite_ags4_core::query::By
+pub fn laterite_ags4_core::query::By::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for laterite_ags4_core::query::By
+impl core::marker::StructuralPartialEq for laterite_ags4_core::query::By
+impl core::marker::Freeze for laterite_ags4_core::query::By
+impl core::marker::Send for laterite_ags4_core::query::By
+impl core::marker::Sync for laterite_ags4_core::query::By
+impl core::marker::Unpin for laterite_ags4_core::query::By
+impl core::marker::UnsafeUnpin for laterite_ags4_core::query::By
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::query::By
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::query::By
+#[non_exhaustive] pub enum laterite_ags4_core::query::Param
+pub laterite_ags4_core::query::Param::BigInt(i64)
+pub laterite_ags4_core::query::Param::Bool(bool)
+pub laterite_ags4_core::query::Param::Double(f64)
+pub laterite_ags4_core::query::Param::Engine(laterite_ags4_core::query::Value)
+pub laterite_ags4_core::query::Param::Text(alloc::string::String)
+impl core::clone::Clone for laterite_ags4_core::query::Param
+pub fn laterite_ags4_core::query::Param::clone(&self) -> Self
+impl core::cmp::PartialEq for laterite_ags4_core::query::Param
+pub fn laterite_ags4_core::query::Param::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite_ags4_core::query::Param
+pub fn laterite_ags4_core::query::Param::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite_ags4_core::query::Param
+impl core::marker::Freeze for laterite_ags4_core::query::Param
+impl core::marker::Send for laterite_ags4_core::query::Param
+impl core::marker::Sync for laterite_ags4_core::query::Param
+impl core::marker::Unpin for laterite_ags4_core::query::Param
+impl core::marker::UnsafeUnpin for laterite_ags4_core::query::Param
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::query::Param
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::query::Param
+pub enum laterite_ags4_core::query::Projection
+pub laterite_ags4_core::query::Projection::All
+pub laterite_ags4_core::query::Projection::WithoutIds
+impl core::clone::Clone for laterite_ags4_core::query::Projection
+pub fn laterite_ags4_core::query::Projection::clone(&self) -> Self
+impl core::cmp::Eq for laterite_ags4_core::query::Projection
+impl core::cmp::PartialEq for laterite_ags4_core::query::Projection
+pub fn laterite_ags4_core::query::Projection::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite_ags4_core::query::Projection
+pub fn laterite_ags4_core::query::Projection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for laterite_ags4_core::query::Projection
+impl core::marker::StructuralPartialEq for laterite_ags4_core::query::Projection
+impl core::marker::Freeze for laterite_ags4_core::query::Projection
+impl core::marker::Send for laterite_ags4_core::query::Projection
+impl core::marker::Sync for laterite_ags4_core::query::Projection
+impl core::marker::Unpin for laterite_ags4_core::query::Projection
+impl core::marker::UnsafeUnpin for laterite_ags4_core::query::Projection
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::query::Projection
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::query::Projection
+#[non_exhaustive] pub enum laterite_ags4_core::query::QueryError
+pub laterite_ags4_core::query::QueryError::GroupRefused(alloc::string::String)
+pub laterite_ags4_core::query::QueryError::Refused
+pub laterite_ags4_core::query::QueryError::Refused::id: &'static str
+pub laterite_ags4_core::query::QueryError::Refused::sentence: alloc::string::String
+pub laterite_ags4_core::query::QueryError::UnknownGroup(alloc::string::String)
+impl core::clone::Clone for laterite_ags4_core::query::QueryError
+pub fn laterite_ags4_core::query::QueryError::clone(&self) -> Self
+impl core::cmp::Eq for laterite_ags4_core::query::QueryError
+impl core::cmp::PartialEq for laterite_ags4_core::query::QueryError
+pub fn laterite_ags4_core::query::QueryError::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite_ags4_core::query::QueryError
+pub fn laterite_ags4_core::query::QueryError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite_ags4_core::query::QueryError
+impl core::marker::Freeze for laterite_ags4_core::query::QueryError
+impl core::marker::Send for laterite_ags4_core::query::QueryError
+impl core::marker::Sync for laterite_ags4_core::query::QueryError
+impl core::marker::Unpin for laterite_ags4_core::query::QueryError
+impl core::marker::UnsafeUnpin for laterite_ags4_core::query::QueryError
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::query::QueryError
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::query::QueryError
+#[non_exhaustive] pub enum laterite_ags4_core::query::Sentence<'a>
+pub laterite_ags4_core::query::Sentence::BadBy
+pub laterite_ags4_core::query::Sentence::BadBy::literal: &'a str
+pub laterite_ags4_core::query::Sentence::ByIdNothing
+pub laterite_ags4_core::query::Sentence::ByIdNothing::group: &'a str
+pub laterite_ags4_core::query::Sentence::ByIdNothing::literal: &'a str
+pub laterite_ags4_core::query::Sentence::ByIdSingleResult
+pub laterite_ags4_core::query::Sentence::MixedModes
+pub laterite_ags4_core::query::Sentence::NoBase
+pub laterite_ags4_core::query::Sentence::NoCarrier
+pub laterite_ags4_core::query::Sentence::NoCarrier::group: &'a str
+pub laterite_ags4_core::query::Sentence::NoCarrier::literal: &'a str
+pub laterite_ags4_core::query::Sentence::NoReach
+pub laterite_ags4_core::query::Sentence::NoReach::code: &'a str
+pub laterite_ags4_core::query::Sentence::NotFound
+pub laterite_ags4_core::query::Sentence::NotFound::asked: usize
+pub laterite_ags4_core::query::Sentence::NotFound::by: laterite_ags4_core::query::By
+pub laterite_ags4_core::query::Sentence::NotFound::group: &'a str
+pub laterite_ags4_core::query::Sentence::NotFound::literal: &'a str
+pub laterite_ags4_core::query::Sentence::NotFound::missing: usize
+pub laterite_ags4_core::query::Sentence::NotFound::shown: &'a [&'a str]
+pub laterite_ags4_core::query::Sentence::NullValue
+pub laterite_ags4_core::query::Sentence::NullValue::group: &'a str
+pub laterite_ags4_core::query::Sentence::NullValue::literal: &'a str
+impl laterite_ags4_core::query::Sentence<'static>
+pub const laterite_ags4_core::query::Sentence<'static>::ALL: &'static [laterite_ags4_core::query::Sentence<'static>]
+impl<'a> laterite_ags4_core::query::Sentence<'a>
+pub fn laterite_ags4_core::query::Sentence<'a>::from_id(&str, &'a [&'a str]) -> core::option::Option<laterite_ags4_core::query::Sentence<'a>>
+pub fn laterite_ags4_core::query::Sentence<'a>::id(&self) -> &'static str
+pub fn laterite_ags4_core::query::Sentence<'a>::render(&self, laterite_ags4_core::query::Syntax) -> alloc::string::String
+impl<'a> core::clone::Clone for laterite_ags4_core::query::Sentence<'a>
+pub fn laterite_ags4_core::query::Sentence<'a>::clone(&self) -> Self
+impl<'a> core::cmp::Eq for laterite_ags4_core::query::Sentence<'a>
+impl<'a> core::cmp::PartialEq for laterite_ags4_core::query::Sentence<'a>
+pub fn laterite_ags4_core::query::Sentence<'a>::eq(&self, &Self) -> bool
+impl<'a> core::fmt::Debug for laterite_ags4_core::query::Sentence<'a>
+pub fn laterite_ags4_core::query::Sentence<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for laterite_ags4_core::query::Sentence<'a>
+impl<'a> core::marker::StructuralPartialEq for laterite_ags4_core::query::Sentence<'a>
+impl<'a> core::marker::Freeze for laterite_ags4_core::query::Sentence<'a>
+impl<'a> core::marker::Send for laterite_ags4_core::query::Sentence<'a>
+impl<'a> core::marker::Sync for laterite_ags4_core::query::Sentence<'a>
+impl<'a> core::marker::Unpin for laterite_ags4_core::query::Sentence<'a>
+impl<'a> core::marker::UnsafeUnpin for laterite_ags4_core::query::Sentence<'a>
+impl<'a> core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::query::Sentence<'a>
+impl<'a> core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::query::Sentence<'a>
+pub enum laterite_ags4_core::query::Syntax
+pub laterite_ags4_core::query::Syntax::Node
+pub laterite_ags4_core::query::Syntax::Python
+impl core::clone::Clone for laterite_ags4_core::query::Syntax
+pub fn laterite_ags4_core::query::Syntax::clone(&self) -> Self
+impl core::cmp::Eq for laterite_ags4_core::query::Syntax
+impl core::cmp::PartialEq for laterite_ags4_core::query::Syntax
+pub fn laterite_ags4_core::query::Syntax::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite_ags4_core::query::Syntax
+pub fn laterite_ags4_core::query::Syntax::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for laterite_ags4_core::query::Syntax
+impl core::marker::StructuralPartialEq for laterite_ags4_core::query::Syntax
+impl core::marker::Freeze for laterite_ags4_core::query::Syntax
+impl core::marker::Send for laterite_ags4_core::query::Syntax
+impl core::marker::Sync for laterite_ags4_core::query::Syntax
+impl core::marker::Unpin for laterite_ags4_core::query::Syntax
+impl core::marker::UnsafeUnpin for laterite_ags4_core::query::Syntax
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::query::Syntax
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::query::Syntax
+#[non_exhaustive] pub enum laterite_ags4_core::query::Value
+pub laterite_ags4_core::query::Value::Bool(bool)
+pub laterite_ags4_core::query::Value::Float(f64)
+pub laterite_ags4_core::query::Value::Int(i64)
+pub laterite_ags4_core::query::Value::NotComparable
+pub laterite_ags4_core::query::Value::Null
+pub laterite_ags4_core::query::Value::Text(alloc::string::String)
+impl core::clone::Clone for laterite_ags4_core::query::Value
+pub fn laterite_ags4_core::query::Value::clone(&self) -> Self
+impl core::cmp::PartialEq for laterite_ags4_core::query::Value
+pub fn laterite_ags4_core::query::Value::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite_ags4_core::query::Value
+pub fn laterite_ags4_core::query::Value::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite_ags4_core::query::Value
+impl core::marker::Freeze for laterite_ags4_core::query::Value
+impl core::marker::Send for laterite_ags4_core::query::Value
+impl core::marker::Sync for laterite_ags4_core::query::Value
+impl core::marker::Unpin for laterite_ags4_core::query::Value
+impl core::marker::UnsafeUnpin for laterite_ags4_core::query::Value
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::query::Value
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::query::Value
+pub struct laterite_ags4_core::query::AtCheck
+pub laterite_ags4_core::query::AtCheck::asked: usize
+pub laterite_ags4_core::query::AtCheck::missing: alloc::vec::Vec<usize>
+pub laterite_ags4_core::query::AtCheck::null_warning: core::option::Option<alloc::string::String>
+pub laterite_ags4_core::query::AtCheck::read: alloc::vec::Vec<alloc::string::String>
+pub laterite_ags4_core::query::AtCheck::refused: core::option::Option<alloc::string::String>
+impl core::clone::Clone for laterite_ags4_core::query::AtCheck
+pub fn laterite_ags4_core::query::AtCheck::clone(&self) -> Self
+impl core::cmp::Eq for laterite_ags4_core::query::AtCheck
+impl core::cmp::PartialEq for laterite_ags4_core::query::AtCheck
+pub fn laterite_ags4_core::query::AtCheck::eq(&self, &Self) -> bool
+impl core::default::Default for laterite_ags4_core::query::AtCheck
+pub fn laterite_ags4_core::query::AtCheck::default() -> Self
+impl core::fmt::Debug for laterite_ags4_core::query::AtCheck
+pub fn laterite_ags4_core::query::AtCheck::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite_ags4_core::query::AtCheck
+impl core::marker::Freeze for laterite_ags4_core::query::AtCheck
+impl core::marker::Send for laterite_ags4_core::query::AtCheck
+impl core::marker::Sync for laterite_ags4_core::query::AtCheck
+impl core::marker::Unpin for laterite_ags4_core::query::AtCheck
+impl core::marker::UnsafeUnpin for laterite_ags4_core::query::AtCheck
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::query::AtCheck
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::query::AtCheck
+pub struct laterite_ags4_core::query::FileView<'a>
+impl<'a> laterite_ags4_core::query::FileView<'a>
+pub fn laterite_ags4_core::query::FileView<'a>::check_at(&self, &str, &str, laterite_ags4_core::query::By, &[laterite_ags4_core::query::Value], laterite_ags4_core::query::Syntax) -> core::result::Result<laterite_ags4_core::query::AtCheck, laterite_ags4_core::query::QueryError>
+pub fn laterite_ags4_core::query::FileView<'a>::fanout(&self, &str, &laterite_ags4_core::query::QueryState<'_>, laterite_ags4_core::query::Projection, laterite_ags4_core::query::Syntax) -> core::result::Result<laterite_ags4_core::query::Statement, laterite_ags4_core::query::QueryError>
+pub fn laterite_ags4_core::query::FileView<'a>::new(&'a laterite_ags4_parse::ParsedFile, &'a std::collections::hash::map::HashMap<alloc::string::String, alloc::vec::Vec<alloc::string::String>>, core::option::Option<&'a [alloc::string::String]>, laterite_ags4_types::ReadTyping) -> Self
+pub fn laterite_ags4_core::query::FileView<'a>::related_groups(&self, &laterite_ags4_core::query::QueryState<'_>, laterite_ags4_core::query::Syntax) -> core::result::Result<alloc::vec::Vec<alloc::string::String>, laterite_ags4_core::query::QueryError>
+pub fn laterite_ags4_core::query::FileView<'a>::single_result(&self, &laterite_ags4_core::query::QueryState<'_>, &[(alloc::string::String, alloc::string::String)], laterite_ags4_core::query::Syntax) -> core::result::Result<laterite_ags4_core::query::Statement, laterite_ags4_core::query::QueryError>
+pub fn laterite_ags4_core::query::FileView<'a>::with_options(self, bool, bool, bool) -> Self
+impl<'a> core::clone::Clone for laterite_ags4_core::query::FileView<'a>
+pub fn laterite_ags4_core::query::FileView<'a>::clone(&self) -> Self
+impl<'a> core::fmt::Debug for laterite_ags4_core::query::FileView<'a>
+pub fn laterite_ags4_core::query::FileView<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for laterite_ags4_core::query::FileView<'a>
+impl<'a> core::marker::Freeze for laterite_ags4_core::query::FileView<'a>
+impl<'a> core::marker::Send for laterite_ags4_core::query::FileView<'a>
+impl<'a> core::marker::Sync for laterite_ags4_core::query::FileView<'a>
+impl<'a> core::marker::Unpin for laterite_ags4_core::query::FileView<'a>
+impl<'a> core::marker::UnsafeUnpin for laterite_ags4_core::query::FileView<'a>
+impl<'a> core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::query::FileView<'a>
+impl<'a> core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::query::FileView<'a>
+pub struct laterite_ags4_core::query::Filter
+pub laterite_ags4_core::query::Filter::by: laterite_ags4_core::query::By
+pub laterite_ags4_core::query::Filter::group: alloc::string::String
+pub laterite_ags4_core::query::Filter::values: alloc::vec::Vec<laterite_ags4_core::query::Value>
+impl core::clone::Clone for laterite_ags4_core::query::Filter
+pub fn laterite_ags4_core::query::Filter::clone(&self) -> Self
+impl core::cmp::PartialEq for laterite_ags4_core::query::Filter
+pub fn laterite_ags4_core::query::Filter::eq(&self, &Self) -> bool
+impl core::fmt::Debug for laterite_ags4_core::query::Filter
+pub fn laterite_ags4_core::query::Filter::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite_ags4_core::query::Filter
+impl core::marker::Freeze for laterite_ags4_core::query::Filter
+impl core::marker::Send for laterite_ags4_core::query::Filter
+impl core::marker::Sync for laterite_ags4_core::query::Filter
+impl core::marker::Unpin for laterite_ags4_core::query::Filter
+impl core::marker::UnsafeUnpin for laterite_ags4_core::query::Filter
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::query::Filter
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::query::Filter
+pub struct laterite_ags4_core::query::QueryState<'q>
+pub laterite_ags4_core::query::QueryState::base: core::option::Option<&'q str>
+pub laterite_ags4_core::query::QueryState::filters: &'q [laterite_ags4_core::query::Filter]
+pub laterite_ags4_core::query::QueryState::predicates: &'q [alloc::string::String]
+pub laterite_ags4_core::query::QueryState::projection: core::option::Option<&'q [alloc::string::String]>
+impl<'q> core::clone::Clone for laterite_ags4_core::query::QueryState<'q>
+pub fn laterite_ags4_core::query::QueryState<'q>::clone(&self) -> Self
+impl<'q> core::default::Default for laterite_ags4_core::query::QueryState<'q>
+pub fn laterite_ags4_core::query::QueryState<'q>::default() -> Self
+impl<'q> core::fmt::Debug for laterite_ags4_core::query::QueryState<'q>
+pub fn laterite_ags4_core::query::QueryState<'q>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'q> core::marker::Copy for laterite_ags4_core::query::QueryState<'q>
+impl<'q> core::marker::Freeze for laterite_ags4_core::query::QueryState<'q>
+impl<'q> core::marker::Send for laterite_ags4_core::query::QueryState<'q>
+impl<'q> core::marker::Sync for laterite_ags4_core::query::QueryState<'q>
+impl<'q> core::marker::Unpin for laterite_ags4_core::query::QueryState<'q>
+impl<'q> core::marker::UnsafeUnpin for laterite_ags4_core::query::QueryState<'q>
+impl<'q> core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::query::QueryState<'q>
+impl<'q> core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::query::QueryState<'q>
+pub struct laterite_ags4_core::query::Statement
+pub laterite_ags4_core::query::Statement::params: alloc::vec::Vec<laterite_ags4_core::query::Param>
+pub laterite_ags4_core::query::Statement::sql: alloc::string::String
+impl core::clone::Clone for laterite_ags4_core::query::Statement
+pub fn laterite_ags4_core::query::Statement::clone(&self) -> Self
+impl core::cmp::PartialEq for laterite_ags4_core::query::Statement
+pub fn laterite_ags4_core::query::Statement::eq(&self, &Self) -> bool
+impl core::default::Default for laterite_ags4_core::query::Statement
+pub fn laterite_ags4_core::query::Statement::default() -> Self
+impl core::fmt::Debug for laterite_ags4_core::query::Statement
+pub fn laterite_ags4_core::query::Statement::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for laterite_ags4_core::query::Statement
+impl core::marker::Freeze for laterite_ags4_core::query::Statement
+impl core::marker::Send for laterite_ags4_core::query::Statement
+impl core::marker::Sync for laterite_ags4_core::query::Statement
+impl core::marker::Unpin for laterite_ags4_core::query::Statement
+impl core::marker::UnsafeUnpin for laterite_ags4_core::query::Statement
+impl core::panic::unwind_safe::RefUnwindSafe for laterite_ags4_core::query::Statement
+impl core::panic::unwind_safe::UnwindSafe for laterite_ags4_core::query::Statement
+pub const laterite_ags4_core::query::NAMES_SHOWN: usize
+pub fn laterite_ags4_core::query::single_result_tables(&laterite_ags4_core::query::QueryState<'_>, laterite_ags4_core::query::Syntax) -> core::result::Result<alloc::string::String, laterite_ags4_core::query::QueryError>
 pub mod laterite_ags4_core::read_render
 pub fn laterite_ags4_core::read_render::csv_row<'a>(impl core::iter::traits::iterator::Iterator<Item = &'a str>) -> alloc::string::String
 pub fn laterite_ags4_core::read_render::render_rows_csv(&[alloc::string::String], &[alloc::vec::Vec<alloc::string::String>]) -> alloc::string::String
