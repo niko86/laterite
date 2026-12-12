@@ -66,14 +66,10 @@ CHECK_FILES = (
 
 
 def _leg(stderr: str, code: int = 5) -> list[str]:
-    """A stand-in launcher that refuses any command line with `stderr`."""
-    import sys
-
-    return [
-        sys.executable,
-        "-c",
-        f"import sys; sys.stderr.write({stderr!r}); sys.exit({code})",
-    ]
+    """A stand-in launcher that refuses any command line with `stderr`: the
+    shell prints its first argument and exits with its second, so the text
+    needs no quoting."""
+    return ["sh", "-c", 'printf "%s" "$0" >&2; exit "$1"', stderr, str(code)]
 
 
 def _run(legs: dict[str, list[str]]) -> list[str]:

@@ -170,9 +170,10 @@ def test_the_known_bug_budget_is_a_ratchet(register: dict) -> None:
     row = copy.deepcopy(next(r for r in over["rows"] if r["held_by"] == "xcheck"))
     row.update(id="planted-bug", verdict="known-bug", issue=1)
     over["rows"].append(row)
-    over["known_bug_budget"] = 0
+    # The budget the register holds, one short of the rows with the planted one.
+    over["known_bug_budget"] = register["known_bug_budget"]
     assert any("known_bug_budget" in p for p in _problems(over))
-    over["known_bug_budget"] = 1
+    over["known_bug_budget"] = register["known_bug_budget"] + 1
     assert not any("known_bug_budget" in p for p in _problems(over))
 
 
