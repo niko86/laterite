@@ -28,9 +28,14 @@ stamp = TranStamp(
     status="Final",
     description="All boreholes, merged",
 )
-result = laterite.merge(*files, tran=stamp)
+result = laterite.merge(*files, tran=stamp, encoding="iso-8859-1")
 merged = laterite.read(result.bytes)
 ```
+
+The Fugro files are ISO-8859-1, not UTF-8. laterite reads UTF-8 unless you
+name another encoding, and it refuses a byte it cannot decode rather than
+guess at it, so `encoding=` is there for these files; leave it out for yours
+if they are UTF-8.
 
 `merge` takes any number of sources and returns the merged file as bytes,
 along with a list of warnings. It does the parts that go wrong by hand: one
@@ -75,17 +80,20 @@ either way.
 
 ## What merge does not do
 
-It does not repair. Validate the result:
+It does not repair the data. Validate the result:
 
 ```python
 report = merged.validate().report
 print(f"{report.errors} errors, {report.warnings} warnings")
-# 17 errors, 3 warnings
+# 0 errors, 3 warnings
 ```
 
-Seventeen errors, and they are one fault seventeen times: each input has a
-single character outside the permitted set in its LOCA row, and each one
-came through. Merging gathers what the inputs say. Cleaning is post 4.
+The inputs are not quite this clean: some list one group's headings out of
+order, which Rule 7 reports. `merge` writes each group's headings once, in the
+dictionary's order, so that goes. Values are another matter. Each is written
+exactly as its input had it, so a value that breaks a rule in an input breaks
+it in the merged file too. Merging gathers what the inputs say. Cleaning is
+post 4.
 
 ## When two files disagree about a type
 
@@ -109,41 +117,39 @@ laterite.merge(phase_1, phase_2, on_type_clash="promote")
 # declared 2DP, read as [12.5, 8.5]
 
 laterite.merge(phase_1, phase_2, on_type_clash="widen")
-# declared X, read as ['12.50', '8.5']
+# declared U, read as ['12.50', '8.5']
 ```
 
 - **`"promote"`** keeps the column a number, at the finer of the two
   precisions. `8.5` is written out as `8.50`. No digit changes, and the
   warnings list records that it happened. This is usually the one you want.
-- **`"widen"`** falls back to text and leaves every value exactly as it was
-  written. Nothing is touched, but the column is no longer a number, and you
-  are back to casting (post 2).
+- **`"widen"`** declares the column `U`, a number with no fixed precision,
+  and leaves every value exactly as it was written. Nothing is touched, but
+  laterite reads a `U` column as text unless you pass `u="numeric"` to
+  `laterite.read`, so you may be back to casting (post 2).
 
 Promote only works when every file declares decimal places. If one says
-`2DP` and another says `X`, there is no number to keep, and the column
-becomes text under either setting. Watch for this one, because it happens
-quietly: the warnings list comes back empty. Here `phase_3` is a third file
-that declares its depth as text.
+`2DP` and another says `X`, there is no number to keep, so promote stops as
+well, and names the column. Here `phase_3` is a third file that declares its
+depth as text.
 
 ```python
-quiet = laterite.merge(phase_1, phase_3, on_type_clash="promote")
+laterite.merge(phase_1, phase_3, on_type_clash="promote")
+# MergeConflictError: type conflict: on_type_clash=promote could not settle 1 column(s): LOCA.LOCA_FDEP
+```
+
+Widen finishes, with the column as text, and the warnings list says so:
+
+```python
+as_text = laterite.merge(phase_1, phase_3, on_type_clash="widen")
 # declared X, read as ['12.50', 'about 9']
-print([warning["kind"] for warning in quiet.warnings])
-# []
+print([warning["kind"] for warning in as_text.warnings])
+# ['type_absorbed_by_x']
 ```
 
-So after any merge where you passed `on_type_clash`, compare the types that
-came out with the types that went in. `type_clash.py` has a short function
-for it:
-
-```python
-print(types_changed(phase_1, laterite.read(quiet.bytes)))
-# ['LOCA_FDEP: 2DP -> X']
-```
-
-The missing warning is fixed in laterite's next release: the warnings list
-will then name the column, as `type_absorbed_by_x`. On the released wheel the
-check is yours to make.
+So after any merge where you passed `on_type_clash`, read the warnings: there
+is one for each column whose type was settled, and its `kind` says what
+became of it.
 
 A disagreement about a **unit** is different: merge always stops, whatever
 you pass. Metres in one file and feet in another cannot be settled by
@@ -185,4 +191,4 @@ seventeen files:
 uvx --from "laterite-quarry[rvo]" quarry rvo pull hkz-wfs3-bh
 ```
 
-_Data: Netherlands Enterprise Agency (RVO) / Fugro. Run on laterite 0.17.1._
+_Data: Netherlands Enterprise Agency (RVO) / Fugro. Run on laterite 0.19.0._

@@ -145,6 +145,9 @@ boreholes from RVO, and a BGS export of Crossrail boreholes at Farringdon.
 - Merging the seventeen Fugro files gives one file whose row counts equal the
   sum of the inputs.
 - `merge` warns that no TRAN stamp was supplied. Pass `tran=TranStamp(...)`.
+- laterite-quarry delivers the Fugro files as sent, in ISO-8859-1, and
+  laterite refuses them as not UTF-8. Pass `encoding="iso-8859-1"` to `merge`
+  and `read`, or `--encoding iso-8859-1` to `lat merge`.
 
 **All posts**
 

@@ -25,12 +25,12 @@ added to your Python, your project or your PATH.
 On the Crossrail file from posts 1 and 4:
 
 ```
-crossrail.ags: 1501 finding(s) — dictionary 4.0.4 (guessed)
-┌──────┬──────┬───────┬───────────────────────────────────────────────┐
-│ Rule ┆ Line ┆ Group ┆ Description                                   │
-╞══════╪══════╪═══════╪═══════════════════════════════════════════════╡
-│ 10a  ┆ 236  ┆ ABBR  ┆ Duplicate KEY field combination: LOCA_TYPE|CP │
-│ …    ┆ …    ┆ …     ┆ …                                             │
+crossrail.ags: 1501 finding(s), dictionary 4.0.4 (guessed)
+┌──────────────────────────────┬──────┬───────┬───────────────────────────────────────────────┐
+│ Rule                         ┆ Line ┆ Group ┆ Description                                   │
+╞══════════════════════════════╪══════╪═══════╪═══════════════════════════════════════════════╡
+│ 10a                          ┆ 236  ┆ ABBR  ┆ Duplicate KEY field combination: LOCA_TYPE|CP │
+│ …                            ┆ …    ┆ …     ┆ …                                             │
 ```
 
 (1,501 is the 1,488 errors of post 4 plus 13 warnings.)
@@ -54,8 +54,9 @@ uvx --from laterite lat read your_file.ags LOCA --csv > loca.csv
 # Apply the safe fixes and write a new file (post 4).
 uvx --from laterite lat fix your_file.ags --fix-out fixed.ags
 
-# Merge a folder of files into one (post 5).
-uvx --from laterite lat merge folder/*.AGS --out merged.ags \
+# Merge a folder of files into one (post 5). Those files are ISO-8859-1,
+# not UTF-8, so the encoding is named; leave it out for UTF-8 files.
+uvx --from laterite lat merge folder/*.AGS --encoding iso-8859-1 --out merged.ags \
     --tran-issue 1 --tran-date 2026-11-28 --tran-status Final \
     --tran-producer "Example Ltd" --tran-recipient "Example Client"
 
@@ -69,8 +70,8 @@ uvx --from laterite lat rules
 `fix` on the Crossrail file prints what it did and what is left:
 
 ```
-applied 1 fix(es) [normalize_crlf] → fixed.ags
-fixed.ags: 107 finding(s) remain (not mechanically fixable)
+applied 6 fix(es) [canonicalize_datetime, normalize_crlf, remove_duplicate_row] → fixed.ags
+fixed.ags: 79 finding(s) remain (not mechanically fixable)
 ```
 
 Add `--json` to `validate` or `fix` for output a script can read. `lat
@@ -135,7 +136,7 @@ That is a script you can email to a colleague.
 For a check that has to give the same answer next year, name the release:
 
 ```
-uvx --from laterite==0.17.1 lat validate your_file.ags
+uvx --from laterite==0.19.0 lat validate your_file.ags
 ```
 
 ## The same for the data fetcher
