@@ -512,6 +512,7 @@ def refusal(case: dict, repo_root: Path) -> dict:
 #: one (#1440): `library_door` in xcheck_shared.rs, which the comparator reads.
 #: A library's return value is not a launcher's rendering of it, so this leg
 #: reports the call's outcome, compared on refusal kind and exit code.
+#: `tests/test_xcheck_library_doors.py` holds this copy to that one.
 LIBRARY_DOORS = {
     "read_json": "refuse_read",
     "read_csv": "refuse_read",

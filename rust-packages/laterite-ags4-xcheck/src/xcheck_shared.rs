@@ -33,6 +33,8 @@ pub fn is_refusal_op(op: &str) -> bool {
 /// and the refusal op whose door each library leg drives for one. A library's
 /// return value is not a launcher's rendering of it, so those legs report the
 /// call's outcome, and are compared on refusal kind and exit code, not bytes.
+/// The Python and Node emitters each keep a copy, `LIBRARY_DOORS`, held to
+/// this one by `tests/test_xcheck_library_doors.py`.
 pub fn library_door(op: &str) -> Option<&'static str> {
     match op {
         "read_json" | "read_csv" => Some("refuse_read"),

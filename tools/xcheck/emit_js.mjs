@@ -285,7 +285,8 @@ async function runNode(cases, repoRoot) {
 /** The file verbs' value ops, and the refusal door a library leg drives for
  *  one (#1440): `library_door` in xcheck_shared.rs, which the comparator reads.
  *  A library's return value is not a launcher's rendering of it, so these legs
- *  report the call's outcome, compared on refusal kind and exit code. */
+ *  report the call's outcome, compared on refusal kind and exit code.
+ *  `tests/test_xcheck_library_doors.py` holds this copy to that one. */
 const LIBRARY_DOORS = {
   read_json: "refuse_read",
   read_csv: "refuse_read",
