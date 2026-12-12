@@ -218,6 +218,7 @@ def test_refusal_is_the_whole_first_error_or_note_line():
         "possible": None,
         "similar": None,
         "usage": None,
+        "listed": None,
     }
     assert refusal_facts(BINARY_NOTE)["line"].endswith("running the full check")
 
@@ -228,13 +229,14 @@ def test_refusal_carries_the_closed_set_and_the_near_miss():
         "possible": "[possible values: error, promote, coerce, widen, round]",
         "similar": "tip: a similar value exists: 'error'",
         "usage": None,
+        "listed": None,
     }
 
 
 def test_refusal_pre_fix_outputs_disagree_not_agree():
     """Each launcher's own words extract to a different line, and a launcher that
     printed no such line at all extracts to None, the gate's no-facts arm."""
-    nothing = {"line": None, "possible": None, "similar": None, "usage": None}
+    nothing = dict.fromkeys(("line", "possible", "similar", "usage", "listed"))
     assert refusal_facts(NPX_REFUSAL_PRE_1288) != refusal_facts(BINARY_REFUSAL)
     assert refusal_facts(UVX_REFUSAL_PRE_1288) == nothing
     assert refusal_facts("") == nothing
@@ -379,7 +381,7 @@ def test_refusal_carries_claps_usage_line():
 
 
 def test_leftover_pre_fix_refusals_disagree_not_agree():
-    nothing = {"line": None, "possible": None, "similar": None, "usage": None}
+    nothing = dict.fromkeys(("line", "possible", "similar", "usage", "listed"))
     # A launcher that ran the verb printed no refusal at all.
     assert refusal_facts(NPX_FLAG_TWICE_PRE_1296) == nothing
     assert refusal_facts(UVX_CONFLICT_PRE_1296) != refusal_facts(BINARY_CONFLICT)

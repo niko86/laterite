@@ -103,6 +103,24 @@ def test_the_same_words_under_another_exit_code_turn_the_gate_red() -> None:
     assert _run(legs)[0] == "[content-split] refusal.stdin_check_files:"
 
 
+def test_a_launcher_listing_another_operand_under_clap_s_line_is_red() -> None:
+    """clap lists the operands not given straight under its line (#1442); a
+    launcher that names another, or none, said something else."""
+    said = (
+        "error: the following required arguments were not provided:\n  <OUTPUT>\n\n"
+        "Usage: lat pack <INPUT> <OUTPUT>\n"
+    )
+    facts = gate.refusal_facts(said)
+    assert facts["listed"] == "<OUTPUT>"
+    assert gate.refusal_facts(said.replace("<OUTPUT>\n\n", "<INPUT>\n\n")) != facts
+    assert gate.refusal_facts(said.replace("  <OUTPUT>\n", "")) != facts
+
+
+def test_a_progress_line_after_a_note_is_not_listed() -> None:
+    noted = "note: --index not used; running the full check\nvalidating f.ags...\n"
+    assert gate.refusal_facts(noted)["listed"] is None
+
+
 # --- every class of refusal has a check or a register row ---------------------
 
 #: The refusal classes as a binary's census names them, cut to a few.

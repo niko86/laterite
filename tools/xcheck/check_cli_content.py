@@ -255,10 +255,22 @@ def refusal_facts(stderr: str) -> dict:
     them, so the line alone would agree over a launcher that dropped either
     (#1296). So is clap's `Usage:` line: under a flag given twice it is the
     verb's general form, and under a pair of flags that cannot be used together
-    it is the command line read back, less one of the pair. The rest (clap's
-    closing `--help` tip, argparse's lower-case usage block) is layout.
+    it is the command line read back, less one of the pair. So are the lines
+    clap lists straight under its own (the operands not given, the verbs
+    there are) (#1442). The rest (clap's closing `--help` tip, argparse's
+    lower-case usage block) is layout.
     """
     lines = [ln.strip() for ln in stderr.splitlines()]
+    # Indented under the `error:` line, up to the first line that is not: a
+    # progress line after a `note:` is no part of it.
+    raw = stderr.splitlines()
+    at = next((i for i, ln in enumerate(raw) if ln.startswith("error: ")), len(raw))
+    under = []
+    for ln in raw[at + 1 :]:
+        if not ln.startswith("  "):
+            break
+        if not ln.strip().startswith("[possible values: "):
+            under.append(ln.strip())
 
     def first(*starts: str) -> str | None:
         return next((ln for ln in lines if ln.startswith(starts)), None)
@@ -268,6 +280,7 @@ def refusal_facts(stderr: str) -> dict:
         "possible": first("[possible values: "),
         "similar": first("tip: "),
         "usage": first("Usage: "),
+        "listed": "\n".join(under) or None,
     }
 
 
@@ -587,6 +600,25 @@ CHECKS: list[tuple[str, str, list[str]]] = [
         ["--out", "never.txt", "validate", _CLEAN],
     ),
     ("refusal.extra_operand", "refusal", ["validate", _CLEAN, _CLEAN]),
+    # clap's own refusals, which the launchers word as it does (#1442): an
+    # operand not given, `merge` given one file, a value given to a flag that
+    # takes none, and `--quiet` with no verb.
+    ("refusal.missing_operand", "refusal", ["pack", _CLEAN]),
+    ("refusal.missing_operands", "refusal", ["diff", "--json"]),
+    ("refusal.merge_missing_out", "refusal", ["merge", "--json"]),
+    ("refusal.merge_one_file", "refusal", ["merge", _CLEAN, "--out", "never.ags"]),
+    ("refusal.value_for_a_switch", "refusal", ["read", _CLEAN, "--json=1"]),
+    (
+        "refusal.value_for_a_switch_after_a_value",
+        "refusal",
+        ["validate", _CLEAN, "--out", "never.txt", "--json=1"],
+    ),
+    (
+        "refusal.value_for_quiet_before_verb",
+        "refusal",
+        ["--quiet=1", "validate", _CLEAN],
+    ),
+    ("refusal.no_verb", "refusal", ["--quiet"]),
     # `merge --mode`, as the libraries' `mode` (#1419): the report under
     # `autofix`, whose byte count is the padded value's, and the refusal
     # under `strict`.
@@ -1080,10 +1112,18 @@ CLASS_CASES: dict[str, tuple[str, ...]] = {
         "refusal.extra_operand",
         "register:unknown-flag-wording",
     ),
-    "clap:MissingRequiredArgument": ("register:missing-operand-wording",),
-    "clap:TooFewValues": ("register:merge-one-file-wording",),
-    "clap:TooManyValues": ("register:value-for-a-switch-wording",),
-    "clap:MissingSubcommand": ("register:no-verb-wording",),
+    "clap:MissingRequiredArgument": (
+        "refusal.missing_operand",
+        "refusal.missing_operands",
+        "refusal.merge_missing_out",
+    ),
+    "clap:TooFewValues": ("refusal.merge_one_file",),
+    "clap:TooManyValues": (
+        "refusal.value_for_a_switch",
+        "refusal.value_for_a_switch_after_a_value",
+        "refusal.value_for_quiet_before_verb",
+    ),
+    "clap:MissingSubcommand": ("refusal.no_verb",),
     "clap:DisplayHelpOnMissingArgumentOrSubcommand": ("register:bare-lat-wording",),
 }
 
@@ -1098,6 +1138,10 @@ CLAP_LINES = {
     ),
     "ValueValidation": r"invalid value '.*' for '[^']+': .+",
     "UnknownArgument": r"unexpected argument '.+' found",
+    "MissingRequiredArgument": r"the following required arguments were not provided:",
+    "TooFewValues": r"\d+ values required by '.+'; only \d+ (was|were) provided",
+    "TooManyValues": r"unexpected value '.*' for '.+' found; no more were expected",
+    "MissingSubcommand": r"'.+' requires a subcommand but one was not provided",
 }
 
 
