@@ -39,11 +39,17 @@ function loadCases(casesDir, prSubset) {
 }
 
 /** Typed inline `build` groups → node `buildAgs4`'s `[[code, rowObjects]]` shape:
- *  each row's positional values zipped back onto the headings. */
-function toNodeGroups(build) {
+ *  each row's positional values zipped back onto the headings. With `dated`
+ *  (the `build_dated` op, #1448) a group's `dates` headings become `Date`s,
+ *  their ISO text read as UTC, the way `readTyped` hands a DT cell back. */
+function toNodeGroups(build, dated = false) {
+  const cell = (g, h, v) => {
+    if (!dated || v == null || !(g.dates ?? []).includes(h)) return v;
+    return new Date(v.includes("T") ? `${v}Z` : v);
+  };
   return build.map((g) => [
     g.code,
-    g.rows.map((r) => Object.fromEntries(g.headings.map((h, i) => [h, r[i]]))),
+    g.rows.map((r) => Object.fromEntries(g.headings.map((h, i) => [h, cell(g, h, r[i])]))),
   ]);
 }
 
@@ -177,6 +183,21 @@ async function runNode(cases, repoRoot) {
       if (build == null) return null;
       try {
         return { ok: mod.buildAgs4(toNodeGroups(build), buildOpts(aCase)).text };
+      } catch (e) {
+        return { err: (e?.name ?? "Error").replace(/Error$/, "") };
+      }
+    }
+    if (op === "build_dated") {
+      const build = aCase.input?.build;
+      if (build == null) return null;
+      try {
+        const o = aCase.input?.build_opts ?? {};
+        return {
+          ok: mod.buildAgs4(toNodeGroups(build, true), {
+            ...(o.mode ? { mode: o.mode } : {}),
+            ...(o.units ? { units: o.units } : {}),
+          }).text,
+        };
       } catch (e) {
         return { err: (e?.name ?? "Error").replace(/Error$/, "") };
       }

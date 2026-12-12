@@ -34,7 +34,10 @@ publish = false
 # emit/format directly; `xcheck` reparses emitted bytes with the shared parse leaf.
 laterite-ags4-validator = { path = "../laterite-ags4-validator" }
 laterite-ags4-core = { path = "../laterite-ags4-core" }
-laterite-ags4-emit = { path = "../laterite-ags4-emit" }
+# `arrow` for the `build_dated` op (#1448): a typed date reaches the emit
+# leaf only through its Arrow door, so that is the door the authority drives.
+laterite-ags4-emit = { path = "../laterite-ags4-emit", features = ["arrow"] }
+arrow = { version = "60", default-features = false }
 laterite-ags4-parse = { path = "../laterite-ags4-parse" }
 # The published facade, for the `rust-facade` leg alone (#1372). Not a lean
 # leaf: it adds the diff, merge and trust engines to this crate's build. A leg

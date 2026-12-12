@@ -265,6 +265,7 @@
         "capability": "build",
         "status": "covered",
         "ops": [
+          "build_dated",
           "build_typed"
         ]
       },

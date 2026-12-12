@@ -408,6 +408,13 @@ deferred) was the owner's, 2026-06-25.
   unit), all of which belong to the mode as a Rule 8 finding rather than to this layer as a
   silent trim (#695).
 
+  That function knows only the ISO layouts. When it declines, the same seam asks
+  `laterite_ags4_validator::iso_dt_in_unit_layout`, the date repairs' own UNIT-layout writer
+  (O-62), so a typed date under `dd/mm/yyyy` or `mm/dd/yyyy hh:mm` is written in that layout
+  too. It accepts a render only when Rule 8 passes it and it reads back as the same moment, so
+  the lossy cases above are still refused. One writer serves both the repair and the build, so
+  the two cannot spell a UNIT differently (#1448).
+
   > An earlier `truncate_dt_to_unit` was named here as if it did this job. It never had a caller
   > on the emit path, was removed as dead code in the 2026-07-12 release sync, and this line went
   > on describing it for six weeks — which is how #695 was reported against behaviour the design

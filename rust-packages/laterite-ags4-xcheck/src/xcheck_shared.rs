@@ -246,6 +246,14 @@ pub struct BuildOpts {
     /// error on every surface, so a case cannot express one here either.
     #[serde(default)]
     pub tran: Option<TranParts>,
+    /// The build mode (`"autofix"`, `"report"`, `"strict"`). Read by the
+    /// `build_dated` op only (#1448); absent means `autofix`.
+    #[serde(default)]
+    pub mode: Option<String>,
+    /// Per-group, per-heading UNIT overrides, as every surface's `units=`
+    /// takes them. Read by the `build_dated` op only (#1448).
+    #[serde(default)]
+    pub units: Option<BTreeMap<String, BTreeMap<String, String>>>,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -272,6 +280,11 @@ pub struct BuildGroup {
     #[serde(default)]
     pub types: Option<Vec<String>>,
     pub rows: Vec<Vec<laterite_ags4_emit::Cell>>,
+    /// Headings whose ISO text each leg hands over as a TYPED date (`2009-02-18`)
+    /// or datetime (`2009-02-18T14:30:00`), in its own idiom, rather than as a
+    /// string. Read by the `build_dated` op only (#1448).
+    #[serde(default)]
+    pub dates: Vec<String>,
 }
 
 /// Load and concatenate every `*.json` manifest in `cases_dir` (excluding the

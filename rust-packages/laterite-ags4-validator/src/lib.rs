@@ -75,6 +75,9 @@ pub use fixes::{
     SpanEdit, apply_fixes, compute_fixes, compute_fixes_directed, fix_document,
     fix_document_directed, fix_document_recoding, fix_document_selective,
 };
+// The date repairs' UNIT-layout writer, for the emit path's typed dates (#1448):
+// one writer, so a build and a repair cannot spell the same UNIT differently.
+pub use rules::date_columns::iso_dt_in_unit_layout;
 // The phf-projected dictionary (`Dictionary`, `DictVersion`, `dictionary_dto`,
 // …) moved into the reference leaf (laterite-dev#475 PR2). Re-exported as a module (not
 // just the three names above) so every existing `crate::dict::…` /
