@@ -29,7 +29,10 @@ line `excel` and `validate --out` / `--json-out` and `read --out` confirm what
 they wrote with, and the `merge --json` report under a custom `--dict`, the one
 merge fact a dropped dictionary changes. It reads the workbook `excel
 --truncate-excess-fields` writes and the line a transport verb fails with
-(#1417), and what `merge --mode` prints (#1419). Other machine forms (`--json`/`--ndjson`/`--csv`) are the
+(#1417), and what `merge --mode` prints (#1419). Every class of refusal the
+binary raises, each sentence `lat` words itself and each clap error kind, has a
+check here or a row of the register of differences, and each run prints the
+classes it holds by a row and so does not read (#1442). Other machine forms (`--json`/`--ndjson`/`--csv`) are the
 byte-exact tier, held by `emit_cli.py` + `xcheck`. Not read: what `pack`,
 `unpack`, `lock` and `unlock` say on success (the binary's line carries the
 time it took, which no two runs share), and the other verbs' human facts,
@@ -43,6 +46,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import io
+import json
 import re
 import shutil
 import subprocess
@@ -681,6 +685,8 @@ CHECKS: list[tuple[str, str, list[str]]] = [
         ["excel", _CLEAN, "never.ags", "--recover-duplicate-headings"],
     ),
     ("refusal.read_missing_group", "refusal", ["read", _CLEAN, "NOPE"]),
+    # An output whose extension names no direction, and no flag naming one.
+    ("refusal.excel_direction_unknown", "refusal", ["excel", _CLEAN, "never.dat"]),
     # A workbook that is not one: the converter's words, without a label.
     (
         "refusal.excel_not_a_workbook",
@@ -973,6 +979,266 @@ STDIN_FIXTURES = {
 }
 
 
+#: The register of differences (#1440): where a class of refusal is worded
+#: differently by the launchers, a row there records it, and this gate does not
+#: read that class as agreement.
+REGISTER = "surface-differences.json"
+
+#: Every class of refusal the binary raises, as its census names them under
+#: `refusals` (#1442): each sentence `lat` words itself (`hostopts`' `Refusal`,
+#: `sentence:<id>`), and each clap error kind (`clap:<kind>`). Each names the
+#: checks above that read it, or `register:<row id>` for a class the launchers
+#: word differently, held by that row. A class the binary raises with nothing
+#: here fails the gate, and so does one it no longer raises.
+CLASS_CASES: dict[str, tuple[str, ...]] = {
+    "sentence:stdin_not_read": (
+        "refusal.stdin_diff",
+        "refusal.stdin_merge",
+        "refusal.stdin_excel",
+        "refusal.stdin_pack",
+        "refusal.stdin_unpack",
+        "refusal.stdin_lock",
+        "refusal.stdin_unlock",
+    ),
+    "sentence:stdin_check_files": ("refusal.stdin_check_files",),
+    "sentence:stdin_in_place": ("refusal.stdin_fix_in_place",),
+    "sentence:stdin_fix_no_destination": ("refusal.stdin_fix_no_destination",),
+    "sentence:stdin_certify_no_out": ("refusal.stdin_certify_no_out",),
+    "sentence:dict_replace_no_dict": ("refusal.dict_replace_no_dict",),
+    "sentence:dict_replace_forced_base": (
+        "refusal.dict_replace_forced_base",
+        "refusal.dict_replace_forced_base_merge",
+    ),
+    "sentence:unknown_encoding": (
+        "refusal.encoding_unknown",
+        "refusal.read_encoding_unknown",
+        "refusal.excel_encoding_unknown",
+    ),
+    "sentence:fix_recode_left_out": ("refusal.fix_recode_left_out",),
+    "sentence:fix_unit_left_out": ("refusal.fix_unit_left_out",),
+    "sentence:excel_direction_unknown": ("refusal.excel_direction_unknown",),
+    "sentence:excel_export_only": (
+        "refusal.excel_truncate_on_import",
+        "refusal.excel_recover_on_import",
+        "refusal.excel_groups_on_import",
+        "refusal.excel_encoding_on_import",
+    ),
+    "sentence:not_found": (
+        "refusal.excel_missing_ags",
+        "refusal.excel_missing_xlsx",
+    ),
+    "sentence:read_repeated_heading": (
+        "refusal.read_repeated_heading",
+        "refusal.read_repeated_heading_csv",
+    ),
+    "sentence:read_suffix_taken": ("refusal.read_suffix_taken",),
+    "sentence:excel_repeated_heading": (
+        "refusal.excel_repeated_heading",
+        "refusal.excel_groups_repeated_heading",
+    ),
+    "sentence:excel_suffix_taken": ("refusal.excel_suffix_taken",),
+    "sentence:read_group_not_found": ("refusal.read_missing_group",),
+    "sentence:merge_tran_incomplete": ("refusal.merge_tran_incomplete",),
+    "clap:ArgumentConflict": (
+        "refusal.conflict_json_ndjson",
+        "refusal.conflict_warning_dials",
+        "refusal.conflict_read_json_csv",
+        "refusal.conflict_fix_destination",
+        "refusal.conflict_excel_direction",
+        "refusal.flag_twice",
+        "refusal.flag_twice_no_value",
+        "refusal.flag_twice_merge",
+        "refusal.excel_groups_twice",
+        "refusal.fix_only_twice",
+    ),
+    "clap:InvalidValue": (
+        "refusal.outside_the_set",
+        "refusal.merge_mode_outside_the_set",
+        "refusal.fix_only_unknown",
+        "refusal.fix_exclude_near_miss",
+        "refusal.no_value",
+        "refusal.no_value_mode",
+        "refusal.empty_value",
+        "refusal.fix_only_empty_item",
+        "refusal.fix_only_no_value",
+        "refusal.excel_groups_empty_item",
+        "refusal.diff_max_rows_no_value",
+    ),
+    "clap:ValueValidation": (
+        "refusal.not_a_number",
+        "refusal.out_of_range",
+        "refusal.negative_after_space",
+        "refusal.negative_after_space_unsigned",
+        "refusal.diff_max_rows_negative",
+        "refusal.diff_max_rows_not_a_number",
+        "refusal.flag_value_before_file",
+    ),
+    "clap:UnknownArgument": (
+        "refusal.flag_before_verb",
+        "refusal.flag_before_verb_after_quiet",
+        "refusal.flag_value_before_verb",
+        "refusal.extra_operand",
+        "register:unknown-flag-wording",
+    ),
+    "clap:MissingRequiredArgument": ("register:missing-operand-wording",),
+    "clap:TooFewValues": ("register:merge-one-file-wording",),
+    "clap:TooManyValues": ("register:value-for-a-switch-wording",),
+    "clap:MissingSubcommand": ("register:no-verb-wording",),
+    "clap:DisplayHelpOnMissingArgumentOrSubcommand": ("register:bare-lat-wording",),
+}
+
+#: The first line clap words each kind the checks above read with, after its
+#: `error: `. A check filed under a kind whose line is another kind's would
+#: leave the kind it claims unread, so the binary's line is held to the kind.
+CLAP_LINES = {
+    "ArgumentConflict": r"the argument '.+' cannot be used (with '.+'|multiple times)",
+    "InvalidValue": (
+        r"(invalid value '.*' for '[^']+'|"
+        r"a value is required for '.+' but none was supplied)"
+    ),
+    "ValueValidation": r"invalid value '.*' for '[^']+': .+",
+    "UnknownArgument": r"unexpected argument '.+' found",
+}
+
+
+def _template_line(template: str) -> re.Pattern[str]:
+    """A sentence's first line as a pattern: each changing part, written
+    `{name}` in the template, matches any text."""
+    first = template.split("\n", 1)[0]
+    parts = re.split(r"\{\w+\}", first)
+    return re.compile("error: " + ".+".join(re.escape(p) for p in parts))
+
+
+def class_problems(
+    classes: dict,
+    cases: dict[str, tuple[str, ...]],
+    check_ids: set[str],
+    row_ids: set[str],
+) -> list[str]:
+    """Every way the class table falls short of the classes the binary raises
+    (its census' `refusals`). Empty means each class is read by a check here
+    or held by a row of the register."""
+    raised = {f"sentence:{k}" for k in classes.get("sentences", {})} | {
+        f"clap:{k}" for k in classes.get("clap", [])
+    }
+    out = [
+        f"{c}: the binary raises it, and no check reads it and no register row holds it"
+        for c in sorted(raised - set(cases))
+    ]
+    out += [f"{c}: the binary no longer raises it" for c in sorted(set(cases) - raised)]
+    for c, held in sorted(cases.items()):
+        for h in held:
+            if h.startswith("register:"):
+                if h.removeprefix("register:") not in row_ids:
+                    out.append(f"{c}: {h} is not a row of {REGISTER}")
+            elif h not in check_ids:
+                out.append(f"{c}: {h} is not a check")
+    return out
+
+
+def class_of_line(
+    check_id: str, line: str | None, classes: dict, cases: dict[str, tuple[str, ...]]
+) -> str | None:
+    """Why the binary's refusal `line` is not the class `check_id` is filed
+    under, or None when it is (or the check is filed under none)."""
+    for c, held in cases.items():
+        if check_id not in held:
+            continue
+        kind, _, name = c.partition(":")
+        if kind == "sentence":
+            pattern = _template_line(classes.get("sentences", {}).get(name, ""))
+        else:
+            pattern = re.compile("error: " + CLAP_LINES.get(name, "$^"))
+        if line is None or not pattern.fullmatch(line):
+            return f"{check_id} is filed under {c}, and the binary refused it with {line!r}"
+    return None
+
+
+def authority_classes(argv0: list[str]) -> dict | None:
+    """The refusal classes the binary's census names, or None when it names none
+    (a binary built before #1442)."""
+    r = subprocess.run([*argv0, "census"], capture_output=True, text=True)
+    try:
+        return json.loads(r.stdout).get("refusals")
+    except json.JSONDecodeError:
+        return None
+
+
+def run_check(
+    check_id: str,
+    family: str,
+    argv: list[str],
+    present: dict[str, list[str]],
+    root: Path,
+) -> dict[str, dict]:
+    """One check on every leg present: leg name -> the facts it gave."""
+    got: dict[str, dict] = {}
+    for name, argv0 in present.items():
+        written: bytes | None = None
+        # A file handle, so the bytes reach the launcher as they are on
+        # disk (a cp1252 fixture is not text); None inherits ours.
+        piped = STDIN_FIXTURES.get(check_id)
+        stdin = (root / piped).open("rb") if piped else None
+        if fixtures := TEMPDIR_FIXTURES.get(check_id):
+            with tempfile.TemporaryDirectory() as tmp:
+                for rel in fixtures:
+                    shutil.copyfile(root / rel, Path(tmp) / Path(rel).name)
+                r = subprocess.run(
+                    [*argv0, *argv],
+                    cwd=tmp,
+                    stdin=stdin,
+                    capture_output=True,
+                    text=True,
+                )
+                out = Path(tmp) / FILE_FAMILIES.get(family, "")
+                if family in FILE_FAMILIES and out.is_file():
+                    written = out.read_bytes()
+        else:
+            r = subprocess.run(
+                [*argv0, *argv],
+                cwd=root,
+                stdin=stdin,
+                capture_output=True,
+                text=True,
+            )
+        if stdin is not None:
+            stdin.close()
+        if family in FILE_FAMILIES:
+            facts = workbook_facts(written)
+        else:
+            facts = _EXTRACTORS[family][name](
+                r.stderr if family in STDERR_FAMILIES else r.stdout
+            )
+        # The exit code is a fact too — the launchers must agree on the verdict.
+        facts["exit"] = r.returncode
+        got[name] = facts
+    return got
+
+
+def judge(check_id: str, family: str, got: dict[str, dict]) -> list[str]:
+    """What is wrong with one check's facts, as the lines the gate prints:
+    empty when every leg carried the facts and they agree."""
+    missing = [
+        f"{name}.{k}"
+        for name, facts in got.items()
+        for k in REQUIRED_FACTS[family]
+        if facts[k] is None
+    ]
+    if missing:
+        return [
+            f"[no-facts] {check_id}: {', '.join(missing)} — "
+            "output carried no such fact",
+            *(f"  {name}: {facts}" for name, facts in got.items()),
+        ]
+    vals = list(got.values())
+    if any(v != vals[0] for v in vals[1:]):
+        return [
+            f"[content-split] {check_id}:",
+            *(f"  {name}: {facts}" for name, facts in got.items()),
+        ]
+    return []
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument(
@@ -1009,66 +1275,55 @@ def main() -> None:
         print(f"FAIL: --require-legs all, but absent: {', '.join(absent)}")
         failures += 1
 
+    # Every class of refusal the binary raises is read here or held by a row
+    # of the register. Asked of the binary, so a sentence or a clap kind added
+    # there cannot go unread in silence (#1442).
+    rows = json.loads((root / REGISTER).read_text(encoding="utf-8"))["rows"]
+    classes = (
+        authority_classes(present["cli-native"]) if "cli-native" in present else None
+    )
+    if classes is None:
+        print(
+            "classes: NOT checked, the binary is absent or names no refusal classes "
+            "in its census"
+        )
+        if "cli-native" in present:
+            failures += 1
+    else:
+        found = class_problems(
+            classes,
+            CLASS_CASES,
+            {check_id for check_id, _, _ in CHECKS},
+            {r["id"] for r in rows},
+        )
+        held = sorted(
+            c
+            for c, cases in CLASS_CASES.items()
+            if all(h.startswith("register:") for h in cases)
+        )
+        print(
+            f"classes: {len(classes.get('sentences', {}))} sentence(s) and "
+            f"{len(classes.get('clap', []))} clap error kind(s); "
+            f"{len(held)} worded differently by the launchers and held by a "
+            f"register row, so NOT read here: {', '.join(held) or 'none'}"
+        )
+        for p in found:
+            failures += 1
+            print(f"[class] {p}")
+
     for check_id, family, argv in CHECKS:
-        got: dict[str, dict] = {}
-        missing: list[str] = []
-        for name, argv0 in present.items():
-            written: bytes | None = None
-            # A file handle, so the bytes reach the launcher as they are on
-            # disk (a cp1252 fixture is not text); None inherits ours.
-            piped = STDIN_FIXTURES.get(check_id)
-            stdin = (root / piped).open("rb") if piped else None
-            if fixtures := TEMPDIR_FIXTURES.get(check_id):
-                with tempfile.TemporaryDirectory() as tmp:
-                    for rel in fixtures:
-                        shutil.copyfile(root / rel, Path(tmp) / Path(rel).name)
-                    r = subprocess.run(
-                        [*argv0, *argv],
-                        cwd=tmp,
-                        stdin=stdin,
-                        capture_output=True,
-                        text=True,
-                    )
-                    out = Path(tmp) / FILE_FAMILIES.get(family, "")
-                    if family in FILE_FAMILIES and out.is_file():
-                        written = out.read_bytes()
-            else:
-                r = subprocess.run(
-                    [*argv0, *argv],
-                    cwd=root,
-                    stdin=stdin,
-                    capture_output=True,
-                    text=True,
-                )
-            if stdin is not None:
-                stdin.close()
-            if family in FILE_FAMILIES:
-                facts = workbook_facts(written)
-            else:
-                facts = _EXTRACTORS[family][name](
-                    r.stderr if family in STDERR_FAMILIES else r.stdout
-                )
-            # The exit code is a fact too — the launchers must agree on the verdict.
-            facts["exit"] = r.returncode
-            got[name] = facts
-            missing.extend(
-                f"{name}.{k}" for k in REQUIRED_FACTS[family] if facts[k] is None
+        got = run_check(check_id, family, argv, present, root)
+        if classes is not None and family == "refusal" and "cli-native" in got:
+            why = class_of_line(
+                check_id, got["cli-native"]["line"], classes, CLASS_CASES
             )
-        if missing:
+            if why:
+                failures += 1
+                print(f"[class] {why}")
+        lines = judge(check_id, family, got)
+        if lines:
             failures += 1
-            print(
-                f"[no-facts] {check_id}: {', '.join(missing)} — "
-                "output carried no such fact"
-            )
-            for name, facts in got.items():
-                print(f"  {name}: {facts}")
-            continue
-        vals = list(got.values())
-        if any(v != vals[0] for v in vals[1:]):
-            failures += 1
-            print(f"[content-split] {check_id}:")
-            for name, facts in got.items():
-                print(f"  {name}: {facts}")
+            print("\n".join(lines))
         else:
             print(f"ok {check_id} ({len(got)} legs agree)")
 

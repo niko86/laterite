@@ -84,6 +84,46 @@
       "input": { "argv": ["validate", "rust-packages/laterite-ags4-xcheck/cases/inputs/diff_base.ags", "--index", "rust-packages/laterite-ags4-xcheck/cases/inputs"], "stderr_from": "note:" },
       "legs": ["cli-native", "cli-uvx", "cli-npx"],
       "spec_ref": "`--index` naming a directory, a certificate that is there but cannot be read. Every `lat` notes it and runs the full check; the reason inside the note is the host's own text, which surface-differences.json records (index-unreadable-os-reason)."
+    },
+    {
+      "id": "cli.stderr.missing_operand",
+      "op": "cli_stderr",
+      "pr": true,
+      "input": { "argv": ["pack", "rust-packages/laterite-ags4-xcheck/cases/inputs/diff_base.ags"] },
+      "legs": ["cli-native", "cli-uvx", "cli-npx"],
+      "spec_ref": "`lat pack` given one of the two operands it takes, which clap refuses as a missing required argument. Every `lat` exits 5 and words it its own way, which surface-differences.json records (missing-operand-wording)."
+    },
+    {
+      "id": "cli.stderr.merge_one_file",
+      "op": "cli_stderr",
+      "pr": true,
+      "input": { "argv": ["merge", "rust-packages/laterite-ags4-xcheck/cases/inputs/diff_base.ags", "--out", "{tmp}/merged.ags"] },
+      "legs": ["cli-native", "cli-uvx", "cli-npx"],
+      "spec_ref": "`lat merge` given one file where it takes two or more, which clap refuses as too few values. Every `lat` exits 5 and words it its own way, which surface-differences.json records (merge-one-file-wording)."
+    },
+    {
+      "id": "cli.stderr.value_for_a_switch",
+      "op": "cli_stderr",
+      "pr": true,
+      "input": { "argv": ["read", "rust-packages/laterite-ags4-xcheck/cases/inputs/diff_base.ags", "--json=1"] },
+      "legs": ["cli-native", "cli-uvx", "cli-npx"],
+      "spec_ref": "A value given to a flag that takes none, which clap refuses as too many values. The Node `lat` reads the file instead, which surface-differences.json records (value-for-a-switch-wording)."
+    },
+    {
+      "id": "cli.stderr.no_verb",
+      "op": "cli_stderr",
+      "pr": true,
+      "input": { "argv": ["--quiet"] },
+      "legs": ["cli-native", "cli-uvx", "cli-npx"],
+      "spec_ref": "The global flag and no verb, which clap refuses as a missing subcommand. Every `lat` exits 5 and words it its own way, which surface-differences.json records (no-verb-wording)."
+    },
+    {
+      "id": "cli.stderr.bare",
+      "op": "cli_stderr",
+      "pr": true,
+      "input": { "argv": [] },
+      "legs": ["cli-native", "cli-uvx", "cli-npx"],
+      "spec_ref": "`lat` with nothing after it. The binary prints its help and every `lat` exits 5, which surface-differences.json records (bare-lat-wording)."
     }
   ]
 }
