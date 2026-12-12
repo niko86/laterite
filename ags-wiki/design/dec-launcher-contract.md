@@ -234,6 +234,27 @@ default (`report`). All three launchers take the set from the emit crate's
 `EmitMode::ALL`, as they take every other closed set, and a strict merge that
 refuses its output is refused in the binary's `emitting merged file:` words.
 
+**Launcher text from one source (#1442).** Each sentence `lat` words itself is a
+variant of `Refusal` in `laterite-ags4-hostopts`: the stdin refusals, the
+`--dict-replace` pair, an unknown `--encoding` label, `fix`'s two selection
+refusals, `excel`'s direction and export-only refusals, a missing input, a
+repeated heading under `read` and `excel`, a missing group and a partial TRAN
+stamp. The binary prints it, and the wheel's and the Node `lat` ask their
+binding for it by id, so none of the three types a sentence out. The value name
+each flag is shown with (`--out <PATH>`) is `hostopts`' `FLAG_VALUE_NAMES`:
+clap's `value_name` reads it, and the two launchers ask for it, where Node kept
+a table and the wheel a `metavar` on every flag. The empty-path refusal reads
+the same table. The [[surface-census]] records the name each launcher shows, so
+a launcher that stops reading the table is a divergence. clap's own text stays a
+port in the two launchers. The content gate asks the binary's census for every
+class of refusal it raises, each `Refusal` variant and each clap error kind, and
+fails on a class with no check and no row of the register of differences
+([[dec-register-of-differences]]). The clap kinds the two launchers still word
+their own way (a missing operand, one `merge` file, a value given to a switch, a
+global flag with no verb, and a bare `lat`) are rows held by xcheck's
+`cli_stderr` cases, and every run of the gate names them as the classes it does
+not read.
+
 ## Related
 
 [[agent-first-cli-contract]] · [[surface-census]] · [[laterite-ags4-xcheck]] ·
