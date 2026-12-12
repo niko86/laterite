@@ -97,7 +97,8 @@ print(dict(zip(ags.headings("SAMP"), ags.types("SAMP"), strict=True)))
 
 One more door: columns declared `XN` (a number that may carry text, like
 `<0.01`) stay text by default, and `laterite.read(path, xn="numeric")` reads
-them as numbers.
+them as numbers. Columns declared `U` (a number written to a varying
+precision) work the same way, with `u="numeric"`.
 
 ## The figure
 
@@ -119,4 +120,4 @@ files used here:
 uvx --from "laterite-quarry[rvo]" quarry rvo pull hkz-wfs3-bh
 ```
 
-_Data: Netherlands Enterprise Agency (RVO) / Fugro. Run on laterite 0.17.1._
+_Data: Netherlands Enterprise Agency (RVO) / Fugro. Run on laterite 0.19.0._

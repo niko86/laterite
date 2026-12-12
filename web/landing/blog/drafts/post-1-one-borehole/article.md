@@ -87,16 +87,19 @@ fan-out leaves it out. If you are building a log header, add it yourself:
 frames["PROJ"] = ags["PROJ"]
 ```
 
-**A hole that is not in the file gives you empty frames, quietly.** Ask for
-`"F01"` when the file says `"F1"` and you get eight frames with no rows and
-no complaint. Until laterite warns about this itself (it is on the list),
-check first:
+**A hole that is not in the file gives you empty frames.** Ask for `"F01"`
+when the file says `"F1"` and you get eight frames with no rows. laterite
+warns you:
+
+```
+UserWarning: .at('LOCA', …): 1 of 1 values matched no row in any group carrying LOCA_ID: 'F01'
+```
+
+To stop there instead, pass `strict=True`, and the same message comes as a
+`ValueError`:
 
 ```python
-hole = "F01"
-holes = ags["LOCA"]["LOCA_ID"].to_list()
-if hole not in holes:
-    raise SystemExit(f"{hole} is not in this file. It holds: {', '.join(holes)}")
+frames = ags.at("LOCA", ["F01"], strict=True).frames()
 ```
 
 ## It is a fan-out, not a join
@@ -136,4 +139,4 @@ uvx --from laterite-quarry quarry bgs pull farringdon --bbox -0.108,51.518,-0.10
 The pull arrives in three pieces. The file used here is the first,
 `bgs/farringdon/cell000/202002061142130.ags`.
 
-_Contains British Geological Survey materials ©NERC 2026. Run on laterite 0.17.1._
+_Contains British Geological Survey materials ©NERC 2026. Run on laterite 0.19.0._

@@ -112,7 +112,7 @@ def main() -> int:
             [
                 "LOCA    17 in    17 out",
                 "SAMP   754 in   754 out",
-                "17 errors, 3 warnings",
+                "0 errors, 3 warnings",
             ],
         )
         run(
@@ -121,7 +121,8 @@ def main() -> int:
             work,
             [
                 "promote: declared 2DP, read as [12.5, 8.5]",
-                "changed: ['LOCA_FDEP: 2DP -> X']",
+                "widen:   declared U, read as ['12.50', '8.5']",
+                "warnings: ['type_absorbed_by_x']",
             ],
         )
         run(
@@ -146,7 +147,7 @@ def main() -> int:
             "post 4  check.py",
             [python, script("check.py"), str(crossrail), str(work / "fixed.ags")],
             work,
-            ["1488 errors, 13 warnings", "94 errors left"],
+            ["1488 errors, 13 warnings", "66 errors left"],
         )
         run(
             "post 4  clean_recipe.py",
@@ -157,7 +158,7 @@ def main() -> int:
                 str(work / "cleaned.ags"),
             ],
             work,
-            ["1. fix()                                  94", "13 warning(s) remain"],
+            ["1. fix(risky=True)                        65", "13 warning(s) remain"],
         )
 
         lat = shutil.which("lat")
@@ -176,7 +177,11 @@ def main() -> int:
                 "post 0  lat fix",
                 [lat, "fix", str(crossrail), "--fix-out", str(work / "lat_fixed.ags")],
                 work,
-                ["applied 1 fix(es) [normalize_crlf]", "107 finding(s) remain"],
+                [
+                    "applied 6 fix(es) [canonicalize_datetime, normalize_crlf,"
+                    " remove_duplicate_row]",
+                    "79 finding(s) remain",
+                ],
                 (1,),
             )
             run(

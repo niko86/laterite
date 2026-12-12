@@ -11,6 +11,10 @@ from laterite import TranStamp
 
 files = sorted(p for p in Path(sys.argv[1]).iterdir() if p.suffix.lower() == ".ags")
 
+# laterite reads UTF-8 unless told otherwise. The Fugro files are ISO-8859-1;
+# set this to your files' encoding.
+ENCODING = "iso-8859-1"
+
 # The merged file is a new transmission, so it gets its own TRAN row.
 stamp = TranStamp(
     issue="1",
@@ -20,7 +24,7 @@ stamp = TranStamp(
     status="Final",
     description="All boreholes, merged",
 )
-result = laterite.merge(*files, tran=stamp)
+result = laterite.merge(*files, tran=stamp, encoding=ENCODING)
 for warning in result.warnings:
     print("warning:", warning["message"])
 
@@ -28,7 +32,8 @@ merged = laterite.read(result.bytes)
 
 # Row counts in, row counts out.
 for code in ("LOCA", "GEOL", "SAMP"):
-    before = sum(f[code].height for f in map(laterite.read, files) if code in f.groups)
+    inputs = (laterite.read(f, encoding=ENCODING) for f in files)
+    before = sum(f[code].height for f in inputs if code in f.groups)
     print(f"{code}  {before:>4} in  {merged[code].height:>4} out")
 
 report = merged.validate().report

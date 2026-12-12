@@ -262,4 +262,4 @@ frame = pl.DataFrame(ags.sql("""
 outcrop.plasticity_chart(frame, by="unit")
 ```
 
-_Data: Netherlands Enterprise Agency (RVO) / Fugro. Run on laterite 0.17.1._
+_Data: Netherlands Enterprise Agency (RVO) / Fugro. Run on laterite 0.19.0._
