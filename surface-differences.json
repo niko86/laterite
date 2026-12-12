@@ -382,6 +382,38 @@
       },
       "verdict": "by-design",
       "reason": "The binary prints its help when given nothing, and the wheel and Node launchers print one line. Every `lat` exits 5. The content gate (tools/xcheck/check_cli_content.py) files this clap error kind under this row (#1442)."
+    },
+    {
+      "id": "query-terminals-python-only",
+      "held_by": "none",
+      "case": null,
+      "outcomes": {
+        "python": "AgsQuery.frame(), .to_polars(), .to_pandas() and .relation()",
+        "node": "AgsQuery.frame() (rows) and .frame({ arrow: true }) (an Arrow Table); no relation(), toPolars() or toPandas()"
+      },
+      "verdict": "by-design",
+      "reason": "relation() hands back a DuckDB relation and to_polars()/to_pandas() a Python frame library's type. Node has neither library; its client returns rows or, through a community extension, Arrow.",
+      "user_facing": {
+        "section": "In code",
+        "title": "Finishing a single-result query",
+        "body": "Python finishes a query with `.frame()`, `.to_polars()`, `.to_pandas()` or `.relation()`\n(the raw DuckDB relation, to chain more SQL). Node finishes it with `frame()`, which\ngives row objects, or `frame({ arrow: true })`, which gives an Arrow `Table`.\n\nExample: `ags.query(\"SELECT * FROM LOCA\").to_polars()` in Python is\n`await ags.query(\"SELECT * FROM LOCA\").frame()` in Node.\n\n**Do this instead:** in Node, chain more SQL by writing it into the `query()` base\nor a `filter()`. See [SQL across groups](../cookbook/sql-across-groups.md)."
+      }
+    },
+    {
+      "id": "node-arrow-output-extension",
+      "held_by": "none",
+      "case": null,
+      "outcomes": {
+        "python": "Arrow-capable frames with no extension",
+        "node": "{ arrow: true } on sql(), table() and frame() loads DuckDB's community 'arrow' extension, downloading it the first time"
+      },
+      "verdict": "by-design",
+      "reason": "The Node DuckDB client has no Arrow bridge of its own; the community extension is the only way to an Arrow result.",
+      "user_facing": {
+        "section": "In code",
+        "title": "Arrow output on Node",
+        "body": "On Node, `{ arrow: true }` (on `sql()`, a query's `table()` and `frame()`) uses\nDuckDB's community `arrow` extension, which is downloaded the first time it is used.\nPython needs no extension.\n\nExample: `await ags.query(\"SELECT * FROM LOCA\").frame({ arrow: true })` fails on a\nmachine with no network that has never installed the extension.\n\n**Do this instead:** on such a machine, use the default row objects, or install the\nextension once with `INSTALL arrow FROM community`."
+      }
     }
   ]
 }

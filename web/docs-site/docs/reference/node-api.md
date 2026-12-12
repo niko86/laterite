@@ -105,7 +105,10 @@ chained verbs return something you keep working on.
 | `bytes`                  | `Buffer`                  | the AGS4 bytes                                        |
 | `save(path)`             | `string`                  | write to disk                                         |
 | `sql(query, { arrow? })` | `Promise<Row[] \| Table>` | SQL across groups (loads the `@duckdb/node-api` peer) |
-| `at(group, values)`      | `AgsSubset`               | a group filtered to KEY values                        |
+| `at(group, values)`      | `AgsQuery`                | a group filtered to KEY values                        |
+| `query(sql)`             | `AgsQuery`                | a lazy single-result query: `filter`, `select`, `frame` |
+| `pipe(fn, ...args)`      | what `fn` returns         | your own step in a chain                              |
+| `register(name, data)`   | `Promise<void>`           | your rows or Arrow `Table` as a table to join against |
 | `toExcel(xlsxPath?, { groups?, recoverDuplicateHeadings?, truncateExcessFields? })` | `ExcelStats \| Buffer`   | one worksheet per group; omit the path for the `.xlsx` bytes |
 | `toDuckdb(path, { groups? })` | `Promise<DuckdbStats>`  | one born-typed, keyed table per group (the peer again) |
 | `close()`                | `void`                    | drop caches + close the DuckDB engine; `using f = read(…)` runs it automatically |

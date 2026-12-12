@@ -192,3 +192,27 @@ only `ABBR` rewritten.
 passing every group's own `UNIT` and `TYPE` rows. Every group is then written
 afresh, so compare by value, not byte for byte. See
 [Edit one group and write the file back](../cookbook/edit-one-group.md).
+
+### Finishing a single-result query
+
+Python finishes a query with `.frame()`, `.to_polars()`, `.to_pandas()` or `.relation()`
+(the raw DuckDB relation, to chain more SQL). Node finishes it with `frame()`, which
+gives row objects, or `frame({ arrow: true })`, which gives an Arrow `Table`.
+
+Example: `ags.query("SELECT * FROM LOCA").to_polars()` in Python is
+`await ags.query("SELECT * FROM LOCA").frame()` in Node.
+
+**Do this instead:** in Node, chain more SQL by writing it into the `query()` base
+or a `filter()`. See [SQL across groups](../cookbook/sql-across-groups.md).
+
+### Arrow output on Node
+
+On Node, `{ arrow: true }` (on `sql()`, a query's `table()` and `frame()`) uses
+DuckDB's community `arrow` extension, which is downloaded the first time it is used.
+Python needs no extension.
+
+Example: `await ags.query("SELECT * FROM LOCA").frame({ arrow: true })` fails on a
+machine with no network that has never installed the extension.
+
+**Do this instead:** on such a machine, use the default row objects, or install the
+extension once with `INSTALL arrow FROM community`.

@@ -25,6 +25,8 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 | [Unreleased](#unreleased) | the Rust crate and the browser package call a failed write `emit_error`, as Python and Node do. |
 | [Unreleased](#unreleased) | the browser package refuses an empty write `mode`. |
 | [Unreleased](#unreleased) | `lat validate` and the web app no longer put an em dash in what they print. |
+| [Unreleased](#unreleased) | Node `at()` counts a value given twice as one, by Python's rule. |
+| [Unreleased](#unreleased) | Node `at()` passes a `BigInt` beyond 64 bits as a float. |
 | [0.18.0](#0180--2026-12-03) | `.at()` matches a date or time key as a date or time. |
 | [0.18.0](#0180--2026-12-03) | plain `fix` no longer rewrites a lone odd date. |
 | [0.18.0](#0180--2026-12-03) | `nan`, `inf` and `infinity` now fail validation in a `TYPE U` column. |
@@ -96,6 +98,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **`laterite-ags4-parse` 0.18.0 has `repeated_heading`, the one test of a HEADING row that names a heading twice.** It returns the first name that comes round again, or `None`. The readers, the validator's Rule 7 check and Python's `read_typed` now all ask it, so they cannot disagree about which groups repeat a heading; `laterite_ags4_core::ags4_codec::repeated_heading` stays, as a re-export of it (#1441).
 - **The browser package's `meta()` names the heading that stops a group being a table.** `meta(code).repeatedHeading` is the heading the group's HEADING row names twice, which `rows_json()` and `arrow_ipc()` refuse the group for, or `null` when nothing does; under `recoverDuplicateHeadings` it is the name the recovery would still repeat. The web app's Explore tab now reads it there instead of testing the headings itself (#1441).
 - **`laterite-ags4-hostopts` holds the refusals `lat` words itself, and the name each flag's value is shown with.** `Refusal` is each sentence `lat` prints for a command line or a file it will not take, and `FLAG_VALUE_NAMES` the name after each flag that takes a value, as in `--out <PATH>`. The binary, the Python `lat` and the Node `lat` read both there, so no launcher keeps its own copy and the three cannot word a refusal differently. The surface census records the value name each launcher shows, and the launcher content gate needs a case or a row of the register of differences for every class of refusal the binary raises (#1442).
+- **Node builds one query a step at a time, as Python does.** `query(sql)` returns an `AgsQuery`, `filter(predicate)` and `select(...columns)` narrow it, and `frame()` runs it, giving row objects or, with `{ arrow: true }`, an Arrow `Table`. `pipe(fn, ...args)` hands the file or a query to a function, and `register(name, data)` makes rows or an Arrow `Table` a table a query can join. `sql()`, `at()` and `query()` now read only the groups their statement names. The rules both builders follow (which values `at()` found, which groups a key reaches, which tables a query reads, and the words of each refusal) are one module, `query`, in `laterite-ags4-core` 0.21.0, so Python and Node cannot drift apart on them (#1444).
 
 ### Changed
 
@@ -113,6 +116,12 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **Breaking: `lat validate` and the web app no longer put an em dash in what they print.** The head line of `lat validate` now reads `delivery.ags: 4 finding(s), dictionary 4.1.1 (fallback)` on the Rust binary and the wheel, and `delivery.ags: 4.1.1 (fallback)` with `  clean: no findings` on Node. A findings cap says `truncated: AGS Format Rule 2a (0 of 12 shown)`. The `lat excel` and `lat merge` messages, the Node passphrase message and the web app's labels and notices use a colon, a semicolon or brackets. A script that matched the old head line must match the new one (#1426).
 - **`serde` moves to 1.0.230 and `pin-project-lite` to 0.2.19, off releases their authors yanked.** The lock file pinned `serde`, `serde_core` and `serde_derive` 1.0.229 and `pin-project-lite` 0.2.17, so every build from it used versions withdrawn from crates.io, and `cargo deny` warned on all four. `pin-project-lite` yanked its earlier releases because they accepted `pin_project!` input that breaks its pinning guarantees (taiki-e/pin-project-lite#100); `serde`'s release notes give no reason for its yank. No other dependency moves (#1438).
 - **The docs page of differences between surfaces is generated from a register.** Each accepted difference between the Python, Node, Rust, browser and `lat` surfaces is a row of `surface-differences.json`, and the gates that compare the surfaces fail on a difference with no row and on a row whose difference is gone. The page's entries are unchanged, and a difference that is fixed now leaves the page with its row (#1441).
+- **Breaking: Node `at()` counts a value given twice as one, by Python's rule.** `1`, `1n`, `1.0` and `true` are one value, so the not-found warning's count of values asked and not found counts them once, where it counted each (#1444).
+- **Breaking: Node `at()` passes a `BigInt` beyond 64 bits as a float.** It now crosses to the shared rules as a float, as a Python `int` that size does, so both surfaces match it, and warn of it, alike (#1444).
+
+### Deprecated
+
+- **Node's `AgsSubset` is another name for `AgsQuery`.** What `at()` returns and what `query()` returns are now one type, as in Python. `AgsSubset` still works, marked deprecated in its type (#1444).
 
 ### Fixed
 

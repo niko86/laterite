@@ -2,9 +2,9 @@
 
 **Available in:** Python · Node · DuckDB · [Browser](../surfaces/browser.md)
 
-Narrow one group to the rows and columns you want. In Python it's a lazy query
-builder; on every other surface it's the same idea said in SQL. And because the
-dtype _is_ the AGS type, a numeric filter compares numbers, not strings.
+Narrow one group to the rows and columns you want. In Python and Node it's a lazy
+query builder; in DuckDB it's the same idea said in SQL. And because the dtype
+_is_ the AGS type, a numeric filter compares numbers, not strings.
 
 === "Python"
 
@@ -48,13 +48,14 @@ dtype _is_ the AGS type, a numeric filter compares numbers, not strings.
     --8<-- "node/ex05_query.out"
     ```
 
-    Node has one query door, `sql()`, not a lazy `.query()`/`.filter()`/`.select()`
-    chain: the filter and the projection live in the statement. It's `async` and
-    returns plain row objects; `LOCA_GL` arrives as a real JS number, so the
-    `> 28` in the SQL is a numeric comparison. `sql()` is the one Node feature
+    `query(sql)` returns the same lazy `AgsQuery` as Python's, built on the same
+    rules. Chain `filter(...)` and `select(...)`; each call returns a new query and
+    nothing runs until `frame()`, which gives plain row objects, or
+    `frame({ arrow: true })`, which gives an Arrow `Table`. `LOCA_GL` arrives as a
+    real JS number, so `> 28` is a numeric comparison. The query is the Node feature
     behind an **optional peer** (`npm i @duckdb/node-api`), so services that only
     read/validate/fix never pull a database in; `close()` releases the connection.
-    For a real cross-group join it's the same `sql()`; see
+    For a real cross-group join, `sql()` runs any statement; see
     [SQL across groups](./sql-across-groups.md).
 
 === "DuckDB"
@@ -69,8 +70,8 @@ dtype _is_ the AGS type, a numeric filter compares numbers, not strings.
     add more `read_ags(...)` calls and join, as
     [SQL across groups](./sql-across-groups.md) shows.
 
-Every door narrows the same born-typed group: Python's builder stays lazy and
-composable, Node and DuckDB say it in SQL, the browser does it by point-and-click.
+Every door narrows the same born-typed group: the Python and Node builders stay
+lazy and composable, DuckDB says it in SQL, the browser does it by point-and-click.
 
 See also: [SQL across groups](./sql-across-groups.md) ·
 [Chaining](../chaining/index.md).
