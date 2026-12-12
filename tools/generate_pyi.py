@@ -13,8 +13,8 @@ The companion test `tests/test_pyi_stubs_match_generator.py` re-runs
 the generator and asserts byte-equality with the committed file —
 catches dictionary-edit drift in CI.
 
-F2b-6a. The compile-time codegen in `rust-packages/laterite-py/build.rs`
-mirrors this type mapping; the two MUST stay in sync.
+The field types come from the types leaf's `field_type` table, through the
+compiled module, as `rust-packages/laterite-py/build.rs` reads them (#1443).
 """
 
 from __future__ import annotations
@@ -38,29 +38,14 @@ OUT_PYI = (
 )
 
 
-# AGS type → Python type literal in the stub. Mirrors
-# `rust_type` in build.rs and `canonical_type` in laterite_ags4_core::ags_types.
-_STRING_TYPES = {"ID", "X", "PA", "PT", "PU", "T", "U", "DMS", "MC", "XN"}
-
-
 def _py_type(ags_type: str) -> str:
-    """Map an AGS spec type code to a Python type literal."""
-    t = (ags_type or "").strip().upper()
-    if t in _STRING_TYPES:
-        return "str"
-    if t == "0DP":
-        return "int"
-    if t == "DT":
-        return "dt.datetime"
-    if t == "YN":
-        return "bool"
-    if t == "RL":
-        return "float"
-    for suffix in ("DP", "SF", "SCI"):
-        prefix = t.removesuffix(suffix)
-        if prefix and prefix != t and prefix.isdigit():
-            return "float"
-    return "str"
+    """Map an AGS spec type code to a Python type literal, from the one
+    field-type table every typed-class generator reads (the types leaf's
+    `field_type`, #1443). A copy kept here typed `RL` as `float` after the
+    leaf had made it text."""
+    import laterite._laterite_native as native  # the compiled module is the SoT
+
+    return native.field_type(ags_type)["python"]
 
 
 def _children_of(groups: list[dict]) -> dict[str, list[str]]:

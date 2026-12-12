@@ -1,0 +1,18 @@
+"GROUP","PROJ"
+"HEADING","PROJ_ID","PROJ_NAME"
+"UNIT","",""
+"TYPE","ID","X"
+"DATA","P1","Typed read"
+
+"GROUP","LOCA"
+"HEADING","LOCA_ID","LOCA_GL","LOCA_STAR"
+"UNIT","","m","yyyy-mm-dd"
+"TYPE","ID","X","X"
+"DATA","BH01","not a level","not a date"
+"DATA","BH02","  ","2024-13-45"
+
+"GROUP","ISPT"
+"HEADING","LOCA_ID","ISPT_TOP","ISPT_NVAL","ISPT_ROCK"
+"UNIT","","m","",""
+"TYPE","ID","2DP","0DP","YN"
+"DATA","BH01","1.50","1e30","maybe"

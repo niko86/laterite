@@ -1300,8 +1300,7 @@ fn merge_files<'py>(
 
 /// Why a reader refuses a DATA row with more fields than its group declares
 /// headings, in the sentence `lat read` refuses it in, naming this surface's
-/// option. For `read_typed`, which binds the primitives below in Python, and
-/// for `Reading::excess_fields`.
+/// option. For [`typed_read`] and for `Reading::excess_fields`.
 #[pyfunction]
 fn excess_fields_refusal(group: &str, line: u32, found: usize, declared: usize) -> String {
     laterite_ags4_parse::excess_fields_refusal(
@@ -1313,21 +1312,203 @@ fn excess_fields_refusal(group: &str, line: u32, found: usize, declared: usize) 
     )
 }
 
-/// The first heading `headings` names a second time, or `None`: the parse
-/// leaf's one repeated-heading test (#1440), for `read_typed`, which binds
-/// the primitives below in Python and so cannot ask a reader.
-#[pyfunction]
-#[allow(clippy::needless_pass_by_value)] // PyO3 extracts a list into an owned Vec
-fn repeated_heading(headings: Vec<String>) -> Option<String> {
-    laterite_ags4_parse::repeated_heading(&headings).map(str::to_string)
-}
-
 /// The shared `ReadTyping` `read(..., xn=, u=)` names. The Python wrapper
 /// checks the names first, with its own message; this refuses one that slips
 /// past it rather than reading it as the default.
 fn read_typing(xn: &str, u: &str) -> PyResult<laterite_ags4_types::ReadTyping> {
     laterite_ags4_types::ReadTyping::from_names(Some(xn), Some(u))
         .map_err(pyo3::exceptions::PyValueError::new_err)
+}
+
+/// The parse behind [`parse_primitives`] and [`typed_read`]: `path`, else
+/// `text`, else `data`, decoded with `encoding`. The error is the native
+/// `(exit_code, error_kind, message)` a failure dict carries.
+fn parse_source(
+    path: Option<&str>,
+    text: Option<&str>,
+    data: Option<&[u8]>,
+    encoding: Option<&str>,
+    lossless: bool,
+) -> Result<laterite_ags4_parse::ParsedFile, (i32, String, String)> {
+    let Some(enc) = laterite_ags4_parse::resolve_encoding(encoding) else {
+        let label = encoding.unwrap_or("");
+        return Err((5, "bad_args".into(), format!("unknown encoding {label:?}")));
+    };
+    let parsed = match (path, text, data) {
+        (Some(p), _, _) if lossless => {
+            laterite_ags4_validator::parse::parse_file_lossless(Path::new(p), enc)
+        }
+        (Some(p), _, _) => {
+            laterite_ags4_validator::parse::parse_file_with_encoding(Path::new(p), enc)
+        }
+        (_, Some(t), _) => laterite_ags4_parse::parse_str(t).map_err(ValidatorError::from),
+        (_, _, Some(d)) if lossless => {
+            laterite_ags4_parse::parse_bytes_lossless(d, enc).map_err(ValidatorError::from)
+        }
+        (_, _, Some(d)) => laterite_ags4_parse::parse_bytes(d, enc).map_err(ValidatorError::from),
+        _ => {
+            return Err((
+                5,
+                "bad_args".into(),
+                "one of path, text, or data is required".into(),
+            ));
+        }
+    };
+    parsed.map_err(|e| map_err(&e))
+}
+
+/// The typed tree of an AGS4 source, for `laterite.ags4.read_typed`, which
+/// builds its classes from it (#1443). Parsed as [`parse_primitives`] parses
+/// with `lossless`; the tree and the linkage are core's `typed_read`.
+///
+/// `{"ok": True, "groups": [...], "root_group": i, "report": {...}}`, the
+/// groups parents first, each `{"code", "custom", "parent_group", "headings":
+/// [(name, type)], "rows": [[cell, ...]], "parents": [index or None]}`. A
+/// refusal is the usual failure dict: `repeated_heading` carries `group` and
+/// `heading` for the Python sentence, `excess_fields` and `no_proj` their
+/// own.
+#[pyfunction]
+#[pyo3(signature = (path=None, text=None, data=None, encoding=None, truncate_excess_fields=false))]
+// PyO3 boundary: owns the deserialized input
+#[allow(clippy::needless_pass_by_value)]
+fn typed_read(
+    py: Python<'_>,
+    path: Option<String>,
+    text: Option<String>,
+    data: Option<Vec<u8>>,
+    encoding: Option<String>,
+    truncate_excess_fields: bool,
+) -> PyResult<Bound<'_, PyDict>> {
+    use laterite_ags4_core::typed_read::{TypedCell, TypedReadError, read_typed};
+
+    let pf = match parse_source(
+        path.as_deref(),
+        text.as_deref(),
+        data.as_deref(),
+        encoding.as_deref(),
+        true,
+    ) {
+        Ok(pf) => pf,
+        Err((c, k, m)) => return err_dict(py, c, &k, &m),
+    };
+    let tree = match read_typed(&pf, truncate_excess_fields) {
+        Ok(tree) => tree,
+        Err(e) => {
+            let d = err_dict(py, e.exit_code(), "", &e.to_string())?;
+            match &e {
+                TypedReadError::RepeatedHeading { group, heading } => {
+                    d.set_item("error_kind", "repeated_heading")?;
+                    d.set_item("group", group)?;
+                    d.set_item("heading", heading)?;
+                }
+                TypedReadError::ExcessFields {
+                    group,
+                    line,
+                    found,
+                    declared,
+                } => {
+                    d.set_item("error_kind", "excess_fields")?;
+                    d.set_item(
+                        "error",
+                        excess_fields_refusal(group, *line, *found, *declared),
+                    )?;
+                }
+                TypedReadError::NoProj => d.set_item("error_kind", e.kind())?,
+            }
+            return Ok(d);
+        }
+    };
+
+    let none = || py.None();
+    let groups = PyList::empty(py);
+    for g in &tree.groups {
+        let gd = PyDict::new(py);
+        gd.set_item("code", &g.code)?;
+        gd.set_item("custom", g.custom)?;
+        gd.set_item("parent_group", g.parent_group)?;
+        gd.set_item(
+            "headings",
+            g.headings
+                .iter()
+                .map(|h| (h.name.as_str(), h.ags_type.as_str()))
+                .collect::<Vec<_>>(),
+        )?;
+        let rows = PyList::empty(py);
+        for row in &g.rows {
+            let cells = PyList::empty(py);
+            for cell in &row.cells {
+                match cell {
+                    TypedCell::Null => cells.append(none())?,
+                    TypedCell::Text(s) => cells.append(s)?,
+                    TypedCell::Integer(i) => cells.append(i)?,
+                    TypedCell::Decimal(f) => cells.append(f)?,
+                    TypedCell::Bool(b) => cells.append(b)?,
+                    // The tree's own form, so this cannot fail to read back.
+                    TypedCell::Datetime(s) => cells.append(
+                        chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f")
+                            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?,
+                    )?,
+                }
+            }
+            rows.append(cells)?;
+        }
+        gd.set_item("rows", rows)?;
+        gd.set_item(
+            "parents",
+            g.rows.iter().map(|r| r.parent).collect::<Vec<_>>(),
+        )?;
+        groups.append(gd)?;
+    }
+
+    let report = PyDict::new(py);
+    for drops in &tree.report.groups {
+        let gd = PyDict::new(py);
+        gd.set_item(
+            "headings_not_in_dictionary",
+            drops.headings_not_in_dictionary.clone(),
+        )?;
+        let nulled = PyList::empty(py);
+        for c in &drops.nulled_cells {
+            let cd = PyDict::new(py);
+            cd.set_item("line", c.line)?;
+            cd.set_item("heading", &c.heading)?;
+            cd.set_item("value", &c.value)?;
+            nulled.append(cd)?;
+        }
+        gd.set_item("nulled_cells", nulled)?;
+        let merged = PyList::empty(py);
+        for m in &drops.merged_rows {
+            let md = PyDict::new(py);
+            md.set_item("line", m.line)?;
+            md.set_item("into", m.into)?;
+            merged.append(md)?;
+        }
+        gd.set_item("merged_rows", merged)?;
+        gd.set_item("orphans", drops.orphans.clone())?;
+        report.set_item(&drops.code, gd)?;
+    }
+
+    let d = PyDict::new(py);
+    d.set_item("ok", true)?;
+    d.set_item("groups", groups)?;
+    d.set_item("root_group", tree.root_group)?;
+    d.set_item("report", report)?;
+    Ok(d)
+}
+
+/// The field type each typed-class generator gives AGS type `ags_type`, from
+/// the types leaf's one table (#1443): `{"rust", "pyo3", "python",
+/// "typescript"}`. For `tools/generate_pyi.py`, and for the test that holds
+/// every generator's output to it.
+#[pyfunction]
+fn field_type<'py>(py: Python<'py>, ags_type: &str) -> PyResult<Bound<'py, PyDict>> {
+    let t = laterite_ags4_types::field_type(ags_type);
+    let d = PyDict::new(py);
+    d.set_item("rust", t.rust)?;
+    d.set_item("pyo3", t.pyo3)?;
+    d.set_item("python", t.python)?;
+    d.set_item("typescript", t.typescript)?;
+    Ok(d)
 }
 
 /// Parse `path` or `text` into per-group primitives (string cells —
@@ -1351,32 +1532,15 @@ fn parse_primitives(
     encoding: Option<String>,
     lossless: bool,
 ) -> PyResult<Bound<'_, PyDict>> {
-    let Some(enc) = laterite_ags4_parse::resolve_encoding(encoding.as_deref()) else {
-        let label = encoding.as_deref().unwrap_or("");
-        return err_dict(py, 5, "bad_args", &format!("unknown encoding {label:?}"));
-    };
-    let parsed = match (path.as_deref(), text.as_deref(), data.as_deref()) {
-        (Some(p), _, _) if lossless => {
-            laterite_ags4_validator::parse::parse_file_lossless(Path::new(p), enc)
-        }
-        (Some(p), _, _) => {
-            laterite_ags4_validator::parse::parse_file_with_encoding(Path::new(p), enc)
-        }
-        (_, Some(t), _) => laterite_ags4_parse::parse_str(t).map_err(ValidatorError::from),
-        (_, _, Some(d)) if lossless => {
-            laterite_ags4_parse::parse_bytes_lossless(d, enc).map_err(ValidatorError::from)
-        }
-        (_, _, Some(d)) => laterite_ags4_parse::parse_bytes(d, enc).map_err(ValidatorError::from),
-        _ => {
-            return err_dict(py, 5, "bad_args", "one of path, text, or data is required");
-        }
-    };
-    let pf = match parsed {
+    let pf = match parse_source(
+        path.as_deref(),
+        text.as_deref(),
+        data.as_deref(),
+        encoding.as_deref(),
+        lossless,
+    ) {
         Ok(pf) => pf,
-        Err(e) => {
-            let (c, k, m) = map_err(&e);
-            return err_dict(py, c, &k, &m);
-        }
+        Err((c, k, m)) => return err_dict(py, c, &k, &m),
     };
 
     let d = PyDict::new(py);
@@ -2490,8 +2654,9 @@ fn _laterite_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(diff_files, m)?)?;
     m.add_function(wrap_pyfunction!(merge_files, m)?)?;
     m.add_function(wrap_pyfunction!(parse_primitives, m)?)?;
+    m.add_function(wrap_pyfunction!(typed_read, m)?)?;
+    m.add_function(wrap_pyfunction!(field_type, m)?)?;
     m.add_function(wrap_pyfunction!(excess_fields_refusal, m)?)?;
-    m.add_function(wrap_pyfunction!(repeated_heading, m)?)?;
     m.add_function(wrap_pyfunction!(parse_arrow, m)?)?;
     m.add_function(wrap_pyfunction!(parse_compat_arrow, m)?)?;
     m.add_function(wrap_pyfunction!(read_groups_raw, m)?)?;

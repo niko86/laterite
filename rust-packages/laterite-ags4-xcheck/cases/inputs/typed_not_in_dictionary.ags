@@ -1,0 +1,11 @@
+"GROUP","PROJ"
+"HEADING","PROJ_ID","PROJ_NAME"
+"UNIT","",""
+"TYPE","ID","X"
+"DATA","P1","Typed read"
+
+"GROUP","LOCA"
+"HEADING","LOCA_ID","LOCA_TYPE","LOCA_ZZXX","LOCA_GL"
+"UNIT","","","","m"
+"TYPE","ID","PA","X","2DP"
+"DATA","BH01","CP","kept by read, not by the typed view","3.00"

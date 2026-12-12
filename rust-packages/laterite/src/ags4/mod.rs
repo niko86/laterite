@@ -17,6 +17,10 @@ mod fix;
 mod merge;
 mod reference;
 mod report;
+// Behind `typed` at the MODULE, as `excel` is: a default build never compiles
+// the 174 generated structs (#1443).
+#[cfg(feature = "typed")]
+pub mod typed;
 
 use std::path::{Path, PathBuf};
 
@@ -53,6 +57,8 @@ pub use reference::{
     abbreviations, ancestor_chain, dictionary, engine_fingerprint, engine_version, rules,
 };
 pub use report::{Finding, Report, Resolution, Severity, Truncation};
+#[cfg(feature = "typed")]
+pub use typed::{ReadTyped, TypedRead, read_typed, read_typed_bytes, read_typed_str};
 
 use crate::{Error, ErrorKind};
 

@@ -159,8 +159,13 @@ encoding_rs = "0.8"
 # — the same union reconstruction the registry/DDL use, so this is no longer a
 # third independent reader of ags_dictionary.json (laterite-dev#475 follow-up). No direct
 # JSON parsing here any more, so serde_json is no longer a build-dependency.
+#
+# The types leaf too, for the field-type table every typed-class generator reads
+# (`field_type`, #1443): this script kept a hand copy of it, which typed `RL` as
+# a number after the leaf had made it text.
 [build-dependencies]
 laterite-ags4-reference = { path = "../laterite-ags4-reference", version = "0.20.0" }
+laterite-ags4-types = { path = "../laterite-ags4-types", version = "0.17.0" }
 
 [lints]
 workspace = true

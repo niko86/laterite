@@ -4163,8 +4163,8 @@ class ISTA:
     ista_base: float | None
     ista_anyn: str | None
     ista_dpth: float | None
-    ista_rect: float | None
-    ista_recb: float | None
+    ista_rect: str | None
+    ista_recb: str | None
     ista_rcom: str | None
     ista_mivl: str | None
     ista_wvty: str | None
@@ -4195,8 +4195,8 @@ class ISTA:
         ista_base: float | None = ...,
         ista_anyn: str | None = ...,
         ista_dpth: float | None = ...,
-        ista_rect: float | None = ...,
-        ista_recb: float | None = ...,
+        ista_rect: str | None = ...,
+        ista_recb: str | None = ...,
         ista_rcom: str | None = ...,
         ista_mivl: str | None = ...,
         ista_wvty: str | None = ...,
@@ -4226,7 +4226,7 @@ class ISTG:
     loca_id: str | None
     istg_tesn: str | None
     istg_type: str | None
-    istg_link: float | None
+    istg_link: str | None
     istg_star: dt.datetime | None
     istg_end: dt.datetime | None
     istg_ref: str | None
@@ -4258,7 +4258,7 @@ class ISTG:
         loca_id: str | None = ...,
         istg_tesn: str | None = ...,
         istg_type: str | None = ...,
-        istg_link: float | None = ...,
+        istg_link: str | None = ...,
         istg_star: dt.datetime | None = ...,
         istg_end: dt.datetime | None = ...,
         istg_ref: str | None = ...,
@@ -7576,7 +7576,7 @@ class SAMP:
     samp_etim: dt.datetime | None
     samp_durn: str | None
     samp_capt: str | None
-    samp_link: float | None
+    samp_link: str | None
     geol_stat: str | None
     file_fset: str | None
     samp_recl: int | None
@@ -7670,7 +7670,7 @@ class SAMP:
         samp_etim: dt.datetime | None = ...,
         samp_durn: str | None = ...,
         samp_capt: str | None = ...,
-        samp_link: float | None = ...,
+        samp_link: str | None = ...,
         geol_stat: str | None = ...,
         file_fset: str | None = ...,
         samp_recl: int | None = ...,
@@ -8811,6 +8811,7 @@ def excel_to_ags4(
     sheet_order: Any = ...,
 ) -> Any: ...
 def excess_fields_refusal(group: Any, line: Any, found: Any, declared: Any) -> Any: ...
+def field_type(ags_type: Any) -> Any: ...
 def fix_file(
     path: Any = ...,
     text: Any = ...,
@@ -8897,7 +8898,6 @@ def registry_type_clash_modes() -> Any: ...
 def registry_write_modes() -> Any: ...
 def render_read_csv(headings: Any, rows: Any) -> Any: ...
 def render_read_json(headings: Any, rows: Any) -> Any: ...
-def repeated_heading(headings: Any) -> Any: ...
 def resolve_dict(tran_ags: Any = ..., override_version: Any = ...) -> Any: ...
 def resolve_encoding_label(label: Any) -> Any: ...
 def run_check(
@@ -8933,6 +8933,13 @@ def transport_unlock(src: Any, dest: Any, password: Any) -> Any: ...
 def transport_unlock_bytes(data: Any, password: Any) -> Any: ...
 def transport_unpack(src: Any, dest: Any) -> Any: ...
 def transport_unpack_bytes(data: Any) -> Any: ...
+def typed_read(
+    path: Any = ...,
+    text: Any = ...,
+    data: Any = ...,
+    encoding: Any = ...,
+    truncate_excess_fields: Any = ...,
+) -> Any: ...
 def with_group(
     source: Any,
     code: Any,

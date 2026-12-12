@@ -45,6 +45,30 @@ pub fn dt_micros_for_unit(s: String, unit: String) -> Option<napi::bindgen_prelu
     laterite_ags4_types::dt_micros_for_unit(&s, &unit).map(napi::bindgen_prelude::BigInt::from)
 }
 
+/// The field type each typed-class generator gives one AGS type, from the
+/// types leaf's one table (#1443). `tools/generate-typed-graph.mjs` reads the
+/// `typescript` column; the other three are the Rust and Python generators'.
+#[napi(object)]
+pub struct FieldType {
+    pub rust: String,
+    pub pyo3: String,
+    pub python: String,
+    pub typescript: String,
+}
+
+/// [`FieldType`] for `ags_type`; a code the type system does not know is text.
+#[napi]
+#[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
+pub fn field_type(ags_type: String) -> FieldType {
+    let t = laterite_ags4_types::field_type(&ags_type);
+    FieldType {
+        rust: t.rust.into(),
+        pyo3: t.pyo3.into(),
+        python: t.python.into(),
+        typescript: t.typescript.into(),
+    }
+}
+
 // These `#[napi]` fns live in a private module, so in a `cargo test` build —
 // where the napi registration glue that references them isn't emitted — the
 // dead_code lint flags them. Exercising them here both clears that noise and

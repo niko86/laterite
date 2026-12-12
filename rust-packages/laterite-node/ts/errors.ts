@@ -89,6 +89,17 @@ export class WorldCheckRequiresSourceError extends Ags4Error {
   }
 }
 
+/** `readTyped` was given a file with no PROJ row, so its typed tree has no
+ * root: every AGS4 transfer has exactly one. Exit code `6`, the class a file
+ * unusable as read takes. Python raises its own `NoProjError`, and the Rust
+ * crate's `ErrorKind::NoProj` is the same `no_proj` token (#1443). */
+export class NoProjError extends Ags4Error {
+  constructor(message: string, exitCode = 6) {
+    super(message, exitCode);
+    this.name = "NoProjError";
+  }
+}
+
 /** Which refusal a {@link MergeConflictError} is, as its `kind`:
  *
  * - `"type_conflict"` — two files typed a heading differently and
@@ -166,6 +177,9 @@ export function makeError(
     // (`Ags4File._excessRefusal`), so this does too: one refusal, one class.
     case "excess_fields":
       return new Ags4Error(message, exitCode);
+    // The typed read's own refusal: the file holds no PROJ row (#1443).
+    case "no_proj":
+      return new NoProjError(message, exitCode);
     default:
       return new Ags4Error(message, exitCode);
   }
