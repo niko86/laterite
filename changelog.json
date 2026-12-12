@@ -5,274 +5,285 @@
   "semver": true,
   "unreleased": {
     "summary": "",
-    "added": [
-      {
-        "text": "**laterite has a blog, at blog.laterite.dev.** The beta announcement is its first post, and `laterite.dev/beta/` now redirects there permanently. The laterite.dev masthead links to it (#1240)."
-      },
-      {
-        "text": "**Node and the browser package read `XN` and `U` columns as numbers when asked.** `read(source, { xn: \"numeric\", u: \"numeric\" })` in Node and `read(data, null, { xn: \"numeric\", u: \"numeric\" })` in the browser package read every column the file's TYPE row declares `XN` (or `U`) as a number, as Python's `read(xn=\"numeric\", u=\"numeric\")` does. A value that is not a finite number (`NP`, `<5`, `nan`, `inf`) becomes null. Each option is `\"string\"` by default, which keeps the text. Node's `sqlTypes` and the browser's `meta().sql_types` say `DOUBLE` for a converted column, the browser's `rows_json` and `arrow_ipc` both honour the options on every build, and `text` and `save()` still write each cell as the file had it. The three surfaces share one conversion, now public in `laterite-ags4-types` 0.17.0 as `ReadTyping`, so they read the same cell as the same number (#1255, part a)."
-      },
-      {
-        "text": "**The browser package says how many rows a truncating read cut down, and the web app's Explore tab says so too.** `meta(code)` gains `excessRowsTruncated`: the number of the group's DATA rows that `read(data, null, { truncateExcessFields: true })` read without their extra values, `0` when none did or when the option was off. Explore reads every file that way, and showed such a row as if it were whole; it now shows a notice above the tables naming the group and how many of its rows lost values (#1416)."
-      },
-      {
-        "text": "**`lat merge --mode` and the browser package's merge `mode` option choose the write that ends a merge, as Python's and Node's `merge(mode=)` do.** `report` (the default) writes every value as merge left it, `autofix` also applies the validator's safe repairs, and `strict` refuses a merged file with an error-severity finding, writing nothing (exit `6` on `lat`). The values and the default are the libraries'. The merge crate re-exports `EmitMode`, so a caller can set `MergeOpts::emit_mode` without depending on the emit crate (#1419)."
-      },
-      {
-        "text": "**The Rust crate's `Fixed::skipped()` lists the ABBR code rewrites a fix left undone because they would have given two rows of one group the same KEY, as Python's `FixResult.skipped` does.** Each `SkippedRewrite` names the heading, the spellings left as written, the code they would have become, and the group and KEY they would have collided on. Before, the crate dropped the list and a caller saw only that the codes were unchanged (#1419)."
-      },
-      {
-        "text": "**`laterite-ags4-parse` 0.18.0 has `repeated_heading`, the one test of a HEADING row that names a heading twice.** It returns the first name that comes round again, or `None`. The readers, the validator's Rule 7 check and Python's `read_typed` now all ask it, so they cannot disagree about which groups repeat a heading; `laterite_ags4_core::ags4_codec::repeated_heading` stays, as a re-export of it (#1441)."
-      },
-      {
-        "text": "**The browser package's `meta()` names the heading that stops a group being a table.** `meta(code).repeatedHeading` is the heading the group's HEADING row names twice, which `rows_json()` and `arrow_ipc()` refuse the group for, or `null` when nothing does; under `recoverDuplicateHeadings` it is the name the recovery would still repeat. The web app's Explore tab now reads it there instead of testing the headings itself (#1441)."
-      },
-      {
-        "text": "**Node reads a file as the generated typed classes, and the Rust crate does behind its new `typed` feature.** `readTyped(source, options)` takes a path, bytes or `{ text }` as `read` does, plus `encoding` and `truncateExcessFields`, and returns the generated `PROJ` with every group under its parent; a group the dictionary does not know comes back as an `AgsGroup`. In Rust, `laterite::ags4::read_typed(path).run()` (and `read_typed_bytes`, `read_typed_str`) returns a `TypedRead`, whose `root()` is the generated `Proj` struct: one `#[non_exhaustive]` struct per group, with `Option` fields named in snake case and child lists such as `locas`. `cargo add laterite --features typed` turns it on. All three surfaces, Python's `read_typed` included, now build from one shared tree, so they agree on every row and cell (#1443)."
-      },
-      {
-        "text": "**A typed read reports what it leaves out.** Python `read_typed(..., with_report=True)` and Node `readTyped(src, { withReport: true })` return a report beside the root, and the Rust crate's `TypedRead::report()` gives the same. Per group, the report lists the file headings the dictionary does not give it, the cells whose text does not read as the heading's type and so became null, the rows merged into an identical earlier row, and the rows whose parent could not be found, each by file line. Without the option, Python and Node return the root alone, as before (#1443)."
-      },
-      {
-        "text": "**`laterite-ags4-core` has `typed_read`, and `laterite-ags4-types` 0.18.0 has `field_type`.** `typed_read::read_typed` turns a parsed file into the tree every surface's typed read builds from: per group, rows of typed cells, each with its parent's index, and the drop report. `field_type` is the one table of the type each typed-class generator gives an AGS type, read by the Python binding's classes and stubs, the Node classes and the Rust crate's structs (#1443)."
-      },
-      {
-        "text": "**A typed read of a file with no PROJ row is the `no_proj` refusal on every surface, exit code 6.** Python raises the new `NoProjError`, which is an `Ags4Error` and still the `RuntimeError` it raised before, so `except RuntimeError` keeps catching it. Node throws `NoProjError`, and the Rust crate's `ErrorKind` gains `NoProj` (#1443)."
-      },
-      {
-        "text": "**`laterite-ags4-hostopts` holds the refusals `lat` words itself, and the name each flag's value is shown with.** `Refusal` is each sentence `lat` prints for a command line or a file it will not take, and `FLAG_VALUE_NAMES` the name after each flag that takes a value, as in `--out <PATH>`. The binary, the Python `lat` and the Node `lat` read both there, so no launcher keeps its own copy and the three cannot word a refusal differently. The surface census records the value name each launcher shows, and the launcher content gate needs a case or a row of the register of differences for every class of refusal the binary raises (#1442)."
-      },
-      {
-        "text": "**Node builds one query a step at a time, as Python does.** `query(sql)` returns an `AgsQuery`, `filter(predicate)` and `select(...columns)` narrow it, and `frame()` runs it, giving row objects or, with `{ arrow: true }`, an Arrow `Table`. `pipe(fn, ...args)` hands the file or a query to a function, and `register(name, data)` makes rows or an Arrow `Table` a table a query can join. `sql()`, `at()` and `query()` now read only the groups their statement names. The rules both builders follow (which values `at()` found, which groups a key reaches, which tables a query reads, and the words of each refusal) are one module, `query`, in `laterite-ags4-core` 0.21.0, so Python and Node cannot drift apart on them (#1444)."
-      },
-      {
-        "text": "**A typed read builds LBSG, PREM and STND as roots beside PROJ.** The dictionary gives these groups no parent, so the graph could not reach them. Each is now a root with its children, such as the LBST rows under an LBSG. With the report, Python `read_typed` returns `TypedRead(root, report, roots)`, Node `readTyped` returns `{ root, report, roots }`, and the Rust crate has `TypedRead::roots()`. `roots` maps each of the three codes to its rows, an empty list when the file holds none. The plain read still returns the PROJ root alone. TRAN, UNIT, TYPE, ABBR, DICT and FILE describe the file and stay out of the graph (#1443)."
-      }
-    ],
-    "changed": [
-      {
-        "text": "**Breaking: Python `read(xn=\"numeric\")` converts only the columns the file's TYPE row declares `XN`.** It also converted a heading the bundled dictionary types `XN` whatever the file declared, so a column the file called `X` could come back as numbers. The file's TYPE row now decides alone, as it already did for `u=\"numeric\"`, and a blank TYPE cell reads as text. The conversion moved from a SQL cast into the shared Rust typing Node and the browser package use, so frames come straight from Arrow under either option, and `sql_types()` now says `DOUBLE` for a converted column, as its table does. Under either option, a value written with digit separators (`1_000`) or a doubled sign (`+-5`) now reads as null, as it already did in a `2DP` column. `arrow()` still keeps the text, as before (#1255, part a).",
-        "breaking": true
-      },
-      {
-        "text": "**Breaking: a heading whose TYPE cell is blank is an error.** A TYPE cell that was empty or held only spaces raised no finding, so every check that reads the type (Rules 8, 11, 15 and 16) passed over that column, and a value that would fail under its real type passed. `laterite.validate()`, `lat`, Node and the browser package now report one error per such cell, under `Error (Related to Rule 2b)`, on the TYPE line and naming the heading, so a file that passed with a blank TYPE cell now fails. `laterite.compat` leaves this finding out, so its output is unchanged. `fix` does not fill the cell in, because the type is the producer's to choose (`laterite-ags4-validator` 0.25.0, #1412).",
-        "breaking": true
-      },
-      {
-        "text": "**Breaking: asking for a full dictionary replacement without a dictionary is refused.** `--dict-replace` without `--dict` was ignored, so `lat validate`, `fix`, `certify`, `diff` and `merge` checked the file against the bundled edition the caller had asked to replace. Every `lat` now exits `5`, and Python's `dict_replace=True`, Node's `dictReplace: true`, the browser package's `dict_replace` and the Rust crate's `dictionary_replace` without a dictionary raise the bad-dictionary error (`laterite-ags4-hostopts` 0.11.0, #1416).",
-        "breaking": true
-      },
-      {
-        "text": "**Breaking: library `diff` and `merge` refuse a DATA row with more fields than its group has headings.** Python's `diff` and `merge`, Node's `diff` and `merge` and the browser package's `diff()` and `merge()` compared and merged such a row with its extra values dropped, where `read` refuses it. They now raise an error with exit code `6` naming the group and the line, as `read` does. Python `truncate_excess_fields=True`, and `{ truncateExcessFields: true }` in Node and the browser package, compare and merge the row without its extra values, as before (`laterite-ags4-parse` 0.17.0, #1416).",
-        "breaking": true
-      },
-      {
-        "text": "**Breaking: Python `read_typed` refuses a group whose HEADING row names a heading twice.** The typed tree binds each cell by heading, so the repeat's values overwrote the first column's without a word. It now raises `Ags4Error` (exit code `6`) in the words `read` uses for the same group (#1416).",
-        "breaking": true
-      },
-      {
-        "text": "**Breaking: `lat diff` and `lat merge` refuse a DATA row with more fields than its group has headings.** All three launchers compared and merged such a row with its extra values dropped, where `lat read` refuses it. They now exit `6` in `lat read`'s words, naming the group and the line. `--truncate-excess-fields` compares and merges the row without its extra values, as before (#1423).",
-        "breaking": true
-      },
-      {
-        "text": "**Breaking: the Rust crate's `diff` and `merge` refuse a DATA row with more fields than its group has headings.** They compared and merged such a row with its extra values dropped, where `read` refuses it. `run()` now returns an `ErrorKind::Other` error, as `read` does, whose cause names the group and the line. `Diff::truncate_excess_fields(true)` and `Merge::truncate_excess_fields(true)` compare and merge the row without its extra values, as before (#1423).",
-        "breaking": true
-      },
-      {
-        "text": "**Breaking: the Rust crate's `certify()` refuses a file that is not UTF-8 as `ErrorKind::NotAgs4`, exit code `4`, as `lat certify` exits.** A file that validates under the encoding it names but whose bytes are not UTF-8 cannot be indexed, so it cannot be certified; the crate called that `ErrorKind::Other`, exit code `6` (#1417).",
-        "breaking": true
-      },
-      {
-        "text": "**Breaking: Python and Node refuse an empty write `mode`.** `merge(..., mode=\"\")` and `build_ags4(..., mode=\"\")` in Python, and `merge` and `buildAgs4` with `{ mode: \"\" }` in Node, read an empty mode as `autofix`, so they repaired values the caller had not asked them to. They now refuse it as an unknown mode, as every `lat` refuses an empty flag value (#1417).",
-        "breaking": true
-      },
-      {
-        "text": "**Breaking: the Rust crate and the browser package call a failed write `emit_error`, as Python and Node do.** The Rust crate's `ErrorKind::Emit` gave the token `emit` from `as_str()` and `kind_str()`, and the browser package threw `kind: \"emit\"`, so one failed write was routed under two tokens. Both now say `emit_error`, and the browser package's `ErrorKind` type names it. The exit code is still `6` (#1417).",
-        "breaking": true
-      },
-      {
-        "text": "**Breaking: the browser package refuses an empty write `mode`.** `build_ags4` and its `build_ags4_ipc` sibling read an empty (or blank) `mode` as `autofix`, so they repaired values the caller had not asked them to. They now refuse it as an unknown mode, as Python and Node do. Leave `mode` out to get the default (#1426).",
-        "breaking": true
-      },
-      {
-        "text": "**Breaking: `lat validate` and the web app no longer put an em dash in what they print.** The head line of `lat validate` now reads `delivery.ags: 4 finding(s), dictionary 4.1.1 (fallback)` on the Rust binary and the wheel, and `delivery.ags: 4.1.1 (fallback)` with `  clean: no findings` on Node. A findings cap says `truncated: AGS Format Rule 2a (0 of 12 shown)`. The `lat excel` and `lat merge` messages, the Node passphrase message and the web app's labels and notices use a colon, a semicolon or brackets. A script that matched the old head line must match the new one (#1426).",
-        "breaking": true
-      },
-      {
-        "text": "**`serde` moves to 1.0.230 and `pin-project-lite` to 0.2.19, off releases their authors yanked.** The lock file pinned `serde`, `serde_core` and `serde_derive` 1.0.229 and `pin-project-lite` 0.2.17, so every build from it used versions withdrawn from crates.io, and `cargo deny` warned on all four. `pin-project-lite` yanked its earlier releases because they accepted `pin_project!` input that breaks its pinning guarantees (taiki-e/pin-project-lite#100); `serde`'s release notes give no reason for its yank. No other dependency moves (#1438)."
-      },
-      {
-        "text": "**The docs page of differences between surfaces is generated from a register.** Each accepted difference between the Python, Node, Rust, browser and `lat` surfaces is a row of `surface-differences.json`, and the gates that compare the surfaces fail on a difference with no row and on a row whose difference is gone. The page's entries are unchanged, and a difference that is fixed now leaves the page with its row (#1441)."
-      },
-      {
-        "text": "**Breaking: in Python, a record-link field of the typed classes is `str`, not `float`.** `SAMP.samp_link`, `ISTA.ista_rect`, `ISTA.ista_recb` and `ISTG.istg_link` hold `RL` values, which are delimited references such as `SAMP|BH01|1.00`, so they are text, as the type system has read them since laterite#503. The class took a `float`, which no record link is; `SAMP(samp_link=1.5)` now raises `TypeError`, and `SAMP(samp_link=\"SAMP|BH01|1.00\")` works. The stubs say `str` (#1443).",
-        "breaking": true
-      },
-      {
-        "text": "**Breaking: in Node, a record-link field of the generated typed classes is `string`, not `number`.** `SAMP_LINK`, `ISTA_RECT`, `ISTA_RECB` and `ISTG_LINK` hold `RL` values, which are text; code that assigned a number to one no longer type-checks (#1443).",
-        "breaking": true
-      },
-      {
-        "text": "**Breaking: Node `at()` counts a value given twice as one, by Python's rule.** `1`, `1n`, `1.0` and `true` are one value, so the not-found warning's count of values asked and not found counts them once, where it counted each (#1444).",
-        "breaking": true
-      },
-      {
-        "text": "**Breaking: Node `at()` passes a `BigInt` beyond 64 bits as a float.** It now crosses to the shared rules as a float, as a Python `int` that size does, so both surfaces match it, and warn of it, alike. In Python, such an `int` filtering a column the caller's own `query()` SQL made, rather than a group's column, is now bound as a float too, where it matched nothing (#1444).",
-        "breaking": true
-      },
-      {
-        "text": "**Breaking: the Node `lat` refuses a value given to a flag that takes none.** `lat read delivery.ags --json=1` read the flag as `--json`, dropped the value and ran the verb. It now exits `5` in the binary's words, as the binary and the Python `lat` do, and so does `--quiet=1` ahead of a verb (#1442).",
-        "breaking": true
-      },
-      {
-        "text": "**The Python and Node `lat` word five more refusals as the binary does.** A missing operand, a flag the verb does not know on a line that also lacks an operand or `merge`'s `--out`, `merge` given one file, a value given to a flag that takes none, and `--quiet` with no verb each printed a line of the launcher's own, or Python's usage block. Each now prints the binary's message, any tip under it, its usage line and the operands it lists, and the launcher content gate holds the three equal. The exit code, `5`, is unchanged. A bare `lat` still prints one line where the binary prints its help (#1442)."
-      },
-      {
-        "text": "**A typed read's report lists as orphans only rows whose parent cannot be found.** Every group the dictionary gives no parent was listed under `orphans` row by row, though it has no parent to find: TRAN, UNIT, TYPE, ABBR, DICT and FILE, and LBSG, PREM and STND. The report now reads that from the dictionary and leaves them out, in Python, Node and the Rust crate alike. A second PROJ row is still an orphan (#1443)."
-      },
-      {
-        "text": "**`lat`'s usage line under a refused command line lists the flags given, and no argument group.** After a flag of some verbs, the binary wrote the verb's arguments as one group, as in `Usage: lat read <FILE|GROUP|--json|--csv|...>`. It now writes `Usage: lat read --csv --json <FILE> [GROUP]`, as the Python and Node `lat` do. `--in-place` with `--fix-out`, and `--export` with `--import`, are refused in the same words as before (#1442)."
-      },
-      {
-        "text": "**Breaking: Python `q[code]` leaves `_id` and `_parent_id` out of a group the file's DICT keys.** A filtered table of a group the bundled dictionary does not hold, but the file declares with KEY headings, kept the two identity columns, where a dictionary group's dropped them. It now drops them too, as `ags[code]` and Node's `table()` do. `read(..., keys=True)` still keeps them (#1444).",
-        "breaking": true
-      }
-    ],
-    "deprecated": [
-      {
-        "text": "**Node's `AgsSubset` is another name for `AgsQuery`.** What `at()` returns and what `query()` returns are now one type, as in Python. `AgsSubset` still works, marked deprecated in its type (#1444)."
-      }
-    ],
+    "added": [],
+    "changed": [],
+    "deprecated": [],
     "removed": [],
-    "fixed": [
-      {
-        "text": "**Python frames read with `xn=\"numeric\"` or `u=\"numeric\"` give every other column the type a default read gives.** Those frames used to pass through DuckDB on the way out, so columns the option never touched could come back with different types from the same file read without it. They now come straight from Arrow, as a default read does (#1255, part a)."
-      },
-      {
-        "text": "**`fix` judges a file against the edition `validate` uses for it.** The engine's fix path resolved the edition without the 4.0.4 guard (O-42), so a file declaring `TRAN_AGS` 4.0.3 with a 4.0.4-only heading was fixed against 4.0.3 while validation used 4.0.4. `lat fix`, Python and Node `fix` now resolve it as validation and the browser's `compute_fixes` do, and the residual report carries the same upgrade note (`laterite-ags4-validator` 0.25.0, #1416)."
-      },
-      {
-        "text": "**`Ags4File.fix` in Python and Node uses the edition a plain `validate` on the handle used.** It inherited `dict_version` only when that validate had a custom dictionary, so `read(f).validate(dict_version=\"4.1\").fix()` fixed against the file's own edition. An explicit `dict_version` on `fix` still wins (#1416)."
-      },
-      {
-        "text": "**The Rust crate's `Merge` takes its edition from the newest file's `TRAN_AGS`, as `lat merge` does.** It used the fallback edition whatever the files declared (#1416)."
-      },
-      {
-        "text": "**Excel import writes a blank TYPE cell blank.** `lat excel`, Python `from_excel`, Node `fromExcel` and the browser's `xlsx_to_ags4()` wrote `X` into a TYPE cell the workbook left empty, so the file stated a type its producer never chose and a blank TYPE cell no longer raised its error. `laterite-ags4-emit`'s `write_ags4_in_dictionary_order` writes a blank TYPE cell blank too (`laterite-ags4-emit` 0.28.0, `laterite-ags4-excel` 0.18.0, #1416)."
-      },
-      {
-        "text": "**Python, Node and browser reads trim spaces around a heading, as `lat read` does.** A HEADING cell written `\" LOCA_ID \"` kept its spaces, so `table(\"LOCA\")` had no `LOCA_ID` column. Headings, tables and lookups now use the trimmed name, and `text` and `save()` still write the heading as the file had it (#1416)."
-      },
-      {
-        "text": "**The Rust crate's `write` puts a recovered group back under the file's own headings.** A group read with `recover_duplicate_headings` was written with the recovered names (`LOCA_ID__2`), where Python and Node `text` write the file's own (`LOCA_ID`) (#1416)."
-      },
-      {
-        "text": "**Node `text` writes a blank TYPE cell blank, as Python's `.text` does.** It wrote `X`, a type the file never stated, so the same file read in Node and in Python wrote back two different files, and the Node copy hid the blank cell from the check that reports it (#1423)."
-      },
-      {
-        "text": "**Python `read_typed` trims spaces around a heading, as `read` does.** A HEADING cell written `\" LOCA_GL \"` bound no dictionary heading, so every value under it read as absent (#1423)."
-      },
-      {
-        "text": "**A TYPE row shorter than its HEADING row is read blank where it stops, not as `X`.** The read codec behind `lat read`, `lat excel` and the Rust crate's `read` filled each missing TYPE cell with `X`, a type the file never stated, where the Python, Node and browser reads leave it blank. An Excel export of such a group now writes those cells blank (`laterite-ags4-core` 0.20.0, #1423)."
-      },
-      {
-        "text": "**`lat merge` refuses a partial `--tran-*` stamp with exit code `5` and one message on every launcher.** The Rust binary exited `2`, the Python launcher `1` and the Node launcher `6`, each in its own words. All three now print the binary's message, naming the missing flags, and exit `5`, the code for a bad argument (#1417)."
-      },
-      {
-        "text": "**`lat read` exits `4` for a file whose structure it cannot read.** A DATA row before the first GROUP row, or a file too large to read, exited `6` on every launcher, where the Rust crate's `read` calls it not AGS4, exit code `4` (#1417)."
-      },
-      {
-        "text": "**Python `dict_for` raises `UnsupportedEditionError` for a file whose `TRAN_AGS` names AGS3**, as `read`, `validate` and Node's `dictFor` do. It raised a bare `ValueError` (#1417)."
-      },
-      {
-        "text": "**The Python and Node `lat` accept only `--quiet` before the verb, as the Rust binary does.** A verb's own flag written before the verb, as in `lat --json validate delivery.ags`, is refused with exit code `5`, naming the verb that takes it. The Python launcher also refuses an abbreviated flag, which it read as the whole one (`--ou` as `--out`) (#1418)."
-      },
-      {
-        "text": "**The Python and Node `lat` print the Rust binary's messages.** `--dict-replace` with `--dict-version` is refused in the flags' spelling, not the library's. `lat certify` on a file with findings prints one `error:` line with its hint. The Python launcher drops the `laterite error (exit N):` label from `pack`, `unpack`, `lock`, `unlock` and `excel` failures, and quotes a missing group as `\"NOPE\"`. The Node launcher says `unpacked` and `unlocked`, and `lat merge` prints a KEY with a space after each comma. The `--index` notes for a stale and for a certified certificate are the binary's, naming who certified the file and when (#1418)."
-      },
-      {
-        "text": "**`lat read` names `--truncate-excess-fields` when it refuses a DATA row with more fields than its group has headings**, on every launcher. The refusal named a Rust API (#1418)."
-      },
-      {
-        "text": "**Python `lat validate --json-out` beside `--json` or `--out` does what the Rust binary does.** It wrote the JSON file and printed the plain report to stdout, whatever the other two flags said. It now prints the JSON with `--json`, and writes the report to the `--out` file (#1418)."
-      },
-      {
-        "text": "**`lat excel` refuses `--recover-duplicate-headings` on an import**, on every launcher, as it refuses `--groups` and `--encoding` there. The flag was dropped without a word (#1418)."
-      },
-      {
-        "text": "**Node `lat validate` refuses a bad flag value before it looks for the file**, as the Rust binary does. A bad `--max-findings-per-rule` beside a missing file exited `3` for the file, not `5` for the flag (#1418)."
-      },
-      {
-        "text": "**`lat excel` takes `--truncate-excess-fields`, and names it when it refuses a DATA row with more fields than its group has headings.** The refusal named a Rust API and the verb had no flag to give instead. With the flag, the export writes the row without its extra values, as `lat read --truncate-excess-fields` reads it; an import refuses the flag (exit `5`), as it refuses the other export flags. On every launcher (#1417)."
-      },
-      {
-        "text": "**The Rust crate's `read` and `to_excel` name `truncate_excess_fields(true)` when they refuse a DATA row with more fields than headings.** The error's cause named the read codec's `ExcessFields::Truncate`, which no caller of the crate can type; `diff` and `merge` already named the crate's own option (#1417)."
-      },
-      {
-        "text": "**The Python and Node `lat` say what the Rust binary says in four more places.** `lat validate --index` notes why a certificate that loads could not answer (another engine, validator, edition, encoding or tier), where the two noted only a stale one. `--dict-replace` without `--dict` is refused in the flags' spelling. The Python launcher exits a transport or workbook failure with the code the binary gives it, not `6` for all, and the Node launcher prints a transport failure after the binary's `schema error:` label (#1417)."
-      },
-      {
-        "text": "**The Python and Node `lat` read a flag ahead of the verb as the Rust binary does.** The binary takes the token after a leading flag as the first operand, so `lat --out x validate delivery.ags` is `validate` of a file named `validate`, with `delivery.ags` refused as an operand too many (exit `5`). The Node launcher refused `--out` instead, and the Python launcher said it in other words. The Node launcher also refuses an operand past the ones a verb takes, as the other two do; `lat validate a.ags b.ags` checked `a.ags` alone (#1417)."
-      },
-      {
-        "text": "**The browser package's `ags4_to_xlsx` no longer says the other groups read as usual when it refuses a file over a repeated heading.** The export refuses the whole file, so its refusal now ends at the fix; the row doors, which do read the other groups, still say so. The browser package's types name the fix risk once, as `FixRisk`, which `Fix.risk` and `AppliedFix.risk` both use (#1420)."
-      },
-      {
-        "text": "**The web app's Excel tool no longer shows a failed conversion as `Conversion failed: Error: ...`, and the Merge tool's copy and the engine-failure lines carry no em dashes** (#1420)."
-      },
-      {
-        "text": "**Docs: `laterite.dict_for` is in the Python API reference, the diff cookbook says a group with no KEY headings is matched on the whole row (an edited row there reads as one removed and one added), the browser reference states no measured sizes, and the modality register lists stdin on `lat fix` and `lat certify`** (#1420)."
-      },
-      {
-        "text": "**`lat lock` and `lat unlock` exit `3` with one message when `--password-file` names a file that cannot be read, on every launcher.** The Python launcher stopped with a traceback and exit code `1`, and the Node launcher exited `6` as a schema error. Both now print the binary's line, `error: --password-file PATH: No such file or directory (os error 2)`, and exit `3` (#1426)."
-      },
-      {
-        "text": "**The certificate notes on every `lat` launcher no longer use an em dash.** The notes for a stale or older-format certificate, one minted by a different engine or with a different dictionary or encoding, and the line that says the rule engine was skipped now use a colon, in the same words on all three launchers (#1426)."
-      },
-      {
-        "text": "**The `cannot certify` message no longer uses an em dash.** `lat certify`, Python's `certify()` and the Rust crate's `MintError::NotCertifiable` now say `cannot certify: 3 error-severity finding(s): a certificate asserts an error-clean validation` (`laterite-ags4-trust` 0.23.1, #1426)."
-      },
-      {
-        "text": "**`lat validate --tui` shows each finding's rule label as the engine reports it.** The detail pane put `AGS Format Rule` in front of every label, so `FYI (Related to Rule 8)` showed as `AGS Format Rule FYI (Related to Rule 8)`, and the same for the `Warning` and `Error` labels (#1415)."
-      },
-      {
-        "text": "**The `lat validate --tui` summary panel shows each rule label as the engine reports it.** Its per-rule counts put `R` in front of every label, so `FYI (Related to Rule 8)` showed as `RFYI (Related to Rule 8):1`, and the same for the `Warning` and `Error` labels. `AGS Format Rule 8` still shows as `R8:1` (#1436)."
-      },
-      {
-        "text": "**The Rust crate's `read` refuses only the group that repeats a heading, and reads the rest, as the Python and Node reads do.** Before, one group whose HEADING row names a heading twice refused the whole file. Now `Document::refused` lists such groups, `Document::refusal` gives the error a read naming the group gives, and `write`, `build_document` and `build_unchecked_document` refuse a document holding one until it is removed with `remove_group`, so none is dropped without a word. Unlike Python's and Node's `groups`, `Document::codes()` leaves such a group out, which the page of differences between surfaces records (#1441)."
-      },
-      {
-        "text": "**Python `read_typed` reads a file with a record link.** Any `RL` cell, such as a `SAMP_LINK` of `SAMP|BH01|1.00`, made it raise `TypeError: must be real number, not str`, because the class typed the field as a number while the cell was read as text. The field is now text on every surface (#1443)."
-      },
-      {
-        "text": "**Node `buildAgs4` writes a custom group's rows.** Given a typed tree from `readTyped`, it walked only the children the dictionary declares, so a group the dictionary does not know, which `readTyped` hangs off LOCA, was left out of the file with no warning. It now writes that group with its headings and rows, as Python's `build_ags4` does (#1443)."
-      },
-      {
-        "text": "**The Python `lat` leaves a `--quiet` written before the verb out of the usage line under two flags that cannot be used together.** `lat --quiet validate f.ags --json --ndjson` printed `Usage: lat validate --quiet --json <FILE>`, where the binary and the Node `lat` print `Usage: lat validate --json <FILE>` (#1442)."
-      },
-      {
-        "text": "**The Python `lat merge` takes files written on both sides of a flag.** `lat merge a.ags b.ags --json c.ags d.ags --out m.ags` was refused with exit `5`, where the binary and the Node `lat` merge all four (#1442)."
-      },
-      {
-        "text": "**The Node `lat merge` refuses one file on its own between two flags.** `lat merge a.ags --json b.ags --out m.ags` merged the two, where the binary and the Python `lat` exit `5`: each run of files between flags needs two or more (#1442)."
-      },
-      {
-        "text": "**The Node `lat` refuses a short flag it does not know.** `lat validate -x` read `-x` as a file name and exited `3` with `-x: not found`. A word that starts with `-`, other than `-` itself, is now a flag: an unknown one exits `5` in the binary's words, as the binary and the Python `lat` do (#1442)."
-      },
-      {
-        "text": "**Python `.at()` counts repeated values the way Node does.** Two equal values that cannot be compared with a column, such as two `b\"7\"`, counted as one value asked, and a list holding a value Python cannot hash counted every repeat in it. Now a value that cannot be compared counts on its own, and repeats of any other value count once, whatever else the list holds: the count in the not-found warning comes from the rules both surfaces share (#1444)."
-      }
-    ],
-    "security": [
-      {
-        "text": "**`calamine` moves to 0.39, clearing RUSTSEC-2026-0628** (`laterite-ags4-excel` 0.17.2). Its `.xls`, `.xlsb` and `.ods` readers trusted offsets and lengths read from the file, so a crafted workbook could panic or exhaust memory. This reaches laterite: the Excel import detects the workbook format from its bytes, so a crafted file of any of those formats handed to `lat excel`, Python `from_excel`, Node `fromExcel` or the browser Excel tool reached the affected readers."
-      },
-      {
-        "text": "**`serde_json` moves to 1.0.157, clearing three advisories (RUSTSEC-2026-0649, -0650, -0659).** None reaches laterite. The first two are in `RawValue` handling, which only exists with `serde_json`'s `raw_value` feature, and no laterite build turns it on. The third is in reading a map keyed by `bool`, and laterite reads no such map."
-      }
-    ]
+    "fixed": [],
+    "security": []
   },
   "releases": [
+    {
+      "version": "0.19.0",
+      "date": "2026-12-12",
+      "summary": "",
+      "added": [
+        {
+          "text": "**laterite has a blog, at blog.laterite.dev.** The beta announcement is its first post, and `laterite.dev/beta/` now redirects there permanently. The laterite.dev masthead links to it (#1240)."
+        },
+        {
+          "text": "**Node and the browser package read `XN` and `U` columns as numbers when asked.** `read(source, { xn: \"numeric\", u: \"numeric\" })` in Node and `read(data, null, { xn: \"numeric\", u: \"numeric\" })` in the browser package read every column the file's TYPE row declares `XN` (or `U`) as a number, as Python's `read(xn=\"numeric\", u=\"numeric\")` does. A value that is not a finite number (`NP`, `<5`, `nan`, `inf`) becomes null. Each option is `\"string\"` by default, which keeps the text. Node's `sqlTypes` and the browser's `meta().sql_types` say `DOUBLE` for a converted column, the browser's `rows_json` and `arrow_ipc` both honour the options on every build, and `text` and `save()` still write each cell as the file had it. The three surfaces share one conversion, now public in `laterite-ags4-types` 0.17.0 as `ReadTyping`, so they read the same cell as the same number (#1255, part a)."
+        },
+        {
+          "text": "**The browser package says how many rows a truncating read cut down, and the web app's Explore tab says so too.** `meta(code)` gains `excessRowsTruncated`: the number of the group's DATA rows that `read(data, null, { truncateExcessFields: true })` read without their extra values, `0` when none did or when the option was off. Explore reads every file that way, and showed such a row as if it were whole; it now shows a notice above the tables naming the group and how many of its rows lost values (#1416)."
+        },
+        {
+          "text": "**`lat merge --mode` and the browser package's merge `mode` option choose the write that ends a merge, as Python's and Node's `merge(mode=)` do.** `report` (the default) writes every value as merge left it, `autofix` also applies the validator's safe repairs, and `strict` refuses a merged file with an error-severity finding, writing nothing (exit `6` on `lat`). The values and the default are the libraries'. The merge crate re-exports `EmitMode`, so a caller can set `MergeOpts::emit_mode` without depending on the emit crate (#1419)."
+        },
+        {
+          "text": "**The Rust crate's `Fixed::skipped()` lists the ABBR code rewrites a fix left undone because they would have given two rows of one group the same KEY, as Python's `FixResult.skipped` does.** Each `SkippedRewrite` names the heading, the spellings left as written, the code they would have become, and the group and KEY they would have collided on. Before, the crate dropped the list and a caller saw only that the codes were unchanged (#1419)."
+        },
+        {
+          "text": "**`laterite-ags4-parse` 0.18.0 has `repeated_heading`, the one test of a HEADING row that names a heading twice.** It returns the first name that comes round again, or `None`. The readers, the validator's Rule 7 check and Python's `read_typed` now all ask it, so they cannot disagree about which groups repeat a heading; `laterite_ags4_core::ags4_codec::repeated_heading` stays, as a re-export of it (#1441)."
+        },
+        {
+          "text": "**The browser package's `meta()` names the heading that stops a group being a table.** `meta(code).repeatedHeading` is the heading the group's HEADING row names twice, which `rows_json()` and `arrow_ipc()` refuse the group for, or `null` when nothing does; under `recoverDuplicateHeadings` it is the name the recovery would still repeat. The web app's Explore tab now reads it there instead of testing the headings itself (#1441)."
+        },
+        {
+          "text": "**Node reads a file as the generated typed classes, and the Rust crate does behind its new `typed` feature.** `readTyped(source, options)` takes a path, bytes or `{ text }` as `read` does, plus `encoding` and `truncateExcessFields`, and returns the generated `PROJ` with every group under its parent; a group the dictionary does not know comes back as an `AgsGroup`. In Rust, `laterite::ags4::read_typed(path).run()` (and `read_typed_bytes`, `read_typed_str`) returns a `TypedRead`, whose `root()` is the generated `Proj` struct: one `#[non_exhaustive]` struct per group, with `Option` fields named in snake case and child lists such as `locas`. `cargo add laterite --features typed` turns it on. All three surfaces, Python's `read_typed` included, now build from one shared tree, so they agree on every row and cell (#1443)."
+        },
+        {
+          "text": "**A typed read reports what it leaves out.** Python `read_typed(..., with_report=True)` and Node `readTyped(src, { withReport: true })` return a report beside the root, and the Rust crate's `TypedRead::report()` gives the same. Per group, the report lists the file headings the dictionary does not give it, the cells whose text does not read as the heading's type and so became null, the rows merged into an identical earlier row, and the rows whose parent could not be found, each by file line. Without the option, Python and Node return the root alone, as before (#1443)."
+        },
+        {
+          "text": "**`laterite-ags4-core` has `typed_read`, and `laterite-ags4-types` 0.18.0 has `field_type`.** `typed_read::read_typed` turns a parsed file into the tree every surface's typed read builds from: per group, rows of typed cells, each with its parent's index, and the drop report. `field_type` is the one table of the type each typed-class generator gives an AGS type, read by the Python binding's classes and stubs, the Node classes and the Rust crate's structs (#1443)."
+        },
+        {
+          "text": "**A typed read of a file with no PROJ row is the `no_proj` refusal on every surface, exit code 6.** Python raises the new `NoProjError`, which is an `Ags4Error` and still the `RuntimeError` it raised before, so `except RuntimeError` keeps catching it. Node throws `NoProjError`, and the Rust crate's `ErrorKind` gains `NoProj` (#1443)."
+        },
+        {
+          "text": "**`laterite-ags4-hostopts` holds the refusals `lat` words itself, and the name each flag's value is shown with.** `Refusal` is each sentence `lat` prints for a command line or a file it will not take, and `FLAG_VALUE_NAMES` the name after each flag that takes a value, as in `--out <PATH>`. The binary, the Python `lat` and the Node `lat` read both there, so no launcher keeps its own copy and the three cannot word a refusal differently. The surface census records the value name each launcher shows, and the launcher content gate needs a case or a row of the register of differences for every class of refusal the binary raises (#1442)."
+        },
+        {
+          "text": "**Node builds one query a step at a time, as Python does.** `query(sql)` returns an `AgsQuery`, `filter(predicate)` and `select(...columns)` narrow it, and `frame()` runs it, giving row objects or, with `{ arrow: true }`, an Arrow `Table`. `pipe(fn, ...args)` hands the file or a query to a function, and `register(name, data)` makes rows or an Arrow `Table` a table a query can join. `sql()`, `at()` and `query()` now read only the groups their statement names. The rules both builders follow (which values `at()` found, which groups a key reaches, which tables a query reads, and the words of each refusal) are one module, `query`, in `laterite-ags4-core` 0.21.0, so Python and Node cannot drift apart on them (#1444)."
+        },
+        {
+          "text": "**A typed read builds LBSG, PREM and STND as roots beside PROJ.** The dictionary gives these groups no parent, so the graph could not reach them. Each is now a root with its children, such as the LBST rows under an LBSG. With the report, Python `read_typed` returns `TypedRead(root, report, roots)`, Node `readTyped` returns `{ root, report, roots }`, and the Rust crate has `TypedRead::roots()`. `roots` maps each of the three codes to its rows, an empty list when the file holds none. The plain read still returns the PROJ root alone. TRAN, UNIT, TYPE, ABBR, DICT and FILE describe the file and stay out of the graph (#1443)."
+        }
+      ],
+      "changed": [
+        {
+          "text": "**Breaking: Python `read(xn=\"numeric\")` converts only the columns the file's TYPE row declares `XN`.** It also converted a heading the bundled dictionary types `XN` whatever the file declared, so a column the file called `X` could come back as numbers. The file's TYPE row now decides alone, as it already did for `u=\"numeric\"`, and a blank TYPE cell reads as text. The conversion moved from a SQL cast into the shared Rust typing Node and the browser package use, so frames come straight from Arrow under either option, and `sql_types()` now says `DOUBLE` for a converted column, as its table does. Under either option, a value written with digit separators (`1_000`) or a doubled sign (`+-5`) now reads as null, as it already did in a `2DP` column. `arrow()` still keeps the text, as before (#1255, part a).",
+          "breaking": true
+        },
+        {
+          "text": "**Breaking: a heading whose TYPE cell is blank is an error.** A TYPE cell that was empty or held only spaces raised no finding, so every check that reads the type (Rules 8, 11, 15 and 16) passed over that column, and a value that would fail under its real type passed. `laterite.validate()`, `lat`, Node and the browser package now report one error per such cell, under `Error (Related to Rule 2b)`, on the TYPE line and naming the heading, so a file that passed with a blank TYPE cell now fails. `laterite.compat` leaves this finding out, so its output is unchanged. `fix` does not fill the cell in, because the type is the producer's to choose (`laterite-ags4-validator` 0.25.0, #1412).",
+          "breaking": true
+        },
+        {
+          "text": "**Breaking: asking for a full dictionary replacement without a dictionary is refused.** `--dict-replace` without `--dict` was ignored, so `lat validate`, `fix`, `certify`, `diff` and `merge` checked the file against the bundled edition the caller had asked to replace. Every `lat` now exits `5`, and Python's `dict_replace=True`, Node's `dictReplace: true`, the browser package's `dict_replace` and the Rust crate's `dictionary_replace` without a dictionary raise the bad-dictionary error (`laterite-ags4-hostopts` 0.11.0, #1416).",
+          "breaking": true
+        },
+        {
+          "text": "**Breaking: library `diff` and `merge` refuse a DATA row with more fields than its group has headings.** Python's `diff` and `merge`, Node's `diff` and `merge` and the browser package's `diff()` and `merge()` compared and merged such a row with its extra values dropped, where `read` refuses it. They now raise an error with exit code `6` naming the group and the line, as `read` does. Python `truncate_excess_fields=True`, and `{ truncateExcessFields: true }` in Node and the browser package, compare and merge the row without its extra values, as before (`laterite-ags4-parse` 0.17.0, #1416).",
+          "breaking": true
+        },
+        {
+          "text": "**Breaking: Python `read_typed` refuses a group whose HEADING row names a heading twice.** The typed tree binds each cell by heading, so the repeat's values overwrote the first column's without a word. It now raises `Ags4Error` (exit code `6`) in the words `read` uses for the same group (#1416).",
+          "breaking": true
+        },
+        {
+          "text": "**Breaking: `lat diff` and `lat merge` refuse a DATA row with more fields than its group has headings.** All three launchers compared and merged such a row with its extra values dropped, where `lat read` refuses it. They now exit `6` in `lat read`'s words, naming the group and the line. `--truncate-excess-fields` compares and merges the row without its extra values, as before (#1423).",
+          "breaking": true
+        },
+        {
+          "text": "**Breaking: the Rust crate's `diff` and `merge` refuse a DATA row with more fields than its group has headings.** They compared and merged such a row with its extra values dropped, where `read` refuses it. `run()` now returns an `ErrorKind::Other` error, as `read` does, whose cause names the group and the line. `Diff::truncate_excess_fields(true)` and `Merge::truncate_excess_fields(true)` compare and merge the row without its extra values, as before (#1423).",
+          "breaking": true
+        },
+        {
+          "text": "**Breaking: the Rust crate's `certify()` refuses a file that is not UTF-8 as `ErrorKind::NotAgs4`, exit code `4`, as `lat certify` exits.** A file that validates under the encoding it names but whose bytes are not UTF-8 cannot be indexed, so it cannot be certified; the crate called that `ErrorKind::Other`, exit code `6` (#1417).",
+          "breaking": true
+        },
+        {
+          "text": "**Breaking: Python and Node refuse an empty write `mode`.** `merge(..., mode=\"\")` and `build_ags4(..., mode=\"\")` in Python, and `merge` and `buildAgs4` with `{ mode: \"\" }` in Node, read an empty mode as `autofix`, so they repaired values the caller had not asked them to. They now refuse it as an unknown mode, as every `lat` refuses an empty flag value (#1417).",
+          "breaking": true
+        },
+        {
+          "text": "**Breaking: the Rust crate and the browser package call a failed write `emit_error`, as Python and Node do.** The Rust crate's `ErrorKind::Emit` gave the token `emit` from `as_str()` and `kind_str()`, and the browser package threw `kind: \"emit\"`, so one failed write was routed under two tokens. Both now say `emit_error`, and the browser package's `ErrorKind` type names it. The exit code is still `6` (#1417).",
+          "breaking": true
+        },
+        {
+          "text": "**Breaking: the browser package refuses an empty write `mode`.** `build_ags4` and its `build_ags4_ipc` sibling read an empty (or blank) `mode` as `autofix`, so they repaired values the caller had not asked them to. They now refuse it as an unknown mode, as Python and Node do. Leave `mode` out to get the default (#1426).",
+          "breaking": true
+        },
+        {
+          "text": "**Breaking: `lat validate` and the web app no longer put an em dash in what they print.** The head line of `lat validate` now reads `delivery.ags: 4 finding(s), dictionary 4.1.1 (fallback)` on the Rust binary and the wheel, and `delivery.ags: 4.1.1 (fallback)` with `  clean: no findings` on Node. A findings cap says `truncated: AGS Format Rule 2a (0 of 12 shown)`. The `lat excel` and `lat merge` messages, the Node passphrase message and the web app's labels and notices use a colon, a semicolon or brackets. A script that matched the old head line must match the new one (#1426).",
+          "breaking": true
+        },
+        {
+          "text": "**`serde` moves to 1.0.230 and `pin-project-lite` to 0.2.19, off releases their authors yanked.** The lock file pinned `serde`, `serde_core` and `serde_derive` 1.0.229 and `pin-project-lite` 0.2.17, so every build from it used versions withdrawn from crates.io, and `cargo deny` warned on all four. `pin-project-lite` yanked its earlier releases because they accepted `pin_project!` input that breaks its pinning guarantees (taiki-e/pin-project-lite#100); `serde`'s release notes give no reason for its yank. No other dependency moves (#1438)."
+        },
+        {
+          "text": "**The docs page of differences between surfaces is generated from a register.** Each accepted difference between the Python, Node, Rust, browser and `lat` surfaces is a row of `surface-differences.json`, and the gates that compare the surfaces fail on a difference with no row and on a row whose difference is gone. The page's entries are unchanged, and a difference that is fixed now leaves the page with its row (#1441)."
+        },
+        {
+          "text": "**Breaking: in Python, a record-link field of the typed classes is `str`, not `float`.** `SAMP.samp_link`, `ISTA.ista_rect`, `ISTA.ista_recb` and `ISTG.istg_link` hold `RL` values, which are delimited references such as `SAMP|BH01|1.00`, so they are text, as the type system has read them since laterite#503. The class took a `float`, which no record link is; `SAMP(samp_link=1.5)` now raises `TypeError`, and `SAMP(samp_link=\"SAMP|BH01|1.00\")` works. The stubs say `str` (#1443).",
+          "breaking": true
+        },
+        {
+          "text": "**Breaking: in Node, a record-link field of the generated typed classes is `string`, not `number`.** `SAMP_LINK`, `ISTA_RECT`, `ISTA_RECB` and `ISTG_LINK` hold `RL` values, which are text; code that assigned a number to one no longer type-checks (#1443).",
+          "breaking": true
+        },
+        {
+          "text": "**Breaking: Node `at()` counts a value given twice as one, by Python's rule.** `1`, `1n`, `1.0` and `true` are one value, so the not-found warning's count of values asked and not found counts them once, where it counted each (#1444).",
+          "breaking": true
+        },
+        {
+          "text": "**Breaking: Node `at()` passes a `BigInt` beyond 64 bits as a float.** It now crosses to the shared rules as a float, as a Python `int` that size does, so both surfaces match it, and warn of it, alike. In Python, such an `int` filtering a column the caller's own `query()` SQL made, rather than a group's column, is now bound as a float too, where it matched nothing (#1444).",
+          "breaking": true
+        },
+        {
+          "text": "**Breaking: the Node `lat` refuses a value given to a flag that takes none.** `lat read delivery.ags --json=1` read the flag as `--json`, dropped the value and ran the verb. It now exits `5` in the binary's words, as the binary and the Python `lat` do, and so does `--quiet=1` ahead of a verb (#1442).",
+          "breaking": true
+        },
+        {
+          "text": "**The Python and Node `lat` word five more refusals as the binary does.** A missing operand, a flag the verb does not know on a line that also lacks an operand or `merge`'s `--out`, `merge` given one file, a value given to a flag that takes none, and `--quiet` with no verb each printed a line of the launcher's own, or Python's usage block. Each now prints the binary's message, any tip under it, its usage line and the operands it lists, and the launcher content gate holds the three equal. The exit code, `5`, is unchanged. A bare `lat` still prints one line where the binary prints its help (#1442)."
+        },
+        {
+          "text": "**A typed read's report lists as orphans only rows whose parent cannot be found.** Every group the dictionary gives no parent was listed under `orphans` row by row, though it has no parent to find: TRAN, UNIT, TYPE, ABBR, DICT and FILE, and LBSG, PREM and STND. The report now reads that from the dictionary and leaves them out, in Python, Node and the Rust crate alike. A second PROJ row is still an orphan (#1443)."
+        },
+        {
+          "text": "**`lat`'s usage line under a refused command line lists the flags given, and no argument group.** After a flag of some verbs, the binary wrote the verb's arguments as one group, as in `Usage: lat read <FILE|GROUP|--json|--csv|...>`. It now writes `Usage: lat read --csv --json <FILE> [GROUP]`, as the Python and Node `lat` do. `--in-place` with `--fix-out`, and `--export` with `--import`, are refused in the same words as before (#1442)."
+        },
+        {
+          "text": "**Breaking: Python `q[code]` leaves `_id` and `_parent_id` out of a group the file's DICT keys.** A filtered table of a group the bundled dictionary does not hold, but the file declares with KEY headings, kept the two identity columns, where a dictionary group's dropped them. It now drops them too, as `ags[code]` and Node's `table()` do. `read(..., keys=True)` still keeps them (#1444).",
+          "breaking": true
+        }
+      ],
+      "deprecated": [
+        {
+          "text": "**Node's `AgsSubset` is another name for `AgsQuery`.** What `at()` returns and what `query()` returns are now one type, as in Python. `AgsSubset` still works, marked deprecated in its type (#1444)."
+        }
+      ],
+      "removed": [],
+      "fixed": [
+        {
+          "text": "**Python frames read with `xn=\"numeric\"` or `u=\"numeric\"` give every other column the type a default read gives.** Those frames used to pass through DuckDB on the way out, so columns the option never touched could come back with different types from the same file read without it. They now come straight from Arrow, as a default read does (#1255, part a)."
+        },
+        {
+          "text": "**`fix` judges a file against the edition `validate` uses for it.** The engine's fix path resolved the edition without the 4.0.4 guard (O-42), so a file declaring `TRAN_AGS` 4.0.3 with a 4.0.4-only heading was fixed against 4.0.3 while validation used 4.0.4. `lat fix`, Python and Node `fix` now resolve it as validation and the browser's `compute_fixes` do, and the residual report carries the same upgrade note (`laterite-ags4-validator` 0.25.0, #1416)."
+        },
+        {
+          "text": "**`Ags4File.fix` in Python and Node uses the edition a plain `validate` on the handle used.** It inherited `dict_version` only when that validate had a custom dictionary, so `read(f).validate(dict_version=\"4.1\").fix()` fixed against the file's own edition. An explicit `dict_version` on `fix` still wins (#1416)."
+        },
+        {
+          "text": "**The Rust crate's `Merge` takes its edition from the newest file's `TRAN_AGS`, as `lat merge` does.** It used the fallback edition whatever the files declared (#1416)."
+        },
+        {
+          "text": "**Excel import writes a blank TYPE cell blank.** `lat excel`, Python `from_excel`, Node `fromExcel` and the browser's `xlsx_to_ags4()` wrote `X` into a TYPE cell the workbook left empty, so the file stated a type its producer never chose and a blank TYPE cell no longer raised its error. `laterite-ags4-emit`'s `write_ags4_in_dictionary_order` writes a blank TYPE cell blank too (`laterite-ags4-emit` 0.28.0, `laterite-ags4-excel` 0.18.0, #1416)."
+        },
+        {
+          "text": "**Python, Node and browser reads trim spaces around a heading, as `lat read` does.** A HEADING cell written `\" LOCA_ID \"` kept its spaces, so `table(\"LOCA\")` had no `LOCA_ID` column. Headings, tables and lookups now use the trimmed name, and `text` and `save()` still write the heading as the file had it (#1416)."
+        },
+        {
+          "text": "**The Rust crate's `write` puts a recovered group back under the file's own headings.** A group read with `recover_duplicate_headings` was written with the recovered names (`LOCA_ID__2`), where Python and Node `text` write the file's own (`LOCA_ID`) (#1416)."
+        },
+        {
+          "text": "**Node `text` writes a blank TYPE cell blank, as Python's `.text` does.** It wrote `X`, a type the file never stated, so the same file read in Node and in Python wrote back two different files, and the Node copy hid the blank cell from the check that reports it (#1423)."
+        },
+        {
+          "text": "**Python `read_typed` trims spaces around a heading, as `read` does.** A HEADING cell written `\" LOCA_GL \"` bound no dictionary heading, so every value under it read as absent (#1423)."
+        },
+        {
+          "text": "**A TYPE row shorter than its HEADING row is read blank where it stops, not as `X`.** The read codec behind `lat read`, `lat excel` and the Rust crate's `read` filled each missing TYPE cell with `X`, a type the file never stated, where the Python, Node and browser reads leave it blank. An Excel export of such a group now writes those cells blank (`laterite-ags4-core` 0.20.0, #1423)."
+        },
+        {
+          "text": "**`lat merge` refuses a partial `--tran-*` stamp with exit code `5` and one message on every launcher.** The Rust binary exited `2`, the Python launcher `1` and the Node launcher `6`, each in its own words. All three now print the binary's message, naming the missing flags, and exit `5`, the code for a bad argument (#1417)."
+        },
+        {
+          "text": "**`lat read` exits `4` for a file whose structure it cannot read.** A DATA row before the first GROUP row, or a file too large to read, exited `6` on every launcher, where the Rust crate's `read` calls it not AGS4, exit code `4` (#1417)."
+        },
+        {
+          "text": "**Python `dict_for` raises `UnsupportedEditionError` for a file whose `TRAN_AGS` names AGS3**, as `read`, `validate` and Node's `dictFor` do. It raised a bare `ValueError` (#1417)."
+        },
+        {
+          "text": "**The Python and Node `lat` accept only `--quiet` before the verb, as the Rust binary does.** A verb's own flag written before the verb, as in `lat --json validate delivery.ags`, is refused with exit code `5`, naming the verb that takes it. The Python launcher also refuses an abbreviated flag, which it read as the whole one (`--ou` as `--out`) (#1418)."
+        },
+        {
+          "text": "**The Python and Node `lat` print the Rust binary's messages.** `--dict-replace` with `--dict-version` is refused in the flags' spelling, not the library's. `lat certify` on a file with findings prints one `error:` line with its hint. The Python launcher drops the `laterite error (exit N):` label from `pack`, `unpack`, `lock`, `unlock` and `excel` failures, and quotes a missing group as `\"NOPE\"`. The Node launcher says `unpacked` and `unlocked`, and `lat merge` prints a KEY with a space after each comma. The `--index` notes for a stale and for a certified certificate are the binary's, naming who certified the file and when (#1418)."
+        },
+        {
+          "text": "**`lat read` names `--truncate-excess-fields` when it refuses a DATA row with more fields than its group has headings**, on every launcher. The refusal named a Rust API (#1418)."
+        },
+        {
+          "text": "**Python `lat validate --json-out` beside `--json` or `--out` does what the Rust binary does.** It wrote the JSON file and printed the plain report to stdout, whatever the other two flags said. It now prints the JSON with `--json`, and writes the report to the `--out` file (#1418)."
+        },
+        {
+          "text": "**`lat excel` refuses `--recover-duplicate-headings` on an import**, on every launcher, as it refuses `--groups` and `--encoding` there. The flag was dropped without a word (#1418)."
+        },
+        {
+          "text": "**Node `lat validate` refuses a bad flag value before it looks for the file**, as the Rust binary does. A bad `--max-findings-per-rule` beside a missing file exited `3` for the file, not `5` for the flag (#1418)."
+        },
+        {
+          "text": "**`lat excel` takes `--truncate-excess-fields`, and names it when it refuses a DATA row with more fields than its group has headings.** The refusal named a Rust API and the verb had no flag to give instead. With the flag, the export writes the row without its extra values, as `lat read --truncate-excess-fields` reads it; an import refuses the flag (exit `5`), as it refuses the other export flags. On every launcher (#1417)."
+        },
+        {
+          "text": "**The Rust crate's `read` and `to_excel` name `truncate_excess_fields(true)` when they refuse a DATA row with more fields than headings.** The error's cause named the read codec's `ExcessFields::Truncate`, which no caller of the crate can type; `diff` and `merge` already named the crate's own option (#1417)."
+        },
+        {
+          "text": "**The Python and Node `lat` say what the Rust binary says in four more places.** `lat validate --index` notes why a certificate that loads could not answer (another engine, validator, edition, encoding or tier), where the two noted only a stale one. `--dict-replace` without `--dict` is refused in the flags' spelling. The Python launcher exits a transport or workbook failure with the code the binary gives it, not `6` for all, and the Node launcher prints a transport failure after the binary's `schema error:` label (#1417)."
+        },
+        {
+          "text": "**The Python and Node `lat` read a flag ahead of the verb as the Rust binary does.** The binary takes the token after a leading flag as the first operand, so `lat --out x validate delivery.ags` is `validate` of a file named `validate`, with `delivery.ags` refused as an operand too many (exit `5`). The Node launcher refused `--out` instead, and the Python launcher said it in other words. The Node launcher also refuses an operand past the ones a verb takes, as the other two do; `lat validate a.ags b.ags` checked `a.ags` alone (#1417)."
+        },
+        {
+          "text": "**The browser package's `ags4_to_xlsx` no longer says the other groups read as usual when it refuses a file over a repeated heading.** The export refuses the whole file, so its refusal now ends at the fix; the row doors, which do read the other groups, still say so. The browser package's types name the fix risk once, as `FixRisk`, which `Fix.risk` and `AppliedFix.risk` both use (#1420)."
+        },
+        {
+          "text": "**The web app's Excel tool no longer shows a failed conversion as `Conversion failed: Error: ...`, and the Merge tool's copy and the engine-failure lines carry no em dashes** (#1420)."
+        },
+        {
+          "text": "**Docs: `laterite.dict_for` is in the Python API reference, the diff cookbook says a group with no KEY headings is matched on the whole row (an edited row there reads as one removed and one added), the browser reference states no measured sizes, and the modality register lists stdin on `lat fix` and `lat certify`** (#1420)."
+        },
+        {
+          "text": "**`lat lock` and `lat unlock` exit `3` with one message when `--password-file` names a file that cannot be read, on every launcher.** The Python launcher stopped with a traceback and exit code `1`, and the Node launcher exited `6` as a schema error. Both now print the binary's line, `error: --password-file PATH: No such file or directory (os error 2)`, and exit `3` (#1426)."
+        },
+        {
+          "text": "**The certificate notes on every `lat` launcher no longer use an em dash.** The notes for a stale or older-format certificate, one minted by a different engine or with a different dictionary or encoding, and the line that says the rule engine was skipped now use a colon, in the same words on all three launchers (#1426)."
+        },
+        {
+          "text": "**The `cannot certify` message no longer uses an em dash.** `lat certify`, Python's `certify()` and the Rust crate's `MintError::NotCertifiable` now say `cannot certify: 3 error-severity finding(s): a certificate asserts an error-clean validation` (`laterite-ags4-trust` 0.23.1, #1426)."
+        },
+        {
+          "text": "**`lat validate --tui` shows each finding's rule label as the engine reports it.** The detail pane put `AGS Format Rule` in front of every label, so `FYI (Related to Rule 8)` showed as `AGS Format Rule FYI (Related to Rule 8)`, and the same for the `Warning` and `Error` labels (#1415)."
+        },
+        {
+          "text": "**The `lat validate --tui` summary panel shows each rule label as the engine reports it.** Its per-rule counts put `R` in front of every label, so `FYI (Related to Rule 8)` showed as `RFYI (Related to Rule 8):1`, and the same for the `Warning` and `Error` labels. `AGS Format Rule 8` still shows as `R8:1` (#1436)."
+        },
+        {
+          "text": "**The Rust crate's `read` refuses only the group that repeats a heading, and reads the rest, as the Python and Node reads do.** Before, one group whose HEADING row names a heading twice refused the whole file. Now `Document::refused` lists such groups, `Document::refusal` gives the error a read naming the group gives, and `write`, `build_document` and `build_unchecked_document` refuse a document holding one until it is removed with `remove_group`, so none is dropped without a word. Unlike Python's and Node's `groups`, `Document::codes()` leaves such a group out, which the page of differences between surfaces records (#1441)."
+        },
+        {
+          "text": "**Python `read_typed` reads a file with a record link.** Any `RL` cell, such as a `SAMP_LINK` of `SAMP|BH01|1.00`, made it raise `TypeError: must be real number, not str`, because the class typed the field as a number while the cell was read as text. The field is now text on every surface (#1443)."
+        },
+        {
+          "text": "**Node `buildAgs4` writes a custom group's rows.** Given a typed tree from `readTyped`, it walked only the children the dictionary declares, so a group the dictionary does not know, which `readTyped` hangs off LOCA, was left out of the file with no warning. It now writes that group with its headings and rows, as Python's `build_ags4` does (#1443)."
+        },
+        {
+          "text": "**The Python `lat` leaves a `--quiet` written before the verb out of the usage line under two flags that cannot be used together.** `lat --quiet validate f.ags --json --ndjson` printed `Usage: lat validate --quiet --json <FILE>`, where the binary and the Node `lat` print `Usage: lat validate --json <FILE>` (#1442)."
+        },
+        {
+          "text": "**The Python `lat merge` takes files written on both sides of a flag.** `lat merge a.ags b.ags --json c.ags d.ags --out m.ags` was refused with exit `5`, where the binary and the Node `lat` merge all four (#1442)."
+        },
+        {
+          "text": "**The Node `lat merge` refuses one file on its own between two flags.** `lat merge a.ags --json b.ags --out m.ags` merged the two, where the binary and the Python `lat` exit `5`: each run of files between flags needs two or more (#1442)."
+        },
+        {
+          "text": "**The Node `lat` refuses a short flag it does not know.** `lat validate -x` read `-x` as a file name and exited `3` with `-x: not found`. A word that starts with `-`, other than `-` itself, is now a flag: an unknown one exits `5` in the binary's words, as the binary and the Python `lat` do (#1442)."
+        },
+        {
+          "text": "**Python `.at()` counts repeated values the way Node does.** Two equal values that cannot be compared with a column, such as two `b\"7\"`, counted as one value asked, and a list holding a value Python cannot hash counted every repeat in it. Now a value that cannot be compared counts on its own, and repeats of any other value count once, whatever else the list holds: the count in the not-found warning comes from the rules both surfaces share (#1444)."
+        }
+      ],
+      "security": [
+        {
+          "text": "**`calamine` moves to 0.39, clearing RUSTSEC-2026-0628** (`laterite-ags4-excel` 0.17.2). Its `.xls`, `.xlsb` and `.ods` readers trusted offsets and lengths read from the file, so a crafted workbook could panic or exhaust memory. This reaches laterite: the Excel import detects the workbook format from its bytes, so a crafted file of any of those formats handed to `lat excel`, Python `from_excel`, Node `fromExcel` or the browser Excel tool reached the affected readers."
+        },
+        {
+          "text": "**`serde_json` moves to 1.0.157, clearing three advisories (RUSTSEC-2026-0649, -0650, -0659).** None reaches laterite. The first two are in `RawValue` handling, which only exists with `serde_json`'s `raw_value` feature, and no laterite build turns it on. The third is in reading a map keyed by `bool`, and laterite reads no such map."
+        }
+      ]
+    },
     {
       "version": "0.18.0",
       "date": "2026-12-03",

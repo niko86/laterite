@@ -13,24 +13,24 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 
 | version | change |
 |---|---|
-| [Unreleased](#unreleased) | Python `read(xn="numeric")` converts only the columns the file's TYPE row declares `XN`. |
-| [Unreleased](#unreleased) | a heading whose TYPE cell is blank is an error. |
-| [Unreleased](#unreleased) | asking for a full dictionary replacement without a dictionary is refused. |
-| [Unreleased](#unreleased) | library `diff` and `merge` refuse a DATA row with more fields than its group has headings. |
-| [Unreleased](#unreleased) | Python `read_typed` refuses a group whose HEADING row names a heading twice. |
-| [Unreleased](#unreleased) | `lat diff` and `lat merge` refuse a DATA row with more fields than its group has headings. |
-| [Unreleased](#unreleased) | the Rust crate's `diff` and `merge` refuse a DATA row with more fields than its group has headings. |
-| [Unreleased](#unreleased) | the Rust crate's `certify()` refuses a file that is not UTF-8 as `ErrorKind::NotAgs4`, exit code `4`, as `lat certify` exits. |
-| [Unreleased](#unreleased) | Python and Node refuse an empty write `mode`. |
-| [Unreleased](#unreleased) | the Rust crate and the browser package call a failed write `emit_error`, as Python and Node do. |
-| [Unreleased](#unreleased) | the browser package refuses an empty write `mode`. |
-| [Unreleased](#unreleased) | `lat validate` and the web app no longer put an em dash in what they print. |
-| [Unreleased](#unreleased) | in Python, a record-link field of the typed classes is `str`, not `float`. |
-| [Unreleased](#unreleased) | in Node, a record-link field of the generated typed classes is `string`, not `number`. |
-| [Unreleased](#unreleased) | Node `at()` counts a value given twice as one, by Python's rule. |
-| [Unreleased](#unreleased) | Node `at()` passes a `BigInt` beyond 64 bits as a float. |
-| [Unreleased](#unreleased) | the Node `lat` refuses a value given to a flag that takes none. |
-| [Unreleased](#unreleased) | Python `q[code]` leaves `_id` and `_parent_id` out of a group the file's DICT keys. |
+| [0.19.0](#0190--2026-12-12) | Python `read(xn="numeric")` converts only the columns the file's TYPE row declares `XN`. |
+| [0.19.0](#0190--2026-12-12) | a heading whose TYPE cell is blank is an error. |
+| [0.19.0](#0190--2026-12-12) | asking for a full dictionary replacement without a dictionary is refused. |
+| [0.19.0](#0190--2026-12-12) | library `diff` and `merge` refuse a DATA row with more fields than its group has headings. |
+| [0.19.0](#0190--2026-12-12) | Python `read_typed` refuses a group whose HEADING row names a heading twice. |
+| [0.19.0](#0190--2026-12-12) | `lat diff` and `lat merge` refuse a DATA row with more fields than its group has headings. |
+| [0.19.0](#0190--2026-12-12) | the Rust crate's `diff` and `merge` refuse a DATA row with more fields than its group has headings. |
+| [0.19.0](#0190--2026-12-12) | the Rust crate's `certify()` refuses a file that is not UTF-8 as `ErrorKind::NotAgs4`, exit code `4`, as `lat certify` exits. |
+| [0.19.0](#0190--2026-12-12) | Python and Node refuse an empty write `mode`. |
+| [0.19.0](#0190--2026-12-12) | the Rust crate and the browser package call a failed write `emit_error`, as Python and Node do. |
+| [0.19.0](#0190--2026-12-12) | the browser package refuses an empty write `mode`. |
+| [0.19.0](#0190--2026-12-12) | `lat validate` and the web app no longer put an em dash in what they print. |
+| [0.19.0](#0190--2026-12-12) | in Python, a record-link field of the typed classes is `str`, not `float`. |
+| [0.19.0](#0190--2026-12-12) | in Node, a record-link field of the generated typed classes is `string`, not `number`. |
+| [0.19.0](#0190--2026-12-12) | Node `at()` counts a value given twice as one, by Python's rule. |
+| [0.19.0](#0190--2026-12-12) | Node `at()` passes a `BigInt` beyond 64 bits as a float. |
+| [0.19.0](#0190--2026-12-12) | the Node `lat` refuses a value given to a flag that takes none. |
+| [0.19.0](#0190--2026-12-12) | Python `q[code]` leaves `_id` and `_parent_id` out of a group the file's DICT keys. |
 | [0.18.0](#0180--2026-12-03) | `.at()` matches a date or time key as a date or time. |
 | [0.18.0](#0180--2026-12-03) | plain `fix` no longer rewrites a lone odd date. |
 | [0.18.0](#0180--2026-12-03) | `nan`, `inf` and `infinity` now fail validation in a `TYPE U` column. |
@@ -91,6 +91,8 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 | [0.6.0](#060--2026-07-04) | The 174 typed-graph classes moved to the `laterite.groups` submodule. |
 
 ## [Unreleased]
+
+## [0.19.0] — 2026-12-12
 
 ### Added
 
@@ -939,7 +941,8 @@ A round of cross-surface I/O-form additions from the modality audit — every ca
 - **`fix()`'s residual findings report at the same errors+warnings tier on every surface.** The re-validation that produces a fix's residual had drifted (Python errors+FYI, Node errors-only, CLI errors+warnings); all three now match each surface's `validate()` default, so a warning a fix leaves behind is reported consistently. ([#294](https://github.com/niko86/laterite/pull/294))
 - **`laterite.compat` raised `SyntaxError` on Python 3.12 / 3.13.** Three `except` clauses used the unparenthesized multi-exception form that only became valid in 3.14; now parenthesized — behaviour unchanged on every version. ([#303](https://github.com/niko86/laterite/pull/303))
 
-[Unreleased]: https://github.com/niko86/laterite/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/niko86/laterite/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/niko86/laterite/releases/tag/v0.19.0
 [0.18.0]: https://github.com/niko86/laterite/releases/tag/v0.18.0
 [0.17.1]: https://github.com/niko86/laterite/releases/tag/v0.17.1
 [0.17.0]: https://github.com/niko86/laterite/releases/tag/v0.17.0
