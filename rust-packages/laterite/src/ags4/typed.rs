@@ -198,7 +198,8 @@ impl GroupDrops {
         &self.merged_rows
     }
     /// The file lines of rows whose parent could not be found. The struct
-    /// graph cannot reach them.
+    /// graph cannot reach them. Never the rows of TRAN, UNIT, TYPE, ABBR,
+    /// DICT or FILE, which describe the file and have no parent to find.
     #[must_use]
     pub fn orphans(&self) -> &[u32] {
         &self.orphans

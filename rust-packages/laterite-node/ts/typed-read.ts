@@ -31,7 +31,8 @@ export interface GroupDrops {
   /** Rows identical to an earlier one, merged into it (`into` is its line). */
   mergedRows: { line: number; into: number }[];
   /** The lines of rows whose parent could not be found, which the class
-   *  graph cannot reach. */
+   *  graph cannot reach. Never the rows of TRAN, UNIT, TYPE, ABBR, DICT or
+   *  FILE, which describe the file and have no parent to find. */
   orphans: number[];
 }
 
@@ -74,6 +75,9 @@ function customClass(code: string, headings: string[]): GroupClass {
   if (cls === undefined) {
     cls = class extends AgsGroup {
       static readonly code = code;
+      // The registry does not know the group, so `buildAgs4` reads its
+      // headings here.
+      static readonly headings: readonly string[] = headings;
       constructor(init: Record<string, unknown> = {}) {
         super();
         Object.assign(this, init);

@@ -489,31 +489,46 @@ interface Parsed {
   given: string[];
   /** How many of `given` were written before the first operand. */
   lead: number;
+  /** How each of `given` was written, in step with it: where in argv, the
+   *  value after its `=`, and whether it took the next word as its value. */
+  forms: { at: number; joined?: string; spaced: boolean }[];
+  /** How many operands each run between two flags holds, in order: clap
+   *  takes `merge`'s files run by run, each two or more. */
+  runs: number[];
 }
 
 function parseArgs(argv: string[], valued: Set<string>): Parsed {
   const positionals: string[] = [];
   const flags: Record<string, string | boolean> = {};
   const given: string[] = [];
+  const forms: Parsed["forms"] = [];
+  const runs: number[] = [];
+  let after = true;
   let lead = 0;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === undefined) continue;
     if (a === "--") {
       positionals.push(...argv.slice(i + 1));
+      runs.push(argv.length - i - 1);
       break;
     }
     if (a.startsWith("--")) {
+      after = true;
       const eq = a.indexOf("=");
       if (eq >= 0) {
         flags[a.slice(2, eq)] = a.slice(eq + 1);
         given.push(a.slice(2, eq));
+        forms.push({ at: i, joined: a.slice(eq + 1), spaced: false });
         continue;
       }
       const key = a.slice(2);
       const next = argv[i + 1];
       given.push(key);
-      if (valued.has(key) && next !== undefined && !next.startsWith("--")) {
+      const spaced =
+        valued.has(key) && next !== undefined && !next.startsWith("--");
+      forms.push({ at: i, spaced });
+      if (spaced) {
         flags[key] = next;
         i++;
       } else {
@@ -522,9 +537,12 @@ function parseArgs(argv: string[], valued: Set<string>): Parsed {
     } else {
       if (positionals.length === 0) lead = given.length;
       positionals.push(a);
+      if (after) runs.push(1);
+      else runs.push((runs.pop() ?? 0) + 1);
+      after = false;
     }
   }
-  return { positionals, flags, given, lead };
+  return { positionals, flags, given, lead, forms, runs };
 }
 
 /** Which verb is this argv running, and was it written? Decided BEFORE the
@@ -549,10 +567,17 @@ function pickVerb(argv: string[]): { verb: string; explicit: boolean } {
 
 /** Refuse a flag ahead of a written verb unless it is a global one, in clap's
  *  words: `lat --json validate f` ran here as `validate --json` (#1418). */
-function rejectLeadingFlags(ahead: string[], verb: string, spec: Spec): void {
+function rejectLeadingFlags(
+  ahead: string[],
+  forms: Parsed["forms"],
+  verb: string,
+  spec: Spec,
+): void {
   const globals = new Set<string>(GLOBAL_FLAGS);
   let quiet = false;
-  for (const key of ahead) {
+  for (const [i, key] of ahead.entries()) {
+    const joined = forms[i]?.joined;
+    if (globals.has(key) && joined !== undefined) rootValue(joined);
     if (globals.has(key)) {
       quiet = true;
       continue;
@@ -563,6 +588,119 @@ function rejectLeadingFlags(ahead: string[], verb: string, spec: Spec): void {
       spec.flags?.includes(key) ? `'${verb} --${key}' exists` : undefined,
     );
   }
+}
+
+/** Refuse `--quiet=1` ahead of any verb, in clap's words. */
+function rootValue(joined: string): never {
+  usageError(
+    `unexpected value '${joined}' for '--quiet' found; no more were expected`,
+    "lat --quiet <COMMAND>",
+  );
+}
+
+/** A command line of flags alone, read as clap's root command reads it.
+ *
+ *  The binary splices in `validate` only before an operand, so with none
+ *  these are the root's flags: `--quiet` once, and nothing else. `pickVerb`
+ *  chose `validate` for them, which the binary never does. */
+function rejectRootFlags(argv: string[]): void {
+  let quiet = false;
+  for (const a of argv) {
+    if (a === "--quiet") {
+      if (quiet)
+        usageError(
+          "the argument '--quiet' cannot be used multiple times",
+          "lat [OPTIONS] <COMMAND>",
+        );
+      quiet = true;
+      continue;
+    }
+    if (a.startsWith("--quiet=")) rootValue(a.slice("--quiet=".length));
+    usageError(
+      `unexpected argument '${a.split("=")[0]}' found`,
+      quiet ? "lat --quiet <COMMAND>" : "lat [OPTIONS] <COMMAND>",
+    );
+  }
+  // Each verb clap lists, in its order: `census` is the hidden door `main`
+  // answers before SPECS, and `help` is clap's own.
+  const names = [...SUBCOMMANDS];
+  names.splice(names.indexOf("rules") + 1, 0, "census");
+  usageError(
+    "'lat' requires a subcommand but one was not provided",
+    "lat [OPTIONS] <COMMAND>",
+    undefined,
+    [`[subcommands: ${[...names, "help"].join(", ")}]`],
+  );
+}
+
+/** The flags a verb requires, which its `operands` lead with. */
+const requiredFlags = (spec: Spec): string[] =>
+  (spec.operands ?? [])
+    .filter((o) => o.startsWith("--"))
+    .map((o) => o.slice(2).split(" ", 1)[0] ?? o);
+
+/** A verb's operands as clap lists them: one each, and `merge`'s files, which
+ *  clap declares as two or more, as one. */
+function operandNames(spec: Spec): string[] {
+  const ops = operands(spec).filter((o) => !o.startsWith("--"));
+  return ops.some((o) => o.endsWith("...")) ? [ops.join(" ")] : ops;
+}
+
+/** The usage line clap prints under a missing operand or a value given to a
+ *  flag that takes none: the flags the verb requires, then the flags `used`
+ *  in the order written, each once, then the operands. */
+function readUsage(verb: string, spec: Spec, used: string[]): string {
+  const flags = [...new Set([...requiredFlags(spec), ...used])];
+  return ["lat", verb, ...flags.map(shown), ...operandNames(spec)].join(" ");
+}
+
+/** Refuse a value given to a flag that takes none, as clap does: `read f
+ *  --json=1` read as `--json` and ran the verb here, the value dropped.
+ *  clap's usage line lists the flags read so far and this one, less a flag
+ *  whose value was the word just before: clap has not yet counted that one. */
+function rejectSwitchValues(p: Parsed, verb: string, spec: Spec): void {
+  const valued = new Set(spec.valued ?? []);
+  for (const [i, name] of p.given.entries()) {
+    const form = p.forms[i];
+    if (form?.joined === undefined || valued.has(name)) continue;
+    const before = p.forms[i - 1];
+    const pending = before?.spaced === true && before.at + 2 === form.at;
+    const used = p.given.slice(0, pending ? i - 1 : i);
+    usageError(
+      `unexpected value '${form.joined}' for '--${name}' found; no more were expected`,
+      readUsage(verb, spec, [...used, name]),
+    );
+  }
+}
+
+/** Refuse a run of one file to `merge`, as clap refuses it. */
+function rejectTooFewFiles(p: Parsed, verb: string, spec: Spec): void {
+  const [files] = operandNames(spec);
+  if (!files?.endsWith("...") || p.runs.every((n) => n >= 2)) return;
+  usageError(
+    `2 values required by '${files}'; only 1 was provided`,
+    ["lat", verb, "[OPTIONS]", ...operands(spec)].join(" "),
+  );
+}
+
+/** Refuse a missing operand, or `merge` without `--out`, as clap does: once
+ *  the whole line is read, and after two flags that cannot be used together. */
+function rejectMissing(p: Parsed, verb: string, spec: Spec): void {
+  const listed = [
+    ...requiredFlags(spec)
+      .filter((f) => p.flags[f] === undefined)
+      .map(shown),
+    ...operandNames(spec).filter(
+      (o, i) => !o.startsWith("[") && p.positionals[i] === undefined,
+    ),
+  ];
+  if (listed.length > 0)
+    usageError(
+      "the following required arguments were not provided:",
+      readUsage(verb, spec, p.given),
+      undefined,
+      listed,
+    );
 }
 
 /** Refuse a flag the verb does not declare — what clap does, and what this launcher
@@ -602,10 +740,19 @@ function fail(msg: string, code: number): never {
  *  The three launchers agreed these cases are exit 5 and each said so in its own
  *  parser's voice (#1288). clap is the reference, so its line, the usage line it
  *  prints under some refusals and its closing tip are written out here. */
-function usageError(firstLine: string, usage?: string, tip?: string): never {
+function usageError(
+  firstLine: string,
+  usage?: string,
+  tip?: string,
+  listed: string[] = [],
+): never {
+  const items = listed.map((item) => `\n  ${item}`).join("");
   const hint = tip === undefined ? "" : `\n\n  tip: ${tip}`;
   const under = usage === undefined ? "" : `\n\nUsage: ${usage}`;
-  fail(`${firstLine}${hint}${under}\n\nFor more information, try '--help'.`, 5);
+  fail(
+    `${firstLine}${items}${hint}${under}\n\nFor more information, try '--help'.`,
+    5,
+  );
 }
 
 /** A verb's operands as clap writes them in a usage line. An optional one is in
@@ -2020,6 +2167,17 @@ export function main(argv: string[] = process.argv.slice(2)): number {
 
   const spec = SPECS[verb];
   if (!spec) fail(`unknown command ${verb}`, 5);
+  // Flags alone, with no operand to splice `validate` in before, are the
+  // root command's to clap. Nothing at all is the one line it answers with
+  // its help, which this launcher does not carry.
+  if (
+    !explicit &&
+    !argv.includes("--") &&
+    argv.every((a) => a.startsWith("--"))
+  ) {
+    if (argv.length === 0) fail("a subcommand or input file is required", 5);
+    if (!argv.includes("--version")) rejectRootFlags(argv);
+  }
 
   const p = parseArgs(argv, new Set(spec.valued ?? []));
   // Drop the verb itself from the positionals when it was written out explicitly;
@@ -2029,16 +2187,22 @@ export function main(argv: string[] = process.argv.slice(2)): number {
   if (explicit) {
     // A valued flag ahead of the verb may have taken it as its value; that
     // flag is refused below whatever it took.
-    if (p.positionals[0] === verb) p.positionals.shift();
+    if (p.positionals[0] === verb) {
+      p.positionals.shift();
+      // The verb opened the first run of operands, and is not one.
+      const first = (p.runs.shift() ?? 1) - 1;
+      if (first > 0) p.runs.unshift(first);
+    }
     // Flags ahead of a written verb are the root command's to clap, counted
     // apart from the verb's: `lat --quiet validate f --quiet` is each once.
     ahead = p.given.splice(0, p.lead);
-    rejectLeadingFlags(ahead, verb, spec);
+    rejectLeadingFlags(ahead, p.forms.splice(0, p.lead), verb, spec);
   }
 
   const json = !!p.flags["json"];
   const ndjson = !!p.flags["ndjson"];
   rejectUnknownFlags(p, verb, spec);
+  rejectSwitchValues(p, verb, spec);
   rejectExtraOperands(p, verb, spec);
   rejectMissingValues(p, spec);
   rejectRepeatedFlags(ahead, "lat [OPTIONS] <COMMAND>");
@@ -2047,12 +2211,10 @@ export function main(argv: string[] = process.argv.slice(2)): number {
     ["lat", verb, "[OPTIONS]", ...operands(spec)].join(" "),
   );
   rejectRefusedValues(p);
+  rejectTooFewFiles(p, verb, spec);
   rejectConflicts(p, verb, spec);
+  rejectMissing(p, verb, spec);
   rejectStdin(p, verb);
   rejectReplaceWithForcedBase(p);
-
-  if (p.positionals.length === 0 && verb === "validate" && argv.length === 0) {
-    fail("a subcommand or input file is required", 5);
-  }
   return spec.run(p, json, ndjson);
 }

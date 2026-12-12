@@ -18,6 +18,9 @@
 //!   first stands, the rest are merged into it.
 //! * A row whose parent cannot be found stays in the tree with no parent: an
 //!   orphan. The first PROJ row is the root; any other PROJ row is an orphan.
+//!   The file-metadata groups (TRAN, UNIT, TYPE, ABBR, DICT, FILE) have no
+//!   parent by the standard, so the drop report does not list their rows as
+//!   orphans, though they stay out of the graph as before.
 //! * A HEADING row that names a heading twice refuses the file, as does a
 //!   DATA row with more fields than headings unless truncation is asked for.
 //!   A file with no PROJ row has no root and is refused.
@@ -35,6 +38,11 @@ use crate::registry::{GroupDescriptor, registry};
 /// Where a group the dictionary does not know hangs. Its KEY headings, if it
 /// has any, are not known either, so this decides only where it sits.
 const CUSTOM_PARENT: &str = "LOCA";
+
+/// The groups that describe the file rather than the project. The standard
+/// gives them no parent, so the tree leaves their rows parentless, but that is
+/// where they belong, so the drop report does not list them as orphans.
+const FILE_METADATA: [&str; 6] = ["TRAN", "UNIT", "TYPE", "ABBR", "DICT", "FILE"];
 
 /// Joins a row's shared-KEY values into one lookup key. A line feed then a
 /// NUL cannot occur inside an AGS4 value, so a row missing a KEY cell cannot
@@ -116,6 +124,8 @@ pub struct GroupDrops {
     pub nulled_cells: Vec<NulledCell>,
     pub merged_rows: Vec<MergedRow>,
     /// The lines of rows with no parent, which the class graph cannot reach.
+    /// Rows of the file-metadata groups are never listed: they have no
+    /// parent to find.
     pub orphans: Vec<u32>,
 }
 
@@ -359,7 +369,7 @@ pub fn read_typed(
             if parent.is_none() {
                 if code == "PROJ" && root.is_none() {
                     root = Some(position[code]);
-                } else {
+                } else if !FILE_METADATA.contains(&code) {
                     drop.orphans.push(data_row.line);
                 }
             }

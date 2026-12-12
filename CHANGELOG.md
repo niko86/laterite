@@ -29,6 +29,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 | [Unreleased](#unreleased) | in Node, a record-link field of the generated typed classes is `string`, not `number`. |
 | [Unreleased](#unreleased) | Node `at()` counts a value given twice as one, by Python's rule. |
 | [Unreleased](#unreleased) | Node `at()` passes a `BigInt` beyond 64 bits as a float. |
+| [Unreleased](#unreleased) | the Node `lat` refuses a value given to a flag that takes none. |
 | [0.18.0](#0180--2026-12-03) | `.at()` matches a date or time key as a date or time. |
 | [0.18.0](#0180--2026-12-03) | plain `fix` no longer rewrites a lone odd date. |
 | [0.18.0](#0180--2026-12-03) | `nan`, `inf` and `infinity` now fail validation in a `TYPE U` column. |
@@ -126,6 +127,10 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **Breaking: in Node, a record-link field of the generated typed classes is `string`, not `number`.** `SAMP_LINK`, `ISTA_RECT`, `ISTA_RECB` and `ISTG_LINK` hold `RL` values, which are text; code that assigned a number to one no longer type-checks (#1443).
 - **Breaking: Node `at()` counts a value given twice as one, by Python's rule.** `1`, `1n`, `1.0` and `true` are one value, so the not-found warning's count of values asked and not found counts them once, where it counted each (#1444).
 - **Breaking: Node `at()` passes a `BigInt` beyond 64 bits as a float.** It now crosses to the shared rules as a float, as a Python `int` that size does, so both surfaces match it, and warn of it, alike (#1444).
+- **Breaking: the Node `lat` refuses a value given to a flag that takes none.** `lat read delivery.ags --json=1` read the flag as `--json`, dropped the value and ran the verb. It now exits `5` in the binary's words, as the binary and the Python `lat` do, and so does `--quiet=1` ahead of a verb (#1442).
+- **The Python and Node `lat` word four more refusals as the binary does.** A missing operand, `merge` given one file, a value given to a flag that takes none, and `--quiet` with no verb each printed a line of the launcher's own, or Python's usage block. Each now prints the binary's message and usage line, and the operands it lists, and the launcher content gate holds the three equal. The exit code, `5`, is unchanged. A bare `lat` still prints one line where the binary prints its help (#1442).
+- **A typed read's report no longer lists the file-metadata groups as orphans.** TRAN, UNIT, TYPE, ABBR, DICT and FILE have no parent in the standard, so every row of them was listed under `orphans`. They describe the file, not the project, and the report now leaves them out, in Python, Node and the Rust crate alike. A second PROJ row is still an orphan (#1443).
+- **`lat`'s usage line under a refused command line lists the flags given, and no argument group.** After a flag of some verbs, the binary wrote the verb's arguments as one group, as in `Usage: lat read <FILE|GROUP|--json|--csv|...>`. It now writes `Usage: lat read --csv --json <FILE> [GROUP]`, as the Python and Node `lat` do. `--in-place` with `--fix-out`, and `--export` with `--import`, are refused in the same words as before (#1442).
 
 ### Deprecated
 
@@ -166,6 +171,10 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 - **The `lat validate --tui` summary panel shows each rule label as the engine reports it.** Its per-rule counts put `R` in front of every label, so `FYI (Related to Rule 8)` showed as `RFYI (Related to Rule 8):1`, and the same for the `Warning` and `Error` labels. `AGS Format Rule 8` still shows as `R8:1` (#1436).
 - **The Rust crate's `read` refuses only the group that repeats a heading, and reads the rest, as the Python and Node reads do.** Before, one group whose HEADING row names a heading twice refused the whole file. Now `Document::refused` lists such groups, `Document::refusal` gives the error a read naming the group gives, and `write`, `build_document` and `build_unchecked_document` refuse a document holding one until it is removed with `remove_group`, so none is dropped without a word. Unlike Python's and Node's `groups`, `Document::codes()` leaves such a group out, which the page of differences between surfaces records (#1441).
 - **Python `read_typed` reads a file with a record link.** Any `RL` cell, such as a `SAMP_LINK` of `SAMP|BH01|1.00`, made it raise `TypeError: must be real number, not str`, because the class typed the field as a number while the cell was read as text. The field is now text on every surface (#1443).
+- **Node `buildAgs4` writes a custom group's rows.** Given a typed tree from `readTyped`, it walked only the children the dictionary declares, so a group the dictionary does not know, which `readTyped` hangs off LOCA, was left out of the file with no warning. It now writes that group with its headings and rows, as Python's `build_ags4` does (#1443).
+- **The Python `lat` leaves a `--quiet` written before the verb out of the usage line under two flags that cannot be used together.** `lat --quiet validate f.ags --json --ndjson` printed `Usage: lat validate --quiet --json <FILE>`, where the binary and the Node `lat` print `Usage: lat validate --json <FILE>` (#1442).
+- **The Python `lat merge` takes files written on both sides of a flag.** `lat merge a.ags b.ags --json c.ags d.ags --out m.ags` was refused with exit `5`, where the binary and the Node `lat` merge all four (#1442).
+- **The Node `lat merge` refuses one file on its own between two flags.** `lat merge a.ags --json b.ags --out m.ags` merged the two, where the binary and the Python `lat` exit `5`: each run of files between flags needs two or more (#1442).
 
 ### Security
 

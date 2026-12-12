@@ -293,3 +293,58 @@ def test_read_typed_reports_what_the_typed_view_leaves_out() -> None:
     }
     # Without the flag, the root alone, as before.
     assert type(read_typed(text=src)).__name__ == "PROJ"
+
+
+def test_read_typed_does_not_report_file_metadata_rows_as_orphans() -> None:
+    """#1443: TRAN, UNIT, TYPE, ABBR, DICT and FILE have no parent in the
+    standard, but they describe the file, not the project, so the report does
+    not list their rows. A second PROJ row is still an orphan."""
+    from laterite.ags4 import read_typed
+
+    src = (
+        '"GROUP","PROJ"\n'
+        '"HEADING","PROJ_ID"\n'
+        '"UNIT",""\n'
+        '"TYPE","ID"\n'
+        '"DATA","P1"\n'
+        '"DATA","P2"\n'
+        '"GROUP","TRAN"\n'
+        '"HEADING","TRAN_AGS","TRAN_DLIM","TRAN_RCON"\n'
+        '"UNIT","","",""\n'
+        '"TYPE","X","X","X"\n'
+        '"DATA","4.1.1","|","+"\n'
+        '"GROUP","UNIT"\n'
+        '"HEADING","UNIT_UNIT","UNIT_DESC"\n'
+        '"UNIT","",""\n'
+        '"TYPE","X","X"\n'
+        '"DATA","m","metre"\n'
+        '"GROUP","TYPE"\n'
+        '"HEADING","TYPE_TYPE","TYPE_DESC"\n'
+        '"UNIT","",""\n'
+        '"TYPE","X","X"\n'
+        '"DATA","ID","Unique identifier"\n'
+        '"GROUP","ABBR"\n'
+        '"HEADING","ABBR_HDNG","ABBR_CODE"\n'
+        '"UNIT","",""\n'
+        '"TYPE","X","X"\n'
+        '"DATA","SAMP_TYPE","B"\n'
+        '"GROUP","DICT"\n'
+        '"HEADING","DICT_TYPE","DICT_GRP"\n'
+        '"UNIT","",""\n'
+        '"TYPE","PA","X"\n'
+        '"DATA","GROUP","ZZTS"\n'
+        '"GROUP","FILE"\n'
+        '"HEADING","FILE_FSET","FILE_NAME"\n'
+        '"UNIT","",""\n'
+        '"TYPE","X","X"\n'
+        '"DATA","FS1","log.pdf"\n'
+    )
+    _, report = read_typed(text=src, with_report=True)
+    assert report == {
+        "PROJ": {
+            "headings_not_in_dictionary": [],
+            "nulled_cells": [],
+            "merged_rows": [],
+            "orphans": [6],
+        },
+    }

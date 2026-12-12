@@ -3055,10 +3055,10 @@ def _typed_graph_to_items(root: Any) -> list[tuple[str, pl.DataFrame]]:
     without it they surface as Rule 14/15/17 findings rather than being filled
     in silently. Coverage for
     standard groups is identical to Node's walk by construction (same dictionary
-    parent→child map); additionally — a Python-only superset, since Node has no
-    passthrough surface — a custom group that ``read_typed`` hangs off a parent
+    parent→child map); a custom group that ``read_typed`` hangs off a parent
     (a dynamic ``laterite.dynamic`` node on an undeclared ``<code>s`` accessor)
-    is also carried, so a ``read_typed`` → ``build_ags4`` round trip is lossless."""
+    is also carried, as Node's walk carries one from ``readTyped`` (#1443), so
+    a ``read_typed`` → ``build_ags4`` round trip is lossless."""
     buckets: dict[str, list[dict[str, Any]]] = {}
 
     def heading_names(code: str, node: Any) -> list[str]:

@@ -15,7 +15,7 @@ difference that is fixed leaves the page with it.
 The three launchers are the native binary, the Python `lat` and the Node `lat`.
 See [CLI: one tool, three launchers](../surfaces/cli.md).
 
-### An unknown flag or a missing operand is worded three ways
+### An unknown flag is worded three ways
 
 Every `lat` refuses the command line and exits `5`. Each prints its own message.
 
@@ -27,16 +27,14 @@ Example: `lat validate delivery.ags --bogus`
 | Python   | `error: unexpected argument '--bogus'`         |
 | Node     | ``error: `validate` does not accept --bogus`` |
 
-A missing operand is the same. `lat pack delivery.ags` exits `5` on all three, in
-three sets of words.
-
 **Do this instead:** test the exit code, not the text. `5` always means bad
 arguments.
 
 A refused flag *value* is not on this list. A value that is not a number, is out
 of range, is not one of the modes a flag takes, or is missing or empty gets the
-same message from every launcher. So does a flag given twice, and so do two
-flags that cannot be used together, such as `--json` with `--ndjson`.
+same message from every launcher. So does a flag given twice, two flags that
+cannot be used together, such as `--json` with `--ndjson`, a missing operand, and
+a value given to a flag that takes none, such as `--json=1`.
 
 ### Two mistakes in one command line
 

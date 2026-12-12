@@ -47,7 +47,9 @@ class TypedRead(NamedTuple):
     #: ``nulled_cells`` (``{"line", "heading", "value"}`` for a cell whose text
     #: does not read as its type), ``merged_rows`` (``{"line", "into"}`` for a
     #: row identical to an earlier one) and ``orphans`` (the lines of rows
-    #: whose parent could not be found, which the graph cannot reach).
+    #: whose parent could not be found, which the graph cannot reach; never
+    #: the rows of TRAN, UNIT, TYPE, ABBR, DICT or FILE, which describe the
+    #: file and have no parent to find).
     report: dict[str, dict[str, Any]]
 
 
