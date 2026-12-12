@@ -81,11 +81,16 @@ def case_ids(cases_dir: Path = CASES) -> set[str]:
 def problems(register: dict, known_cases: set[str]) -> list[str]:
     """Every way the register breaks its own rules. Empty means sound."""
     out: list[str] = []
+    if not isinstance(register, dict):
+        return ["the register is not an object"]
     rows = register.get("rows")
     if not isinstance(rows, list):
         return ["the register has no `rows` list"]
     seen: set[str] = set()
     for i, row in enumerate(rows):
+        if not isinstance(row, dict):
+            out.append(f"row #{i}: is not an object")
+            continue
         rid = row.get("id")
         where = f"row {rid!r}" if rid else f"row #{i}"
         if not isinstance(rid, str) or not rid:
@@ -120,7 +125,9 @@ def problems(register: dict, known_cases: set[str]) -> list[str]:
         if not str(row.get("reason", "")).strip():
             out.append(f"{where}: needs a `reason`")
         uf = row.get("user_facing")
-        if uf is not None:
+        if uf is not None and not isinstance(uf, dict):
+            out.append(f"{where}: `user_facing` is not an object")
+        elif uf is not None:
             if uf.get("section") not in SECTIONS:
                 out.append(
                     f"{where}: `user_facing.section` {uf.get('section')!r} is not "
@@ -131,7 +138,9 @@ def problems(register: dict, known_cases: set[str]) -> list[str]:
                 for key in ("title", "body")
                 if not str(uf.get(key, "")).strip()
             )
-    known_bugs = sum(1 for r in rows if r.get("verdict") == "known-bug")
+    known_bugs = sum(
+        1 for r in rows if isinstance(r, dict) and r.get("verdict") == "known-bug"
+    )
     budget = register.get("known_bug_budget", 0)
     if known_bugs > budget:
         out.append(
@@ -162,7 +171,7 @@ def render(register: dict) -> str:
 
 def report(register: dict) -> str:
     """The run's scope, printed pass or fail."""
-    rows = register["rows"]
+    rows = [r for r in register["rows"] if isinstance(r, dict)]
     held = Counter(r.get("held_by") for r in rows)
     hidden = sum(1 for r in rows if not r.get("user_facing"))
     unheld = [r.get("id") for r in rows if r.get("held_by") == "none"]
@@ -182,7 +191,10 @@ def main(argv: list[str] | None = None) -> int:
 
     register = load()
     found = problems(register, case_ids())
-    print(report(register))
+    # The scope is printed pass or fail, once there are rows to count; a
+    # register without them says so below, as a problem, not a traceback.
+    if isinstance(register, dict) and isinstance(register.get("rows"), list):
+        print(report(register))
     if found:
         print("gen_surface_differences: the register is unsound:", file=sys.stderr)
         for p in found:

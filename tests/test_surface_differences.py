@@ -142,6 +142,7 @@ def test_a_row_without_a_user_facing_block_stays_off_the_page(register: dict) ->
             {"user_facing": {"section": "Elsewhere", "title": "t", "body": "b"}},
             "section",
         ),
+        ({"user_facing": "yes"}, "`user_facing` is not an object"),
     ],
 )
 def test_a_planted_row_fault_is_refused(register: dict, plant: dict, said: str) -> None:
@@ -154,9 +155,46 @@ def test_a_planted_row_fault_is_refused(register: dict, plant: dict, said: str) 
 
 def test_a_row_held_by_no_gate_names_no_case(register: dict) -> None:
     bad = copy.deepcopy(register)
-    row = next(r for r in bad["rows"] if r["held_by"] == "none")
-    row["case"] = "numeric.excel_roundtrip.grat_3sf_zero"
+    row = next(r for r in bad["rows"] if r["held_by"] == "xcheck")
+    row["held_by"] = "none"
     assert any("names no case" in p for p in _problems(bad))
+
+
+@pytest.mark.parametrize(
+    ("register", "said"),
+    [
+        ({"known_bug_budget": 0}, "no `rows` list"),
+        ({"rows": {"id": "x"}}, "no `rows` list"),
+        ([], "not an object"),
+        ({"rows": ["a row"]}, "row #0: is not an object"),
+        (
+            {
+                "rows": [
+                    {
+                        "id": "x",
+                        "held_by": "none",
+                        "outcomes": {"node": "n"},
+                        "verdict": "by-design",
+                        "reason": "r",
+                        "user_facing": ["At the shell"],
+                    }
+                ]
+            },
+            "`user_facing` is not an object",
+        ),
+    ],
+)
+def test_a_malformed_register_is_reported_unsound_not_a_traceback(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    register: object,
+    said: str,
+) -> None:
+    monkeypatch.setattr(gen, "load", lambda: register)
+    assert gen.main(["--check"]) == 1
+    err = capsys.readouterr().err
+    assert "the register is unsound" in err
+    assert said in err, err
 
 
 def test_a_duplicate_id_is_refused(register: dict) -> None:
