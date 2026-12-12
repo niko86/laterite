@@ -378,8 +378,8 @@ export class AgsQuery {
         `at[${this.#filters
           .map(([g, by, v]) =>
             by === undefined
-              ? `${g}_ID in ${JSON.stringify(v.map(show))}`
-              : `${g}.${by} in ${JSON.stringify(v.map(show))}`,
+              ? `${g}_ID in [${v.map(show).join(", ")}]`
+              : `${g}.${by} in [${v.map(show).join(", ")}]`,
           )
           .join(", ")}]`,
       );

@@ -35,6 +35,7 @@
     "src/index.rs",
     "src/keychain.rs",
     "src/lib.rs",
+    "src/query.rs",
     "src/read_render.rs",
     "src/registry.rs",
     "src/transport.rs",

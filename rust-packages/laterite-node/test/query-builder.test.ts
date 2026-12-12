@@ -240,3 +240,60 @@ describe("at() on Node answers as Python's", () => {
     expect(() => ags.at("NOPE", ["x"])).toThrow(Ags4Error);
   });
 });
+
+describe("a base the caller writes", () => {
+  // Columns the engine types, not the file: the engine compares, as in Python.
+  const INTS =
+    "SELECT * FROM (VALUES (1::INTEGER), (2::INTEGER), (3::INTEGER)) t(LOCA_ID)";
+
+  it("compares numbers and booleans with an INTEGER column in the engine", async () => {
+    using ags = read(undefined, { text: AGS });
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    expect(await ags.query(INTS).at("LOCA", [1, 2.0, 2.5]).frame()).toEqual([
+      { LOCA_ID: 1 },
+      { LOCA_ID: 2 },
+    ]);
+    expect(await ags.query(INTS).at("LOCA", [true]).frame()).toEqual([
+      { LOCA_ID: 1 },
+    ]);
+    warn.mockRestore();
+  });
+
+  it("compares text with a DATE column in the engine", async () => {
+    using ags = read(undefined, { text: AGS });
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    const dates =
+      "SELECT * FROM (VALUES (DATE '2020-01-01'), (DATE '2020-01-02')) t(LOCA_ID)";
+    const rows = await ags.query(dates).at("LOCA", ["2020-01-02"]).frame();
+    expect(rows).toHaveLength(1);
+    warn.mockRestore();
+  });
+
+  it("is replaced by a second query()", async () => {
+    using ags = read(undefined, { text: AGS });
+    const rows = await ags
+      .query("SELECT LOCA_ID FROM LOCA")
+      .query("SELECT SAMP_ID FROM SAMP")
+      .frame();
+    expect(rows.map((r) => r.SAMP_ID)).toEqual(["S1", "S2", "S3", "S4"]);
+  });
+
+  it("is named in the query's summary", () => {
+    using ags = read(undefined, { text: AGS });
+    expect(
+      String(
+        ags
+          .query(INTS)
+          .at("LOCA", ["BH01"])
+          .filter("LOCA_ID > 0")
+          .select("LOCA_ID"),
+      ),
+    ).toBe(
+      `<AgsQuery at[LOCA_ID in ["BH01"]] query=${JSON.stringify(INTS)} ` +
+        'filter[LOCA_ID > 0] select["LOCA_ID"]>',
+    );
+    expect(String(ags.at("LOCA", ["BH01"], { by: "_id" }))).toBe(
+      '<AgsQuery at[LOCA._id in ["BH01"]]>',
+    );
+  });
+});

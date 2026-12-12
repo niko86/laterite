@@ -20,7 +20,7 @@
 //! value selects. It reads the file's own cells here, typed as the table the
 //! engine loads is typed, and compares a value with them by the same rule the
 //! SQL test hands the engine. The two statements of that rule (the Rust
-//! comparison in [`FileView::check_at`], and the SQL [`at_test`] writes) are
+//! comparison in [`FileView::check_at`], and the SQL `at_test` writes) are
 //! held together by the `query` xcheck case "found if and only if the filter
 //! selects a row", which runs every value of a shared list through both on
 //! both surfaces.
@@ -601,7 +601,7 @@ impl<'a> FileView<'a> {
     /// matches. `literal` is the host's rendering of `group`.
     ///
     /// A value is found when a cell of a column the filter narrows on equals
-    /// it as [`at_test`] compares them. The check reads the file, never the
+    /// it as `at_test` compares them. The check reads the file, never the
     /// query so far. One column of one group is read at a time, the group
     /// named first, and the walk stops once every value is accounted for, so a
     /// list of valid ids costs a single read.
