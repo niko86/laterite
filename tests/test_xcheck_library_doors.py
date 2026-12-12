@@ -72,7 +72,8 @@ def disagreements(rust: str, py: str, js: str) -> list[str]:
 
 @pytest.fixture(scope="module")
 def sources() -> tuple[str, str, str]:
-    return tuple(p.read_text(encoding="utf-8") for p in (RUST, PY, JS))
+    rust, py, js = (p.read_text(encoding="utf-8") for p in (RUST, PY, JS))
+    return rust, py, js
 
 
 def test_each_copy_is_read_and_not_empty(sources: tuple[str, str, str]) -> None:
