@@ -605,4 +605,42 @@ mod tests {
             assert!(verbs.contains(&verb), "{verb} is not a verb");
         }
     }
+
+    /// clap writes an argument group into a usage line as `<A|B|--c <C>>` once
+    /// a member of it was read, and the two launchers cannot know a group
+    /// clap's derive made up from a struct. So the parser declares none: a
+    /// pair of flags refused together is a `conflicts_with` (#1442).
+    #[test]
+    fn no_verb_declares_an_argument_group() {
+        for sub in Cli::command().get_subcommands() {
+            let groups: Vec<String> = sub.get_groups().map(|g| g.get_id().to_string()).collect();
+            assert!(groups.is_empty(), "{}: {groups:?}", sub.get_name());
+        }
+    }
+
+    /// The usage line under a value given to a switch lists the flags read,
+    /// as the launchers write it, and no group.
+    #[test]
+    fn a_usage_line_lists_the_flags_read_and_no_group() {
+        for (argv, usage) in [
+            (
+                &["lat", "read", "--csv", "f.ags", "--json=1"][..],
+                "Usage: lat read --csv --json <FILE> [GROUP]",
+            ),
+            (
+                &["lat", "fix", "f.ags", "--in-place", "--risky=1"][..],
+                "Usage: lat fix --in-place --risky <FILE>",
+            ),
+            (
+                &["lat", "pack", "f", "o", "--level", "3", "--quiet=1"][..],
+                "Usage: lat pack --quiet <INPUT> <OUTPUT>",
+            ),
+        ] {
+            let err = <Cli as clap::Parser>::try_parse_from(argv)
+                .err()
+                .unwrap_or_else(|| panic!("{argv:?} parses"));
+            let text = err.to_string();
+            assert!(text.lines().any(|l| l == usage), "{argv:?}:\n{text}");
+        }
+    }
 }

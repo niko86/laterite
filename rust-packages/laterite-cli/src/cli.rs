@@ -19,7 +19,7 @@
 use std::path::PathBuf;
 
 use clap::builder::TypedValueParser; // for `.map()` on PossibleValuesParser
-use clap::{ArgGroup, Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use laterite_ags4_merge::{
     CodeCaseMode, DictRows, EmitMode, MissingTranMode, RowOrder, TypeClashMode,
 };
@@ -41,6 +41,12 @@ fn vn(flag: &str) -> &'static str {
     laterite_ags4_hostopts::value_name(flag)
         .unwrap_or_else(|| panic!("{flag} takes a value and has no name in FLAG_VALUE_NAMES"))
 }
+
+// Every `Args` struct below is `#[group(skip)]`. clap's derive would make each
+// one an argument group, and clap writes a group into a usage line as
+// `<FILE|GROUP|--json|...>` once a member of it was read, which the wheel's
+// and the Node `lat` cannot know (#1442). A pair of flags refused together is
+// a `conflicts_with` for the same reason.
 
 /// The verbs that read stdin when their input operand is `-` (#1310). Every
 /// other verb refuses a `-` operand (see `main`'s `stdin_refused`), and the
@@ -108,6 +114,7 @@ pub enum Commands {
 /// → `$LAT_TRANSPORT_PASSWORD` → an interactive TTY prompt.
 #[cfg(feature = "transport")]
 #[derive(Args)]
+#[group(skip)]
 pub struct PasswordArgs {
     /// Read the passphrase from <path> (a trailing newline is stripped).
     #[arg(long, value_name = vn("--password-file"))]
@@ -116,6 +123,7 @@ pub struct PasswordArgs {
 
 #[cfg(feature = "transport")]
 #[derive(Args)]
+#[group(skip)]
 pub struct PackArgs {
     /// The file to package (any type — `.ags`, anything).
     pub input: PathBuf,
@@ -160,6 +168,7 @@ fn log_n_values() -> std::ops::RangeInclusive<i64> {
 
 #[cfg(feature = "transport")]
 #[derive(Args)]
+#[group(skip)]
 pub struct UnpackArgs {
     /// The `pack`ed (`.zst`) file.
     pub input: PathBuf,
@@ -169,6 +178,7 @@ pub struct UnpackArgs {
 
 #[cfg(feature = "transport")]
 #[derive(Args)]
+#[group(skip)]
 pub struct LockArgs {
     /// The file to encrypt (any type).
     pub input: PathBuf,
@@ -202,6 +212,7 @@ pub struct LockArgs {
 
 #[cfg(feature = "transport")]
 #[derive(Args)]
+#[group(skip)]
 pub struct UnlockArgs {
     /// The `lock`ed (`.age`) file.
     pub input: PathBuf,
@@ -213,14 +224,14 @@ pub struct UnlockArgs {
 
 #[cfg(feature = "excel")]
 #[derive(Args)]
-#[command(group(ArgGroup::new("exceldir").args(["export", "import"])))]
+#[group(skip)]
 pub struct ExcelArgs {
     /// The input file (`.ags` to export, `.xlsx` to import).
     pub input: PathBuf,
     /// The output file: `.xlsx` ⇒ export (AGS4 → Excel), `.ags` ⇒ import.
     pub output: PathBuf,
     /// Force AGS4 → Excel (else the direction is inferred from `output`).
-    #[arg(long)]
+    #[arg(long, conflicts_with = "import")]
     pub export: bool,
     /// Force Excel → AGS4 (else the direction is inferred from `output`).
     #[arg(long)]
@@ -263,6 +274,7 @@ pub struct ExcelArgs {
 
 /// Dictionary + encoding flags shared by every file-consuming verb.
 #[derive(Args)]
+#[group(skip)]
 pub struct DictArgs {
     /// Force a bundled edition: `auto` (default — from the file's `TRAN_AGS`) |
     /// 4.0.3 | 4.0.4 | 4.1 | 4.1.1 | 4.2. With `--dict`, selects the overlay BASE.
@@ -284,6 +296,7 @@ pub struct DictArgs {
 }
 
 #[derive(Args)]
+#[group(skip)]
 pub struct ValidateArgs {
     /// The .ags file to validate.
     pub file: PathBuf,
@@ -334,6 +347,7 @@ pub struct ValidateArgs {
 }
 
 #[derive(Args)]
+#[group(skip)]
 pub struct ReadArgs {
     /// The .ags file to read.
     pub file: PathBuf,
@@ -368,7 +382,7 @@ pub struct ReadArgs {
 }
 
 #[derive(Args)]
-#[command(group(ArgGroup::new("fixdest").args(["in_place", "fix_out"])))]
+#[group(skip)]
 pub struct FixArgs {
     /// The .ags file to repair.
     pub file: PathBuf,
@@ -382,7 +396,7 @@ pub struct FixArgs {
     #[arg(long)]
     pub risky: bool,
     /// Overwrite the source file in place.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "fix_out")]
     pub in_place: bool,
     /// Write the repaired file to <path>.
     #[arg(long, value_name = vn("--fix-out"))]
@@ -462,6 +476,7 @@ pub struct FixArgs {
 }
 
 #[derive(Args)]
+#[group(skip)]
 pub struct DiffArgs {
     /// The baseline .ags file.
     pub file: PathBuf,
@@ -488,6 +503,7 @@ pub struct DiffArgs {
 }
 
 #[derive(Args)]
+#[group(skip)]
 pub struct MergeArgs {
     /// The .ags deliveries to merge, earliest first — the LAST file wins a KEY
     /// conflict (argument order is authority). At least two.
@@ -670,6 +686,7 @@ pub struct MergeArgs {
 }
 
 #[derive(Args)]
+#[group(skip)]
 pub struct RulesArgs {
     /// Machine-readable catalogue (JSON).
     #[arg(long)]
@@ -677,6 +694,7 @@ pub struct RulesArgs {
 }
 
 #[derive(Args)]
+#[group(skip)]
 pub struct CertifyArgs {
     /// The .ags file to certify (must validate error-clean).
     pub file: PathBuf,

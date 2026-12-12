@@ -1,7 +1,7 @@
 //! `lat fix <file>` — mechanically repair via the shared `fix_document`, ported
 //! from the pre-rework `run_fix`. Destination: the source (`--in-place`), an
 //! explicit `--fix-out`, or a sibling `<file>.fixed.ags`. The old imperative
-//! `--in-place`↔`--fix-out` check is now the clap `fixdest` `ArgGroup`.
+//! `--in-place`↔`--fix-out` check is now clap's `conflicts_with`.
 
 use std::process::exit;
 
