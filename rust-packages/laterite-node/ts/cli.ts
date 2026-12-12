@@ -492,6 +492,9 @@ interface Parsed {
   /** How each of `given` was written, in step with it: where in argv, the
    *  value after its `=`, and whether it took the next word as its value. */
   forms: { at: number; joined?: string; spaced: boolean }[];
+  /** How many operands each run between two flags holds, in order: clap
+   *  takes `merge`'s files run by run, each two or more. */
+  runs: number[];
 }
 
 function parseArgs(argv: string[], valued: Set<string>): Parsed {
@@ -499,15 +502,19 @@ function parseArgs(argv: string[], valued: Set<string>): Parsed {
   const flags: Record<string, string | boolean> = {};
   const given: string[] = [];
   const forms: Parsed["forms"] = [];
+  const runs: number[] = [];
+  let after = true;
   let lead = 0;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === undefined) continue;
     if (a === "--") {
       positionals.push(...argv.slice(i + 1));
+      runs.push(argv.length - i - 1);
       break;
     }
     if (a.startsWith("--")) {
+      after = true;
       const eq = a.indexOf("=");
       if (eq >= 0) {
         flags[a.slice(2, eq)] = a.slice(eq + 1);
@@ -530,9 +537,12 @@ function parseArgs(argv: string[], valued: Set<string>): Parsed {
     } else {
       if (positionals.length === 0) lead = given.length;
       positionals.push(a);
+      if (after) runs.push(1);
+      else runs.push((runs.pop() ?? 0) + 1);
+      after = false;
     }
   }
-  return { positionals, flags, given, lead, forms };
+  return { positionals, flags, given, lead, forms, runs };
 }
 
 /** Which verb is this argv running, and was it written? Decided BEFORE the
@@ -663,10 +673,10 @@ function rejectSwitchValues(p: Parsed, verb: string, spec: Spec): void {
   }
 }
 
-/** Refuse `merge` given one file, as clap refuses it. */
+/** Refuse a run of one file to `merge`, as clap refuses it. */
 function rejectTooFewFiles(p: Parsed, verb: string, spec: Spec): void {
   const [files] = operandNames(spec);
-  if (!files?.endsWith("...") || p.positionals.length !== 1) return;
+  if (!files?.endsWith("...") || p.runs.every((n) => n >= 2)) return;
   usageError(
     `2 values required by '${files}'; only 1 was provided`,
     ["lat", verb, "[OPTIONS]", ...operands(spec)].join(" "),
@@ -2177,7 +2187,12 @@ export function main(argv: string[] = process.argv.slice(2)): number {
   if (explicit) {
     // A valued flag ahead of the verb may have taken it as its value; that
     // flag is refused below whatever it took.
-    if (p.positionals[0] === verb) p.positionals.shift();
+    if (p.positionals[0] === verb) {
+      p.positionals.shift();
+      // The verb opened the first run of operands, and is not one.
+      const first = (p.runs.shift() ?? 1) - 1;
+      if (first > 0) p.runs.unshift(first);
+    }
     // Flags ahead of a written verb are the root command's to clap, counted
     // apart from the verb's: `lat --quiet validate f --quiet` is each once.
     ahead = p.given.splice(0, p.lead);

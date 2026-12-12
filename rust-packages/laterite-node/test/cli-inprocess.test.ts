@@ -2912,6 +2912,32 @@ describe("cli (in-process): clap's own refusals, in its words", () => {
       ["--quiet", "--json"],
       "error: unexpected argument '--json' found\n\nUsage: lat --quiet <COMMAND>",
     ],
+    // The binary declares no argument group, so its usage line lists the
+    // flags read, never `<FILE|GROUP|--json|...>` (#1442).
+    [
+      ["read", "--csv", "{F}", "--json=1"],
+      `${value("1", "--json")}Usage: lat read --csv --json <FILE> [GROUP]`,
+    ],
+    [
+      ["fix", "{F}", "--in-place", "--risky=1"],
+      `${value("1", "--risky")}Usage: lat fix --in-place --risky <FILE>`,
+    ],
+    [
+      ["validate", "--dict", "d", "{F}", "--json=1"],
+      `${value("1", "--json")}Usage: lat validate --dict <PATH> --json <FILE>`,
+    ],
+    [
+      ["pack", "{F}", "{T}/o.zst", "--level", "3", "--quiet=1"],
+      `${value("1", "--quiet")}Usage: lat pack --quiet <INPUT> <OUTPUT>`,
+    ],
+    [
+      ["--quiet", "validate", "{F}", "--json", "--ndjson"],
+      "error: the argument '--json' cannot be used with '--ndjson'\n\n" +
+        "Usage: lat validate --json <FILE>",
+    ],
+    // Each run of files between flags is two or more.
+    [["merge", "{F}", "--json", "{F}"], TOO_FEW],
+    [["merge", "{F}", "{F}", "--json", "{F}", "--out", "{T}/o.ags"], TOO_FEW],
   ];
 
   it.each(CASES)("lat %j", (argv, said) => {
@@ -2923,16 +2949,21 @@ describe("cli (in-process): clap's own refusals, in its words", () => {
     expect(readdirSync(dir)).toEqual([]);
   });
 
-  // clap's usage line shows a verb's derive-generated argument group once one
-  // of its members was read (`<FILE|GROUP|--json|...>`); this launcher does
-  // not know those groups (#1442).
-  it.fails("a value for a switch after a read flag shows clap's group", () => {
-    const r = runCli(["read", "--csv", CLEAN, "--json=1"]);
-    expect(r.stderr).toBe(
-      value("1", "--json") +
-        "Usage: lat read <FILE|GROUP|--json|--csv|--out <PATH>|" +
-        "--recover-duplicate-headings|--truncate-excess-fields|--encoding <NAME>>" +
-        TIP,
-    );
+  // clap takes `merge`'s files in runs between flags, each two or more, and
+  // merges them all.
+  it("merges files given in two runs, as the binary does", () => {
+    const out = join(tmp(), "m.ags");
+    const r = runCli([
+      "merge",
+      CLEAN,
+      CLEAN,
+      "--json",
+      CLEAN,
+      CLEAN,
+      "--out",
+      out,
+    ]);
+    expect(r.code).toBe(0);
+    expect(existsSync(out)).toBe(true);
   });
 });
