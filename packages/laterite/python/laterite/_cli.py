@@ -272,11 +272,13 @@ def _usage_error(
     similar: str | None = None,
     usage: str | None = None,
     tip: str | None = None,
+    listed: Iterable[str] = (),
 ) -> NoReturn:
     """Refuse the command line in the Rust binary's words.
 
     The three launchers agreed these cases are exit 5 and each said so in its own
-    parser's voice (#1288). clap is the reference, so its line, the closed set it
+    parser's voice (#1288). clap is the reference, so its line, what it lists
+    under it (the operands not given, the verbs there are), the closed set it
     lists under a mode flag, the near miss it suggests, the usage line it prints
     under some refusals and its closing tip are written out here. `main` turns
     the exit into 5.
@@ -284,6 +286,7 @@ def _usage_error(
     possible = ", ".join(values)
     print(
         f"error: {first_line}"
+        + "".join(f"\n  {item}" for item in listed)
         + (f"\n  [possible values: {possible}]" if possible else "")
         + (f"\n\n  tip: a similar value exists: '{similar}'" if similar else "")
         + (f"\n\n  tip: {tip}" if tip else "")
@@ -333,6 +336,37 @@ def _usage(
             words.append(f"[{name}]")
         else:
             words.append(f"<{name}>")
+    return " ".join(words)
+
+
+def _operand(action: argparse.Action) -> str:
+    """An operand as clap names it: `<FILE>`, and `merge`'s files, which clap
+    declares as two or more, `<FILES> <FILES>...`."""
+    name = action.dest.upper()
+    return f"<{name}> <{name}>..." if action.nargs == "+" else f"<{name}>"
+
+
+def _read_usage(parser: _Parser, used: list[argparse.Action]) -> str:
+    """The usage line clap prints under a missing operand or a value given to
+    a flag that takes none: the flags the verb requires, then the flags `used`
+    in the order written, each once, then the operands.
+
+    A `--quiet` written ahead of the verb is the root command's to clap, which
+    does not list it here; `_leading_flags` moved it to the head of the verb's
+    flags, so it is the first one `used`, and dropped.
+    """
+    if parser.root_quiet and used and used[0].dest == "quiet":
+        used = used[1:]
+    flags = [a for a in parser._actions if a.option_strings and a.required]
+    for a in used:
+        if a not in flags:
+            flags.append(a)
+    words = [parser.prog, *map(_shown, flags)]
+    words += [
+        f"[{a.dest.upper()}]" if a.nargs == "?" else _operand(a)
+        for a in parser._actions
+        if not a.option_strings
+    ]
     return " ".join(words)
 
 
@@ -483,6 +517,20 @@ class _Parser(argparse.ArgumentParser):
         #: The pairs of flags (by `dest`) clap refuses together on this verb:
         #: its `conflicts_with` and its two-flag `ArgGroup`s in `cli.rs`.
         self.conflicts: tuple[tuple[str, str], ...] = ()
+        #: Whether `_leading_flags` moved a `--quiet` from ahead of the verb
+        #: to the head of this verb's flags.
+        self.root_quiet = False
+        #: The words this parser was handed and the namespace it fills, kept
+        #: for `error`, which argparse calls with neither.
+        self._words: list[str] = []
+        self._ns = argparse.Namespace()
+
+    def parse_known_args(
+        self, args: Iterable[str] | None = None, namespace: Any = None
+    ) -> tuple[Any, list[str]]:
+        self._words = list(sys.argv[1:] if args is None else args)
+        self._ns = argparse.Namespace() if namespace is None else namespace
+        return super().parse_known_args(self._words, self._ns)
 
     def add_argument(self, *args: Any, **kwargs: Any) -> argparse.Action:
         action = super().add_argument(*args, **kwargs)
@@ -513,7 +561,101 @@ class _Parser(argparse.ArgumentParser):
                 f"a value is required for '{_shown(action)}' but none was supplied",
                 listed,
             )
+        given: list[argparse.Action] = getattr(self._ns, "_given", [])
+        if action is not None and why.startswith("ignored explicit argument "):
+            # `--json=1`: clap refuses the value. Its usage line lists the
+            # flags read so far and this one, less a flag whose value was the
+            # word just before: clap has not yet counted that one.
+            at = next(
+                i
+                for i, w in enumerate(self._words)
+                if "=" in w and w.split("=", 1)[0] in action.option_strings
+            )
+            last = given[-1] if given else None
+            if (
+                last is not None
+                and last.nargs != 0
+                and at >= 2
+                and self._words[at - 2] in last.option_strings
+            ):
+                given = given[:-1]
+            value = self._words[at].split("=", 1)[1]
+            _usage_error(
+                f"unexpected value '{value}' for '{_shown(action)}' found; "
+                "no more were expected",
+                usage=_read_usage(self, [*given, action]),
+            )
+        if message.startswith("the following arguments are required: "):
+            self._missing(given)
         super().error(message)
+
+    def _missing(self, given: list[argparse.Action]) -> NoReturn:
+        """Refuse a missing operand, or `merge` without `--out`, as clap does.
+
+        argparse asks this once the whole line is read, and so does clap, after
+        two flags that cannot be used together. A flag the verb does not know
+        is clap's to refuse first, as it reads it; `main` words that one.
+        """
+        _refuse_conflicts(self, self._ns)
+        words = (
+            self._words[: self._words.index("--")]
+            if "--" in self._words
+            else self._words
+        )
+        unknown = next(
+            (
+                w
+                for w in words
+                if w.startswith("-")
+                and w != _STDIN
+                and w.split("=", 1)[0] not in self._option_string_actions
+            ),
+            None,
+        )
+        if unknown is not None:
+            print(f"error: unexpected argument {unknown!r}", file=sys.stderr)
+            raise SystemExit(5)
+        listed = [
+            _shown(a)
+            for a in self._actions
+            if a.option_strings and a.required and a not in given
+        ]
+        listed += [
+            _operand(a)
+            for a in self._actions
+            if not a.option_strings
+            and a.nargs != "?"
+            and getattr(self._ns, a.dest, None) is None
+        ]
+        _usage_error(
+            "the following required arguments were not provided:",
+            listed=listed,
+            usage=_read_usage(self, given),
+        )
+
+
+class _Files(argparse._StoreAction):
+    """`merge`'s files: two or more in a run, as clap takes them.
+
+    clap reads each run of operands between two flags as one go of the
+    argument and refuses a run of one where it ends, so `merge a.ags --out
+    m.ags` is refused at `--out`. argparse hands the run here at the same
+    point."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: Any,
+        option_string: str | None = None,
+    ) -> None:
+        if len(values) < 2:
+            _usage_error(
+                f"2 values required by '{_operand(self)}'; "
+                f"only {len(values)} was provided",
+                usage=_usage(parser),
+            )
+        super().__call__(parser, namespace, values, option_string)
 
 
 #: The whole numbers the binary's `i64` and `usize` hold: clap parses a ranged flag
@@ -1204,9 +1346,6 @@ def _run_merge(args: argparse.Namespace) -> int:
 
     import laterite
 
-    if len(args.files) < 2:
-        print("error: merge needs at least two files", file=sys.stderr)
-        return 5
     for f in args.files:
         if not Path(f).exists():
             print(f"error: {_refusal('not_found', str(f))}", file=sys.stderr)
@@ -1881,13 +2020,17 @@ def _leading_flags(argv: list[str], p: argparse.ArgumentParser) -> list[str]:
     at = next(
         (i for i, a in enumerate(argv) if not a.startswith("-") or a == _STDIN), None
     )
-    if at is None or argv[at] not in verbs or at == 0:
+    if at is None:
+        return _root_flags(argv, verbs)
+    if argv[at] not in verbs or at == 0:
         return argv
     verb, quiet = argv[at], False
     for a in argv[:at]:
         if a == "--quiet":
             quiet = True
             continue
+        if a.startswith("--quiet="):
+            _root_value(a)
         flag = a.split("=", 1)[0]
         known = flag in _verb_parser(p, verb)._option_string_actions
         _usage_error(
@@ -1896,7 +2039,55 @@ def _leading_flags(argv: list[str], p: argparse.ArgumentParser) -> list[str]:
             usage="lat --quiet <COMMAND>" if quiet else "lat [OPTIONS] <COMMAND>",
         )
     rest = argv[at + 1 :]
-    return [verb, *([] if "--quiet" in rest else ["--quiet"]), *rest]
+    if "--quiet" in rest:
+        return [verb, *rest]
+    _verb_parser(p, verb).root_quiet = True
+    return [verb, "--quiet", *rest]
+
+
+def _root_value(word: str) -> NoReturn:
+    """Refuse `--quiet=1` ahead of any verb, in clap's words."""
+    _usage_error(
+        f"unexpected value '{word.split('=', 1)[1]}' for '--quiet' found; "
+        "no more were expected",
+        usage="lat --quiet <COMMAND>",
+    )
+
+
+def _root_flags(argv: list[str], verbs: Sequence[str]) -> list[str]:
+    """A command line of flags alone, read as clap's root command reads it.
+
+    The binary splices in `validate` only before an operand, so with none
+    these are the root's flags: `--quiet` once, and nothing else. Given
+    nothing, or `--`, or `--version`, the line goes on to `main` as before.
+    """
+    if not argv or "--" in argv or "--version" in argv or "-V" in argv:
+        return argv
+    quiet = False
+    for a in argv:
+        if a == "--quiet":
+            if quiet:
+                _usage_error(
+                    "the argument '--quiet' cannot be used multiple times",
+                    usage="lat [OPTIONS] <COMMAND>",
+                )
+            quiet = True
+            continue
+        if a.startswith("--quiet="):
+            _root_value(a)
+        _usage_error(
+            f"unexpected argument '{a.split('=', 1)[0]}' found",
+            usage="lat --quiet <COMMAND>" if quiet else "lat [OPTIONS] <COMMAND>",
+        )
+    # Each verb clap lists, in its order: `census` is the hidden door `main`
+    # answers before this parser, and `help` is clap's own.
+    names = list(verbs)
+    names.insert(names.index("rules") + 1, "census")
+    _usage_error(
+        "'lat' requires a subcommand but one was not provided",
+        listed=[f"[subcommands: {', '.join([*names, 'help'])}]"],
+        usage="lat [OPTIONS] <COMMAND>",
+    )
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -1987,7 +2178,7 @@ def _build_parser() -> argparse.ArgumentParser:
     pdf.add_argument("--truncate-excess-fields", action="store_true")
 
     pm = sub.add_parser("merge", add_help=False, parents=[gp, dp])
-    pm.add_argument("files", nargs="+")
+    pm.add_argument("files", nargs="+", action=_Files)
     pm.add_argument("--json", action="store_true")
     pm.add_argument("--out", required=True)
     pm.add_argument(
