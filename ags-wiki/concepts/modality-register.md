@@ -645,20 +645,20 @@ _Notes:_
 
 ### read-output-view — Output-shaping of a read (xn / u numeric coercion).
 
-*Offered anywhere — in: bytes, path · out: table*
+*Offered anywhere — in: bytes, path, text · out: table*
 
 *Below the facade floor — the Rust crate does not yet offer in: path · out: table, which python and node both do. A minimum to clear, not a gate*
 
 **Input**
 
-| surface (spelling) | path | bytes |
-|---|---|---|
-| python (free) | ✓ |   |
-| rust (absent) |   |   |
-| duckdb (n/a) | — |   |
-| cli (absent) |   |   |
-| node (free) | ✓ |   |
-| browser (free) |   | ✓ |
+| surface (spelling) | path | text | bytes |
+|---|---|---|---|
+| python (free) | ✓ |   |   |
+| rust (absent) |   |   |   |
+| duckdb (free) | ✓ | ✓ |   |
+| cli (absent) |   |   |   |
+| node (free) | ✓ |   |   |
+| browser (free) |   |   | ✓ |
 
 **Output**
 
@@ -666,7 +666,7 @@ _Notes:_
 |---|---|
 | python (free) | ✓ |
 | rust (absent) |   |
-| duckdb (n/a) | — |
+| duckdb (free) | ✓ |
 | cli (absent) |   |
 | node (free) | ✓ |
 | browser (free) | ✓ |
@@ -674,7 +674,7 @@ _Notes:_
 _Notes:_
 - _python_: read(xn=) reads the columns the file's TYPE row declares XN as Float64, and read(u=) does the same for U (#1245). Since #1255 the conversion is the shared `laterite-ags4-types` `ReadTyping` Node and the browser build use, applied in the Rust build rather than in SQL, so the three agree cell for cell (held by the `xn_u_awkward` fixture). The TYPE row alone decides; the dictionary is not consulted. `Ags4File.arrow()` keeps the text: it is the table `build_ags4` writes from.
 - _rust_: **by-design (owner verdict 2026-12-04, on #1255).** The door is the engine, and it is REAL: `laterite_ags4_types::ReadTyping`, published with `laterite-ags4-types` 0.17.0 at the next release, is the one conversion Python's `read(xn=, u=)`, Node's and the browser build's `read(…, { xn, u })` all call. The facade itself has no typed read for the option to shape (its rows are the file's strings); typed reads on the facade are #1255 part (c).
-- _duckdb_: **gap.** Defined as output-shaping of a read (`xn` / `u` numeric coercion). `XN` and `U` canonicalise to `string`, so the extension emits them VARCHAR with no opt-in to coerce, where Python, Node and the browser build offer one. #1255 plans `xn :=` / `u :=` on `read_ags` and `read_ags_text`, using the same shared `ReadTyping`, once a release publishes it. The weakest verdict on this surface, and the only one here that is not `by-design`.
+- _duckdb_: `xn := 'numeric'` and `u := 'numeric'` on `read_ags` and `read_ags_text` (extension 0.19.0, #1255) read the columns the file's TYPE row declares XN or U as DOUBLE; a value that does not parse reads as NULL. The conversion is the shared `laterite-ags4-types` `ReadTyping` the other surfaces use, and the extension's parity gate holds it against laterite 0.19.0 cell for cell. `load_ags`, `to_duckdb` and `ags_headings` keep the default typing.
 - _cli_: **by-design.** `lat read` emits strings; there is no numeric coercion to offer a view over. The surface promise is the reason: the CLI is a file tool — path in, file out, no in-memory objects, no caller-supplied data structures.
 - _node_: `read(source, { xn: "numeric", u: "numeric" })` (#1255): the shared `ReadTyping`, so every table and `sqlTypes` (DOUBLE) of the handle agrees with Python's. `withGroup` and `fix` carry the options to the handle they return; `text` and `save()` keep the source text.
 - _browser_: `read(data, null, { xn: "numeric", u: "numeric" })` (#1255): both row doors honour it on every build, `rows_json` (via the shared `ReadTyping::parse_value`) and `arrow_ipc` where the build has Arrow, and `meta().sql_types` says DOUBLE for a converted column.
