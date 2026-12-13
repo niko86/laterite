@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["laterite==0.19.0"]
+# dependencies = ["laterite==0.19.1"]
 # ///
 """Docs example — run it with `uv run ex24_edit_one_group.py`, from anywhere.
 

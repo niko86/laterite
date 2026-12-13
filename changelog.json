@@ -9,14 +9,25 @@
     "changed": [],
     "deprecated": [],
     "removed": [],
-    "fixed": [
-      {
-        "text": "**A typed date is written in the layout its UNIT declares, whatever that layout is.** A date or datetime column under a UNIT such as `dd/mm/yyyy` or `mm/dd/yyyy hh:mm` was written in ISO form by `with_group`, by `build_ags4` and Node `buildAgs4` in any mode but `autofix`, and by `laterite-ags4-emit`'s `emit_ags4_from_arrow`, so Rule 8 failed a file that had been valid before it was read. Only the ISO UNITs were handled before, and the default `autofix` mode hid the rest by repairing the cell afterwards. The value is now written as `18/02/2009` under `dd/mm/yyyy`. A render that would lose information, such as a real time under a date-only UNIT, is still refused and left for Rule 8 to report, and a string column is still written as given (#1448)."
-      }
-    ],
+    "fixed": [],
     "security": []
   },
   "releases": [
+    {
+      "version": "0.19.1",
+      "date": "2026-12-13",
+      "summary": "",
+      "added": [],
+      "changed": [],
+      "deprecated": [],
+      "removed": [],
+      "fixed": [
+        {
+          "text": "**A typed date is written in the layout its UNIT declares, whatever that layout is.** A date or datetime column under a UNIT such as `dd/mm/yyyy` or `mm/dd/yyyy hh:mm` was written in ISO form by `with_group`, by `build_ags4` and Node `buildAgs4` in any mode but `autofix`, and by `laterite-ags4-emit`'s `emit_ags4_from_arrow`, so Rule 8 failed a file that had been valid before it was read. Only the ISO UNITs were handled before, and the default `autofix` mode hid the rest by repairing the cell afterwards. The value is now written as `18/02/2009` under `dd/mm/yyyy`. A render that would lose information, such as a real time under a date-only UNIT, is still refused and left for Rule 8 to report, and a string column is still written as given (#1448)."
+        }
+      ],
+      "security": []
+    },
     {
       "version": "0.19.0",
       "date": "2026-12-12",

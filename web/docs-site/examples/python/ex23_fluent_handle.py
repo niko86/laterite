@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["laterite==0.19.0"]
+# dependencies = ["laterite==0.19.1"]
 # ///
 """Docs example — run it with `uv run ex23_fluent_handle.py`, from anywhere.
 

@@ -92,6 +92,8 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 
 ## [Unreleased]
 
+## [0.19.1] — 2026-12-13
+
 ### Fixed
 
 - **A typed date is written in the layout its UNIT declares, whatever that layout is.** A date or datetime column under a UNIT such as `dd/mm/yyyy` or `mm/dd/yyyy hh:mm` was written in ISO form by `with_group`, by `build_ags4` and Node `buildAgs4` in any mode but `autofix`, and by `laterite-ags4-emit`'s `emit_ags4_from_arrow`, so Rule 8 failed a file that had been valid before it was read. Only the ISO UNITs were handled before, and the default `autofix` mode hid the rest by repairing the cell afterwards. The value is now written as `18/02/2009` under `dd/mm/yyyy`. A render that would lose information, such as a real time under a date-only UNIT, is still refused and left for Rule 8 to report, and a string column is still written as given (#1448).
@@ -945,7 +947,8 @@ A round of cross-surface I/O-form additions from the modality audit — every ca
 - **`fix()`'s residual findings report at the same errors+warnings tier on every surface.** The re-validation that produces a fix's residual had drifted (Python errors+FYI, Node errors-only, CLI errors+warnings); all three now match each surface's `validate()` default, so a warning a fix leaves behind is reported consistently. ([#294](https://github.com/niko86/laterite/pull/294))
 - **`laterite.compat` raised `SyntaxError` on Python 3.12 / 3.13.** Three `except` clauses used the unparenthesized multi-exception form that only became valid in 3.14; now parenthesized — behaviour unchanged on every version. ([#303](https://github.com/niko86/laterite/pull/303))
 
-[Unreleased]: https://github.com/niko86/laterite/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/niko86/laterite/compare/v0.19.1...HEAD
+[0.19.1]: https://github.com/niko86/laterite/releases/tag/v0.19.1
 [0.19.0]: https://github.com/niko86/laterite/releases/tag/v0.19.0
 [0.18.0]: https://github.com/niko86/laterite/releases/tag/v0.18.0
 [0.17.1]: https://github.com/niko86/laterite/releases/tag/v0.17.1
