@@ -1548,6 +1548,11 @@ jobs:
       # the `rust` job populated.
       - uses: ./.github/actions/build-accel
 
+      # The workspace run enables excel and typed, masking unguarded uses in tests.
+      - name: cargo test (laterite, default features)
+        working-directory: rust-packages
+        run: cargo test -p laterite
+
       - name: cargo test (workspace)
         working-directory: rust-packages
         # `--features` is load-bearing, not decoration. The `arrow` feature is

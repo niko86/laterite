@@ -764,6 +764,7 @@ fn a_byte_the_named_encoding_does_not_decode_is_refused_not_replaced() {
             "read utf-8",
             ags4::read_bytes(src).encoding("utf-8").run().map(|_| ()),
         ),
+        #[cfg(feature = "excel")]
         (
             "to_excel utf-8",
             ags4::to_excel_bytes(src)
