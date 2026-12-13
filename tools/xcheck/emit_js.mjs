@@ -23,7 +23,14 @@
 // for a CI job that has built one artifact and not the other; a named leg that
 // cannot load fails the run instead of skipping.
 
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -34,7 +41,9 @@ function loadCases(casesDir, prSubset) {
     .flatMap((f) => JSON.parse(readFileSync(join(casesDir, f), "utf8")).cases);
   if (!prSubset) return cases;
   const tagged = cases.filter((c) => c.pr === true);
-  console.error(`emit_js: --pr-subset: ${cases.length - tagged.length} untagged case(s) skipped`);
+  console.error(
+    `emit_js: --pr-subset: ${cases.length - tagged.length} untagged case(s) skipped`,
+  );
   return tagged;
 }
 
@@ -49,7 +58,9 @@ function toNodeGroups(build, dated = false) {
   };
   return build.map((g) => [
     g.code,
-    g.rows.map((r) => Object.fromEntries(g.headings.map((h, i) => [h, cell(g, h, r[i])]))),
+    g.rows.map((r) =>
+      Object.fromEntries(g.headings.map((h, i) => [h, cell(g, h, r[i])])),
+    ),
   ]);
 }
 
@@ -74,8 +85,12 @@ const show = (v) => (typeof v === "string" ? JSON.stringify(v) : String(v));
  * not-found list names as its position in the case, `<v3>`. A group or `by`
  * literal is JSON already. */
 function neutral(sentence, values) {
-  let out = sentence.replace(/check has\(("(?:[^"\\]|\\.)*")\) first/, "check $1 present first");
-  for (const [spelling, n] of QUERY_SPELLINGS) out = out.split(spelling).join(n);
+  let out = sentence.replace(
+    /check has\(("(?:[^"\\]|\\.)*")\) first/,
+    "check $1 present first",
+  );
+  for (const [spelling, n] of QUERY_SPELLINGS)
+    out = out.split(spelling).join(n);
   const sep = " values matched no row ";
   const at = out.indexOf(sep);
   if (at < 0) return out;
@@ -156,7 +171,8 @@ async function nodeQuery(mod, aCase, repoRoot) {
             : "value"
           : "unknown";
     out.error = { kind };
-    if (kind === "misuse" || kind === "value") out.error.sentence = neutral(e.message, values);
+    if (kind === "misuse" || kind === "value")
+      out.error.sentence = neutral(e.message, values);
   } finally {
     process.emitWarning = original;
     h.close();
@@ -166,7 +182,9 @@ async function nodeQuery(mod, aCase, repoRoot) {
 }
 
 async function runNode(cases, repoRoot) {
-  const mod = await import(new URL("../../rust-packages/laterite-node/dist/index.mjs", import.meta.url));
+  const mod = await import(
+    new URL("../../rust-packages/laterite-node/dist/index.mjs", import.meta.url)
+  );
   const observe = (aCase) => {
     const op = aCase.op;
     if (op === "reemit_canonical") {
@@ -182,7 +200,9 @@ async function runNode(cases, repoRoot) {
       const build = aCase.input?.build;
       if (build == null) return null;
       try {
-        return { ok: mod.buildAgs4(toNodeGroups(build), buildOpts(aCase)).text };
+        return {
+          ok: mod.buildAgs4(toNodeGroups(build), buildOpts(aCase)).text,
+        };
       } catch (e) {
         return { err: (e?.name ?? "Error").replace(/Error$/, "") };
       }
@@ -208,7 +228,9 @@ async function runNode(cases, repoRoot) {
       try {
         // The judge-free door (#883) hands back raw bytes, not a BuildResult —
         // decode without translation so the CRLF survives verbatim (#940).
-        return { ok: mod.buildAgs4Unchecked(toNodeGroups(build)).toString("utf8") };
+        return {
+          ok: mod.buildAgs4Unchecked(toNodeGroups(build)).toString("utf8"),
+        };
       } catch (e) {
         return { err: (e?.name ?? "Error").replace(/Error$/, "") };
       }
@@ -216,15 +238,24 @@ async function runNode(cases, repoRoot) {
     if (op === "read_typed") {
       // `readTyped(path, { withReport: true })`, for the `read_typed` op (#1443).
       try {
-        const { root, report, roots } = mod.readTyped(join(repoRoot, aCase.input.fixture), {
-          truncateExcessFields: aCase.input.truncate_excess_fields ?? false,
-          withReport: true,
-        });
+        const { root, report, roots } = mod.readTyped(
+          join(repoRoot, aCase.input.fixture),
+          {
+            truncateExcessFields: aCase.input.truncate_excess_fields ?? false,
+            withReport: true,
+          },
+        );
         const rootRows = {};
         for (const [code, rows] of Object.entries(roots)) {
           if (rows.length > 0) rootRows[code] = rows.map(typedNode);
         }
-        return { ok: { tree: typedNode(root), report: typedReport(report), roots: rootRows } };
+        return {
+          ok: {
+            tree: typedNode(root),
+            report: typedReport(report),
+            roots: rootRows,
+          },
+        };
       } catch (e) {
         return { ok: { refusal: nodeRefusalOf(e, mod) } };
       }
@@ -261,7 +292,11 @@ async function runNode(cases, repoRoot) {
         .then((rows) => ({
           ok: {
             columns: rows.length ? Object.keys(rows[0]) : [],
-            rows: rows.map((r) => Object.values(r).map((v) => (typeof v === "bigint" ? Number(v) : v))),
+            rows: rows.map((r) =>
+              Object.values(r).map((v) =>
+                typeof v === "bigint" ? Number(v) : v,
+              ),
+            ),
           },
         }))
         .catch((e) => ({ err: (e?.name ?? "Error").replace(/Error$/, "") }));
@@ -274,8 +309,10 @@ async function runNode(cases, repoRoot) {
       }
       return { ok: null };
     }
-    if (op.startsWith("refuse_")) return { ok: nodeRefusal(mod, aCase, repoRoot) };
-    if (op in LIBRARY_DOORS) return { ok: nodeRefusal(mod, libraryCase(aCase), repoRoot) };
+    if (op.startsWith("refuse_"))
+      return { ok: nodeRefusal(mod, aCase, repoRoot) };
+    if (op in LIBRARY_DOORS)
+      return { ok: nodeRefusal(mod, libraryCase(aCase), repoRoot) };
     if (op === "registry_abbreviations") {
       // Only the knobs the case sets are passed, so an absent one exercises
       // this surface's own default rather than one restated here.
@@ -326,7 +363,8 @@ const LIBRARY_DOORS = {
 function libraryCase(aCase) {
   const inp = aCase.input;
   const input = {};
-  for (const k of ["fixture", "group", "files"]) if (k in inp) input[k] = inp[k];
+  for (const k of ["fixture", "group", "files"])
+    if (k in inp) input[k] = inp[k];
   if ("base" in inp) input.files = [inp.base, inp.rev];
   const opts = { ...(inp.opts ?? {}) };
   if ("on_type_clash" in inp) opts.on_type_clash = inp.on_type_clash;
@@ -373,8 +411,10 @@ function refusalShape(e, isAgs4Error) {
  *  itself, never as a guessed token, so the comparator shows what was thrown. */
 function nodeRefusalOf(e, mod) {
   let kind;
-  if (e instanceof mod.MergeConflictError && e.kind != null) kind = facadeToken(e.kind);
-  else if (e instanceof mod.Ags4Error) kind = NODE_KIND[e.name] ?? `unmapped:${e.name}`;
+  if (e instanceof mod.MergeConflictError && e.kind != null)
+    kind = facadeToken(e.kind);
+  else if (e instanceof mod.Ags4Error)
+    kind = NODE_KIND[e.name] ?? `unmapped:${e.name}`;
   else kind = `unmapped:${e?.name ?? typeof e}`;
   return {
     refused: true,
@@ -404,7 +444,8 @@ function typedNode(inst) {
   const children = {};
   for (const [key, value] of Object.entries(inst)) {
     if (Array.isArray(value)) {
-      if (value.length) children[value[0].constructor.code] = value.map(typedNode);
+      if (value.length)
+        children[value[0].constructor.code] = value.map(typedNode);
     } else {
       cells[key] = typedValue(value);
     }
@@ -525,7 +566,9 @@ function wasmRefusal(glue, aCase, repoRoot) {
         return {
           refused: true,
           kind: report.error.kind ?? null,
-          exit_code: Number.isInteger(report.error.exit_code) ? report.error.exit_code : null,
+          exit_code: Number.isInteger(report.error.exit_code)
+            ? report.error.exit_code
+            : null,
         };
       }
     } else if (aCase.op === "refuse_merge") {
@@ -536,7 +579,8 @@ function wasmRefusal(glue, aCase, repoRoot) {
       if (opts.dict_version != null) o.dictVersion = opts.dict_version;
       if (opts.encoding != null) o.encoding = opts.encoding;
       const [a, b, ...rest] = inp.files.map(bytes);
-      if (rest.length) throw new Error("emit_js: the browser merge takes two inputs");
+      if (rest.length)
+        throw new Error("emit_js: the browser merge takes two inputs");
       glue.merge(a, b, o);
     } else {
       throw new Error(`emit_js: no browser door for op ${aCase.op}`);
@@ -568,14 +612,22 @@ function buildOpts(aCase) {
 }
 
 async function runWasm(cases, repoRoot) {
-  const glue = await import(new URL("../../web/src/wasm/ags4_wasm.js", import.meta.url));
-  const wasmBytes = readFileSync(new URL("../../web/src/wasm/ags4_wasm_bg.wasm", import.meta.url));
+  const glue = await import(
+    new URL("../../web/src/wasm/ags4_wasm.js", import.meta.url)
+  );
+  const wasmBytes = readFileSync(
+    new URL("../../web/src/wasm/ags4_wasm_bg.wasm", import.meta.url),
+  );
   await glue.default({ module_or_path: wasmBytes });
   const observe = (aCase) => {
     if (aCase.op === "group_codes") {
       // The groups a read hands back, for the `group_codes` op (#1441).
       try {
-        return { ok: glue.read(readFileSync(join(repoRoot, aCase.input.fixture))).group_codes() };
+        return {
+          ok: glue
+            .read(readFileSync(join(repoRoot, aCase.input.fixture)))
+            .group_codes(),
+        };
       } catch (e) {
         return { err: (e?.message ?? "Error").split("\n")[0] };
       }
@@ -589,8 +641,10 @@ async function runWasm(cases, repoRoot) {
       }
       return { ok: null };
     }
-    if (aCase.op.startsWith("refuse_")) return { ok: wasmRefusal(glue, aCase, repoRoot) };
-    if (aCase.op in LIBRARY_DOORS) return { ok: wasmRefusal(glue, libraryCase(aCase), repoRoot) };
+    if (aCase.op.startsWith("refuse_"))
+      return { ok: wasmRefusal(glue, aCase, repoRoot) };
+    if (aCase.op in LIBRARY_DOORS)
+      return { ok: wasmRefusal(glue, libraryCase(aCase), repoRoot) };
     if (aCase.op === "build_typed") {
       const build = aCase.input?.build;
       if (build == null) return null;
@@ -598,7 +652,9 @@ async function runWasm(cases, repoRoot) {
         // wasm's build_ags4 takes the groups_json string DIRECTLY — the same
         // {code, headings, units?, types?, rows} shape the manifest carries —
         // then ONE named options object.
-        return { ok: glue.build_ags4(JSON.stringify(build), buildOpts(aCase)).text };
+        return {
+          ok: glue.build_ags4(JSON.stringify(build), buildOpts(aCase)).text,
+        };
       } catch (e) {
         return { err: (e?.message ?? "Error").split("\n")[0] };
       }
@@ -611,7 +667,9 @@ async function runWasm(cases, repoRoot) {
         // bytes as the universal output form is what lets it exist in a
         // browser at all. Decode without translation (#940).
         return {
-          ok: Buffer.from(glue.build_ags4_unchecked(JSON.stringify(build))).toString("utf8"),
+          ok: Buffer.from(
+            glue.build_ags4_unchecked(JSON.stringify(build)),
+          ).toString("utf8"),
         };
       } catch (e) {
         return { err: (e?.message ?? "Error").split("\n")[0] };
@@ -665,7 +723,13 @@ function parseArgs(argv) {
 }
 
 async function main() {
-  const { out, cases: casesDir, repoRoot, prSubset, legs } = parseArgs(process.argv.slice(2));
+  const {
+    out,
+    cases: casesDir,
+    repoRoot,
+    prSubset,
+    legs,
+  } = parseArgs(process.argv.slice(2));
   const cases = loadCases(casesDir, prSubset);
   mkdirSync(out, { recursive: true });
   for (const [leg, run] of Object.entries(RUNNERS)) {
@@ -674,7 +738,9 @@ async function main() {
       const payload = await run(cases, repoRoot);
       const path = join(out, `${payload.leg}.json`);
       writeFileSync(path, JSON.stringify(payload, null, 2));
-      console.error(`${payload.leg}: ${Object.keys(payload.cases).length} cases -> ${path}`);
+      console.error(
+        `${payload.leg}: ${Object.keys(payload.cases).length} cases -> ${path}`,
+      );
     } catch (e) {
       if (legs.length) throw e;
       console.error(`leg unavailable — skipping (${e.message.split("\n")[0]})`);

@@ -1413,6 +1413,21 @@ jobs:
         run: |
           npm run lint
           npm run format:check
+      # The xcheck emitter under tools/xcheck/ is run by this job and the
+      # `node` job but sits in neither package, so neither format:check saw it
+      # and it drifted (#1451). Held here with laterite-node's prettier and
+      # config rather than a toolchain of its own. The rest of the JS under
+      # tools/ is not covered yet: the step lists it on every run so that
+      # scope stays visible, and fails if it finds nothing to check.
+      - name: tools/xcheck — prettier
+        run: |
+          covered=$(git ls-files 'tools/xcheck/*.mjs' 'tools/xcheck/*.js' 'tools/xcheck/*.cjs')
+          skipped=$(git ls-files 'tools/*.mjs' 'tools/*.js' 'tools/*.cjs' ':!tools/xcheck/')
+          n() { if [ -z "$1" ]; then echo 0; else echo "$1" | wc -l | tr -d ' '; fi; }
+          echo "prettier covers $(n "$covered") JS file(s) under tools/xcheck/:" $covered
+          echo "skipped $(n "$skipped") JS file(s) elsewhere under tools/ (no prettier gate):" $skipped
+          if [ -z "$covered" ]; then echo "no JS found under tools/xcheck/: nothing checked" >&2; exit 1; fi
+          rust-packages/laterite-node/node_modules/.bin/prettier --config rust-packages/laterite-node/.prettierrc --check $covered
       - name: web — eslint + prettier
         working-directory: web
         run: |
