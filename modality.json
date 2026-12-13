@@ -3445,16 +3445,54 @@
         },
         {
           "surface": "duckdb",
-          "spelling": "n/a",
-          "verbs": [],
+          "spelling": "free",
+          "verbs": [
+            {
+              "name": "read_ags(xn := 'numeric')",
+              "in_forms": [
+                "path"
+              ],
+              "out_forms": [
+                "table"
+              ]
+            },
+            {
+              "name": "read_ags(u := 'numeric')",
+              "in_forms": [
+                "path"
+              ],
+              "out_forms": [
+                "table"
+              ]
+            },
+            {
+              "name": "read_ags_text(xn := 'numeric')",
+              "in_forms": [
+                "text"
+              ],
+              "out_forms": [
+                "table"
+              ]
+            },
+            {
+              "name": "read_ags_text(u := 'numeric')",
+              "in_forms": [
+                "text"
+              ],
+              "out_forms": [
+                "table"
+              ]
+            }
+          ],
           "input": {
-            "path": "absent"
+            "path": "present",
+            "text": "present"
           },
           "output": {
-            "table": "absent"
+            "table": "present"
           },
           "gaps": [],
-          "note": "**gap.** Defined as output-shaping of a read (`xn` / `u` numeric coercion). `XN` and `U` canonicalise to `string`, so the extension emits them VARCHAR with no opt-in to coerce, where Python, Node and the browser build offer one. #1255 plans `xn :=` / `u :=` on `read_ags` and `read_ags_text`, using the same shared `ReadTyping`, once a release publishes it. The weakest verdict on this surface, and the only one here that is not `by-design`."
+          "note": "`xn := 'numeric'` and `u := 'numeric'` on `read_ags` and `read_ags_text` (extension 0.19.0, #1255) read the columns the file's TYPE row declares XN or U as DOUBLE; a value that does not parse reads as NULL. The conversion is the shared `laterite-ags4-types` `ReadTyping` the other surfaces use, and the extension's parity gate holds it against laterite 0.19.0 cell for cell. `load_ags`, `to_duckdb` and `ags_headings` keep the default typing."
         },
         {
           "surface": "cli",
