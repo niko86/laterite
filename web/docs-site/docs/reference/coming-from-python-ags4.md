@@ -17,6 +17,7 @@ pip install laterite[compat]
 ```
 
 <!-- doc-snippet: skip — the "before" line is UPSTREAM's import; `python_ags4` deliberately does not ship here (see below), so running this fence asserts the opposite of what it teaches -->
+<!-- doc-code: skip — the "before" line needs upstream `python_ags4`, which laterite does not ship -->
 ```python
 from python_ags4 import AGS4          # before
 from laterite.compat import AGS4      # after
