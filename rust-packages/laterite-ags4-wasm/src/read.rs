@@ -1983,4 +1983,65 @@ mod tests {
             "the missing code must appear, got: {msg}"
         );
     }
+
+    // --- a DT cell read through its UNIT (#1461) ---------------------------
+
+    /// A month, a time of day and a full date, each under its own UNIT in the
+    /// first row, and a full date under all three in the second.
+    const DT_UNITS: &[u8] = b"\"GROUP\",\"PROJ\"\r\n\
+\"HEADING\",\"PROJ_ID\",\"PROJ_MON\",\"PROJ_TIME\",\"PROJ_DAY\"\r\n\
+\"UNIT\",\"\",\"yyyy-mm\",\"hh:mm\",\"yyyy-mm-dd\"\r\n\
+\"TYPE\",\"ID\",\"DT\",\"DT\",\"DT\"\r\n\
+\"DATA\",\"P1\",\"2026-03\",\"12:30\",\"2026-03-04\"\r\n\
+\"DATA\",\"P2\",\"2026-03-04\",\"2026-03-04\",\"2026-03-04\"\r\n";
+
+    #[test]
+    fn rows_json_reads_a_dt_cell_through_its_unit() {
+        let ds = read_core(DT_UNITS, None).expect("reads");
+        assert_eq!(
+            json(ds.rows_json_core("PROJ")),
+            serde_json::json!([
+                [
+                    "P1",
+                    "2026-03-01 00:00:00",
+                    "12:30:00",
+                    "2026-03-04 00:00:00"
+                ],
+                ["P2", null, null, "2026-03-04 00:00:00"],
+            ])
+        );
+    }
+
+    #[cfg(feature = "arrow")]
+    #[test]
+    fn rows_json_and_arrow_ipc_agree_on_a_dt_cell_read_through_its_unit() {
+        use arrow::array::Time64MicrosecondArray;
+        let ds = read_core(DT_UNITS, None).expect("reads");
+        let rows = json(ds.rows_json_core("PROJ"));
+        let ipc = ds.arrow_ipc_core("PROJ", false, false).unwrap();
+        let mut r =
+            arrow::ipc::reader::StreamReader::try_new(std::io::Cursor::new(ipc), None).unwrap();
+        let batch = r.next().unwrap().unwrap();
+        let col = |name: &str| batch.column(batch.schema().index_of(name).unwrap()).clone();
+
+        let month = col("PROJ_MON");
+        let month = month
+            .as_any()
+            .downcast_ref::<TimestampMicrosecondArray>()
+            .unwrap();
+        assert_eq!(month.value(0), micros(2026, 3, 1, 0, 0, 0));
+        assert_eq!(rows[0][1], "2026-03-01 00:00:00");
+        assert!(month.is_null(1));
+        assert_eq!(rows[1][1], serde_json::Value::Null);
+
+        let time = col("PROJ_TIME");
+        let time = time
+            .as_any()
+            .downcast_ref::<Time64MicrosecondArray>()
+            .unwrap();
+        assert_eq!(time.value(0), (12 * 3600 + 30 * 60) * 1_000_000);
+        assert_eq!(rows[0][2], "12:30:00");
+        assert!(time.is_null(1));
+        assert_eq!(rows[1][2], serde_json::Value::Null);
+    }
 }
