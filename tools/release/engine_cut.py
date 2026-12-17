@@ -104,16 +104,38 @@ class CascadeBump:
     part: str = "patch"
 
 
-def cascade_part(snapshot: str, because: tuple[str, ...] | list[str]) -> str:
+def cascade_part(
+    snapshot: str,
+    because: tuple[str, ...] | list[str],
+    children: dict[str, set[str]] | None = None,
+    direct: set[str] | frozenset[str] = frozenset(),
+) -> str:
     """'minor' when the stranded crate's API names a dep whose floor moved (#1073).
 
-    A stranded pin is by construction an incompatible move, so this is
-    `rs.public_dep_moves`' rule applied at cascade time: a patch here would
-    leave the next night's cut owing a minor on top of it. Each reason
-    starts with the moved dep's name (`rs.deps_behind` writes them).
+    A stranded pin is by construction an incompatible move, so this is the
+    stamps gate's rule applied at cascade time, by its own function
+    (`rs.api_names`, #1466): a patch here would leave the gate failing the
+    cut PR. `children` and `direct` let a dep claim the crates it re-exports,
+    as the gate does. Each reason starts with the moved dep's name
+    (`rs.deps_behind` writes them).
     """
     deps = [reason.split(" ", 1)[0] for reason in because]
-    return "minor" if any(rs.crate_path(d) in snapshot for d in deps) else "patch"
+    kids = children or {}
+    named = any(rs.api_names(snapshot, d, kids, set(direct)) for d in deps)
+    return "minor" if named else "patch"
+
+
+def part_for(crate: str, because: tuple[str, ...]) -> str:
+    """The part the nightly's cascade gives `crate` for these reasons.
+
+    Read from the inputs `rs.public_moves_since` gives the stamps gate: the
+    crate's published deps and the lock's re-exports (#1466).
+    """
+    ws = rs.ENGINE_MANIFEST.read_text()
+    direct = set(rs.dep_requirements(rs.crate_manifest(crate).read_text(), ws).reqs)
+    lock = rs.ENGINE_MANIFEST.with_name("Cargo.lock")
+    children = rs.lock_children(lock.read_text()) if lock.is_file() else {}
+    return cascade_part(rs.snapshot_text(crate), because, children, direct)
 
 
 class CascadeStuck(Exception):
@@ -275,16 +297,13 @@ def main() -> int:
             )
             return reading.introduced
 
-        def part(crate: str, because: tuple[str, ...]) -> str:
-            return cascade_part(rs.snapshot_text(crate), because)
-
         def behind() -> list[tuple[str, str]]:
             # The same reading, asked again: `fetch` is cached, so this costs
             # no registry round trip.
             return rs.coherence_reading(fetch, None).republishing
 
         try:
-            applied = cascade(stranded, _bump, cascade_limit(), part, behind)
+            applied = cascade(stranded, _bump, cascade_limit(), part_for, behind)
         except CascadeStuck as stuck:
             print(f"cascade stuck: {stuck}", file=sys.stderr)
             return EXIT_CASCADE_STUCK

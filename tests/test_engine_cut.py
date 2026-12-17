@@ -981,3 +981,37 @@ def test_a_stranded_facade_is_a_tracker_item_not_a_bump():
     )
     assert ec.tokens(status) == [f"{FACADE}:product-release-owed"]
     assert ec.bumps(status) == []
+
+
+# --- #1466: the cascade's part is the stamps gate's verdict, on the real tree ---
+
+
+def _pinned_engine_deps() -> list[tuple[str, str]]:
+    """Every (published engine crate, laterite dep it publishes a pin for)."""
+    ws = rs.ENGINE_MANIFEST.read_text()
+    out = []
+    for crate in rs.engine_crates():
+        if rs.release_tier(crate) != "engine":
+            continue
+        reqs = rs.dep_requirements(rs.crate_manifest(crate).read_text(), ws).reqs
+        out += [(crate, dep) for dep in sorted(reqs) if dep.startswith("laterite")]
+    return out
+
+
+@pytest.mark.parametrize(("crate", "dep"), _pinned_engine_deps())
+def test_the_cascade_gives_the_part_the_stamps_gate_demands(crate, dep):
+    """The stamps gate judges the cut's stamps after the cascade made them, so
+    the two must read one rule. They held two copies, and the gate's counts
+    the crates a dep re-exports (#1194): hostopts names reference's types,
+    reached through validator, and a validator minor would have had the
+    cascade cut a patch the gate then failed — #1463's red, by another road."""
+    ws = rs.ENGINE_MANIFEST.read_text()
+    head = rs.dep_requirements(rs.crate_manifest(crate).read_text(), ws).reqs
+    base = {**head, dep: "0.0.1"}  # an incompatible move of `dep` alone
+    lock = rs.ENGINE_MANIFEST.with_name("Cargo.lock").read_text()
+    moves = rs.public_dep_moves(
+        rs.snapshot_text(crate), base, head, rs.lock_children(lock)
+    )
+    gate = "minor" if moves.public else "patch"
+    reason = f"{dep} ^0.0.1 left behind by floor {head[dep]}"
+    assert ec.part_for(crate, (reason,)) == gate
