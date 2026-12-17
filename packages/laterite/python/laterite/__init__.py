@@ -596,7 +596,8 @@ class Ags4File:
     """A parsed AGS4 file over a Python-owned in-memory **DuckDB** engine.
 
     Each group becomes a born-typed DuckDB table (a 2DP heading is Float64, an
-    ID str, a non-conforming numeric cell is null). Access:
+    ID str, a non-conforming numeric cell is null, and
+    [`nulled_cells`][laterite.Ags4File.nulled_cells] lists each such cell). Access:
 
     - ``ags["LOCA"]`` → one group materialised to the handle's backend
       (**polars** by default, **pandas** if ``read(..., backend="pandas")``);
@@ -793,6 +794,31 @@ class Ags4File:
         Pure metadata — no engine spin-up."""
         self._g(code)  # the KeyError for a group not in the file
         return self._p["_handle"].line_numbers(code)
+
+    def nulled_cells(self, code: str) -> list[dict[str, Any]]:
+        """The cells of group ``code`` that held text and read as null, because the
+        text does not read as the column's TYPE: ``n/a`` under ``0DP``, ``1,5`` under
+        ``2DP``, a date that does not fit its UNIT, a ``YN`` that is neither yes nor
+        no. Each is ``{"line", "heading", "value"}``: its source line, the heading
+        it is read under and its text as written, in file order. A blank cell is not
+        listed, so a ``None`` this does not name was blank in the file.
+
+        The list follows this handle's ``xn`` / ``u``: under ``xn="numeric"`` an
+        ``XN`` qualifier such as ``<5`` reads as null and is listed. It is worked
+        out when asked, so a read that never asks pays nothing for it.
+
+        Raises ``KeyError`` if the group is not in the file, and the error
+        ``ags[code]`` raises for a group that cannot be a table."""
+        # A group not in the file raises KeyError here; one that cannot be a
+        # table comes back as the refusal ags[code] raises.
+        refusal = self._refusal(code)
+        if refusal is not None:
+            raise refusal
+        cells = self._p["_handle"].nulled_cells(code, xn=self._xn, u=self._u)
+        return [
+            {"line": line, "heading": heading, "value": value}
+            for line, heading, value in cells
+        ]
 
     def __contains__(self, code: str) -> bool:
         return code in self._p["groups"]

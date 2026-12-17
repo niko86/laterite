@@ -104,6 +104,38 @@ pub(crate) struct GroupMeta {
     pub(crate) repeated_heading: Option<String>,
 }
 
+ts_section! {
+    TS_NULLED_CELL,
+    TS_NULLED_CELL_SECTION,
+    r#"
+/** A cell that held text and that its typed column holds as null, because
+ *  the text does not read as the column's TYPE. `nulled_cells()` returns
+ *  them. */
+export interface NulledCell {
+  /** The source line of its DATA row. */
+  line: number;
+  /** The heading its column is read under. */
+  heading: string;
+  /** Its text as written. */
+  value: string;
+}
+"#
+}
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(typescript_type = "NulledCell[]")]
+    pub type NulledCellsJs;
+}
+
+/// One nulled cell, as [`ParsedDataset::nulled_cells`] returns it.
+#[derive(Serialize)]
+pub(crate) struct NulledCell {
+    pub(crate) line: u32,
+    pub(crate) heading: String,
+    pub(crate) value: String,
+}
+
 #[wasm_bindgen]
 impl ParsedDataset {
     /// Group codes in file order (the order to load tables in).
@@ -202,6 +234,22 @@ impl ParsedDataset {
     /// given `truncateExcessFields`.
     pub fn rows_json(&self, code: &str) -> Result<String, Refusal> {
         self.rows_json_core(code)
+    }
+
+    /// The cells of one group that held text and read as null, because the
+    /// text does not read as the column's TYPE: `n/a` under `0DP`, `1,5`
+    /// under `2DP`, a date that does not fit its UNIT, a `YN` that is neither
+    /// yes nor no. Each is `{ line, heading, value }`: its source line, the
+    /// heading it is read under and its text as written, in file order. A
+    /// blank cell is not listed.
+    ///
+    /// The cast is the typed table's, under `read`'s `xn` and `u`, so under
+    /// `xn: "numeric"` an `XN` qualifier such as `<5` is listed. Every build
+    /// has it, because it needs no Arrow.
+    ///
+    /// A group the row doors refuse is refused here in the same words.
+    pub fn nulled_cells(&self, code: &str) -> Result<NulledCellsJs, Refusal> {
+        crate::boundary::to_js(&self.nulled_cells_core(code)?)
     }
 
     /// One group's content-addressed keys as a JSON string: an object of two
@@ -483,6 +531,30 @@ impl ParsedDataset {
             .collect();
         serde_json::to_string(&rows)
             .map_err(|e| Kind::Other.with(format!("rows json for {code}: {e}")))
+    }
+
+    /// The core of [`ParsedDataset::nulled_cells`]: the one shared answer
+    /// (`ReadTyping::nulled_cells`) under this dataset's typing, each cell
+    /// named by its line, its heading and its text (#1458).
+    fn nulled_cells_core(&self, code: &str) -> Result<Vec<NulledCell>, Refusal> {
+        let group = self.readable_group(code)?;
+        let cell = |col, row| group.cell(col, row);
+        Ok(self
+            .typing
+            .nulled_cells(
+                group.headings.len(),
+                &group.types,
+                &group.units,
+                group.rows.len(),
+                cell,
+            )
+            .into_iter()
+            .map(|(row, col)| NulledCell {
+                line: group.rows[row].line,
+                heading: group.headings[col].clone(),
+                value: cell(col, row).unwrap_or_default().to_string(),
+            })
+            .collect())
     }
 
     /// The core of [`ParsedDataset::arrow_ipc`], with the two flags already
@@ -1863,6 +1935,52 @@ mod tests {
         assert_eq!(
             json(ds.content_hash_json_core("LOCA")),
             col("_content_hash")
+        );
+    }
+
+    // --- nulled_cells (#1458) ---------------------------------------------
+
+    #[test]
+    fn nulled_cells_lists_the_unparseable_numbers_by_line_and_not_the_blanks() {
+        // Written out literally, so the expected line is counted off the
+        // text. Python's `nulled_cells` covers each cast; this holds the
+        // browser to the same answer on the issue's case.
+        let src = [
+            r#""GROUP","PROJ""#,                            // 1
+            r#""HEADING","PROJ_ID""#,                       // 2
+            r#""UNIT","""#,                                 // 3
+            r#""TYPE","ID""#,                               // 4
+            r#""DATA","P""#,                                // 5
+            "",                                             // 6
+            r#""GROUP","LNMC""#,                            // 7
+            r#""HEADING","LOCA_ID","LNMC_TEMP","LNMC_MC""#, // 8
+            r#""UNIT","","DegC","%""#,                      // 9
+            r#""TYPE","ID","0DP","2DP""#,                   // 10
+            r#""DATA","BH1","20","1.5""#,                   // 11
+            r#""DATA","BH1","n/a","1,5""#,                  // 12
+            r#""DATA","BH1","","""#,                        // 13
+        ]
+        .join("\r\n");
+        let ds = read_core(src.as_bytes(), None).expect("reads");
+        let listed = |code| {
+            ds.nulled_cells_core(code)
+                .expect("the group is present")
+                .into_iter()
+                .map(|c| (c.line, c.heading, c.value))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            listed("LNMC"),
+            [
+                (12, "LNMC_TEMP".to_string(), "n/a".to_string()),
+                (12, "LNMC_MC".to_string(), "1,5".to_string()),
+            ]
+        );
+        assert!(listed("PROJ").is_empty());
+        let msg = err(ds.nulled_cells_core("SAMP"));
+        assert!(
+            msg.contains("SAMP"),
+            "the missing code must appear, got: {msg}"
         );
     }
 }

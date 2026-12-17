@@ -99,13 +99,14 @@ chained verbs return something you keep working on.
 
 ### Inspect
 
-| Member                                                              | Returns          |                                |
-| ------------------------------------------------------------------- | ---------------- | ------------------------------ |
-| `groups`                                                            | `string[]`       | group codes present            |
-| `tranAgs`                                                           | `string \| null` | the declared edition           |
-| `has(code)`                                                         | `boolean`        | is a group present             |
-| `headings(code)` · `units(code)` · `types(code)` · `sqlTypes(code)` | `string[]`       | a group's column metadata      |
-| `lineNumbers(code)`                                                 | `number[]`       | source lines of a group's rows |
+| Member                                                              | Returns          |                                       |
+| ------------------------------------------------------------------- | ---------------- | ------------------------------------- |
+| `groups`                                                            | `string[]`       | group codes present                   |
+| `tranAgs`                                                           | `string \| null` | the declared edition                  |
+| `has(code)`                                                         | `boolean`        | is a group present                    |
+| `headings(code)` · `units(code)` · `types(code)` · `sqlTypes(code)` | `string[]`       | a group's column metadata             |
+| `lineNumbers(code)`                                                 | `number[]`       | source lines of a group's rows        |
+| `nulledCells(code)`                                                 | `NulledCell[]`   | cells that held text and read as null |
 
 ### Data
 

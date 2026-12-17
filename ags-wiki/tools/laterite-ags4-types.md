@@ -60,6 +60,10 @@ above gives) or `Numeric`, which reads a column whose TYPE cell is exactly `XN`
 `ipc::build_group_ipc_with`) take it; the old entries are the default typing.
 Python, Node and the browser build all read `XN` / `U` through it, so the
 surfaces agree by construction (#1255).
+Its `reads_as_null` / `nulled_cells` methods answer which cells a typed
+column holds as null although they held text, the **nulled cells** that each
+surface's `read` handle lists (#1458). They mirror `build_column_with` arm for
+arm, and Python's `nulled_cells` test holds the two together.
 `field_type` (#1443), beside `canonical_type`, is the one table of the type a
 typed group class gives each AGS type, per generator: the Rust crate's
 structs, the Python binding's `#[pyclass]` fields, the `.pyi` stubs and the

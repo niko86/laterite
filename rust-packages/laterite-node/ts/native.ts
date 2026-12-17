@@ -67,6 +67,7 @@ export {
 // declaration surface for the native shapes themselves.
 export type {
   GroupMeta,
+  NulledCell,
   Finding,
   ValidationReport,
   AppliedFix,

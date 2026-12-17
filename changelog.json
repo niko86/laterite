@@ -5,7 +5,11 @@
   "semver": true,
   "unreleased": {
     "summary": "",
-    "added": [],
+    "added": [
+      {
+        "text": "**`read` lists the cells it read as null.** A cell whose text does not read as its column's TYPE, such as `n/a` under `0DP`, `1,5` under `2DP` or a date that does not fit its UNIT, has always come back null, and nothing said so, so a caller could not tell it from a blank cell. `ags.nulled_cells(code)` in Python, `nulledCells(code)` in Node and `nulled_cells(code)` in the browser package now list each such cell by line, heading and text as written, under the read's `xn` and `u`. One function decides it for every surface, `ReadTyping::nulled_cells` in `laterite-ags4-types` (#1458)."
+      }
+    ],
     "changed": [],
     "deprecated": [],
     "removed": [],

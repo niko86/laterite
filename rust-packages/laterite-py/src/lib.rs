@@ -1843,6 +1843,40 @@ impl Reading {
         Some(g.rows.iter().map(|r| r.line).collect())
     }
 
+    /// The nulled cells of `code` as `(line, heading, value)` in file order, or
+    /// `None` if `code` isn't in the file: the cells that held text and that
+    /// `table_for`, under the same `xn` / `u`, holds as null. The heading is
+    /// the name the column is read under; the value is the text as written.
+    /// One shared answer (`ReadTyping::nulled_cells`), read off the retained
+    /// parse when asked (#1458).
+    #[pyo3(signature = (code, xn="string", u="string"))]
+    fn nulled_cells(
+        &self,
+        code: &str,
+        xn: &str,
+        u: &str,
+    ) -> PyResult<Option<Vec<(u32, String, String)>>> {
+        let typing = read_typing(xn, u)?;
+        let Some(g) = self.parsed.groups.get(code) else {
+            return Ok(None);
+        };
+        let headings = self.headings_of(code, g);
+        let cell = |col, row| g.cell(col, row);
+        Ok(Some(
+            typing
+                .nulled_cells(headings.len(), &g.types, &g.units, g.rows.len(), cell)
+                .into_iter()
+                .map(|(row, col)| {
+                    (
+                        g.rows[row].line,
+                        headings[col].clone(),
+                        cell(col, row).unwrap_or_default().to_string(),
+                    )
+                })
+                .collect(),
+        ))
+    }
+
     /// The SQL type each heading of `code` lands as, or `None` if `code` isn't
     /// in the file. Asked of `ReadTyping::sql_type_for_unit` with the same
     /// per-column fallbacks and the same `xn` / `u` `table_for`'s batch builder

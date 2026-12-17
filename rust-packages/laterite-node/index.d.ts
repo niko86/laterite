@@ -74,6 +74,12 @@ export declare class Reading {
    */
   meta(code: string): GroupMeta | null
   /**
+   * The nulled cells of `code` in file order, or `null` if the code isn't
+   * present: the cells that held text and that `tableIpc` holds as null
+   * under this handle's `xn` / `u`. = laterite-py's `Reading::nulled_cells`.
+   */
+  nulledCells(code: string): Array<NulledCell> | null
+  /**
    * `{group: parent}` for every group in the file that names a parent —
    * the group its `_parent_id` hashes into, resolved exactly as `table_ipc`
    * keys it: the registry for a standard group, the file's own `DICT_PGRP`
@@ -516,6 +522,16 @@ export interface MergeOutput {
  * option starts with one authority rather than acquiring one after the fact.
  */
 export declare function missingTranModes(): Array<string>
+
+/** A cell that held text and that its typed column holds as null. */
+export interface NulledCell {
+  /** The 1-indexed source line of its DATA row. */
+  line: number
+  /** The heading its column is read under. */
+  heading: string
+  /** Its text as written. */
+  value: string
+}
 
 /**
  * Result of `transportPack` / `transportLock`: output size, ratio vs source,

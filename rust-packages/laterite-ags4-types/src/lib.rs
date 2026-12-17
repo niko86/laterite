@@ -276,6 +276,70 @@ impl ReadTyping {
         canonical_type(ags_type)
     }
 
+    /// Whether a cell holding `text` reads as null in its typed column under
+    /// this typing: a **nulled cell**, text its column's type cannot hold
+    /// (`n/a` under `0DP`, `1,5` under `2DP`, a date that does not fit its
+    /// UNIT). A blank cell is not one, because it held no text to lose.
+    ///
+    /// Arm for arm the cast `arrow_cols::build_column_with` makes, through the
+    /// same parse functions, so the answer is the null that column holds.
+    /// Python's `nulled_cells` test holds a group's nulled cells against the
+    /// nulls of its typed table in both directions, over every arm, which is
+    /// what keeps the two together.
+    #[must_use]
+    pub fn reads_as_null(self, text: &str, ags_type: &str, unit: &str) -> bool {
+        let s = text.trim();
+        if s.is_empty() {
+            return false;
+        }
+        if self.reads_as_number(ags_type) {
+            return parse_ags_decimal(s).is_none();
+        }
+        match canonical_type(ags_type) {
+            Some(CanonicalType::Integer) => parse_ags_integer(s).is_none(),
+            Some(CanonicalType::Decimal) => parse_ags_decimal(s).is_none(),
+            Some(CanonicalType::Bool) => parse_bool(s).is_none(),
+            Some(CanonicalType::Datetime) => dt_micros_for_unit(s, unit).is_none(),
+            // Text, and the codes no AGS4 column carries (Date, Time): the
+            // column keeps the text, so nothing is lost.
+            _ => false,
+        }
+    }
+
+    /// The nulled cells of one group (see [`Self::reads_as_null`]) as `(row, column)`
+    /// indices, in row order and then column order, which is file order.
+    /// There is one column per heading, `n_cols` of them. `ags_types` and
+    /// `units` are the group's TYPE and UNIT rows: a missing entry reads as
+    /// `X` and blank, as the typed table's column does. `cell(col, row)` is
+    /// the group's text.
+    ///
+    /// Asked only when a caller asks for the nulled cells, so building a
+    /// table pays nothing for it.
+    #[must_use]
+    pub fn nulled_cells<'a, F>(
+        self,
+        n_cols: usize,
+        ags_types: &[String],
+        units: &[String],
+        n_rows: usize,
+        cell: F,
+    ) -> Vec<(usize, usize)>
+    where
+        F: Fn(usize, usize) -> Option<&'a str>,
+    {
+        let mut nulled = Vec::new();
+        for row in 0..n_rows {
+            for col in 0..n_cols {
+                let ags_type = ags_types.get(col).map_or("X", String::as_str);
+                let unit = units.get(col).map_or("", String::as_str);
+                if cell(col, row).is_some_and(|text| self.reads_as_null(text, ags_type, unit)) {
+                    nulled.push((row, col));
+                }
+            }
+        }
+        nulled
+    }
+
     /// [`sql_type_for_unit`] under this typing: a converted column is
     /// `DOUBLE`, as its typed column is.
     #[must_use]
