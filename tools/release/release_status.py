@@ -1325,6 +1325,11 @@ class Coherence:
     product-tier facade's debt is `product` (#1073): it carries the product
     number, so a `bump_crate.py` patch is not its remedy; a product release is.
     `skipped` counts crates with no recognised tier, which nothing asks.
+
+    `republishing` is the pins an engine crate's PUBLISHED version carries that
+    the floors left behind, for a crate stamped ahead of the registry. That
+    crate is not stranded — it republishes with fresh pins — but those moves
+    still decide its part, and the cascade judges its patches by them (#1464).
     """
 
     introduced: list[tuple[str, str]]
@@ -1333,6 +1338,7 @@ class Coherence:
     asked: int
     product: list[tuple[str, str]] = field(default_factory=list)
     skipped: int = 0
+    republishing: list[tuple[str, str]] = field(default_factory=list)
 
 
 def coherence_reading(
@@ -1345,6 +1351,7 @@ def coherence_reading(
     )
     introduced: list[tuple[str, str]] = []
     product: list[tuple[str, str]] = []
+    republishing: list[tuple[str, str]] = []
     standing = unreachable = asked = skipped = 0
     for crate in engine_crates():
         tier = release_tier(crate)
@@ -1359,7 +1366,11 @@ def coherence_reading(
         version = version_of(crate_manifest(crate), r'^version\s*=\s*"([^"]+)"')
         state, _ = registry_state(version, rows)
         if state != "ok":
-            continue  # being republished anyway — its fresh floors ride along
+            # Being republished anyway — its fresh floors ride along.
+            if state == "owed" and tier == "engine":
+                live = highest_live(rows)
+                republishing += [(crate, d) for d in deps_behind(rows, live, floors)]
+            continue
         live = highest_live(rows)
         now = deps_behind(rows, live, floors)
         before = (
@@ -1373,7 +1384,9 @@ def coherence_reading(
             product += new
         else:
             introduced += new
-    return Coherence(introduced, standing, unreachable, asked, product, skipped)
+    return Coherence(
+        introduced, standing, unreachable, asked, product, skipped, republishing
+    )
 
 
 def check_coherence(

@@ -125,12 +125,14 @@ class CascadeStuck(Exception):
 
 
 def cascade_limit() -> int:
-    """One round per published engine crate.
+    """Two rounds per published engine crate.
 
     A round that makes progress bumps at least one crate no earlier round did,
-    so a cascade over N crates that has not settled after N rounds never will.
+    or re-stamps one of its patches a minor, which happens once per crate at
+    most (#1464). So a cascade over N crates that has not settled after 2N
+    rounds never will.
     """
-    return sum(1 for c in rs.engine_crates() if rs.release_tier(c) == "engine")
+    return 2 * sum(1 for c in rs.engine_crates() if rs.release_tier(c) == "engine")
 
 
 def cascade(
@@ -138,11 +140,20 @@ def cascade(
     bump: Callable[[str, str], None],
     limit: int,
     part: Callable[[str, tuple[str, ...]], str] = lambda crate, because: "patch",
+    behind: Callable[[], list[tuple[str, str]]] = list,
 ) -> list[CascadeBump]:
     """Bump every crate the coherence check names until it names none (#1043).
 
     `part` picks each bump's part from the crate and its reasons — a patch,
     unless the crate's API names the moved dep (#1073).
+
+    A patch is judged once more in every later round. `behind` gives the pins a
+    re-stamped crate's PUBLISHED version carries that the floors now leave
+    behind, and a later round can move a dep its API names: #1463 patched excel
+    for types in round 1, while the same round's minors moved core under it.
+    The stamped crate no longer reads as stranded, so without this the patch
+    stood and the stamps gate failed the cut PR (#1464). Re-stamping it a minor
+    is progress for the guards below.
 
     A patch moves the bumped crate's own floor, which can strand the crates
     pinning IT — #1031 walked two such rounds by hand, and the nightly rebuild
@@ -154,26 +165,39 @@ def cascade(
     owed after `limit` rounds, raises rather than looping or opening a PR.
     """
     applied: list[CascadeBump] = []
-    bumped: set[str] = set()
+    parts: dict[str, str] = {}
     for round_no in range(1, limit + 2):
-        debt = stranded()
-        if not debt:
-            return applied
         reasons: dict[str, list[str]] = {}
-        for crate, reason in debt:
+        for crate, reason in stranded():
             reasons.setdefault(crate, []).append(reason)
+        moved: dict[str, list[str]] = {}
+        for crate, reason in behind():
+            moved.setdefault(crate, []).append(reason)
+        upgrades = [
+            c
+            for c in sorted(moved)
+            if parts.get(c) == "patch" and part(c, tuple(moved[c])) == "minor"
+        ]
+        if not reasons and not upgrades:
+            return applied
         demanded = sorted(reasons)
         if round_no > limit:
-            raise CascadeStuck(demanded, f"round limit {limit} reached")
-        new = [c for c in demanded if c not in bumped]
-        if not new:
+            raise CascadeStuck(
+                sorted(set(demanded) | set(upgrades)), f"round limit {limit} reached"
+            )
+        new = [c for c in demanded if c not in parts]
+        if not new and not upgrades:
             raise CascadeStuck(demanded, f"round {round_no} added no new crate")
         for crate in new:
             because = tuple(reasons[crate])
             chosen = part(crate, because)
             bump(crate, chosen)
-            bumped.add(crate)
+            parts[crate] = chosen
             applied.append(CascadeBump(crate, round_no, because, chosen))
+        for crate in upgrades:
+            bump(crate, "minor")
+            parts[crate] = "minor"
+            applied.append(CascadeBump(crate, round_no, tuple(moved[crate]), "minor"))
     raise AssertionError("unreachable: the loop returns or raises")
 
 
@@ -254,8 +278,13 @@ def main() -> int:
         def part(crate: str, because: tuple[str, ...]) -> str:
             return cascade_part(rs.snapshot_text(crate), because)
 
+        def behind() -> list[tuple[str, str]]:
+            # The same reading, asked again: `fetch` is cached, so this costs
+            # no registry round trip.
+            return rs.coherence_reading(fetch, None).republishing
+
         try:
-            applied = cascade(stranded, _bump, cascade_limit(), part)
+            applied = cascade(stranded, _bump, cascade_limit(), part, behind)
         except CascadeStuck as stuck:
             print(f"cascade stuck: {stuck}", file=sys.stderr)
             return EXIT_CASCADE_STUCK
