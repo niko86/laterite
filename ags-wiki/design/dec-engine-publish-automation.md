@@ -305,9 +305,13 @@ equivalent per-stamp PR review.
     step refuses the **whole** owed set on an under-bump, on any crate it
     could not measure, or on an owed stamp with no publish-commit baseline
     (#1155): the gate skips that stamp, but the publisher would upload it
-    unjudged. A first publish has nothing to measure from and does not
-    refuse. The step fails the job after the cut PR has opened. It
-    covers engine crates and the facade, and has no escape hatch. A wrong
+    unjudged. **Since #1475** the under-bump message also says that a stamp
+    the nightly cascade made is the cascade's bug to file: #1031 and #1455
+    re-stamped such stamps by hand, as the message's `bump_crate.py` line
+    said, and the cascade's bug went unfiled until #1464. A first publish
+    has nothing to measure from and does not refuse. The step fails the
+    job after the cut PR has opened. It covers engine crates and the
+    facade, and has no escape hatch. A wrong
     patch already on the registry is out of its reach: the cure there is a
     yank.
 - **Rollout state: ~~answer-only, as the design row requires~~ PROMOTED to PR
