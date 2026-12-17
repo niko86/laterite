@@ -518,8 +518,9 @@ class Report:
         - ``target`` — what the finding points at: ``"line"`` (default), ``"heading"``,
           ``"cell"`` or ``"group"``.
         - ``heading`` / ``field_index`` / ``data_row`` — the offending heading name,
-          its 0-based column index, and the 0-based data-row index, when the finding
-          pins them (else null).
+          its 0-based column index, and the 1-based data-row index (the group's first
+          ``DATA`` row is 1, counted from 1 as ``line`` is), when the finding pins
+          them (else null).
 
         The within-line character span (``char_span``) is editor-oriented and lives on
         [`by_rule`][laterite.Report.by_rule] / [`to_json`][laterite.Report.to_json] / [`to_ndjson`][laterite.Report.to_ndjson], not this flat frame."""
