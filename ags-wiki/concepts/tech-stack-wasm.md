@@ -173,7 +173,8 @@ Two things about that split are easy to get wrong:
 
 - **It is not a subset relation.** `read()` survives, but its Arrow door
   (`arrow_ipc`) does not — the slim build reads a group through `rows_json()`
-  instead, same `parse_value` cast, JSON framing. A consumer holding `arrow_ipc`
+  instead, the same cell values in JSON framing (`DT` read through its UNIT,
+  #1461). A consumer holding `arrow_ipc`
   is not carried across. Its keys and content hash are, since #1311:
   `keys_json()` / `content_hash_json()` give the same values on every build. Tier 1 sits on the same side of that line: it drops
   `arrow` too, so it is the four cheap gates added to slim, not a smaller full.

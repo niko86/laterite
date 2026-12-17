@@ -171,8 +171,11 @@ back narrow, so the two always zip.
 Values are born typed, off the file's own `TYPE` row and through the same cast
 the Python wheel and the DuckDB extension apply: a `2DP` heading is a JSON
 number, a `DT` a `"yyyy-mm-dd hh:mm:ss"` string, a blank or unparseable cell
-`null`. It is a JSON *string* rather than an array because one `JSON.parse` beats
-building a boxed value per cell across the wasm boundary.
+`null`. A `DT` cell reads through its `UNIT`: under `hh:mm` or `hh:mm:ss` it is
+the time alone (`"12:30:00"`), under `yyyy` or `yyyy-mm` the period's start
+(`"2026-03-01 00:00:00"` for `2026-03`), and a value that does not fit its
+`UNIT` is `null`. It is a JSON *string* rather than an array because one
+`JSON.parse` beats building a boxed value per cell across the wasm boundary.
 
 `rows_json` materialises **one group at a time** and drops it on return, so peak
 memory is a single group rather than the whole file. The dataset is a handle into

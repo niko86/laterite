@@ -134,8 +134,11 @@ none. [[tech-stack-wasm]] carries the split and the measurements:
   row wider than its headings unless `truncateExcessFields`). The two
   row doors are the one place the feature split is not a plain subtraction:
   `arrow_ipc` frames a group as Arrow IPC for duckdb-wasm, `rows_json` returns
-  the same values as JSON, both through the same
-  `laterite_ags4_types::parse_value` cast. A slim build has only the second.
+  the same values as JSON. Both read a cell by its TYPE and UNIT through
+  `laterite-ags4-types`: `arrow_ipc` through `arrow_cols::build_column_with`,
+  `rows_json` through `ReadTyping::parse_value_for_unit`, which reads a `DT`
+  cell through its UNIT as that column does (#1461). A slim build has only the
+  second.
   Both refuse a group whose HEADING row names one heading twice, in one
   sentence naming the group and the heading (#1286), as the Python and Node
   tables do; `ags4_to_xlsx` words its own refusal of such a file the same way.

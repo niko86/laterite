@@ -201,12 +201,15 @@ impl ParsedDataset {
                Without the `arrow` feature it is the only one (#330)."
     )]
     ///
-    /// Values are born typed, through the SAME
-    /// `laterite_ags4_types::parse_value` the native surfaces and the Arrow cast
-    /// use, off the file's own TYPE row: a `2DP` heading arrives as a JSON
-    /// number, a `DT` as a `"yyyy-mm-dd hh:mm:ss"` string, a blank or
-    /// unparseable cell as `null`. So this is not "the strings, unparsed" — it
-    /// is the same casting decision, serialised differently.
+    /// Values are born typed, through the SAME cast the native surfaces and
+    /// the Arrow door use, off the file's own TYPE and UNIT rows: a `2DP`
+    /// heading arrives as a JSON number, a `DT` as a `"yyyy-mm-dd hh:mm:ss"`
+    /// string, a blank or unparseable cell as `null`. A `DT` cell reads
+    /// through its UNIT: under `hh:mm` or `hh:mm:ss` it is the time alone
+    /// (`"12:30:00"`), under `yyyy` or `yyyy-mm` the period's start
+    /// (`"2026-03-01 00:00:00"` for `2026-03`), and a value that does not fit
+    /// its UNIT is `null`. So this is not "the strings, unparsed" — it is the
+    /// same casting decision, serialised differently.
     ///
     /// A **string**, not a JS array. Two reasons, and the second is the real
     /// one: `JSON.parse` on a single string beats building one boxed `JsValue`
@@ -518,12 +521,15 @@ impl ParsedDataset {
                     (0..cols)
                         .map(|col| {
                             let ags_type = group.types.get(col).map_or("X", String::as_str);
+                            let unit = group.units.get(col).map_or("", String::as_str);
                             // `cell` yields None past the end of a short row,
-                            // and parse_value maps None -> Null: the padding
+                            // and the cast maps None -> Null: the padding
                             // falls out of the shared cast rather than being a
                             // second rule written here. Under the same typing
-                            // the Arrow door builds with, so the two agree.
-                            self.typing.parse_value(group.cell(col, row), ags_type)
+                            // and UNIT the Arrow door builds with, so the two
+                            // agree, a `DT` cell included (#1461).
+                            self.typing
+                                .parse_value_for_unit(group.cell(col, row), ags_type, unit)
                         })
                         .collect(),
                 )
@@ -1261,9 +1267,8 @@ mod tests {
     #[test]
     fn rows_json_and_parse_value_cannot_disagree() {
         // Parity by construction, asserted rather than asserted-in-a-comment:
-        // every cell must be exactly what `laterite_ags4_types::parse_value`
-        // returns for that cell's declared type — the same function the native
-        // DuckDB conversion and the Arrow cast both go through.
+        // every cell must be exactly what the shared cast returns for that
+        // cell's declared type and UNIT (#1461).
         let ds = read_core(LOCA_A, None).expect("reads");
         let rows: Vec<Vec<serde_json::Value>> =
             serde_json::from_str(&ds.rows_json_core("LOCA").expect("LOCA is present"))
@@ -1273,8 +1278,12 @@ mod tests {
             for (c, cell) in row.iter().enumerate() {
                 assert_eq!(
                     *cell,
-                    laterite_ags4_types::parse_value(group.cell(c, r), &group.types[c]),
-                    "cell ({r},{c}) drifted from parse_value"
+                    ReadTyping::default().parse_value_for_unit(
+                        group.cell(c, r),
+                        &group.types[c],
+                        &group.units[c]
+                    ),
+                    "cell ({r},{c}) drifted from the shared cast"
                 );
             }
         }
@@ -1982,5 +1991,66 @@ mod tests {
             msg.contains("SAMP"),
             "the missing code must appear, got: {msg}"
         );
+    }
+
+    // --- a DT cell read through its UNIT (#1461) ---------------------------
+
+    /// A month, a time of day and a full date, each under its own UNIT in the
+    /// first row, and a full date under all three in the second.
+    const DT_UNITS: &[u8] = b"\"GROUP\",\"PROJ\"\r\n\
+\"HEADING\",\"PROJ_ID\",\"PROJ_MON\",\"PROJ_TIME\",\"PROJ_DAY\"\r\n\
+\"UNIT\",\"\",\"yyyy-mm\",\"hh:mm\",\"yyyy-mm-dd\"\r\n\
+\"TYPE\",\"ID\",\"DT\",\"DT\",\"DT\"\r\n\
+\"DATA\",\"P1\",\"2026-03\",\"12:30\",\"2026-03-04\"\r\n\
+\"DATA\",\"P2\",\"2026-03-04\",\"2026-03-04\",\"2026-03-04\"\r\n";
+
+    #[test]
+    fn rows_json_reads_a_dt_cell_through_its_unit() {
+        let ds = read_core(DT_UNITS, None).expect("reads");
+        assert_eq!(
+            json(ds.rows_json_core("PROJ")),
+            serde_json::json!([
+                [
+                    "P1",
+                    "2026-03-01 00:00:00",
+                    "12:30:00",
+                    "2026-03-04 00:00:00"
+                ],
+                ["P2", null, null, "2026-03-04 00:00:00"],
+            ])
+        );
+    }
+
+    #[cfg(feature = "arrow")]
+    #[test]
+    fn rows_json_and_arrow_ipc_agree_on_a_dt_cell_read_through_its_unit() {
+        use arrow::array::Time64MicrosecondArray;
+        let ds = read_core(DT_UNITS, None).expect("reads");
+        let rows = json(ds.rows_json_core("PROJ"));
+        let ipc = ds.arrow_ipc_core("PROJ", false, false).unwrap();
+        let mut r =
+            arrow::ipc::reader::StreamReader::try_new(std::io::Cursor::new(ipc), None).unwrap();
+        let batch = r.next().unwrap().unwrap();
+        let col = |name: &str| batch.column(batch.schema().index_of(name).unwrap()).clone();
+
+        let month = col("PROJ_MON");
+        let month = month
+            .as_any()
+            .downcast_ref::<TimestampMicrosecondArray>()
+            .unwrap();
+        assert_eq!(month.value(0), micros(2026, 3, 1, 0, 0, 0));
+        assert_eq!(rows[0][1], "2026-03-01 00:00:00");
+        assert!(month.is_null(1));
+        assert_eq!(rows[1][1], serde_json::Value::Null);
+
+        let time = col("PROJ_TIME");
+        let time = time
+            .as_any()
+            .downcast_ref::<Time64MicrosecondArray>()
+            .unwrap();
+        assert_eq!(time.value(0), (12 * 3600 + 30 * 60) * 1_000_000);
+        assert_eq!(rows[0][2], "12:30:00");
+        assert!(time.is_null(1));
+        assert_eq!(rows[1][2], serde_json::Value::Null);
     }
 }

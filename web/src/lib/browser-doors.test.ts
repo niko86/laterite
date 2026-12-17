@@ -10,6 +10,8 @@
 //   hash without Arrow, so on the builds that lack `arrow_ipc`.
 // - `ParsedDataset.nulled_cells()` (#1458): the cells read as null, as plain
 //   objects across the boundary, on every build.
+// - `ParsedDataset.rows_json()` (#1461): a DT cell read through its UNIT, on
+//   every build.
 //
 // Self-skipping where an artifact is absent, as content-hash.test.ts gives.
 import { existsSync, readFileSync } from "node:fs";
@@ -153,6 +155,25 @@ describe.each(BUILDS)("the #1311 doors ($dir)", ({ dir, name, full }) => {
         { line: 12, heading: "LOCA_NATE", value: "1,5" },
       ]);
       expect(ds.nulled_cells("PROJ")).toEqual([]);
+      ds.free();
+    });
+
+    it("rows_json() reads a DT cell through its UNIT", () => {
+      // #1461: a month under yyyy-mm, a time of day under hh:mm, and a full
+      // date under each, which fits neither.
+      const ds = glue.read(
+        enc.encode(
+          '"GROUP","PROJ"\r\n"HEADING","PROJ_ID","PROJ_MON","PROJ_TIME"\r\n' +
+            '"UNIT","","yyyy-mm","hh:mm"\r\n"TYPE","ID","DT","DT"\r\n' +
+            '"DATA","P1","2026-03","12:30"\r\n' +
+            '"DATA","P2","2026-03-04","2026-03-04"\r\n',
+        ),
+        "utf-8",
+      );
+      expect(JSON.parse(ds.rows_json("PROJ"))).toEqual([
+        ["P1", "2026-03-01 00:00:00", "12:30:00"],
+        ["P2", null, null],
+      ]);
       ds.free();
     });
 

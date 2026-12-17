@@ -9,7 +9,11 @@
     "changed": [],
     "deprecated": [],
     "removed": [],
-    "fixed": [],
+    "fixed": [
+      {
+        "text": "**The browser package's `rows_json` reads a `DT` cell through its UNIT, as `arrow_ipc` does.** A month under `yyyy-mm` and a time of day under `hh:mm` read as `null`, and a full date under either UNIT read as a value. Now `2026-03` under `yyyy-mm` reads as the start of the month, `\"2026-03-01 00:00:00\"`, and `12:30` under `hh:mm` as `\"12:30:00\"`, with a fraction of a second only where the cell has one. A value that does not fit its UNIT is `null`, and a `DT` cell under any other UNIT reads as before. The two row doors now give the same value or the same null for every `DT` cell. The cast is `ReadTyping::parse_value_for_unit`, new in `laterite-ags4-types` (#1461)."
+      }
+    ],
     "security": []
   },
   "releases": [

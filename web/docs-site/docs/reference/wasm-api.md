@@ -183,6 +183,10 @@ does that for you where `Symbol.dispose` is supported.
 `rows[r][i]`. Values arrive **typed**, off the file's own `TYPE` row and through
 the same cast the Python wheel and the DuckDB extension apply: a `2DP` heading
 is a JSON number, a `DT` a `"yyyy-mm-dd hh:mm:ss"` string, a blank cell `null`.
+A `DT` cell reads through its `UNIT`: under `hh:mm` or `hh:mm:ss` it is the time
+alone (`"12:30:00"`), under `yyyy` or `yyyy-mm` the period's start
+(`"2026-03-01 00:00:00"` for `2026-03`), and a value that does not fit its
+`UNIT` is `null`.
 
 `XN` and `U` columns arrive as text by default. Pass `read()` the options `xn`
 and `u`, each `"string"` or `"numeric"`, to read them as numbers:

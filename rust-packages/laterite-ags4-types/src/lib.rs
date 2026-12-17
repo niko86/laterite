@@ -390,6 +390,37 @@ impl ReadTyping {
             CanonicalType::Bool => parse_bool(s).map_or(Value::Null, Value::Bool),
         }
     }
+
+    /// [`Self::parse_value`] for a cell under its heading's UNIT, which is how
+    /// the typed column reads a `DT` cell (`arrow_cols::build_column_with`).
+    /// A time-of-day UNIT (`hh:mm`, `hh:mm:ss`) gives the time alone,
+    /// `"12:30:00"`, with a fraction of a second only where the cell has one.
+    /// A year or month UNIT (`yyyy`, `yyyy-mm`) gives the period's start,
+    /// `"2026-03-01 00:00:00"` for `2026-03`. A cell that does not fit its
+    /// UNIT is null. Any other UNIT, and every other TYPE, reads as
+    /// [`Self::parse_value`] reads it.
+    ///
+    /// Arm for arm [`dt_micros_for_unit`], through the same parse functions,
+    /// so a cell is null here exactly where the typed column holds a null
+    /// (#1461). The strings are the ones the DuckDB extension writes for the
+    /// same cells.
+    #[must_use]
+    pub fn parse_value_for_unit(self, raw: Option<&str>, ags_type: &str, unit: &str) -> Value {
+        if self.canonical_type(ags_type) != Some(CanonicalType::Datetime) {
+            return self.parse_value(raw, ags_type);
+        }
+        let Some(s) = raw else {
+            return Value::Null;
+        };
+        if is_time_of_day_unit(unit) {
+            return parse_time(s).map_or(Value::Null, |t| {
+                Value::String(t.format("%H:%M:%S%.f").to_string())
+            });
+        }
+        parse_datetime_for_unit(s, unit).map_or(Value::Null, |dt| {
+            Value::String(dt.format("%Y-%m-%d %H:%M:%S%.f").to_string())
+        })
+    }
 }
 
 /// One emit-side cell value, before AGS4 formatting.
@@ -1952,6 +1983,40 @@ mod tests {
             Some("2026-03-02 09:15")
         );
         assert_eq!(at("2026-03-02", ""), at("2026-03-02", "yyyy-mm-dd"));
+    }
+
+    #[test]
+    fn a_dt_cell_reads_as_json_through_its_unit() {
+        use serde_json::json;
+        let typing = ReadTyping::default();
+        let at = |s: &str, unit: &str| typing.parse_value_for_unit(Some(s), "DT", unit);
+        // The cells of #1461, and the values the issue gives for them.
+        assert_eq!(at("2026-03", "yyyy-mm"), json!("2026-03-01 00:00:00"));
+        assert_eq!(at("12:30", "hh:mm"), json!("12:30:00"));
+        assert_eq!(at("2026-03-04", "yyyy-mm"), Value::Null);
+        assert_eq!(at("2026-03-04", "hh:mm"), Value::Null);
+        // A fraction of a second only where the cell has one.
+        assert_eq!(at("12:30:05.25", "hh:mm:ss.sss"), json!("12:30:05.250"));
+        assert_eq!(at("", "hh:mm"), Value::Null);
+        assert_eq!(
+            typing.parse_value_for_unit(None, "DT", "yyyy-mm"),
+            Value::Null
+        );
+        // A full-date UNIT reads as it always has.
+        assert_eq!(at("2026-03-04", "yyyy-mm-dd"), json!("2026-03-04 00:00:00"));
+        assert_eq!(
+            at("2026-03-04T09:15", "yyyy-mm-ddThh:mm"),
+            json!("2026-03-04 09:15:00")
+        );
+        // Every other TYPE ignores the UNIT.
+        assert_eq!(
+            typing.parse_value_for_unit(Some("1.5"), "2DP", "m"),
+            json!(1.5)
+        );
+        assert_eq!(
+            typing.parse_value_for_unit(Some("12:30"), "X", "hh:mm"),
+            json!("12:30")
+        );
     }
 
     #[test]
