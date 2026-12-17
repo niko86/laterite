@@ -19,7 +19,7 @@ C = {"text": "**C.** The branch being rebased (#3)."}
 
 
 def _changelog(fixed: list[dict], summary: str = "", version: str = "0.20.0") -> dict:
-    unreleased = {c: [] for c in gc.CATEGORIES}
+    unreleased: dict[str, object] = {c: [] for c in gc.CATEGORIES}
     unreleased["fixed"] = fixed
     unreleased["summary"] = summary
     return {
