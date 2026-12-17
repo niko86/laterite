@@ -64,6 +64,11 @@ Its `reads_as_null` / `nulled_cells` methods answer which cells a typed
 column holds as null although they held text, the **nulled cells** that each
 surface's `read` handle lists (#1458). They mirror `build_column_with` arm for
 arm, and Python's `nulled_cells` test holds the two together.
+Its `parse_value_for_unit` is `parse_value` with the heading's UNIT, which a
+`DT` cell needs: a time-of-day UNIT gives the time alone and a year or month
+UNIT the period's start, a null exactly where `build_column_with`'s column
+holds one, and the strings are those the DuckDB extension writes. The browser
+build's `rows_json` reads through it (#1461).
 `field_type` (#1443), beside `canonical_type`, is the one table of the type a
 typed group class gives each AGS type, per generator: the Rust crate's
 structs, the Python binding's `#[pyclass]` fields, the `.pyi` stubs and the
