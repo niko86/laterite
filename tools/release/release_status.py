@@ -811,6 +811,19 @@ def api_paths(dep: str, children: dict[str, set[str]], direct: set[str]) -> set[
     return paths
 
 
+def api_names(
+    snapshot: str, dep: str, children: dict[str, set[str]], direct: set[str]
+) -> bool:
+    """Does the API in `snapshot` name `dep` — by its own path or a re-export's?
+
+    The one home of the rule both the stamps gate and the nightly cut's
+    cascade judge a dep move by (#1466). The cascade held its own copy, which
+    read only the dep's own path, and a dep reached through a re-export got a
+    patch there that this gate then failed.
+    """
+    return any(path in snapshot for path in api_paths(dep, children, direct))
+
+
 class DepMoves(NamedTuple):
     """An incompatible-move reading, with what it did not call public."""
 
@@ -843,7 +856,7 @@ def public_dep_moves(
         if dep not in base or _caret_line(base[dep]) == _caret_line(req):
             continue
         move = f"{dep} {base[dep]} -> {req}"
-        named = any(path in snapshot for path in api_paths(dep, kids, direct))
+        named = api_names(snapshot, dep, kids, direct)
         (public if named else private).append(move)
     return DepMoves(public, private)
 

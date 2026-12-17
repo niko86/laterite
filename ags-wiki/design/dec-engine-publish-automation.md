@@ -251,7 +251,11 @@ equivalent per-stamp PR review.
     *defined* (`arrow_array::`, never `arrow::`). So every dep now counts,
     and `Cargo.lock` lets a dep claim the crates it pulls in. Moves judged
     private are counted on every report, along with deps that have no
-    readable requirement.
+    readable requirement. **Since #1466** the cascade judges by the same
+    function (`api_names` in `repo:tools/release/release_status.py`), with the
+    same lock and deps. It had kept its own copy, which looked only for the
+    dep's own path, so hostopts, which reaches reference's types through
+    validator, would have been cut a patch that the stamps gate then failed.
     **Since #1464** a patch the cascade gave is judged again in each later
     round, against every pin the crate's *published* version carries that
     the floors now leave behind. On #1463, excel and merge were patched in
