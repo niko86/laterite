@@ -1640,6 +1640,15 @@ def render_stamps(reading: Stamps) -> str:
             "(tools/release/cut-release.sh)"
             for s in r.under
         ]
+        # #1031 and #1455 re-stamped the cascade's under-bumps by hand, as the
+        # lines above say, and its bug went unfiled until #1464.
+        lines += [
+            "",
+            "If the nightly cut made this stamp (`engine_cut.py --cascade`), the",
+            "cascade and this gate disagree: file it against the cascade. A hand",
+            "re-stamp on the cut's PR is rebuilt away each night, and one on a",
+            "release PR hides the bug.",
+        ]
     return "\n".join(lines)
 
 
