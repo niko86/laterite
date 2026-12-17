@@ -252,8 +252,17 @@ equivalent per-stamp PR review.
     and `Cargo.lock` lets a dep claim the crates it pulls in. Moves judged
     private are counted on every report, along with deps that have no
     readable requirement.
-    At most one round per published engine crate: a round that adds no new
-    crate, or the limit, fails the job before the PR step. The cut PR lists
+    **Since #1464** a patch the cascade gave is judged again in each later
+    round, against every pin the crate's *published* version carries that
+    the floors now leave behind. On #1463, excel and merge were patched in
+    round 1 for types, which their APIs do not name. In the same round core
+    and emit took minors, which their APIs do name. Once stamped ahead of the
+    registry the two no longer read as stranded, so nothing judged them
+    again, and the stamps gate failed the cut PR. Such a patch is now
+    re-stamped a minor.
+    At most two rounds per published engine crate (its bump, then at most one
+    re-stamp): a round that adds no new crate and re-stamps none, or the
+    limit, fails the job before the PR step. The cut PR lists
     the cascade apart from the owed bumps, each with the floor that caused it.
   - **The facade is asked, never cascaded (#1073).** The coherence reading
     skipped every non-engine crate, so a floor that stranded the facade's

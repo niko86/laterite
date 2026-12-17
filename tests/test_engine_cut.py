@@ -476,12 +476,14 @@ def test_the_round_limit_fails_with_the_debt_still_owed():
     assert "limit" in str(stuck.value)
 
 
-def test_the_limit_is_the_published_engine_crate_count(monkeypatch):
+def test_the_limit_is_twice_the_published_engine_crate_count(monkeypatch):
+    """Each crate can make progress twice: its first bump, then at most one
+    re-stamp of a patch as a minor (#1464). The facade is never counted."""
     monkeypatch.setattr(rs, "engine_crates", lambda: [CORE, DIFF, "laterite"])
     monkeypatch.setattr(
         rs, "release_tier", lambda c: "product" if c == "laterite" else "engine"
     )
-    assert ec.cascade_limit() == 2
+    assert ec.cascade_limit() == 4
 
 
 def test_the_cascade_section_names_round_and_cause():
@@ -658,6 +660,152 @@ def test_a_cascade_bump_whose_api_names_the_moved_dep_is_a_minor():
     assert parts == {VAL: "minor"}
     assert applied[0].part == "minor"
     assert ec.cascade_part("pub fn y()", applied[0].because) == "patch"
+
+
+# --- #1464: a patch the cascade gave is judged again when a later round moves
+# a dep that crate's API names ---
+
+TYPES, EXCEL = "laterite-ags4-types", "laterite-ags4-excel"
+
+# Which deps each crate's API names — the #1463 night, cut down to the crates
+# that decide it.
+_NAMES = {CORE: [TYPES], EMIT: [TYPES], EXCEL: [CORE], MERGE: [EMIT], DIFF: []}
+
+
+def _snap(crate: str) -> str:
+    return " ".join(f"pub fn f(&{rs.crate_path(d)}X)" for d in _NAMES.get(crate, []))
+
+
+def _behind(crate: str, *deps: str) -> list[tuple[str, str]]:
+    return [(crate, f"{d} ^0.1.0 left behind by floor 0.2.0") for d in deps]
+
+
+class _Night1463(_World):
+    """types took a minor. Round 1 strands everything pinning it; core and
+    emit name types (minor), excel, merge and diff do not (patch). Their minors
+    move floors excel and merge name — but by then excel and merge are stamped
+    ahead of the registry, so only `behind` still sees their published pins."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            [
+                (
+                    set(),
+                    _behind(CORE, TYPES)
+                    + _behind(EMIT, TYPES)
+                    + _behind(EXCEL, TYPES)
+                    + _behind(MERGE, TYPES)
+                    + _behind(DIFF, TYPES),
+                )
+            ]
+        )
+        self.parts: dict[str, str] = {}
+
+    def bump(self, crate: str, part: str = "patch") -> None:
+        self.parts[crate] = part
+        super().bump(crate, part)
+
+    def behind(self) -> list[tuple[str, str]]:
+        done = set(self.bumped)
+        out = _behind(DIFF, TYPES) if DIFF in done else []
+        if EXCEL in done:
+            out += _behind(EXCEL, *[TYPES] + [d for d in (CORE, EMIT) if d in done])
+        if MERGE in done:
+            out += _behind(MERGE, *[TYPES] + [d for d in (CORE, EMIT) if d in done])
+        return out
+
+
+def _run_1463() -> tuple[_Night1463, list]:
+    night = _Night1463()
+    applied = ec.cascade(
+        night.stranded,
+        night.bump,
+        limit=12,
+        part=lambda crate, because: ec.cascade_part(_snap(crate), because),
+        behind=night.behind,
+    )
+    return night, applied
+
+
+def test_a_patch_whose_named_dep_moves_in_a_later_round_becomes_a_minor():
+    """#1463: excel and merge were patched in round 1 for types, which their
+    APIs do not name; round 1 also moved core and emit, which they do. The
+    stamps gate then failed the cut PR on both. The cascade re-stamps them."""
+    night, applied = _run_1463()
+    assert night.parts[EXCEL] == "minor"
+    assert night.parts[MERGE] == "minor"
+    assert [(b.crate, b.round, b.part) for b in applied if b.round == 2] == [
+        (EXCEL, 2, "minor"),
+        (MERGE, 2, "minor"),
+    ]
+
+
+def test_a_patch_whose_named_deps_did_not_move_stays_a_patch():
+    """diff names none of the deps that moved, so its round-1 patch stands —
+    the re-judging must not turn every cascade patch into a minor."""
+    night, _ = _run_1463()
+    assert night.parts[DIFF] == "patch"
+    assert night.bumped.count(DIFF) == 1
+
+
+def test_coherence_reading_lists_a_restamped_crates_published_pins_behind(
+    monkeypatch,
+):
+    """A crate stamped ahead of the registry is not stranded — it republishes —
+    but the pins its PUBLISHED version carries are what decide its part."""
+    monkeypatch.setattr(rs, "engine_crates", lambda: [EXCEL, DIFF])
+    monkeypatch.setattr(rs, "release_tier", lambda c: "engine")
+    monkeypatch.setattr(
+        rs,
+        "version_of",
+        lambda *a: "0.19.2" if a[0].parent.name == EXCEL else "0.18.0",
+    )
+    monkeypatch.setattr(rs, "workspace_floors", lambda text=None: {CORE: "0.22.0"})
+    fetch = _fetch_for(
+        {
+            EXCEL: [_row("0.19.1", [(CORE, "^0.21.0")])],
+            DIFF: [_row("0.18.0", [(CORE, "^0.22.0")])],
+        }
+    )
+    reading = rs.coherence_reading(fetch, None)
+    assert reading.introduced == []
+    assert reading.republishing == [
+        (EXCEL, f"{CORE} ^0.21.0 left behind by floor 0.22.0")
+    ]
+
+
+def test_the_cascade_mode_re_stamps_a_patch_from_the_readings_it_takes(
+    capsys, monkeypatch
+):
+    """The wiring: `--cascade` feeds the reading's `republishing` to the
+    cascade, so the re-stamp happens in the nightly, not only in the loop."""
+    stamped: list[tuple[str, str]] = []
+
+    def reading(fetch, base):
+        done = {c for c, _ in stamped}
+        if not done:
+            return rs.Coherence(
+                introduced=_behind(CORE, TYPES) + _behind(EXCEL, TYPES),
+                standing=0,
+                unreachable=0,
+                asked=2,
+            )
+        return rs.Coherence(
+            introduced=[],
+            standing=0,
+            unreachable=0,
+            asked=2,
+            republishing=_behind(EXCEL, TYPES, CORE),
+        )
+
+    monkeypatch.setattr(rs, "coherence_reading", reading)
+    monkeypatch.setattr(rs, "snapshot_text", _snap)
+    monkeypatch.setattr(ec, "_bump", lambda crate, part: stamped.append((crate, part)))
+    monkeypatch.setattr(ec, "cascade_limit", lambda: 12)
+    monkeypatch.setattr(ec.sys, "argv", ["engine_cut.py", "--cascade"])
+    assert ec.main() == 0
+    assert stamped == [(CORE, "minor"), (EXCEL, "patch"), (EXCEL, "minor")]
+    assert f"{EXCEL} minor   (round 2:" in capsys.readouterr().out
 
 
 # Gap 2: an incompatible move of a dependency the crate's API names.
