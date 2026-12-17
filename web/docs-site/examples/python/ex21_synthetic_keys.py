@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["laterite[pyarrow]==0.19.1"]
+# dependencies = ["laterite[pyarrow]==0.20.0"]
 # ///
 """Docs example — run it with `uv run ex21_synthetic_keys.py`, from anywhere.
 

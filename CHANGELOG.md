@@ -92,6 +92,8 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 
 ## [Unreleased]
 
+## [0.20.0] — 2026-12-17
+
 ### Added
 
 - **`read` lists the cells it read as null.** A cell whose text does not read as its column's TYPE, such as `n/a` under `0DP`, `1,5` under `2DP` or a date that does not fit its UNIT, has always come back null, and nothing said so, so a caller could not tell it from a blank cell. `ags.nulled_cells(code)` in Python, `nulledCells(code)` in Node and `nulled_cells(code)` in the browser package now list each such cell by line, heading and text as written, under the read's `xn` and `u`. One function decides it for every surface, `ReadTyping::nulled_cells` in `laterite-ags4-types` (#1458).
@@ -951,7 +953,8 @@ A round of cross-surface I/O-form additions from the modality audit — every ca
 - **`fix()`'s residual findings report at the same errors+warnings tier on every surface.** The re-validation that produces a fix's residual had drifted (Python errors+FYI, Node errors-only, CLI errors+warnings); all three now match each surface's `validate()` default, so a warning a fix leaves behind is reported consistently. ([#294](https://github.com/niko86/laterite/pull/294))
 - **`laterite.compat` raised `SyntaxError` on Python 3.12 / 3.13.** Three `except` clauses used the unparenthesized multi-exception form that only became valid in 3.14; now parenthesized — behaviour unchanged on every version. ([#303](https://github.com/niko86/laterite/pull/303))
 
-[Unreleased]: https://github.com/niko86/laterite/compare/v0.19.1...HEAD
+[Unreleased]: https://github.com/niko86/laterite/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/niko86/laterite/releases/tag/v0.20.0
 [0.19.1]: https://github.com/niko86/laterite/releases/tag/v0.19.1
 [0.19.0]: https://github.com/niko86/laterite/releases/tag/v0.19.0
 [0.18.0]: https://github.com/niko86/laterite/releases/tag/v0.18.0
