@@ -1264,6 +1264,121 @@ mod tests {
         assert!(v.failures.is_empty(), "{:?}", kinds(&v));
     }
 
+    // --- the reference leg when the authority did not run (#1472) ----------
+
+    fn group_codes_case() -> Vec<Case> {
+        vec![
+            serde_json::from_value(serde_json::json!({
+                "id": "read.json.x", "op": "group_codes", "input": {},
+                "legs": ["node", "python", "rust-facade", "wasm-engine"]
+            }))
+            .expect("a case"),
+        ]
+    }
+
+    fn details(v: &Verdict) -> Vec<&str> {
+        v.failures.iter().map(|f| f.detail.as_str()).collect()
+    }
+
+    fn facade_row() -> serde_json::Value {
+        serde_json::json!([{
+            "id": "facade-sets-aside", "held_by": "xcheck", "case": "read.json.x",
+            "outcomes": {"rust-facade": {"ok": "PROJ,SAMP"}}, "verdict": "by-design"
+        }])
+    }
+
+    #[test]
+    fn a_leg_with_a_row_is_not_the_reference_when_the_plan_skipped_the_legs_before_it() {
+        // #1471's first run: a PR under laterite-ags4-wasm/ skipped node and
+        // python, which left the facade, whose by-design difference the row
+        // records, as the first leg present.
+        let legs = observed(&[
+            ("rust-facade", "PROJ,SAMP"),
+            ("wasm-engine", "PROJ,LOCA,SAMP"),
+        ]);
+        let wasm_only = plan(&serde_json::json!({
+            "node": {"run": false, "why": "nothing under rust-packages/laterite-node/ changed"},
+            "python": {"run": false, "why": "nothing under rust-packages/laterite-py/ changed"},
+            "rust-facade": {"run": true, "why": "every PR"},
+            "wasm-engine": {"run": true, "why": "rust-packages/laterite-ags4-wasm/ changed"}
+        }));
+        let v = judge(
+            &group_codes_case(),
+            &legs,
+            &register(&facade_row()),
+            &wasm_only,
+        );
+        assert!(v.failures.is_empty(), "{:?}", details(&v));
+    }
+
+    #[test]
+    fn a_full_run_still_takes_the_first_leg_present_as_the_reference() {
+        let legs = observed(&[
+            ("node", "PROJ,LOCA,SAMP"),
+            ("python", "PROJ,LOCA,SAMP"),
+            ("rust-facade", "PROJ,SAMP"),
+            ("wasm-engine", "PROJ,LOCA,SAMP"),
+        ]);
+        let v = judge(
+            &group_codes_case(),
+            &legs,
+            &register(&facade_row()),
+            &Opts::default(),
+        );
+        assert!(v.failures.is_empty(), "{:?}", details(&v));
+        // The facade now agrees: its row's difference is gone.
+        let agreed = observed(&[
+            ("node", "PROJ,LOCA,SAMP"),
+            ("python", "PROJ,LOCA,SAMP"),
+            ("rust-facade", "PROJ,LOCA,SAMP"),
+            ("wasm-engine", "PROJ,LOCA,SAMP"),
+        ]);
+        let stale = judge(
+            &group_codes_case(),
+            &agreed,
+            &register(&facade_row()),
+            &Opts::default(),
+        );
+        assert_eq!(kinds(&stale), ["stale-row"]);
+    }
+
+    #[test]
+    fn a_leg_whose_row_is_all_that_ran_is_held_to_the_value_its_row_pins() {
+        // #1473: a PR under packages/laterite/ ran python alone on a case whose
+        // other legs were skipped, and python's row was called stale.
+        let case = vec![
+            serde_json::from_value(serde_json::json!({
+                "id": "read.json.x", "op": "sql_rows", "input": {},
+                "legs": ["node", "python"]
+            }))
+            .expect("a case"),
+        ];
+        let row = serde_json::json!([{
+            "id": "python-runs-the-last", "held_by": "xcheck", "case": "read.json.x",
+            "outcomes": {"python": {"ok": "b=2"}}, "verdict": "by-design"
+        }]);
+        let python_only = plan(&serde_json::json!({
+            "node": {"run": false, "why": "nothing under rust-packages/laterite-node/ changed"},
+            "python": {"run": true, "why": "packages/laterite/ changed"}
+        }));
+        let held = judge(
+            &case,
+            &observed(&[("python", "b=2")]),
+            &register(&row),
+            &python_only,
+        );
+        assert!(held.failures.is_empty(), "{:?}", details(&held));
+        // Python's value moved: the row no longer pins it, with no other leg
+        // there to say whether the difference is gone or new.
+        let moved = judge(
+            &case,
+            &observed(&[("python", "a=1")]),
+            &register(&row),
+            &python_only,
+        );
+        assert_eq!(kinds(&moved), ["split", "stale-row"]);
+    }
+
     // --- library legs on the file verbs' value cases (#1440) ----------------
 
     fn library_value_case(expect: &serde_json::Value) -> Vec<Case> {

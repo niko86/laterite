@@ -95,6 +95,7 @@ Every change listed here declares itself breaking — at `0.x` a breaking change
 ### Fixed
 
 - **The browser package's `rows_json` reads a `DT` cell through its UNIT, as `arrow_ipc` does.** A month under `yyyy-mm` and a time of day under `hh:mm` read as `null`, and a full date under either UNIT read as a value. Now `2026-03` under `yyyy-mm` reads as the start of the month, `"2026-03-01 00:00:00"`, and `12:30` under `hh:mm` as `"12:30:00"`, with a fraction of a second only where the cell has one. A value that does not fit its UNIT is `null`, and a `DT` cell under any other UNIT reads as before. The two row doors now give the same value or the same null for every `DT` cell. The cast is `ReadTyping::parse_value_for_unit`, new in `laterite-ags4-types` (#1461).
+- **The cross-surface check judges a pull request the same way whichever surfaces it skipped.** When the reference surface did not run a case, the check compared the others against the first surface present, and since pull requests run only the surfaces they touch, that could be a surface whose difference is recorded as by design. A change to one binding then failed on a difference it did not make. The reference is now the first surface present that has no recorded difference on the case, and a surface that ran alone with its recorded difference is held to that record (#1472).
 
 ## [0.20.0] — 2026-12-17
 
