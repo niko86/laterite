@@ -16,6 +16,11 @@ and the whole plan as JSON, which the comparator reads (`xcheck --leg-plan`) to
 require the legs that should have run and to print each skipped leg with its
 reason. Stdlib only.
 
+A skipped leg can be the one the comparator would have compared the others
+with, when the authority does not run a case. The comparator's reference rule
+in `judge()` allows for that, so a leg's verdict does not depend on which legs
+this plan skipped (#1472).
+
     python tools/xcheck/leg_plan.py --event <name> --changed-json '<json list>'
                                     [--github-output <file>]
 """

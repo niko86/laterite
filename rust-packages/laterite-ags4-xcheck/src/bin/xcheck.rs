@@ -651,17 +651,30 @@ fn judge(
         }
 
         // (i)+(ii) leaf authority (subsumes N-way when the authority is present:
-        // every leg == rust-leaf ⇒ every leg == every leg). Fall back to the
-        // first present leg as the reference if the authority didn't run.
-        let (ref_leg, ref_obs) = if let Some(o) = present.get(AUTHORITY) {
-            (AUTHORITY, *o)
-        } else {
-            let (l, o) = present.iter().next().unwrap();
-            (*l, *o)
-        };
-        case_ref.insert(case.id.clone(), ref_obs.clone());
+        // every leg == rust-leaf ⇒ every leg == every leg). If the authority
+        // didn't run, the reference is the first present leg that no register
+        // row names for this case. A leg a row names differs by design from
+        // the legs that agree, so it cannot stand for them, and since the leg
+        // plan (`tools/xcheck/leg_plan.py`, #1440) a PR runs only the legs it
+        // touched, so the legs that agree may all be skipped (#1472). In a full
+        // run this is the first present leg: a row on that leg never reproduces.
+        let reference = present.get(AUTHORITY).map(|o| (AUTHORITY, *o)).or_else(|| {
+            present
+                .iter()
+                .find(|(leg, _)| register.find(&case.id, leg).is_none())
+                .map(|(l, o)| (*l, *o))
+        });
+        // With no such leg, every leg that ran carries a row and each is held
+        // to the value its row pins.
+        let (_, first) = present.iter().next().unwrap();
+        case_ref.insert(
+            case.id.clone(),
+            reference.map_or(*first, |(_, o)| o).clone(),
+        );
         for (leg, obs) in &present {
-            if *leg == ref_leg || *obs == ref_obs {
+            if let Some((ref_leg, ref_obs)) = reference
+                && (*leg == ref_leg || *obs == ref_obs)
+            {
                 continue;
             }
             // A split. Does a register row record it?
@@ -672,10 +685,17 @@ fn judge(
                 _ => failures.push(Failure {
                     case: case.id.clone(),
                     kind: "split",
-                    detail: format!(
-                        "{}; no register row records it",
-                        split_detail(leg, obs, ref_leg, ref_obs)
-                    ),
+                    detail: match reference {
+                        Some((ref_leg, ref_obs)) => format!(
+                            "{}; no register row records it",
+                            split_detail(leg, obs, ref_leg, ref_obs)
+                        ),
+                        None => format!(
+                            "{leg} = {} but its register row pins another value, and no leg \
+                             without a row ran to tell a gone difference from a new one",
+                            obs_json(obs)
+                        ),
+                    },
                 }),
             }
         }
