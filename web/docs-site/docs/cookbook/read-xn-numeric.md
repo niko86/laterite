@@ -40,8 +40,9 @@ without a per-column `.cast()`.
 
 Coercion is whole-column, and it is lossy. If an `XN` column in your file carries
 a genuine non-numeric token (`NP`, `<5`), `xn="numeric"` turns that cell into a
-null, with no error or warning, so the qualifier is gone. Keep the default
-`String` read for files where those tokens matter.
+null, with no error or warning, so the qualifier is gone from the column.
+`ags.nulled_cells(code)` lists each such cell with its line and its text, and
+the default `String` read keeps the tokens in the column.
 
 `nan` and `inf` count as text here too, and read as a null.
 
@@ -76,8 +77,9 @@ and the handle `.fix()` returns. `.arrow()` is the exception: it is the table
 `build_ags4` writes from, so it keeps the text.
 
 A valid `U` cell is always a number, so unlike `XN` this loses no qualifier. A
-cell that does not parse becomes a null, with no error or warning, and
-[validation](validate-a-delivery.md) already reports that cell under Rule 8.
+cell that does not parse becomes a null, with no error or warning.
+`ags.nulled_cells(code)` lists it with its line and its text, and
+[validation](validate-a-delivery.md) reports it under Rule 8.
 
 That includes `nan`, `inf`, `infinity` and a number too large to hold, such as
 `1e999`. A valid `U` value is a finite number, so each of those reads as a null

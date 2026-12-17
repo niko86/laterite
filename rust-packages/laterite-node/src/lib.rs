@@ -130,6 +130,17 @@ pub struct GroupMeta {
     pub line_numbers: Vec<u32>,
 }
 
+/// A cell that held text and that its typed column holds as null.
+#[napi(object)]
+pub struct NulledCell {
+    /// The 1-indexed source line of its DATA row.
+    pub line: u32,
+    /// The heading its column is read under.
+    pub heading: String,
+    /// Its text as written.
+    pub value: String,
+}
+
 /// A parsed AGS4 file held native-side — the Node analog of laterite-py's
 /// `Reading` handle (and `laterite-ags4-wasm`'s `ParsedDataset`). Each group's typed
 /// `RecordBatch` is built lazily on `tableIpc(code)` and dropped after the
@@ -333,6 +344,35 @@ impl Reading {
             types,
             line_numbers: group.rows.iter().map(|r| r.line).collect(),
         })
+    }
+
+    /// The nulled cells of `code` in file order, or `null` if the code isn't
+    /// present: the cells that held text and that `tableIpc` holds as null
+    /// under this handle's `xn` / `u`. = laterite-py's `Reading::nulled_cells`.
+    #[napi]
+    #[must_use]
+    #[allow(clippy::needless_pass_by_value)] // napi boundary: owns the deserialized input
+    pub fn nulled_cells(&self, code: String) -> Option<Vec<NulledCell>> {
+        let group = self.group(&code)?;
+        let headings = self.headings_of(&code, group);
+        let cell = |col, row| group.cell(col, row);
+        Some(
+            self.typing
+                .nulled_cells(
+                    headings.len(),
+                    &group.types,
+                    &group.units,
+                    group.rows.len(),
+                    cell,
+                )
+                .into_iter()
+                .map(|(row, col)| NulledCell {
+                    line: group.rows[row].line,
+                    heading: headings[col].clone(),
+                    value: cell(col, row).unwrap_or_default().to_string(),
+                })
+                .collect(),
+        )
     }
 
     /// `{group: parent}` for every group in the file that names a parent —

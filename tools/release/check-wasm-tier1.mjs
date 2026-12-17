@@ -117,6 +117,7 @@ const EXPECTED_CLASSES = {
     "group_codes",
     "keys_json",
     "meta",
+    "nulled_cells",
     "rows_json",
     "text",
   ],

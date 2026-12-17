@@ -35,7 +35,7 @@ actually needs and leaves the rest to a from-source build:
 | | here |
 |---|---|
 | `validate` — the full numbered-rule engine | ✅ |
-| `read` → `group_codes` · `meta` · `rows_json` · `keys_json` · `content_hash_json` · `text` · `bytes` | ✅ |
+| `read` → `group_codes` · `meta` · `rows_json` · `nulled_cells` · `keys_json` · `content_hash_json` · `text` · `bytes` | ✅ |
 | `build_ags4` — data → valid AGS4 | ✅ |
 | `compute_fixes` · `apply_fixes` | ✅ |
 | `list_rules` · `dictionary` | ✅ |
@@ -208,6 +208,11 @@ numbers in both row doors, a value that is not a finite number becoming `null`,
 and `meta().sql_types` says `DOUBLE` for them. Python and Node use the same
 conversion, so the three agree. `text` still writes each cell as the file had
 it.
+
+`nulled_cells("LOCA")` lists the cells that held text and read as `null`,
+because the text does not read as the column's type (`n/a` under `0DP`, `1,5`
+under `2DP`): each `{ line, heading, value }`, in file order. A blank cell is
+not listed, and the list follows `xn` and `u`.
 
 ### Writing it back, and keys without Arrow
 

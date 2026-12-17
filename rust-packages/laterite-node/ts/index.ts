@@ -1712,7 +1712,13 @@ export {
 } from "./typed-read";
 export { Report, type RuleFinding } from "./report";
 export { engineFingerprint, engineVersion, version } from "./native";
-export type { ExcelStats, Finding, GroupMeta, Sidecar } from "./native";
+export type {
+  ExcelStats,
+  Finding,
+  GroupMeta,
+  NulledCell,
+  Sidecar,
+} from "./native";
 // AGS type-system helpers, as a namespace (mirrors Python's `laterite.ags_types`).
 export * as agsTypes from "./ags-types";
 export type { AgsValue, CanonicalType } from "./ags-types";

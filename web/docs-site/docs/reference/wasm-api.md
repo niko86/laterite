@@ -194,6 +194,12 @@ column. The cast is the one Python and Node use, so the three read the same
 cells as the same numbers. `text()` still writes each cell as the file had it.
 See [Read XN and U columns as numeric](../cookbook/read-xn-numeric.md).
 
+`nulled_cells(code)` lists the cells of a group that held text and read as
+`null`, because the text does not read as the column's type: `n/a` under `0DP`,
+`1,5` under `2DP`, a date that does not fit its `UNIT`. Each is
+`{ line, heading, value }`, in file order, and a blank cell is not listed. It
+follows the `xn` and `u` options, and every build has it.
+
 A group whose `HEADING` row names one heading twice cannot be a table: two
 columns would share one name. `rows_json()` throws for that group, naming it and
 the heading, as `arrow_ipc()` does and as the Python and Node tables do.

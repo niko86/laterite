@@ -34,6 +34,12 @@ and month could go either way (`03/02/2009`) is read day-first, and a value that
 is no date at all reads as null. [`validate()`](../cookbook/validate-a-delivery.md) is what
 reports them, under Rule 8.
 
+A cell that held text and reads as null is not lost without trace, though.
+`ags.nulled_cells("LOCA")` lists each one in a group with its line, its heading
+and its text as written, so you can tell such a cell from one the file left
+blank. Node spells it `nulledCells(code)`, and the browser package
+`nulled_cells(code)`.
+
 !!! note "Why it matters"
     A born-typed frame means arithmetic, sorting, and joins just work: add a
     depth to a ground level, sort boreholes by easting, join `SAMP` to `LOCA` on

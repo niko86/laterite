@@ -29,7 +29,7 @@ import {
 } from "./index";
 import type { FixResult } from "./fix-result";
 import { rowsToTable } from "./group-table";
-import type { ExcelStats, GroupMeta } from "./native";
+import type { ExcelStats, GroupMeta, NulledCell } from "./native";
 import { Reading, Sidecar, parseArrow, runCheck, withGroupIpc } from "./native";
 import { Report, findingsCap } from "./report";
 import { AgsQuery, type AtOptions } from "./query";
@@ -200,6 +200,26 @@ export class Ags4File {
   /** 1-indexed source line of each DATA row. */
   lineNumbers(code: string): number[] {
     return this.#meta(code).lineNumbers;
+  }
+
+  /** The cells of `code` that held text and read as null, because the text
+   * does not read as the column's TYPE: `n/a` under `0DP`, `1,5` under `2DP`,
+   * a date that does not fit its UNIT, a `YN` that is neither yes nor no. Each
+   * is `{ line, heading, value }`: its source line, the heading it is read
+   * under and its text as written, in file order. A blank cell is not listed,
+   * so a `null` this does not name was blank in the file.
+   *
+   * Follows this handle's `xn` / `u`: under `xn: "numeric"` an `XN` qualifier
+   * such as `<5` reads as null and is listed. Worked out when asked, so a read
+   * that never asks pays nothing for it. Throws if `code` isn't in the file,
+   * and as `table(code)` does for a group that cannot be a table. */
+  nulledCells(code: string): NulledCell[] {
+    const refusal = this.#refusal(code);
+    if (refusal !== undefined) throw refusal;
+    const cells = this.#reading.nulledCells(code);
+    if (cells === null)
+      throw new Error(`group ${JSON.stringify(code)} not in file`);
+    return cells;
   }
 
   /** Whether `code` is one of the file's groups — the cheap membership check `headings`/`table` would otherwise throw on. */

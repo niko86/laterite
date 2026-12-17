@@ -22,7 +22,7 @@ use crate::dictionary::TS_DICT_RESULT;
 #[cfg(feature = "diff")]
 use crate::diff::TS_DIFF_RESULT;
 use crate::fixes::{FixDto, TS_FIXES_RESULT};
-use crate::read::{GroupMeta, TS_GROUP_META};
+use crate::read::{GroupMeta, NulledCell, TS_GROUP_META, TS_NULLED_CELL};
 use crate::validate::{FindingDto, RuleGroup, TS_VALIDATE_RESULT, ValErr, ValidationReport};
 
 /// Field names declared by one `export interface` inside a TS source block.
@@ -199,6 +199,15 @@ fn ts_interfaces_match_the_serde_structs() {
             sql_types: Vec::new(),
             excess_rows_truncated: 0,
             repeated_heading: None,
+        }),
+    );
+    assert_same(
+        "NulledCell",
+        declared_fields(TS_NULLED_CELL, "NulledCell"),
+        serde_keys(&NulledCell {
+            line: 0,
+            heading: String::new(),
+            value: String::new(),
         }),
     );
 
