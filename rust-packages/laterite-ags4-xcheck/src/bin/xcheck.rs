@@ -651,17 +651,30 @@ fn judge(
         }
 
         // (i)+(ii) leaf authority (subsumes N-way when the authority is present:
-        // every leg == rust-leaf ⇒ every leg == every leg). Fall back to the
-        // first present leg as the reference if the authority didn't run.
-        let (ref_leg, ref_obs) = if let Some(o) = present.get(AUTHORITY) {
-            (AUTHORITY, *o)
-        } else {
-            let (l, o) = present.iter().next().unwrap();
-            (*l, *o)
-        };
-        case_ref.insert(case.id.clone(), ref_obs.clone());
+        // every leg == rust-leaf ⇒ every leg == every leg). If the authority
+        // didn't run, the reference is the first present leg that no register
+        // row names for this case. A leg a row names differs by design from
+        // the legs that agree, so it cannot stand for them, and since the leg
+        // plan (`tools/xcheck/leg_plan.py`, #1440) a PR runs only the legs it
+        // touched, so the legs that agree may all be skipped (#1472). In a full
+        // run this is the first present leg: a row on that leg never reproduces.
+        let reference = present.get(AUTHORITY).map(|o| (AUTHORITY, *o)).or_else(|| {
+            present
+                .iter()
+                .find(|(leg, _)| register.find(&case.id, leg).is_none())
+                .map(|(l, o)| (*l, *o))
+        });
+        // With no such leg, every leg that ran carries a row and each is held
+        // to the value its row pins.
+        let (_, first) = present.iter().next().unwrap();
+        case_ref.insert(
+            case.id.clone(),
+            reference.map_or(*first, |(_, o)| o).clone(),
+        );
         for (leg, obs) in &present {
-            if *leg == ref_leg || *obs == ref_obs {
+            if let Some((ref_leg, ref_obs)) = reference
+                && (*leg == ref_leg || *obs == ref_obs)
+            {
                 continue;
             }
             // A split. Does a register row record it?
@@ -672,10 +685,17 @@ fn judge(
                 _ => failures.push(Failure {
                     case: case.id.clone(),
                     kind: "split",
-                    detail: format!(
-                        "{}; no register row records it",
-                        split_detail(leg, obs, ref_leg, ref_obs)
-                    ),
+                    detail: match reference {
+                        Some((ref_leg, ref_obs)) => format!(
+                            "{}; no register row records it",
+                            split_detail(leg, obs, ref_leg, ref_obs)
+                        ),
+                        None => format!(
+                            "{leg} = {} but its register row pins another value, and no leg \
+                             without a row ran to tell a gone difference from a new one",
+                            obs_json(obs)
+                        ),
+                    },
                 }),
             }
         }
@@ -1262,6 +1282,121 @@ mod tests {
         }));
         let v = judge(&value_case(), &only_native, &register(&row), &skipped);
         assert!(v.failures.is_empty(), "{:?}", kinds(&v));
+    }
+
+    // --- the reference leg when the authority did not run (#1472) ----------
+
+    fn group_codes_case() -> Vec<Case> {
+        vec![
+            serde_json::from_value(serde_json::json!({
+                "id": "read.json.x", "op": "group_codes", "input": {},
+                "legs": ["node", "python", "rust-facade", "wasm-engine"]
+            }))
+            .expect("a case"),
+        ]
+    }
+
+    fn details(v: &Verdict) -> Vec<&str> {
+        v.failures.iter().map(|f| f.detail.as_str()).collect()
+    }
+
+    fn facade_row() -> serde_json::Value {
+        serde_json::json!([{
+            "id": "facade-sets-aside", "held_by": "xcheck", "case": "read.json.x",
+            "outcomes": {"rust-facade": {"ok": "PROJ,SAMP"}}, "verdict": "by-design"
+        }])
+    }
+
+    #[test]
+    fn a_leg_with_a_row_is_not_the_reference_when_the_plan_skipped_the_legs_before_it() {
+        // #1471's first run: a PR under laterite-ags4-wasm/ skipped node and
+        // python, which left the facade, whose by-design difference the row
+        // records, as the first leg present.
+        let legs = observed(&[
+            ("rust-facade", "PROJ,SAMP"),
+            ("wasm-engine", "PROJ,LOCA,SAMP"),
+        ]);
+        let wasm_only = plan(&serde_json::json!({
+            "node": {"run": false, "why": "nothing under rust-packages/laterite-node/ changed"},
+            "python": {"run": false, "why": "nothing under rust-packages/laterite-py/ changed"},
+            "rust-facade": {"run": true, "why": "every PR"},
+            "wasm-engine": {"run": true, "why": "rust-packages/laterite-ags4-wasm/ changed"}
+        }));
+        let v = judge(
+            &group_codes_case(),
+            &legs,
+            &register(&facade_row()),
+            &wasm_only,
+        );
+        assert!(v.failures.is_empty(), "{:?}", details(&v));
+    }
+
+    #[test]
+    fn a_full_run_still_takes_the_first_leg_present_as_the_reference() {
+        let legs = observed(&[
+            ("node", "PROJ,LOCA,SAMP"),
+            ("python", "PROJ,LOCA,SAMP"),
+            ("rust-facade", "PROJ,SAMP"),
+            ("wasm-engine", "PROJ,LOCA,SAMP"),
+        ]);
+        let v = judge(
+            &group_codes_case(),
+            &legs,
+            &register(&facade_row()),
+            &Opts::default(),
+        );
+        assert!(v.failures.is_empty(), "{:?}", details(&v));
+        // The facade now agrees: its row's difference is gone.
+        let agreed = observed(&[
+            ("node", "PROJ,LOCA,SAMP"),
+            ("python", "PROJ,LOCA,SAMP"),
+            ("rust-facade", "PROJ,LOCA,SAMP"),
+            ("wasm-engine", "PROJ,LOCA,SAMP"),
+        ]);
+        let stale = judge(
+            &group_codes_case(),
+            &agreed,
+            &register(&facade_row()),
+            &Opts::default(),
+        );
+        assert_eq!(kinds(&stale), ["stale-row"]);
+    }
+
+    #[test]
+    fn a_leg_whose_row_is_all_that_ran_is_held_to_the_value_its_row_pins() {
+        // #1473: a PR under packages/laterite/ ran python alone on a case whose
+        // other legs were skipped, and python's row was called stale.
+        let case = vec![
+            serde_json::from_value(serde_json::json!({
+                "id": "read.json.x", "op": "sql_rows", "input": {},
+                "legs": ["node", "python"]
+            }))
+            .expect("a case"),
+        ];
+        let row = serde_json::json!([{
+            "id": "python-runs-the-last", "held_by": "xcheck", "case": "read.json.x",
+            "outcomes": {"python": {"ok": "b=2"}}, "verdict": "by-design"
+        }]);
+        let python_only = plan(&serde_json::json!({
+            "node": {"run": false, "why": "nothing under rust-packages/laterite-node/ changed"},
+            "python": {"run": true, "why": "packages/laterite/ changed"}
+        }));
+        let held = judge(
+            &case,
+            &observed(&[("python", "b=2")]),
+            &register(&row),
+            &python_only,
+        );
+        assert!(held.failures.is_empty(), "{:?}", details(&held));
+        // Python's value moved: the row no longer pins it, with no other leg
+        // there to say whether the difference is gone or new.
+        let moved = judge(
+            &case,
+            &observed(&[("python", "a=1")]),
+            &register(&row),
+            &python_only,
+        );
+        assert_eq!(kinds(&moved), ["split", "stale-row"]);
     }
 
     // --- library legs on the file verbs' value cases (#1440) ----------------
