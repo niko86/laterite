@@ -1,5 +1,5 @@
 # laterite docs site (#201). Built with MkDocs + Material; published at
-# /laterite/docs/ on the same GitHub Pages artifact as the validator web app
+# docs.laterite.dev, its own Worker beside the validator web app's
 # (the build lands in `site_dir` below, its OWN directory beside the app's
 # rather than inside it, and the deploy carries it from there — this line said
 # ../dist/docs until #588, long after that stopped being true). `strict: true`

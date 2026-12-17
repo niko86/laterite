@@ -7,7 +7,6 @@
 #   docs.laterite.dev  Worker (web/docs-site/wrangler.jsonc)  the mkdocs site
 #   blog.laterite.dev  Worker (web/blog/wrangler.jsonc)       the mkdocs blog
 #   cdn.laterite.dev   R2 bucket laterite-cdn                 the DuckDB engine
-#   niko86.github.io   GitHub Pages                           redirect shim only
 #
 # AUTO on push to main when the site's sources change (see the `paths`
 # filter), plus manual workflow_dispatch. Runs GitHub-hosted (ubuntu-latest):
@@ -50,16 +49,14 @@ on:
         type: string
         default: /
 
-# Pages deploy needs an OIDC id-token + pages:write; contents:read to
-# checkout. Least privilege otherwise.
+# contents:read to checkout; the Workers and R2 deploys authenticate with the
+# Cloudflare secrets, not a GitHub token. Least privilege otherwise.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
-# Never run two deploys against Pages at once.
+# Never run two site deploys at once.
 concurrency:
-  group: pages
+  group: site-deploy
   cancel-in-progress: true
 
 jobs:
@@ -67,9 +64,6 @@ jobs:
     # GitHub-hosted: the standard Pages/OIDC deploy path (public repos get free
     # Actions minutes, so no reason to tie up the warm pool for a deploy).
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -405,24 +399,3 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: web/landing
           command: deploy
-
-      # GitHub Pages outlives the move as a REDIRECT SHIM, and nothing else.
-      #
-      # laterite 0.8.x and 0.9.0 shipped READMEs to PyPI, npm and crates.io
-      # pointing at niko86.github.io/laterite/... A published README cannot be
-      # edited, so those links must keep resolving forever. The alternative —
-      # keeping a full copy of the site here — would mean building the app twice
-      # (Pages needs base=/laterite/, the Worker needs base=/) to serve bytes
-      # nobody looks at.
-      #
-      # Pages serves 404.html for any path it does not recognise, and this
-      # artifact contains almost nothing, so one file catches every legacy URL
-      # and routes it to the right new host.
-      - name: Upload Pages artifact (redirect shim)
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
-        with:
-          path: web/legacy-pages
-
-      - name: Deploy to GitHub Pages
-        id: deploy
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5

@@ -9,8 +9,7 @@
 // `not_found_handling` is the one setting that matters here. The app is
 // client-routed, so a cold visit to any path other than `/` must still boot the
 // shell; "single-page-application" returns 200 + index.html for anything that
-// is not a file. This replaces the 404.html copy the GitHub Pages build makes
-// for the same reason — that trick is Pages-specific and does nothing here.
+// is not a file.
 //
 // The custom domain creates its own DNS record and certificate on deploy, so
 // nothing pre-creates `app.laterite.dev`. Cloudflare REFUSES to attach a custom
