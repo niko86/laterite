@@ -1,4 +1,4 @@
-// The four browser doors #1311 added, driven through the BUILT engines: the
+// The browser doors #1311 and #1458 added, driven through the BUILT engines: the
 // crate's own tests reach each door's core, but not the wasm-bindgen
 // marshalling around it (an array of byte arrays into `merge_all`, the
 // options object into `diff`, the bytes out of `ParsedDataset.bytes`).
@@ -8,6 +8,8 @@
 // - `ParsedDataset.text()` / `.bytes()`: a read file written back as AGS4.
 // - `ParsedDataset.keys_json()` / `.content_hash_json()`: keys and content
 //   hash without Arrow, so on the builds that lack `arrow_ipc`.
+// - `ParsedDataset.nulled_cells()` (#1458): the cells read as null, as plain
+//   objects across the boundary, on every build.
 //
 // Self-skipping where an artifact is absent, as content-hash.test.ts gives.
 import { existsSync, readFileSync } from "node:fs";
@@ -141,6 +143,16 @@ describe.each(BUILDS)("the #1311 doors ($dir)", ({ dir, name, full }) => {
       expect(keys._parent_id).toHaveLength(2);
       const hashes = JSON.parse(ds.content_hash_json("LOCA"));
       expect(hashes).toHaveLength(2);
+      ds.free();
+    });
+
+    it("nulled_cells() lists a number that does not parse, by line", () => {
+      // LOCA's second DATA row is line 12 of the file `loca` writes.
+      const ds = glue.read(loca(["BH01", "1.00"], ["BH02", "1,5"]), "utf-8");
+      expect(ds.nulled_cells("LOCA")).toEqual([
+        { line: 12, heading: "LOCA_NATE", value: "1,5" },
+      ]);
+      expect(ds.nulled_cells("PROJ")).toEqual([]);
       ds.free();
     });
 

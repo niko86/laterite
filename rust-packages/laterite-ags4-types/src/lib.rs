@@ -283,10 +283,11 @@ impl ReadTyping {
     ///
     /// Arm for arm the cast `arrow_cols::build_column_with` makes, through the
     /// same parse functions, so the answer is the null that column holds.
-    /// The hosts' tests hold a group's nulled cells against the nulls of its
-    /// typed table in both directions, which is what keeps the two together.
+    /// Python's `nulled_cells` test holds a group's nulled cells against the
+    /// nulls of its typed table in both directions, over every arm, which is
+    /// what keeps the two together.
     #[must_use]
-    pub fn nulls(self, text: &str, ags_type: &str, unit: &str) -> bool {
+    pub fn reads_as_null(self, text: &str, ags_type: &str, unit: &str) -> bool {
         let s = text.trim();
         if s.is_empty() {
             return false;
@@ -305,7 +306,7 @@ impl ReadTyping {
         }
     }
 
-    /// The nulled cells of one group (see [`Self::nulls`]) as `(row, column)`
+    /// The nulled cells of one group (see [`Self::reads_as_null`]) as `(row, column)`
     /// indices, in row order and then column order, which is file order.
     /// There is one column per heading, `n_cols` of them. `ags_types` and
     /// `units` are the group's TYPE and UNIT rows: a missing entry reads as
@@ -331,7 +332,7 @@ impl ReadTyping {
             for col in 0..n_cols {
                 let ags_type = ags_types.get(col).map_or("X", String::as_str);
                 let unit = units.get(col).map_or("", String::as_str);
-                if cell(col, row).is_some_and(|text| self.nulls(text, ags_type, unit)) {
+                if cell(col, row).is_some_and(|text| self.reads_as_null(text, ags_type, unit)) {
                     nulled.push((row, col));
                 }
             }

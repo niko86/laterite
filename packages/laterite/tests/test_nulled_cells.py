@@ -109,8 +109,11 @@ def test_listed_cells_are_exactly_the_non_blank_cells_the_table_holds_as_null(co
 
 def test_a_group_not_in_the_file_raises_as_line_numbers_does():
     ags = laterite.read(text=_SRC)
-    with pytest.raises(KeyError, match="'SAMP' not in file"):
+    with pytest.raises(KeyError) as lines:
+        ags.line_numbers("SAMP")
+    with pytest.raises(KeyError) as nulled:
         ags.nulled_cells("SAMP")
+    assert str(nulled.value) == str(lines.value)
 
 
 def test_a_group_that_cannot_be_a_table_is_refused_as_reading_it_is():

@@ -66,7 +66,8 @@ PROJ row is still one.
 Since #1458 `read` lists its nulled cells too, through each surface's
 `nulled_cells(code)` (`nulledCells` in Node). The meaning is the same, a cell
 that held text and became null. The cast is `read`'s, by the file's TYPE row,
-so for one file the two reads can list different cells.
+so for one file the two reads can list different cells. `read`'s answer is
+`ReadTyping::nulled_cells`, in `repo:rust-packages/laterite-ags4-types/src/lib.rs`.
 
 The graph has **more than one root**. Beside PROJ, every group the dictionary
 gives no parent is a root with its children (LBST under LBSG): today LBSG,

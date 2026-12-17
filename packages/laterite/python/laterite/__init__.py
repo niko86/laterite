@@ -809,7 +809,9 @@ class Ags4File:
 
         Raises ``KeyError`` if the group is not in the file, and the error
         ``ags[code]`` raises for a group that cannot be a table."""
-        refusal = self._refusal(code)  # the KeyError for a group not in the file
+        # A group not in the file raises KeyError here; one that cannot be a
+        # table comes back as the refusal ags[code] raises.
+        refusal = self._refusal(code)
         if refusal is not None:
             raise refusal
         cells = self._p["_handle"].nulled_cells(code, xn=self._xn, u=self._u)
