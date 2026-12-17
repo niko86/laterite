@@ -42,7 +42,7 @@ under `repo:web/docs-site/`, published at **`docs.laterite.dev`**, its own
 Cloudflare Worker, separate from the [[validator-site]] app — `mkdocs.yml` sets
 `site_dir: ../docs-dist`, so the static site lands in its **own** directory
 beside the app's rather than inside it, and the deploy step publishes that
-directory (GitHub Pages is now a redirect shim only). (This line said `../dist/docs` until #588, which is a directory
+directory (GitHub Pages served only a redirect shim after the move, and is unused since #1468). (This line said `../dist/docs` until #588, which is a directory
 `mkdocs.yml` has not named for some time; the config is the authority.)
 
 Key facts:
@@ -605,7 +605,7 @@ flowchart LR
 ## Where it shows up
 
 - ci-and-runners — the `docs` job + the `code`/`docs` `changes`-filter entries.
-- [[validator-site]] — shares the Pages artifact + `deploy-validator.yml`.
+- [[validator-site]] — shares `deploy-validator.yml`.
 - [[playwright-e2e]] — the sibling "gate the real shipped artifact" pattern.
 
 ## Related

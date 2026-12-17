@@ -2,13 +2,7 @@ import { defineConfig, type Plugin } from "vite";
 import solid from "vite-plugin-solid";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
-import {
-  copyFileSync,
-  existsSync,
-  globSync,
-  mkdirSync,
-  renameSync,
-} from "node:fs";
+import { globSync, mkdirSync, renameSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 // The DuckDB-wasm worker bundles carry a `//# sourceMappingURL=…worker.js.map`
@@ -31,31 +25,6 @@ function stripDuckdbWorkerSourcemaps(): Plugin {
             : new TextDecoder().decode(item.source);
         item.source = src.replace(/\/\/[#@]\s*sourceMappingURL=\S+\s*$/m, "");
       }
-    },
-  };
-}
-
-// A cold visit (no service worker yet) to an unknown in-scope path must still
-// boot the app rather than hard-404. On Cloudflare that is `not_found_handling:
-// "single-page-application"` in wrangler.jsonc, which needs no file — this 404
-// copy is the equivalent trick for a host that has no such setting and serves
-// 404.html instead, which is what still fronts the legacy niko86.github.io URLs.
-// Routing is hash-only (every shared link is <base>#…), so it only ever matters
-// for stray paths; it costs one file, so it stays until that host does not.
-// Runs in closeBundle, after index.html is finalised (manifest link injected)
-// and after the SW precache manifest is computed, so 404.html is intentionally
-// NOT itself precached (it's only for the pre-SW cold case).
-function spa404Fallback(): Plugin {
-  let outDir = "dist";
-  return {
-    name: "spa-404-fallback",
-    apply: "build",
-    configResolved(cfg) {
-      outDir = cfg.build.outDir;
-    },
-    closeBundle() {
-      const idx = resolve(outDir, "index.html");
-      if (existsSync(idx)) copyFileSync(idx, resolve(outDir, "404.html"));
     },
   };
 }
@@ -287,8 +256,6 @@ export default defineConfig({
         // docs answer on their own host now, so the guard could never fire.)
       },
     }),
-    // After VitePWA, so it copies the FINAL index.html (manifest link injected).
-    spa404Fallback(),
   ],
   build: {
     // The wasm + (Phase 2) DuckDB/ECharts chunks are large; raise the

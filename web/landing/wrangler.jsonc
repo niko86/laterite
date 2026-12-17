@@ -3,9 +3,9 @@
 // (blog.), this one (bare).
 //
 // It exists because the apex was ANSWERING NOTHING while being advertised: the
-// GitHub Pages redirect shim names laterite.dev in its canonical tag and its
-// noscript fallback, so every crawler and every JS-less visitor following that
-// shim was sent to a hostname with no record. A redirect rule would have closed
+// GitHub Pages redirect shim (removed in #1468) named laterite.dev in its
+// canonical tag and its noscript fallback, so every crawler and every JS-less
+// visitor following that shim was sent to a hostname with no record. A redirect rule would have closed
 // that too, but a Worker is the thing the real landing page is — so this is the
 // same object, thinner, rather than scaffolding to tear down.
 //
