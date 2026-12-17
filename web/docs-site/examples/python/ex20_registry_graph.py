@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["laterite==0.19.1"]
+# dependencies = ["laterite==0.20.0"]
 # ///
 """Docs example — run it with `uv run ex20_registry_graph.py`, from anywhere.
 
