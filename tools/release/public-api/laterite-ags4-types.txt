@@ -167,7 +167,9 @@ pub laterite_ags4_types::ReadTyping::xn: laterite_ags4_types::ReadMode
 impl laterite_ags4_types::ReadTyping
 pub fn laterite_ags4_types::ReadTyping::canonical_type(self, &str) -> core::option::Option<laterite_ags4_types::CanonicalType>
 pub fn laterite_ags4_types::ReadTyping::from_names(core::option::Option<&str>, core::option::Option<&str>) -> core::result::Result<Self, alloc::string::String>
+pub fn laterite_ags4_types::ReadTyping::nulled_cells<'a, F>(self, usize, &[alloc::string::String], &[alloc::string::String], usize, F) -> alloc::vec::Vec<(usize, usize)> where F: core::ops::function::Fn(usize, usize) -> core::option::Option<&'a str>
 pub fn laterite_ags4_types::ReadTyping::parse_value(self, core::option::Option<&str>, &str) -> serde_json::value::Value
+pub fn laterite_ags4_types::ReadTyping::reads_as_null(self, &str, &str, &str) -> bool
 pub fn laterite_ags4_types::ReadTyping::reads_as_number(self, &str) -> bool
 pub fn laterite_ags4_types::ReadTyping::sql_type_for_unit(self, &str, &str) -> &'static str
 impl core::clone::Clone for laterite_ags4_types::ReadTyping
