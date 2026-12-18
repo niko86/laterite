@@ -147,12 +147,30 @@ def test_a_bump_owed_and_a_publish_owed_are_both_named_on_one_line():
         _status(
             {
                 "registry_state": "owed",
-                "verdict": "minor",
+                "part_required": "minor",
                 "api_added": 3,
             }
         )
     )
     assert "MINOR, PUBLISH OWED" in line
+
+
+def test_a_row_labels_an_addition_with_the_part_the_cut_owes():
+    """#1482: the label was a second copy of the bump rule that #1477 left
+    behind, so #1480's row read `MINOR, BUMP PATCH OWED` for one addition. The
+    facade is never bumped by the cut, so its label is the only place it is said."""
+    line = rs.render(
+        _status({"api_added": 1, "part_required": "patch", "tier": "product"})
+    )
+    assert "->  PATCH" in line
+    assert "MINOR" not in line
+
+
+def test_a_row_the_cut_bumps_names_the_part_once():
+    line = rs.render(
+        _status({"api_added": 1, "part_required": "patch", "cut_action": "bump"})
+    )
+    assert "->  BUMP PATCH OWED" in line
 
 
 # --- the dropped-input report, on every run ---

@@ -96,7 +96,6 @@ def default_crate(rs: ModuleType):
         api_added=0,
         api_removed=0,
         api_removed_names=[],
-        verdict="none",
         tier="engine",
         published_live="0.12.0",
         delta_baseline="publish 0.12.0",
