@@ -111,7 +111,7 @@ def test_the_baseline_skips_yanked_versions():
     ("added", "removed", "code", "stale", "part"),
     [
         (0, 0, False, False, "none"),
-        (3, 0, False, False, "minor"),  # additive takes the minor on 0.x
+        (3, 0, False, False, "patch"),  # additive is a z change on 0.x (#1477)
         (0, 2, False, False, "minor"),  # breaking takes the minor too — never major
         (0, 0, True, False, "patch"),
         (0, 0, False, True, "minor"),  # the cascade: a stale pin is breaking

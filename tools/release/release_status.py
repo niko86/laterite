@@ -41,8 +41,8 @@ concludes nothing from it.
 
 Since #806 this also derives the ACTION per engine crate — bump, publish,
 needs-a-human, or nothing — which is what the nightly cut executes. Three
-signals feed the owed part: the API delta (breaking and additive both take a
-minor under 0.x; never a major — that is a one-way door to 1.0.0), code changed
+signals feed the owed part: the API delta (a break takes a minor under 0.x and
+an addition a patch, #1477; never a major — a one-way door to 1.0.0), code changed
 under the crate with no API movement (patch), and the one #809 proved
 invisible to everything crate-local: **a dependency's floor moved past the pins
 the registry froze**. In-tree the laterite deps are `path` deps and always
@@ -896,16 +896,24 @@ def required_part(
     deps_stale: bool,
     public_dep_moved: bool = False,
 ) -> str:
-    """The 0.x part mapping (#806): breaking and additive both take a MINOR.
+    """The 0.x part mapping (#806): a break takes a MINOR, an addition a PATCH.
+
+    Cargo reads 0.y.z → 0.y.(z+1) as compatible and an added public item as a
+    z change (the Cargo Book, *SemVer Compatibility*), as RELEASING.md does for
+    the product. An addition took a minor until #1477, and a minor leaves every
+    `^0.y` pin behind, so one new function in a low crate re-cut each crate
+    pinning it. A breaking addition (an exhaustive enum's new variant, a
+    required trait item) reads here as added lines only; `cargo semver-checks`
+    in `tools/check_semver.py` is what holds the version pair to it.
 
     Never 'major' — that is a one-way door to 1.0.0 and a human's to open. A
-    stale pin takes a minor too: the moved types sit in the pinning crate's own
+    stale pin takes a minor: the moved types sit in the pinning crate's own
     public signatures, so the re-pin is breaking for its consumers. The same
     holds when the crate itself moves a dep its API names (#1073).
     """
-    if added or removed or deps_stale or public_dep_moved:
+    if removed or deps_stale or public_dep_moved:
         return "minor"
-    if code_changed:
+    if added or code_changed:
         return "patch"
     return "none"
 
