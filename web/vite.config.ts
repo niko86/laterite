@@ -124,7 +124,7 @@ export default defineConfig({
     // The install's total weight is deliberately NOT stated here (#345):
     // vite-plugin-pwa prints it as `precache N entries (… KiB)` on every build, so
     // read it from a build. Three hand-written copies of that reading rotted, this
-    // one included. See CLAUDE.md, *Conventions* — measured values go in gates,
+    // one included. See CODING_STANDARDS.md, *Measured values* — measured values go in gates,
     // not comments.
     //
     // What the tiering did to that install is the part worth keeping, and it is

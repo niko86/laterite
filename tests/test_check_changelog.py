@@ -119,7 +119,7 @@ def test_dependency_group_bump_is_dev_only() -> None:
 
 
 def test_project_dependencies_change_is_shipped() -> None:
-    """The dep-shape split is a user-visible contract (CLAUDE.md)."""
+    """The dep-shape split is a user-visible contract (ags-wiki/tools/laterite.md)."""
     after = _PY_BASE.replace('"polars>=1"', '"polars>=2"')
     assert cc.dev_only_change("pyproject.toml", _PY_BASE, after) is False
 

@@ -27,7 +27,7 @@ alternative, a file/line allowlist, would be a second thing to keep true. Say
 already known to be foreign, and it is blind to a NEW one. Deciding whether an
 unrecognised `#N` is ours needs the API. So the run prints how many bare refs it
 looked at and had no opinion on: a gate that drops input says what it dropped
-(CLAUDE.md, Conventions), and "0 problems" over a set this narrow would read as
+(CODING_STANDARDS.md, *Gates say what they drop*), and "0 problems" over a set this narrow would read as
 "every reference checks out" when it means nothing of the sort.
 
 **The watermark, and why it is not the rule #458 rejected.** #458 considered

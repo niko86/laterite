@@ -14,7 +14,7 @@ or in text" and needs no parser for either language, only a scanner that knows
 where comments and string literals begin and end.
 
 WHAT IS EXEMPT, and printed on every run, pass or fail, because a gate that
-drops input says what it dropped (CLAUDE.md):
+drops input says what it dropped (CODING_STANDARDS.md):
 
 * **Comments**, line and block, `///` and `//!` included. Counted.
 * **Test code**: a web `*.test.*` / `*.spec.*` file or anything under a `test` /

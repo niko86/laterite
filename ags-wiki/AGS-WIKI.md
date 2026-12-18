@@ -64,7 +64,7 @@ gate by name, not by the number inside it.
 
 The general form, its three carve-outs (a gated threshold, a historical series,
 loose orders of magnitude) and the worked example that earned it are in
-`repo:CLAUDE.md` under *Conventions*. They live there rather than here because
+`repo:CODING_STANDARDS.md` under *Measured values*. They live there rather than here because
 that rule governs the whole repo and this manual governs `ags-wiki/` only (§0) —
 so this states the wiki half and defers, rather than keeping a second copy that
 would drift from it, which is the very failure both rules are about.

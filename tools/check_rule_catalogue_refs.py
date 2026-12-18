@@ -87,7 +87,7 @@ membership check above inherits that limit exactly: it can tell you a
 `user_facing` record is cited SOMEWHERE, never that it is cited on the right
 rule. That blind spot is counted and printed on every run, pass or fail, rather
 than left to be inferred from a green tick: a gate that drops input says what it
-dropped (CLAUDE.md, Conventions).
+dropped (CODING_STANDARDS.md, *Gates say what they drop*).
 
 Usage:
     uv run --no-project python tools/check_rule_catalogue_refs.py

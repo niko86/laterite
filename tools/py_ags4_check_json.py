@@ -149,7 +149,7 @@ def main() -> int:
     # dropped python's copy, and 145 states were recorded as a laterite-only
     # divergence when both engines agreed. It also hid a real python-only `FYI`
     # in the other direction. A filter nobody can see is a blind spot with a
-    # green tick on it (CLAUDE.md, Conventions) — hence the report below, on
+    # green tick on it (CODING_STANDARDS.md, *Gates say what they drop*) — hence the report below, on
     # every run, whichever mode.
     # Report furniture, dropped in BOTH modes. These three sit in the same dict
     # as the findings without being claims about the file's validity, and

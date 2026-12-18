@@ -31,7 +31,7 @@ walk a reader through.
 That bound is printed on every run and carried in the map. It is not a
 footnote: a map that quietly stopped at depth 1 would read as "the demo has
 been swept" when it means something much narrower — and this repo has been bitten
-by a gate whose scope nobody could see (CLAUDE.md, Conventions).
+by a gate whose scope nobody could see (CODING_STANDARDS.md, *Gates say what they drop*).
 
 ## Why a difference must be triaged, not just recorded
 

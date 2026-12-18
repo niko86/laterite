@@ -10,7 +10,7 @@ two JSON outputs here, which decides and explains:
   * EVERY run prints one summary line: how many files were checked, how many
     the walk skipped, how many files under the fixture root the crawl did not
     select, and how many contents are only in the baseline or only in the
-    crawl. A gate that drops input says what it dropped (CLAUDE.md), and a
+    crawl. A gate that drops input says what it dropped (CODING_STANDARDS.md), and a
     green "no drift" over a corpus that silently shrank would be exactly that.
   * On drift it names each moved file by its fixture name (the corpus is
     vendored and public, so names are safe here even though the baseline is

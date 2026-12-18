@@ -3,7 +3,7 @@
 The class (week-36 curation, #950 instance 1): `RELEASING.md` said "all eleven
 crates" while `PUBLISH_SET` held thirteen. A count spliced into prose acquires
 no reader when the set changes, so nothing fails when it drifts — the same
-mechanism as CLAUDE.md's measured-value rule. The repair de-numbered the
+mechanism as CODING_STANDARDS.md's measured-value rule. The repair de-numbered the
 sentence; this gate's job is stopping the next one at the PR instead of at a
 curation round months later.
 

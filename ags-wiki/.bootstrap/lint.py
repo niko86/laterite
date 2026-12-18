@@ -88,6 +88,7 @@ if TYPE_CHECKING:
 WIKI = Path(__file__).resolve().parent.parent
 REPO_ROOT = WIKI.parent
 CLAUDE_MD = REPO_ROOT / "CLAUDE.md"
+CODING_STANDARDS_MD = REPO_ROOT / "CODING_STANDARDS.md"
 SKIP_DIRS = {".obsidian", ".bootstrap", "templates"}
 TEMPLATES_DIR = WIKI / "templates"
 # pages exempt from the no-orphan / related-reciprocity / frontmatter-schema
@@ -1343,9 +1344,13 @@ for p in md:
 # live scan that currently finds 0 A1 candidates by construction, not proof
 # CLAUDE.md's citations are healthy; it only starts finding something the
 # day CLAUDE.md adopts (or drifts into) the `repo:` prefix.
-if CLAUDE_MD.exists():
-    _claude_txt = CLAUDE_MD.read_text(encoding="utf-8")
-    _claude_label = "CLAUDE.md"
+# CODING_STANDARDS.md took CLAUDE.md's review rules (#1479), so it is folded
+# into the same two scans rather than leaving the moved text unscanned.
+for _root_doc in (CLAUDE_MD, CODING_STANDARDS_MD):
+    if not _root_doc.exists():
+        continue
+    _claude_txt = _root_doc.read_text(encoding="utf-8")
+    _claude_label = _root_doc.name
     for m in REPO_REF.finditer(_claude_txt):
         ref_occurrences += 1
         raw = m.group(1)
