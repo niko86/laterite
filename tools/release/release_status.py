@@ -54,9 +54,9 @@ so the answer is derived from data this report already fetches.
 The two answer different questions and neither is authoritative alone. The
 snapshots are facts about the Rust API and say nothing about the wheel's Python
 surface; the changelog is reader-facing prose and cannot tell a CLI flag from a
-`pub fn`. So both are printed, the engine verdict is taken from the snapshots,
-and the product verdict is taken from the changelog — each from the source that
-can actually see it.
+`pub fn`. So both are printed, the engine verdict is the part `required_part`
+derives from the snapshots (#1482), and the product verdict is taken from the
+changelog — each from the source that can actually see it.
 
 ## Scope — what this does NOT look at
 
@@ -185,7 +185,6 @@ class CrateStatus:
     api_added: int
     api_removed: int
     api_removed_names: list[str]
-    verdict: str
     tier: str
     published_live: str
     delta_baseline: str
@@ -1063,14 +1062,6 @@ def verdict_from_sections(sections: dict[str, int]) -> str:
     return min(parts, key=ORDER.index) if parts else "none"
 
 
-def verdict_from_api(added: int, removed: int) -> str:
-    if removed:
-        return "major"
-    if added:
-        return "minor"
-    return "none"
-
-
 def collect(
     fetch: Callable[[str], list[dict] | None] | None = fetch_index,
     render: Callable[..., list[str] | None] = render_api_diff,
@@ -1148,7 +1139,6 @@ def collect(
                 api_added=added,
                 api_removed=removed,
                 api_removed_names=removed_names[:20],
-                verdict=verdict_from_api(added, removed),
                 tier=tier,
                 published_live=live,
                 delta_baseline=delta_baseline,
@@ -1178,11 +1168,14 @@ def collect(
 def render(s: Report) -> str:
     p = s.product
     lines = [
-        "engine crates (per-crate since #781; verdict = API delta since the last"
+        "engine crates (per-crate since #781; verdict = the part owed since the last"
         " PUBLISHED version, or the last stamp when the registry has no answer):"
     ]
     for c in s.engine_crates:
-        verdicts = [] if c.verdict == "none" else [c.verdict.upper()]
+        # The label is the part `required_part` owes (#1482), said once: a row
+        # the cut bumps names it in its BUMP flag.
+        owes = c.part_required != "none" and c.cut_action != "bump"
+        verdicts = [c.part_required.upper()] if owes else []
         shout = REGISTRY_FLAG.get(c.registry_state)
         if shout:
             verdicts.append(shout)
@@ -1235,7 +1228,7 @@ def render(s: Report) -> str:
         lines.append("  a signature that moved is a major.")
     lines.append("")
     lines.append(
-        "  each crate's verdict is from ITS API snapshot; the product verdict is from the"
+        "  each crate's verdict is from ITS API snapshot, code and pins; the product's from the"
     )
     lines.append(
         "  changelog sections. The product's own API surface is NOT measured — no committed"
