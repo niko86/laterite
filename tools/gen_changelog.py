@@ -38,6 +38,13 @@ Modes:
                                    roll `unreleased` into a new [X] release in
                                    changelog.json, then regenerate. Replaces the
                                    bump-my-version CHANGELOG roll (see RELEASING.md).
+  gen_changelog.py --resolve       settle a rebase or merge that conflicted in
+                                   changelog.json: keep both sides' new
+                                   [Unreleased] entries, regenerate, stage both
+                                   files. Every PR appends to the same lists, so
+                                   the conflict comes with every rebase onto a
+                                   main that moved; anything else differing
+                                   between the sides is left to a person.
 """
 
 from __future__ import annotations
@@ -245,6 +252,100 @@ def do_release(version: str, when: str | None) -> None:
     )
     print(f"gen_changelog: rolled [Unreleased] → [{version}] — {when}")
     _write(data)
+
+
+class Unresolvable(Exception):
+    """The two sides differ in a way only a person can settle."""
+
+
+def _released(data: dict) -> list[dict]:
+    return [
+        e
+        for rel in data.get("releases", [])
+        for c in CATEGORIES
+        for e in rel.get(c, [])
+    ]
+
+
+def merge_unreleased(base: dict, ours: dict, theirs: dict) -> dict:
+    """Both sides' [Unreleased] entries, ours first, each added entry once.
+
+    A three-way merge. Any other key (`releases`, say) takes the side that
+    changed it, so a release roll on one side comes through. An entry the base
+    had may leave a side's [Unreleased] only by being rolled into that side's
+    releases. A side that dropped or edited one, a summary both sides changed,
+    or another key both changed raises `Unresolvable`, since keeping both
+    would publish an entry twice or undo the edit.
+    """
+    merged_doc: dict = {}
+    for key in dict.fromkeys([*ours, *theirs]):
+        if key == "unreleased":
+            continue
+        b, o, t = base.get(key), ours.get(key), theirs.get(key)
+        if o != b and t != b and o != t:
+            raise Unresolvable(f"both sides changed `{key}`")
+        merged_doc[key] = t if o == b else o
+    b, o, t = (d.get("unreleased", {}) for d in (base, ours, theirs))
+    merged = dict(o)
+    for c in CATEGORIES:
+        bl, ol, tl = b.get(c, []), o.get(c, []), t.get(c, [])
+        for side, doc, entries in (("ours", ours, ol), ("theirs", theirs, tl)):
+            gone = [e for e in bl if e not in entries and e not in _released(doc)]
+            if gone:
+                raise Unresolvable(
+                    f"{side} dropped or edited a {c} entry the base had: "
+                    f"{_first_sentence(gone[0]['text'])}"
+                )
+        rolled = _released(ours) + _released(theirs)
+        merged[c] = [e for e in ol if e not in rolled] + [
+            e for e in tl if e not in ol and e not in bl and e not in rolled
+        ]
+    summaries = {o.get("summary", ""), t.get("summary", "")} - {b.get("summary", "")}
+    if len(summaries) > 1:
+        raise Unresolvable("both sides changed the [Unreleased] summary")
+    merged["summary"] = summaries.pop() if summaries else b.get("summary", "")
+    # Ours' key order, so the file is rewritten in place.
+    return {
+        k: merged if k == "unreleased" else merged_doc[k]
+        for k in dict.fromkeys([*ours, *theirs, "unreleased"])
+    }
+
+
+def do_resolve() -> None:
+    """Settle a conflicted changelog.json from git's three index stages."""
+    import subprocess
+
+    rel = JSON_PATH.relative_to(ROOT).as_posix()
+
+    def stage(n: int) -> dict:
+        out = subprocess.run(
+            ["git", "show", f":{n}:{rel}"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if out.returncode != 0:
+            print(
+                f"gen_changelog: {rel} is not in conflict (no stage {n}), "
+                "so there is nothing to resolve",
+                file=sys.stderr,
+            )
+            sys.exit(5)
+        return json.loads(out.stdout)
+
+    try:
+        data = merge_unreleased(stage(1), stage(2), stage(3))
+    except Unresolvable as why:
+        print(f"gen_changelog: cannot resolve {rel}: {why}", file=sys.stderr)
+        sys.exit(5)
+    JSON_PATH.write_text(
+        json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    _write(data)
+    md = MD_PATH.relative_to(ROOT).as_posix()
+    subprocess.run(["git", "add", rel, md], cwd=ROOT, check=True)
+    print(f"gen_changelog: resolved and staged {rel} and {md}")
 
 
 def _write(data: dict) -> None:
@@ -509,7 +610,17 @@ def main() -> None:
     ap.add_argument(
         "--date", metavar="YYYY-MM-DD", help="release date (default: today)"
     )
+    ap.add_argument(
+        "--resolve",
+        action="store_true",
+        help="settle a conflicted changelog.json: keep both sides' new entries",
+    )
     args = ap.parse_args()
+
+    # Before `_load`: the conflicted file holds markers and does not parse.
+    if args.resolve:
+        do_resolve()
+        return
 
     data = _load()
     hits = _leak_check(data)

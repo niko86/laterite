@@ -161,6 +161,16 @@ def test_the_gate_fails_on_1128_and_names_the_under_bump(monkeypatch, capsys):
     assert HOSTOPTS not in out.split("UNDER-BUMP", 1)[1].splitlines()[0]
 
 
+def test_an_under_bump_says_a_stamp_the_cascade_made_is_the_cascades_bug(
+    monkeypatch, capsys
+):
+    """#1031 and #1455 re-stamped the cascade's under-bumps by hand, as the
+    remedy said, and the cascade's bug stayed unfiled until #1464."""
+    _, out = _check_stamps(monkeypatch, capsys, _1128())
+    assert "engine_cut.py --cascade" in out
+    assert "file it against the cascade" in out
+
+
 def test_the_gate_passes_an_over_bump_and_names_it(monkeypatch, capsys):
     report = report_of(rs, _stamp(HOSTOPTS, "0.3.3", "0.4.0", "patch"))
     code, out = _check_stamps(monkeypatch, capsys, report)
