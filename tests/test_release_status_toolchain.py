@@ -122,14 +122,14 @@ def test_the_same_text_change_under_one_pin_still_counts(repo):
     assert render.calls == []
 
 
-def test_a_real_addition_across_a_pin_move_still_cuts_a_minor(repo):
+def test_a_real_addition_across_a_pin_move_still_cuts_a_patch(repo):
     since = _history(
         repo, pin_then=OLD_PIN, pin_now=NEW_PIN, now=[AFTER, REAL_ADDITION]
     )
     d = rs.api_delta(since, "demo", "0.1.0", render=_Render([f"+{REAL_ADDITION}"]))
     assert (d.added, d.removed) == (1, 0)
     assert d.source == "render"
-    assert rs.required_part(d.added, d.removed, False, False) == "minor"
+    assert rs.required_part(d.added, d.removed, False, False) == "patch"
 
 
 def test_a_render_that_cannot_run_goes_to_a_human(repo):
@@ -240,12 +240,12 @@ def test_the_render_parser_nets_a_changed_item_like_the_text_diff():
 # --- impl lines are API: a method-less impl has no `pub fn` to count (#1023) ---
 
 
-def test_an_added_method_less_impl_is_an_addition_and_cuts_a_minor():
-    """`Copy` brings no method line, so counting only `pub` lines cut it as a
-    patch while the 0.x mapping requires a minor for any addition."""
+def test_an_added_method_less_impl_is_an_addition_and_cuts_a_patch():
+    """`Copy` brings no method line, so counting only `pub` lines read it as no
+    API change at all. It is an addition, which on 0.x is a patch (#1477)."""
     added, removed, _ = rs.net_delta(["+impl core::marker::Copy for demo::X"])
     assert (added, removed) == (1, 0)
-    assert rs.required_part(added, removed, True, False) == "minor"
+    assert rs.required_part(added, removed, False, False) == "patch"
 
 
 def test_an_impl_removed_and_re_added_verbatim_nets_to_zero():

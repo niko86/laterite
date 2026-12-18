@@ -228,6 +228,13 @@ equivalent per-stamp PR review.
     are rendered with `cargo public-api diff <published>` on HEAD's nightly.
     A render that cannot run sends the crate to a human. Every report names
     each crate's measure.
+  - **An addition takes a patch (#1477, 2026-12-18).** The API delta gave
+    any addition a minor until then, and a minor leaves every `^0.y` pin
+    behind, so #1461's one new function in types would have re-cut every
+    crate pinning types. Cargo reads an added public item as a z change on 0.y.z,
+    and `RELEASING.md` already did for the product. A removal, a stale pin
+    and a public dep move keep the minor. A breaking addition shows here
+    as added lines only, so `repo:tools/check_semver.py` is what catches it.
   - **A fourth signal existed that no crate-local reading has**: a
     `[workspace.dependencies]` floor moved past the pins a published sibling
     carries (#809 — three crates stranded with every local gate green). The
