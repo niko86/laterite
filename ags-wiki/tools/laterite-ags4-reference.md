@@ -235,6 +235,27 @@ joins `laterite-ags4-types` as the leaf's second edge (`dict_read.rs` reuses the
 shared tokenizer rather than a second parser); both are wasm-clean sibling
 leaves, so the reference leaf stays wasm-safe. See [[dec-custom-dict-overlay]].
 
+## Adding an AGS group
+
+AGS group definitions live in one JSON file,
+`repo:rust-packages/laterite-ags4-reference/data/ags_dictionary.json`, the union
+of every group across editions 4.0.3–4.2. Each entry has a 4-letter code, a parent
+code (or `null`) and an ordered tuple of headings (status KEY/REQUIRED/OTHER, AGS
+type, unit, description). Everything else is generated from it:
+
+1. `repo:rust-packages/laterite-py/build.rs` emits one `#[pyclass]` per group
+   into `$OUT_DIR/typed_groups.rs`, read through this leaf's `union_groups()`.
+   The codes live in the `laterite.groups` submodule
+   (`from laterite.groups import PROJ, LOCA, …`), not the top-level namespace.
+2. `repo:tools/generate_pyi.py` emits the IDE/mypy stub. A CI drift gate guards
+   against dictionary-edit drift.
+3. This leaf's `build.rs` projects each edition into `phf` static tables, which
+   the validator and the wasm build consume.
+
+So adding a group is a one-file edit: edit the dictionary JSON, rebuild
+(`maturin develop`) to refresh the `#[pyclass]` codegen, then run
+`uv run python tools/generate_pyi.py`. The drift tests fail loud if you forget.
+
 ## Where it fits
 
 The full workspace graph is in [[crate-map]]; this crate's immediate edges:

@@ -60,6 +60,22 @@ records. A `status` (+ `resolved_by`) marks a record that a later one settled;
 carrying both `status` and `user_facing` is a hard error, since that pairing IS
 the defect the page shipped.
 
+ADDING OR CHANGING AN O-N. Edit `observations.json` only, then regenerate; a
+rendered file (`OBSERVATIONS.md`, the wiki's coverage-map lists,
+`web/docs-site/docs/reference/divergences.md`) is never hand-edited. Take the next
+free O-N, write it clean-room and in the house style (observed / spec /
+assessment / upstream-reportable / our decision), and set `upstream: true` for
+anything worth taking to the AGS-DFWG, which is what the `## Upstream-reportable`
+table renders from. A record reaches the divergences page by carrying a
+`user_facing` block (a reader-facing `summary`) beside a `relation` block
+(`python` + `spec` + `converged`, the first two over closed sets this generator
+enforces). The SECTION it renders under is derived from `relation`, so it is never
+authored beside it. Every record also has a wiki page,
+`ags-wiki/observations/O-NN.md` (zero-padded), copied from
+`ags-wiki/templates/_template-observation.md`, that links and cross-references but
+never copies the fields; its `obs_tag` and `upstream_reportable` match the record,
+and `--check-wiki` holds them.
+
 Modes:
   gen_observations.py              regenerate OBSERVATIONS.md from observations.json
   gen_observations.py --check      exit 1 if OBSERVATIONS.md is stale (CI drift gate)
@@ -207,7 +223,7 @@ def section_of(rec: dict) -> str:
 #: files). --check-wiki holds the membership; the prose stays hand-written.
 DFWG_REGISTER = ROOT / "ags-wiki" / "strategies" / "strat-ags-dfwg-upstream-list.md"
 
-#: The house style CLAUDE.md documents. Used by --lint as a REPORT, never as a
+#: The house style this module's docstring documents. Used by --lint as a REPORT, never as a
 #: schema — see the module docstring for why the catalogue is not normalised to it.
 HOUSE_STYLE = ["Observed", "Spec", "Assessment", "Upstream-reportable", "Our decision"]
 

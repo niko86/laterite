@@ -41,6 +41,7 @@ REPO = Path(__file__).resolve().parents[1]
 SCOPE = [
     "ags-wiki/**/*.md",
     "CLAUDE.md",
+    "CODING_STANDARDS.md",
     "tools/**/*.py",
     ".github/workflows/*.yml",
     "web/docs-site/mkdocs.yml",

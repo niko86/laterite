@@ -83,7 +83,7 @@ reader through, which are the deeper states a reader actually reaches.
 That bound is printed on every run and carried in the map's `scope` and
 `not_covered` blocks. It is not a footnote. A map that quietly stopped at depth
 1 would read as "the demo has been swept" when it means something much
-narrower — the failure mode CLAUDE.md's *a gate that drops input says what it
+narrower — the failure mode CODING_STANDARDS.md's *a gate that drops input says what it
 dropped* exists to prevent.
 
 ## Why cell VALUES are classes, not values

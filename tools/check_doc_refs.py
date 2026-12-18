@@ -58,6 +58,7 @@ ROOT = Path(__file__).resolve().parent.parent
 REPO_DOCS = [
     "README.md",
     "CLAUDE.md",
+    "CODING_STANDARDS.md",
     "CONTRIBUTING.md",
     "RELEASING.md",
     "COMPAT.md",

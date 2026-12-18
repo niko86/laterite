@@ -34,7 +34,7 @@ and it is a real division rather than a fast copy of one scan by another.
 
 Every gate here carries a class of input it silently does not read, and an
 unstated scope is a green tick over exactly the thing that later breaks
-(CLAUDE.md, Conventions). So both halves report their exclusions on every run,
+(CODING_STANDARDS.md, *Gates say what they drop*). So both halves report their exclusions on every run,
 pass or fail, rather than only when unhappy:
 
 * **Fenced code blocks and inline code spans** (source), **`<pre>` and `<code>`**

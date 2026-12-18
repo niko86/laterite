@@ -91,6 +91,13 @@ The external API contract — what a developer gets after `import laterite`
   [[laterite-py]]). They live in the `laterite.groups` submodule, **not**
   the top-level `laterite` namespace (which carries only the
   read/validate/build API) — `from laterite import PROJ` was retired.
+- `from laterite import read, validate, build_ags4, BuildResult, Report,
+  Ags4File, AgsQuery` — the read/validate/emit surface. `read()` accepts a
+  path, text or bytes; `.certify()` mints an `.ags.idx`, and a fresh,
+  matching cert lets `.validate()` skip the rule engine
+  ([[dec-ags-idx-certificate]]).
+- `from laterite.dynamic import get_or_register` — a typed class for a group
+  outside the standard dictionary.
 - `from laterite.ags4 import read_typed` — AGS4 (path / file-like / bytes /
   text, `encoding=` like `read()` since #294 B/#13) → typed PROJ tree in
   one call. Pure **base** path (no DuckDB): builds the tree from

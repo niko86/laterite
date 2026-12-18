@@ -280,7 +280,7 @@ def test_an_excluded_family_is_counted_and_reported_not_passed_over(
 ):
     """The exclusions are a decision, so they are printed with their counts on
     every run: a declared exclusion nobody can see is a blind spot with a green
-    tick on it (CLAUDE.md, Conventions)."""
+    tick on it (CODING_STANDARDS.md, *Gates say what they drop*)."""
     (tmp_path / "reference" / "api").mkdir(parents=True)
     (tmp_path / "reference" / "api" / "index.html").write_text(
         "<p>a docstring — rendered by mkdocstrings</p>", encoding="utf-8"

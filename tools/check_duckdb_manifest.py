@@ -31,7 +31,7 @@ Deliberately not enrolled: seven of the nine functions belong to categories this
 register has no capability for at all (see UNENROLLED). That is a real finding
 about the register's scope, not a shortfall of this gate — so the set is named,
 reasoned and PRINTED on every run rather than filtered away, which is the failure
-mode CLAUDE.md records `check_doc_refs.py` paying for.
+mode CODING_STANDARDS.md records `check_doc_refs.py` paying for.
 
 Usage:
     uv run --no-project python tools/check_duckdb_manifest.py
