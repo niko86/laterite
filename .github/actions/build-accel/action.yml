@@ -1,11 +1,13 @@
 name: build-accel
 description: >
   Conditionally enable the Rust build accelerators (sccache + mold) for this job,
-  but ONLY when they're actually present on the runner. The pool's baked
-  `laterite-runner` image ships both; a GitHub-hosted fallback (or any other runner)
-  ships neither, where this step simply no-ops and the build runs unaccelerated.
-  That's the whole point: the workflows can carry these flags unconditionally
-  without breaking a runner that lacks the tools.
+  but ONLY when they're actually present on the runner. A GitHub-hosted runner,
+  which is where ci.yml and nightly.yml run, ships neither, so there this step
+  no-ops on both and the build runs unaccelerated. The self-hosted pool whose
+  `laterite-runner` image shipped both was retired (#1485); the three perf
+  workflows still name it, paused. That's the whole point: the workflows can
+  carry these flags unconditionally without breaking a runner that lacks the
+  tools. It also caps cargo's parallel jobs, on every runner.
 
 runs:
   using: composite
@@ -30,11 +32,11 @@ runs:
         # sccache: wrap rustc AND the C/C++ compiler (so DuckDB's bundled C++
         # amalgamation is cached too, not just Rust). Incremental compilation is
         # incompatible with sccache, so turn it off. SCCACHE_DIR/backend is
-        # provided by the runner's own env (the pool stack points it at a mount
-        # shared across runners); we only flip the wrappers on.
+        # provided by the runner's own env (the retired pool's stack pointed it
+        # at a mount shared across runners); we only flip the wrappers on.
         if command -v sccache >/dev/null 2>&1; then
           # SCCACHE_BASEDIR rewrites absolute paths under the workspace to relative
-          # in the cache key — without it the EPHEMERAL runner's random name in the
+          # in the cache key — without it an EPHEMERAL pool runner's random name in the
           # build path (/_work/laterite-pool-<rnd>/…) busts the C/C++ (bundled-DuckDB)
           # cache every run (the long pole). BUT the sccache SERVER reads basedir
           # only at STARTUP, and letting cargo spawn it implicitly left it unset
@@ -54,9 +56,10 @@ runs:
         else
           echo "[build-accel] sccache not found — building unaccelerated"
         fi
-        # mold: far faster at linking the bundled-DuckDB static lib. The runner
-        # base is Ubuntu 20.04, whose gcc 9 does NOT accept `-fuse-ld=mold` (that
-        # needs gcc 12+) — so point gcc at mold's `ld` shim via `-B`, which works
+        # mold: far faster at linking the bundled-DuckDB static lib. Written for
+        # a pool runner base of Ubuntu 20.04, whose gcc 9 does NOT accept
+        # `-fuse-ld=mold` (that needs gcc 12+) — so point gcc at mold's `ld` shim
+        # via `-B`, which works
         # on ANY gcc. Scoped to the x86_64 Linux target via the per-target
         # rustflags env (wasm32 builds, which use lld, are untouched). Guarded: if
         # the shim isn't where expected, skip rather than break the build.

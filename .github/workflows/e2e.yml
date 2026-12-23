@@ -71,8 +71,8 @@ jobs:
           fail_ci_if_error: false
 
   e2e:
-    # GitHub-hosted: public runs are free minutes, and the warm pool is kept for
-    # ci.yml's per-PR builds. The wasm is restored from a cache when the Rust
+    # GitHub-hosted, like every CI job: public runs are free minutes. The wasm
+    # is restored from a cache when the Rust
     # tree is unchanged and built cold otherwise; e2e runs only on web changes.
     runs-on: ubuntu-latest
     steps:

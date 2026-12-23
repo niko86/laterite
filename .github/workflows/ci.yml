@@ -1,13 +1,15 @@
 # PR-tier CI: build + test on every PR (the single validation gate).
 #
-# Runner routing (the public-repo rule). A PR from a FORK runs on
-# GitHub-hosted `ubuntu-latest` — untrusted code must never execute on the
-# self-hosted pool (LAN + shared-sccache reach). Our own same-repo PRs,
-# pushes, schedules and dispatches run on the warm `laterite-linux` pool
-# (sccache-on-NFS, switched on by ./.github/actions/build-accel), so the
-# redundant per-job compiles are cache hits rather than cold rebuilds. Every
-# `runs-on` below is that same fork-routing ternary, except `changes` and
-# `publish-gates`, which run on ubuntu-latest unconditionally (each says why).
+# Runners. Every job runs on GitHub-hosted `ubuntu-latest`, on every event:
+# the repo is public, so hosted minutes cost nothing, and a fork's PR gets the
+# same runner ours does. The self-hosted pool our own PRs used to build on was
+# retired (#1485) because its builds were wearing out its host's drives. Its
+# shared sccache went with it and no build cache replaced it, so every job
+# but `publish-gates` compiles cold; that was accepted in #1485.
+# ./.github/actions/build-accel still runs in the build jobs: it turns on
+# sccache and mold only where a runner has them, which a hosted runner does
+# not, and it caps cargo's parallel jobs. tests/test_paths_filter.py fails a
+# job here that names a runner GitHub does not host.
 #
 # The Python job needs the compiled PyO3 cdylib, so it `needs: rust` to fail
 # fast — no point spending build minutes on Python if the Rust build is red.
@@ -37,9 +39,7 @@ on:
   # branch, so it — and only it — refreshes the `ci.yml` badge with a real recent
   # run: PR runs happen on the merge-ref and never feed the badge, so without this
   # the badge freezes at the last push-to-main run. Also catches environmental
-  # drift (a yanked dep, a toolchain shift) a static `main` develops. Routed to
-  # ubuntu-latest below (like the other nightlies) so it doesn't depend on the
-  # self-hosted pool being up overnight.
+  # drift (a yanked dep, a toolchain shift) a static `main` develops.
   schedule:
     - cron: "23 5 * * *" # 05:23 UTC daily (nightly.yml runs at 04:17; both off the hour)
 
@@ -64,18 +64,17 @@ permissions:
 jobs:
   # Gate the heavy jobs on actual CODE changes. A docs / tools / assets PR (no
   # Rust or Python source change) skips rust/test/python — they'd only
-  # re-measure what master already passed, and the redundant bundled-DuckDB
-  # compiles pile up and starve the ephemeral pool under PR contention (the
-  # "empty step conclusion + missing log" runner deaths). Web tests have their
+  # re-measure what master already passed, at the price of a cold build each.
+  # (On the two-runner self-hosted pool, retired in #1485, those redundant
+  # compiles also starved the runners under PR contention.) Web tests have their
   # own paths filter in e2e.yml. On NON-PR events (push to release/**, manual
   # dispatch) the heavy jobs always run — the gate only filters pull_requests.
   #
-  # NOT the fork-routing ternary: ubuntu-latest on every event, like
-  # `publish-gates`. Every job but the buildless `repo-gates` `needs:` this
-  # one, so its queue time is the run's start time. It does no compiling, so
-  # the pool's sccache buys it nothing, and on the two-runner pool it queued
-  # 501 s behind other PRs' builds on run 39035620402 and stalled every job in
-  # the run, hosted ones included (#1113).
+  # Every job but the buildless `repo-gates` `needs:` this one, so its queue
+  # time is the run's start time. That is why it left the self-hosted pool
+  # (retired since, #1485) before the build jobs did: on the two-runner pool
+  # it queued 501 s behind other PRs' builds on run 39035620402 and stalled
+  # every job in the run (#1113).
   changes:
     runs-on: ubuntu-latest
     permissions:
@@ -398,7 +397,7 @@ jobs:
   # is a second place to remember. tests/test_build_marker_faithful.py holds the
   # marker to the tree, in both directions.
   repo-gates:
-    runs-on: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) || github.event_name == 'schedule') && 'ubuntu-latest' || fromJSON('["self-hosted","linux","x64","laterite-linux"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -613,7 +612,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'pull_request'
         || needs.changes.result != 'success'
         || needs.changes.outputs.code == 'true') }}
-    runs-on: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) || github.event_name == 'schedule') && 'ubuntu-latest' || fromJSON('["self-hosted","linux","x64","laterite-linux"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -645,20 +644,15 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'pull_request'
         || needs.changes.result != 'success'
         || needs.changes.outputs.code == 'true') }}
-    # NOT the fork-routing ternary the pool-routed jobs use — ubuntu-latest
-    # unconditionally, which is the one job here that needs it.
-    #
+    # This job needs something from the runner image that no step installs.
     # `cargo-public-api` publishes no prebuilt binaries, so taiki-e/install-action
     # can only build it from source, and it depends (not optionally) on `curl` →
-    # `curl-sys` → `openssl-sys`. The self-hosted image carries no OpenSSL
-    # development headers, so the install fails there before any gate runs. The
-    # GitHub-hosted image has them.
+    # `curl-sys` → `openssl-sys`, which needs the OpenSSL development headers.
+    # The GitHub-hosted image has them. (The self-hosted image, retired in
+    # #1485, did not, which is why this job ran hosted before the others did.)
     #
-    # The pool is not much of a loss here anyway: its value is sccache-on-NFS for
-    # the bundled-DuckDB and PyO3 builds, and this job touches neither — the ten
-    # engine crates are the lean half of the workspace. Swatinem's cache covers
-    # the rest, including `~/.cargo/bin`, so the two source-built tools are
-    # rebuilt once and then restored.
+    # Swatinem's cache covers the build, including `~/.cargo/bin`, so the two
+    # source-built tools are rebuilt once and then restored.
     runs-on: ubuntu-latest
     # Generous: the first run on a cold cache builds both cargo subcommands from
     # source, then rustdoc-JSONs ten crates and builds a semver baseline of each.
@@ -700,10 +694,11 @@ jobs:
           rustup toolchain install "$(python3 tools/check_public_api.py --print-toolchain)" --profile minimal
           rustup toolchain install 1.89 --profile minimal
 
-      # No build-accel: that turns on the self-hosted pool's sccache + mold, and
-      # this job does not run there. Swatinem is the cache instead — same reason
-      # deploy-validator.yml uses it, and `cache-bin` (on by default) is what
-      # keeps the two source-built cargo subcommands from being rebuilt every run.
+      # No build-accel: it turns on sccache + mold only where a runner has them,
+      # and a hosted runner has neither. Swatinem is the cache instead — same
+      # reason deploy-validator.yml uses it, and `cache-bin` (on by default) is
+      # what keeps the two source-built cargo subcommands from being rebuilt
+      # every run.
       - name: Cache Rust build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -768,16 +763,12 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'pull_request'
         || needs.changes.result != 'success'
         || needs.changes.outputs.code == 'true') }}
-    runs-on: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) || github.event_name == 'schedule') && 'ubuntu-latest' || fromJSON('["self-hosted","linux","x64","laterite-linux"]') }}
+    runs-on: ubuntu-latest
     # The ceiling below is generous: the AGS5 crates (the bundled-DuckDB long pole)
     # were decoupled to ags5/, so the kept workspace links no bundled DuckDB and
-    # a cold build is much faster; warmed runs (sccache hits) finish in minutes.
+    # a cold build, which every run on a hosted runner is, is much faster.
     timeout-minutes: 35
     steps:
-      # Ephemeral pool runners start each job with a fresh _work, so there's
-      # no persisted target/ to keep — the warm cache is sccache (content-
-      # addressed, on the shared NFS mount), turned on by build-accel below.
-      # See concepts/ci-and-runners.md for the sccache/ephemeral model.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Rust toolchain
@@ -789,15 +780,15 @@ jobs:
           toolchain: stable
           components: rustfmt, clippy
 
-      # Turn on sccache + mold IF the runner has them (the laterite-runner pool
-      # image does; a GitHub-hosted fallback doesn't → no-op). Must run before the
-      # build steps so the env it exports is in scope.
+      # Turns on sccache + mold IF the runner has them (a GitHub-hosted runner
+      # has neither, so that half is a no-op) and caps cargo's parallel jobs.
+      # Must run before the build steps so the env it exports is in scope.
       - uses: ./.github/actions/build-accel
 
-      # No Swatinem/rust-cache: sccache (shared, on NFS) is the build cache
-      # now, so a ~0.5 GB network target/-cache round-trip would be pure
-      # overhead — and it wouldn't cache the bundled-DuckDB C++ that sccache,
-      # wrapping CC/CXX, does.
+      # No Swatinem/rust-cache, and no other build cache: the shared sccache
+      # went with the self-hosted pool, and #1485 accepted cold builds rather
+      # than add one. A hosted runner starts each job on a fresh machine, so
+      # there is no target/ to keep either.
 
       - name: cargo fmt --check
         working-directory: rust-packages
@@ -884,7 +875,7 @@ jobs:
           cargo build -p laterite-ags4-censor --target wasm32-unknown-unknown
 
       # No `cargo test --workspace` here: the parallel `test` job below is the
-      # PR-tier Rust test authority (plain, sccache-warm), and the nightly
+      # PR-tier Rust test authority (plain, uninstrumented), and the nightly
       # (nightly.yml) runs the heavier INSTRUMENTED coverage measurement. Keeping
       # the workspace test out of THIS job is deliberate — folding it in would
       # lengthen the `rust` -> `python` critical path (python `needs: rust`) and
@@ -966,9 +957,9 @@ jobs:
   # debug _laterite_native .so twice per PR (wheel-smoke builds a third, but that
   # is a RELEASE wheel install-smoke and legitimately its own artefact — left
   # alone). Here the debug cdylib is built a single time and uploaded; python and
-  # docs download it into the package source tree instead of recompiling. sccache
-  # already made the repeat compiles cache-hits, so the win is the redundant LINK
-  # plus a freed slot on the 2-runner pool, not raw wall-clock.
+  # docs download it into the package source tree instead of recompiling. With
+  # no build cache on the hosted runners, each of those repeats would be a cold
+  # compile of its own.
   build-ext:
     needs: changes
     # Runs whenever ANY consumer runs: `code` (python), `docs` (docs) or
@@ -979,7 +970,7 @@ jobs:
         || needs.changes.outputs.code == 'true'
         || needs.changes.outputs.docs == 'true'
         || needs.changes.outputs.compliance == 'true') }}
-    runs-on: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) || github.event_name == 'schedule') && 'ubuntu-latest' || fromJSON('["self-hosted","linux","x64","laterite-linux"]') }}
+    runs-on: ubuntu-latest
     env:
       UV_LINK_MODE: copy
     # This job now carries the one cold cdylib build (PyO3 + the workspace as a
@@ -1077,11 +1068,8 @@ jobs:
         || needs.changes.result != 'success'
         || needs.changes.outputs.node == 'true'
         || needs.changes.outputs.compliance == 'true') }}
-    # ubuntu-latest on every event, not the self-hosted pool. Off the pool's
-    # sccache the Rust half compiles cold, but on a busy pool this job waited
-    # longer for a runner than that costs, and leaving the pool frees a runner
-    # for `rust` and `python`. It is not the job a run waits on last, so the
-    # cold build does not lengthen the PR. tests/test_paths_filter.py pins it.
+    # The Rust half compiles cold, like every build here. It is not the job a
+    # run waits on last, so that does not lengthen the PR.
     runs-on: ubuntu-latest
     timeout-minutes: 25
     defaults:
@@ -1304,11 +1292,8 @@ jobs:
         || needs.changes.outputs.node == 'true'
         || needs.changes.outputs.web == 'true'
         || needs.changes.outputs.compliance == 'true') }}
-    # ubuntu-latest on every event, not the self-hosted pool. Off the pool's
-    # sccache the Rust half compiles cold, but on a busy pool this job waited
-    # longer for a runner than that costs, and leaving the pool frees a runner
-    # for `rust` and `python`. It is not the job a run waits on last, so the
-    # cold build does not lengthen the PR. tests/test_paths_filter.py pins it.
+    # The Rust half compiles cold, like every build here. It is not the job a
+    # run waits on last, so that does not lengthen the PR.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -1352,7 +1337,7 @@ jobs:
       #
       # HERE, like the docs-token check below, because this job already ran
       # `npm ci` in web/, so the step costs no runner of its own: a separate
-      # hosted job would repeat the install to save nothing on the pool. Its
+      # job would repeat the install to save nothing. Its
       # trigger is right too, since `node` watches the sources under
       # rust-packages/ and `web` watches the scripts and the lockfile. It runs
       # BEFORE the wasm build so drift fails without waiting for it, and while
@@ -1522,11 +1507,9 @@ jobs:
         run: command -v sccache >/dev/null 2>&1 && sccache --show-stats || true
 
   # PR-tier Rust test authority. The heavier INSTRUMENTED coverage MEASUREMENT
-  # moved to the nightly (nightly.yml) — `-C instrument-coverage` changes
-  # RUSTFLAGS so every Rust crate is an sccache MISS (only the bundled-DuckDB
-  # C++ stays cached via CC/CXX), which made it the single longest job on the PR
-  # board. This plain `cargo test` uses the SAME non-instrumented profile the
-  # rest of CI builds, so it is cache-warm run over run, not a cold recompile.
+  # moved to the nightly (nightly.yml) — an instrumented build and test run of
+  # the whole workspace was the single longest job on the PR board. This plain
+  # `cargo test` uses the SAME non-instrumented profile the rest of CI builds.
   # PARALLEL — no `needs` beyond `changes` — so it never slows the fast
   # `rust` -> `python` critical path (folding it into `rust` would).
   #
@@ -1549,7 +1532,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'pull_request'
         || needs.changes.result != 'success'
         || needs.changes.outputs.code == 'true') }}
-    runs-on: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) || github.event_name == 'schedule') && 'ubuntu-latest' || fromJSON('["self-hosted","linux","x64","laterite-linux"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1559,8 +1542,8 @@ jobs:
         with:
           toolchain: stable
 
-      # sccache + mold (no-op off the pool) — the plain profile shares the cache
-      # the `rust` job populated.
+      # sccache + mold where the runner has them (a no-op on ubuntu-latest),
+      # and the cap on cargo's parallel jobs.
       - uses: ./.github/actions/build-accel
 
       # The workspace run enables excel and typed, masking unguarded uses in tests.
@@ -1643,7 +1626,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'pull_request'
         || needs.changes.result != 'success'
         || needs.changes.outputs.compliance == 'true') }}
-    runs-on: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) || github.event_name == 'schedule') && 'ubuntu-latest' || fromJSON('["self-hosted","linux","x64","laterite-linux"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1653,7 +1636,8 @@ jobs:
         with:
           toolchain: stable
 
-      # sccache + mold (no-op off the pool). The two comparators and the Rust
+      # sccache + mold where the runner has them (a no-op on ubuntu-latest).
+      # The two comparators and the Rust
       # legs they drive are built debug; `lat` is built release below.
       - uses: ./.github/actions/build-accel
 
@@ -1728,7 +1712,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'pull_request'
         || needs.changes.result != 'success'
         || needs.changes.outputs.corpus == 'true') }}
-    runs-on: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) || github.event_name == 'schedule') && 'ubuntu-latest' || fromJSON('["self-hosted","linux","x64","laterite-linux"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1738,8 +1722,8 @@ jobs:
         with:
           toolchain: stable
 
-      # sccache + mold (no-op off the pool). Only the corpus-qa binary and its
-      # deps are built, debug, sharing the cache the `test` job populates.
+      # sccache + mold where the runner has them (a no-op on ubuntu-latest).
+      # Only the corpus-qa binary and its deps are built, debug.
       - uses: ./.github/actions/build-accel
 
       - name: Build corpus-qa
@@ -1798,20 +1782,20 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'pull_request'
         || needs.changes.result != 'success'
         || needs.changes.outputs.code == 'true') }}
-    runs-on: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) || github.event_name == 'schedule') && 'ubuntu-latest' || fromJSON('["self-hosted","linux","x64","laterite-linux"]') }}
+    runs-on: ubuntu-latest
     env:
-      # uv's download cache (persistent runner home) and the workspace venv
-      # land on different filesystems on the Docker runner, so uv can't
-      # hardlink packages into the venv and warns on every sync/run. The
-      # copy fallback is what already happens (≈ms for our handful of
-      # packages); this just acknowledges it so the log isn't noisy. NOT a
-      # perf fix — that would need the cache to share the venv's filesystem.
+      # Set for the self-hosted Docker runner (retired, #1485), where uv's
+      # download cache and the workspace venv sat on different filesystems,
+      # so uv could not hardlink packages into the venv and warned on every
+      # sync/run. Kept on the hosted runner because a copy costs ≈ms for our
+      # handful of packages; whether the warning would come back without it
+      # has not been checked there.
       UV_LINK_MODE: copy
     # The ceiling below is generous: the cdylib is now built ONCE in build-ext
     # and downloaded here (see the download step below), so this job's only
     # compile is the lean lat CLI (no bundled DuckDB) plus uv sync + pytest —
-    # comfortably inside it on a warm sccache. (It was 50 minutes when this job
-    # compiled the PyO3 cdylib itself.)
+    # comfortably inside it cold, as the daily scheduled run shows. (It was 50
+    # minutes when this job compiled the PyO3 cdylib itself.)
     timeout-minutes: 30
     steps:
       # needs: build-ext gives this job the prebuilt _laterite_native cdylib
@@ -1842,10 +1826,9 @@ jobs:
         # Pin to a specific v8 patch — astral-sh/setup-uv hasn't
         # published a floating `v8` major tag yet (only `v7`).
         # Revisit once `v8` floating exists.
-        # enable-cache: false — uv keeps its own download cache under the
-        # persistent runner home, so resolution stays warm locally; the
-        # GitHub cache round-trip (+ the Windows tar/gzip save quirk) was
-        # avoidable overhead.
+        # enable-cache: false — set when the self-hosted runner kept uv's
+        # download cache in its persistent home. Left off on the hosted
+        # runner: #1485 moved the jobs without adding a cache of any kind.
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: false
@@ -1853,9 +1836,8 @@ jobs:
       - name: Install Python 3.14 via uv
         run: uv python install 3.14
 
-      # No Swatinem/rust-cache (python job): sccache is the shared build
-      # cache, so maturin's compile hits it directly — no separate network
-      # target/-cache key to download.
+      # No Swatinem/rust-cache (python job): no build cache at all, for the
+      # reason the rust job's note gives.
 
       - name: uv sync (deps + maturin into the venv)
         run: uv sync --all-extras
@@ -1882,8 +1864,8 @@ jobs:
         # The maturin step above builds only the PyO3 cdylibs, so without this
         # the parity tests SILENTLY SKIP in CI — the Rust↔Python CLI contract
         # goes unchecked on every PR. lat is lean (no bundled DuckDB),
-        # so this release build is cheap and sccache-accelerated (build-accel
-        # above wraps CC/CXX/rustc). Release, not debug: the test hard-codes
+        # so this release build is cheap even cold. Release, not debug: the
+        # test hard-codes
         # the target/release path (matching how the binary ships).
         working-directory: rust-packages
         run: cargo build --release -p laterite-cli
@@ -2069,11 +2051,12 @@ jobs:
     if: ${{ !cancelled() && needs.rust.result == 'success' && (github.event_name != 'pull_request'
         || needs.changes.result != 'success'
         || needs.changes.outputs.code == 'true') }}
-    runs-on: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) || github.event_name == 'schedule') && 'ubuntu-latest' || fromJSON('["self-hosted","linux","x64","laterite-linux"]') }}
+    runs-on: ubuntu-latest
     env:
       UV_LINK_MODE: copy
     # A --release maturin build (PyO3 + bundled DuckDB) plus ONE isolated
-    # floor-interpreter install; well under the `python` job's 50 on warm sccache.
+    # floor-interpreter install. The daily scheduled run shows the cold build
+    # well inside the ceiling.
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2083,7 +2066,7 @@ jobs:
         with:
           toolchain: stable
 
-      # sccache + mold so the maturin compile hits the cache the rust job populated.
+      # sccache + mold where the runner has them (a no-op on ubuntu-latest).
       - uses: ./.github/actions/build-accel
 
       - name: Install uv
@@ -2091,8 +2074,10 @@ jobs:
         with:
           enable-cache: false
 
-      # The abi3-py312 FLOOR interpreter (fetched from python-build-standalone;
-      # self-hosted runners can't use actions/setup-python — see release.yml). The
+      # The abi3-py312 FLOOR interpreter, fetched by uv from
+      # python-build-standalone. That began because the self-hosted runners
+      # could not use actions/setup-python; it stays because uv installs every
+      # interpreter this workflow uses. The
       # full 3.12/3.13/3.14 + compat/pyarrow matrix runs daily in nightly.yml's
       # wheel-smoke; this PR gate just proves the RELEASE wheel builds, installs
       # and imports on the floor — the wider matrix is a once-a-day check, not a
@@ -2149,8 +2134,9 @@ jobs:
   #
   # `uv sync --group docs` builds the local working-tree wheel (the docs track
   # HEAD, not the last release — the owner's call) + installs mkdocs-material +
-  # mkdocstrings; the Rust toolchain + sccache make the maturin build a warm-
-  # cache hit. The examples' RUNTIME behaviour is gated separately by
+  # mkdocstrings. The maturin build that sync runs is a cold compile on the
+  # toolchain the hosted image carries, and it is discarded (see the download
+  # step). The examples' RUNTIME behaviour is gated separately by
   # tests/test_docs_examples.py in the `python` job (also `code`-filtered, so an
   # example or fixture edit re-runs it there).
   docs:
@@ -2170,7 +2156,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'pull_request'
         || needs.changes.result != 'success'
         || needs.changes.outputs.docs == 'true') }}
-    runs-on: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) || github.event_name == 'schedule') && 'ubuntu-latest' || fromJSON('["self-hosted","linux","x64","laterite-linux"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

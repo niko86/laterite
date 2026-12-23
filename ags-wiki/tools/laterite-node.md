@@ -263,7 +263,7 @@ ci-and-runners → Coverage gate). TS: `npm test`
 against the *packed* dist + native binary through **both** the CJS and ESM
 entries — the artifact `npm install laterite` actually ships). The CI `node`
 job (`ci.yml`, paths-filtered) runs all four on a GitHub-hosted `ubuntu-latest`
-runner, off the self-hosted pool (`repo:tests/test_paths_filter.py` pins that).
+runner, as every `ci.yml` job does (`repo:tests/test_paths_filter.py` pins that).
 
 The napi loader `index.js` + types `index.d.ts` are **committed**, not just
 gitignored build output: the `npm-publish` job consumes prebuilt `.node`s and

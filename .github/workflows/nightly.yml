@@ -1,12 +1,10 @@
 # Nightly heartbeat (Stage 2 of the CI two-tier restructure). The heavy
-# MEASUREMENT work that doesn't need to gate every PR runs here on a schedule,
-# on the warm self-hosted pool:
+# MEASUREMENT work that doesn't need to gate every PR runs here on a schedule:
 #
-#   - instrumented coverage — its `-C instrument-coverage` build changes RUSTFLAGS
-#     so every Rust crate is an sccache MISS (only the bundled-DuckDB C++ stays
-#     cached via CC/CXX). That made it the single longest job when it lived on the
-#     PR path; the per-PR Rust tests now run plain + cache-warm in ci.yml's `test`
-#     job, and the coverage NUMBER is measured here once a day.
+#   - instrumented coverage — an instrumented build and test run of the whole
+#     workspace. That made it the single longest job when it lived on the PR
+#     path; the per-PR Rust tests now run plain in ci.yml's `test` job, and the
+#     coverage NUMBER is measured here once a day.
 #   - a re-run of the supply-chain advisory check (`cargo deny`) so a RustSec
 #     advisory published against an UNCHANGED dependency is caught within ~24h,
 #     with zero code change — exactly the drift the per-PR `deny` job can't see.
@@ -17,12 +15,15 @@
 # Why run on a schedule even when nothing changed: the point is to catch breakage
 # that has nothing to do with our commits — a new advisory, a yanked dep,
 # toolchain or platform drift. Gating on "our code changed" would miss exactly
-# that class, and on our own pool the cost is ~zero. (GitHub auto-disables a
-# scheduled workflow after 60 days of repo inactivity — irrelevant while active.)
+# that class, and on a public repo's free hosted minutes the cost is ~zero.
+# (GitHub auto-disables a scheduled workflow after 60 days of repo inactivity —
+# irrelevant while active.)
 #
-# Runner: schedule + workflow_dispatch are TRUSTED events with no fork surface
-# (dispatch needs write access; schedule runs as the repo), so these jobs go
-# straight to the warm `laterite-linux` pool — no fork-routing ternary needed.
+# Runner: every job runs on GitHub-hosted `ubuntu-latest`. `coverage`, `deny`,
+# `wheel-smoke` and `node-24` ran on the self-hosted pool until it was retired
+# (#1485); no build cache replaced the pool's shared sccache, so their builds
+# are cold. tests/test_paths_filter.py fails a job here that names a runner
+# GitHub does not host.
 
 name: nightly
 
@@ -48,7 +49,7 @@ jobs:
   # Instrumented line-coverage + the floor gate + the Codecov `rust` flag. Lifted
   # off the PR path (was ci.yml's `coverage` job) — same scope, same floor.
   coverage:
-    runs-on: ["self-hosted", "linux", "x64", "laterite-linux"]
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,8 +61,8 @@ jobs:
           # cargo-llvm-cov needs llvm-tools-preview (llvm-profdata/llvm-cov).
           components: llvm-tools-preview
 
-      # sccache + mold: the bundled-DuckDB C++ compile stays cached (CC/CXX);
-      # only the instrumented Rust crates recompile here.
+      # sccache + mold where the runner has them (a no-op on ubuntu-latest),
+      # and the cap on cargo's parallel jobs.
       - uses: ./.github/actions/build-accel
 
       - name: Install cargo-llvm-cov
@@ -224,7 +225,7 @@ jobs:
   # The per-PR `deny` job only runs when a PR lands; this catches an advisory
   # published against a dependency we already ship, between PRs.
   deny:
-    runs-on: ["self-hosted", "linux", "x64", "laterite-linux"]
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -463,8 +464,8 @@ jobs:
 
   # Link + badge health check. ci.yml's `docs` job runs `mkdocs build --strict`,
   # which only validates INTERNAL links — this catches dead EXTERNAL links + dead
-  # badge targets in the README and docs, rot that's otherwise invisible. Runs
-  # GitHub-hosted (pure network, no build) so it doesn't tie up a pool lane.
+  # badge targets in the README and docs, rot that's otherwise invisible. Pure
+  # network, no build.
   # Nightly, not per-PR: external checks are inherently flaky (rate limits,
   # transient 5xx), so a slow-changing rot check belongs here, not on a merge gate.
   links:
@@ -502,9 +503,9 @@ jobs:
   # The full wheel install matrix (W1). The per-PR ci.yml `wheel-smoke` keeps a
   # cheap 3.12-only build+import gate on the required path; the wider 3.13/3.14
   # legs + the [compat] and [compat,pyarrow] isolated smokes are a once-a-day
-  # check here, off the PR path. Same --release build (warm on the pool).
+  # check here, off the PR path. Same --release build, cold.
   wheel-smoke:
-    runs-on: ["self-hosted", "linux", "x64", "laterite-linux"]
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       UV_LINK_MODE: copy
@@ -514,7 +515,7 @@ jobs:
         uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
         with:
           toolchain: stable
-      # sccache + mold so the maturin compile hits the warm cache.
+      # sccache + mold where the runner has them (a no-op on ubuntu-latest).
       - uses: ./.github/actions/build-accel
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -582,10 +583,9 @@ jobs:
   # A job of its own, not a matrix over ci.yml's `node`: that is a REQUIRED check
   # context in the ruleset, and a matrix renames it to `node (22)` / `node (24)`,
   # so the requirement would reference a context nothing reports and every PR
-  # would pend forever. Pool runner + build-accel, so the napi build hits the
-  # same warm sccache as the PR job.
+  # would pend forever.
   node-24:
-    runs-on: ["self-hosted", "linux", "x64", "laterite-linux"]
+    runs-on: ubuntu-latest
     timeout-minutes: 25
     defaults:
       run:
@@ -648,8 +648,8 @@ jobs:
   # on the one fatal step that never read the determination, and could not appear
   # in the tracking issue either way. One mechanism now, at the step that knows.
   #
-  # GitHub-hosted and toolchain-free: this installs a published wheel from PyPI,
-  # so it needs no Rust, no maturin and none of the pool's warm caches.
+  # Toolchain-free: this installs a published wheel from PyPI, so it needs no
+  # Rust and no maturin.
   docs-vs-released-wheel:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -1307,8 +1307,7 @@ jobs:
   # because the stale word was load-bearing — read as a statement about what
   # could be checked in this repo at all, it helped keep the DuckDB surface
   # unchecked for as long as it was (#719).
-  # GitHub-hosted: it builds all four surfaces (~50 min cold), so it runs off the
-  # 2-lane pool on free public minutes, in parallel with the pool jobs.
+  # It builds all four surfaces, cold.
   output-values:
     runs-on: ubuntu-latest
     timeout-minutes: 50
@@ -1321,7 +1320,7 @@ jobs:
         with:
           toolchain: stable
           targets: wasm32-unknown-unknown
-      # sccache + mold if present (no-op off the pool — this job is GitHub-hosted).
+      # sccache + mold if present (a no-op on ubuntu-latest).
       - uses: ./.github/actions/build-accel
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
@@ -1395,7 +1394,7 @@ jobs:
   # the canonical ruleset in .github/rulesets/main-protection.expected.json and fail
   # if the live one drifts. Read-only. Needs a fine-grained PAT with
   # `administration: read` in GH_RULESET_TOKEN — the default GITHUB_TOKEN cannot read
-  # a ruleset's bypass_actors. GitHub-hosted: pure API + jq, no build, no pool lane.
+  # a ruleset's bypass_actors. Pure API + jq, no build.
   ruleset-drift:
     if: github.repository == 'niko86/laterite'
     runs-on: ubuntu-latest
@@ -1517,8 +1516,7 @@ jobs:
   # vault, every hard check — is what actually has to stay green. A failure here
   # opens the nightly tracking issue like any other.
   #
-  # Stdlib-only (`uv run --no-project`): no wheel, no Rust, ~10s. GitHub-hosted so
-  # it doesn't take a pool lane.
+  # Stdlib-only (`uv run --no-project`): no wheel, no Rust, ~10s.
   wiki-lint:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1610,8 +1608,8 @@ jobs:
       - output-values
       - wiki-lint
     if: always()
-    # GitHub-hosted so `gh` is guaranteed present (the pool image may lack it) —
-    # the whole point of this job is to reliably open the tracking issue.
+    # It needs `gh`, which no step installs: the GitHub-hosted image carries it.
+    # The whole point of this job is to reliably open the tracking issue.
     runs-on: ubuntu-latest
     permissions:
       contents: read

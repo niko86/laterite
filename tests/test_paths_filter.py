@@ -664,36 +664,41 @@ def test_consumers_declare_the_dependency(workflow: dict) -> None:
     )
 
 
-def test_changes_runs_hosted_on_every_event(workflow: dict) -> None:
-    """`changes` must not queue on the self-hosted pool.
+#: A label GitHub hosts: one of its image names, such as `ubuntu-latest` or
+#: `windows-2022`. Anything else in `runs-on` (the `self-hosted` label, a
+#: custom label, a `${{ }}` expression that could resolve to either) can route
+#: a job to a machine of ours.
+GITHUB_HOSTED_LABEL = re.compile(r"(ubuntu|windows|macos)-[a-z0-9.-]+")
 
-    Every `ci.yml` job but `repo-gates` waits on it, so its queue time is the
-    run's start time. It does no compiling, so the warm pool buys it nothing,
-    and on the two-runner pool it waited behind other PRs' builds and stalled
-    every job in the run, hosted ones included (#1113). The fork-routing
-    ternary would put it back on the pool for every same-repo PR.
+
+@pytest.mark.parametrize("name", ["ci.yml", "nightly.yml"])
+def test_every_job_names_a_github_hosted_runner(name: str) -> None:
+    """No job in `ci.yml` or `nightly.yml` may name a self-hosted runner.
+
+    The self-hosted pool these two workflows built on was retired because its
+    builds were wearing out its host's drives (#1485), so a job that names it
+    queues for a runner that does not exist. Before that, `ci.yml` chose the
+    runner with an expression (the pool for our own PRs, `ubuntu-latest` for a
+    fork's), so an expression fails here too: this test cannot tell where one
+    lands. The three perf workflows still name the pool, paused, and are not
+    read here.
     """
-    runs_on = workflow["jobs"]["changes"]["runs-on"]
-    assert runs_on == "ubuntu-latest", (
-        f"`changes` runs on {runs_on!r}. It gates every other job, so it must "
-        "run on `ubuntu-latest` for every event, not queue behind the pool"
-    )
-
-
-@pytest.mark.parametrize("job", ["node", "ts-lint"])
-def test_ts_jobs_run_hosted_on_every_event(workflow: dict, job: str) -> None:
-    """`node` and `ts-lint` must not queue on the self-hosted pool.
-
-    On the two-runner pool they waited longer for a runner than their cold
-    hosted build costs, and they held a runner `rust` and `python` were
-    queued for. Neither is the job a run waits on last, so hosted costs a PR
-    nothing. The fork-routing ternary would put them back on the pool for
-    every same-repo PR.
-    """
-    runs_on = workflow["jobs"][job]["runs-on"]
-    assert runs_on == "ubuntu-latest", (
-        f"`{job}` runs on {runs_on!r}. It must run on `ubuntu-latest` for every "
-        "event, so it doesn't hold a pool runner `rust` and `python` wait for"
+    path = CI.parent / name
+    jobs = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]
+    assert jobs, f"{name} declares no jobs; nothing was checked"
+    offenders = {}
+    for job, body in jobs.items():
+        runs_on = body.get("runs-on")
+        labels = runs_on if isinstance(runs_on, list) else [runs_on]
+        if not all(
+            isinstance(label, str) and GITHUB_HOSTED_LABEL.fullmatch(label)
+            for label in labels
+        ):
+            offenders[job] = runs_on
+    assert not offenders, (
+        f"these {name} jobs do not name a GitHub-hosted runner: {offenders}. "
+        "The self-hosted pool was retired (#1485); use a hosted label such as "
+        "`ubuntu-latest`"
     )
 
 

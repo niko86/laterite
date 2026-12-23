@@ -20,23 +20,26 @@
 # (`ref` takes a branch or a FULL SHA — actions/checkout treats a short SHA
 # as a branch pattern and fails the fetch; the first seed dispatch did.)
 #
-# Runner: the Linux pool — peak memory, unlike timing, is robust to shared
-# hardware (perf-probe.yml's runner-choice note), and the guard degrades a
-# genuinely pressured run to a recorded skip. The concurrency group is
-# SHARED with perf-probe on purpose: two measurements on the pool would
-# share the container's 8 GB cap and measure each other.
+# Runner: the self-hosted Linux pool — peak memory, unlike timing, is robust
+# to shared hardware (perf-probe.yml's runner-choice note), and the guard
+# degrades a genuinely pressured run to a recorded skip. The concurrency
+# group is SHARED with perf-probe on purpose: two measurements on the pool
+# would share the container's 8 GB cap and measure each other.
 #
-# Cadence: weekly by owner decision (2026-09-04) — the cron below, chosen
-# clear of parity's Sunday-03:29 slot and the nightly's daily 04:17 so the
-# pool's measurement slot is quiet. A scheduled run is a `check` of `main`
-# with the default rungs (the input fallbacks below); dispatch remains for
-# seeds, re-checks, and off-cycle runs.
+# PAUSED (#1485). `ratio-linux` needs the self-hosted Linux pool, and the
+# pool was retired because its builds were wearing out its host's drives.
+# The job was not moved to a GitHub-hosted runner: the committed baseline
+# was recorded on the pool's hardware, and the gate refuses a comparison
+# across hardware classes. Nothing starts this workflow on a schedule any
+# more. A manual run of `ratio-linux` will queue until quiet hardware with
+# the pool's labels exists again.
+#
+# Cadence: none while paused. It ran weekly by owner decision (2026-09-04)
+# until #1485 removed the `schedule` trigger. Dispatch is what remains, for
+# seeds and checks.
 name: perf-ratio
 
 on:
-  schedule:
-    # Saturdays, 02:47 UTC.
-    - cron: "47 2 * * 6"
   workflow_dispatch:
     inputs:
       mode:
@@ -68,8 +71,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The measured tree: only its wheel is built and installed. The `||`
-      # fallbacks here and below are what make a `schedule` firing (empty
-      # `inputs` context) a check of main with the default rungs.
+      # fallbacks here and below are what make a run with an empty `inputs`
+      # context (a `schedule` firing, when this workflow had one) a check of
+      # main with the default rungs.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref || 'main' }}
