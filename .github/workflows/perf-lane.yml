@@ -25,6 +25,14 @@
 # Dispatch-only:
 #   gh workflow run perf-lane.yml --ref <branch-with-this-file> -f ref=<ref>
 #
+# PAUSED (#1485). `lane-linux` needs the self-hosted Linux pool, and the pool
+# was retired because its builds were wearing out its host's drives. The job
+# was not moved to a GitHub-hosted runner, because that changes the hardware
+# its Linux figures are measured on, which #1485 left undecided. Nothing
+# starts this workflow automatically. A manual run of `lane-linux` will queue
+# until quiet hardware with the pool's labels exists again, and `lane-windows`
+# waits behind it (`needs:`).
+#
 # Windows runs only after Linux completes (needs:) — owner sequencing
 # (#878), and it keeps the two long jobs from competing for the dispatch
 # window's attention.

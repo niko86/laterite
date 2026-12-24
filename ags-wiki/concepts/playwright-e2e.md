@@ -41,8 +41,7 @@ Key facts:
 - **Isolated workflow.** `repo:.github/workflows/e2e.yml` is separate from
   `ci.yml` (rust/python) and `deploy-validator.yml` so an e2e change or flake
   never blocks a merge or a deploy — see ci-and-runners. Both its jobs run
-  GitHub-hosted (`ubuntu-latest`; public runs are free minutes, and the warm
-  self-hosted pool is kept for `ci.yml`'s per-PR builds), and its
+  GitHub-hosted (`ubuntu-latest`; public runs are free minutes), and its
   `workflow_dispatch` takes no inputs — there is no runner choice to make.
 - **The `e2e` job is also where the built-engine vitest suites really run.**
   `web/src/lib/content-hash.test.ts` and `repeated-heading.test.ts` drive the

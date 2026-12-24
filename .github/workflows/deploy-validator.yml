@@ -10,8 +10,8 @@
 #
 # AUTO on push to main when the site's sources change (see the `paths`
 # filter), plus manual workflow_dispatch. Runs GitHub-hosted (ubuntu-latest):
-# public repos get free Actions minutes, so there's no reason to tie up the warm
-# pool for a deploy. The runner needs the wasm32 target installable, Node, and
+# public repos get free Actions minutes. The runner needs the wasm32 target
+# installable, Node, and
 # network reach to GitHub releases for wasm-pack's wasm-bindgen/binaryen.
 #
 # The one dispatch input, `base`, is Vite's deploy path; it defaults to `/`
@@ -62,7 +62,7 @@ concurrency:
 jobs:
   build-deploy:
     # GitHub-hosted: the standard Pages/OIDC deploy path (public repos get free
-    # Actions minutes, so no reason to tie up the warm pool for a deploy).
+    # Actions minutes).
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

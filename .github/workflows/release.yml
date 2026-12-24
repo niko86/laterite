@@ -126,7 +126,8 @@ jobs:
           # settled: the first never applied and the second expired.
           #
           #   "no local ARM-Linux runner" — true of the self-hosted
-          #   pool, irrelevant here: this matrix has never used it
+          #   pool (retired since, #1485), irrelevant here: this matrix
+          #   never used it
           #   (`runs-on: ${{ matrix.os }}`, all GitHub-hosted).
           #   "a billing dependency we wanted to remove" — the binding
           #   one at the time, on a repo that was then PRIVATE. This
@@ -166,12 +167,12 @@ jobs:
       # boundary uses plain primitives, not pyo3-polars, so there's no per-
       # cpython ABI coupling — building under 3.14 (below) still yields the
       # 3.12-limited-API wheel.
-      # Self-hosted runners can't use actions/setup-python: Python 3.14
-      # isn't in the action's tool-cache repo yet, and the Docker
-      # Linux runner doesn't expose a writable tools directory anyway.
-      # uv is the consistent path across all three runner types (Linux
-      # Docker, macOS Tart, Windows VM) and resolves Python 3.14 from
-      # the official python-build-standalone distribution.
+      # uv installs the interpreter, not actions/setup-python. The choice
+      # dates from the self-hosted runners this workflow once built on
+      # (Linux Docker, macOS Tart, Windows VM), which could not use that
+      # action. Every leg is GitHub-hosted now; uv stays as the one path
+      # across the three OSes, resolving Python 3.14 from the official
+      # python-build-standalone distribution.
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
@@ -202,10 +203,9 @@ jobs:
           uv python install 3.14
           Add-Content $env:GITHUB_PATH "$env:USERPROFILE\.local\bin"
 
-      # The Linux Docker runner has no Rust toolchain pre-installed.
-      # macOS Tart and Windows VM both do (rustup installed during
-      # provisioning), but adding the action everywhere is harmless
-      # and keeps the matrix uniform. On Windows the action wraps
+      # Installed by the action on every leg, so the toolchain and the
+      # target are the ones named here and not whatever the runner image
+      # carries. On Windows the action wraps
       # bash internally, so split per OS like the other steps.
       - if: runner.os != 'Windows'
         uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
@@ -438,8 +438,8 @@ jobs:
   # abi3-py312 forward-compat is checked across the 3.12/3.13/3.14 floor using the
   # Linux wheel — the representative artefact (mac/win wheels ride the same abi3
   # mechanism and are proven to BUILD by the matrix; a per-platform install test
-  # would need the self-hosted mac/win runners and is not what the floor claim
-  # rests on). uv fetches the interpreters; the wheel installs by path.
+  # would need a job per OS and is not what the floor claim rests on). uv
+  # fetches the interpreters; the wheel installs by path.
   verify-wheel:
     name: verify wheel (install + import)
     runs-on: ubuntu-latest

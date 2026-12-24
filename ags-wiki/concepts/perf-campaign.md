@@ -1498,7 +1498,8 @@ Campaign 2's T2, built as the revisit condition's three requirements
 `bench-vs-python-ags4.py` memory pass — wrapped as a child, #865's
 drift class) and the `perf-ratio` workflow on the pool (dispatch, plus a
 weekly scheduled `check` of main — an owner decision, 2026-09-04; the
-workflow header carries the slot beside its cron),
+schedule was removed when the pool was retired, #1485, see *What survives
+the campaign* below),
 sharing perf-probe's concurrency group. The gated quantity is the
 ours-door ×-of-output per (axis, rung, door), banded at 10% relative
 (the tranche floor) past the founding pair's worse leg; a pressured
@@ -1544,9 +1545,14 @@ ends with it.
 
 What survives the campaign:
 
-- **The Linux memory-ratio gate keeps running** — weekly scheduled
-  `check` of main (#894's family; re-seed if the pool's hardware class
-  changes). It is standing instrumentation now, not campaign machinery.
+- **The Linux memory-ratio gate** (#894's family) — standing
+  instrumentation, not campaign machinery. It ran as a weekly scheduled
+  `check` of main until the self-hosted pool was retired (#1485), and is
+  paused now: `perf-ratio.yml` has no schedule, and a dispatched run queues
+  until quiet hardware exists again. Re-seed on that hardware before the
+  first check, because the baseline belongs to the pool's hardware class.
+  `perf-lane.yml` and `perf-probe.yml` name the same pool and are paused
+  with it.
 - **The emit-accumulation named candidate** stands recorded on #905 (the
   M9 attribution's finding: the output accumulation + its doubling
   transient own the wasm headline rung) — a bound, not a prize, until

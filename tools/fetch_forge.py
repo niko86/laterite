@@ -15,7 +15,7 @@ it is unpacked, and the unpacked binary is cached under
 A partial download never lands at the cached path: the binary is written
 beside it and renamed into place.
 
-Platforms are the release's three targets — Linux x86_64 (the CI pools),
+Platforms are the release's three targets — Linux x86_64 (the CI runners),
 macOS arm64 (local work) and Windows x86_64 (the hosted Windows perf legs).
 Anything else is refused by name; there is no source-build fallback.
 

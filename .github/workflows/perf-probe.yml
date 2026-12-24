@@ -21,7 +21,16 @@
 # rung), and peak memory, unlike timing, is robust to shared hardware.
 # Windows on GitHub-hosted windows-2022, the only Windows with a proven
 # toolchain recipe here (release.yml's wheel leg); the self-hosted Windows
-# VM stays release-only by runner discipline.
+# VM stays release-only by runner discipline. (That was the choice in 2026-08;
+# the Windows VM runner has since been removed.)
+#
+# PAUSED (#1485). `probe-linux` needs the self-hosted Linux pool, and the
+# pool was retired because its builds were wearing out its host's drives. The
+# job was not moved to a GitHub-hosted runner, because that changes the
+# hardware its Linux figures are measured on, which #1485 left undecided.
+# Nothing starts this workflow automatically. A manual run of `probe-linux`
+# will queue until quiet hardware with the pool's labels exists again;
+# `probe-windows` does not depend on it and still runs on `windows-2022`.
 name: perf-probe
 
 on:

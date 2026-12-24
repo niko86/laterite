@@ -35,7 +35,7 @@ but each is a distinct, single-purpose unit (a deployable, a data set, a tool gr
 | `design/` | delivered design-system bundles and the site direction (see `design/README.md`) | reference material, not built |
 | `assets/` | brand icons (the curated/derived set the README + release pipeline use) | raw art exports are *not* kept here |
 | `tests/` | the **root pytest suite** — the repo's gate and faithfulness tests (`test_dictionary_faithful.py`, `test_version_faithful.py`, one per `tools/` gate, …) | runs in CI's python job; the AGS5x/packaging/xml tests went with the decouple, out of this tree |
-| `.github/` | CI workflows + composite actions (`build-accel`) + Dependabot | self-hosted-runner-aware; see ci-and-runners |
+| `.github/` | CI workflows + composite actions (`build-accel`) + Dependabot | every `ci.yml` and `nightly.yml` job runs GitHub-hosted; the three perf workflows still name the self-hosted pool retired in #1485, and are paused; see ci-and-runners |
 
 ## Root files
 
