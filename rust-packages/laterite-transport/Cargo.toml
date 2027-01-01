@@ -36,7 +36,7 @@ include = [
 zstd = "0.14"
 # The audited X25519 + ChaCha20-Poly1305 format; we use its scrypt passphrase
 # mode. `age::secrecy` is re-exported, so no direct `secrecy` dep is needed.
-age = "0.12"
+age = "0.13"
 thiserror = "2"
 
 [lints]
