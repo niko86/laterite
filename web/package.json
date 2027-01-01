@@ -61,7 +61,7 @@
     "echarts": "^6.1.0",
     "leaflet": "^1.9.4",
     "proj4": "^2.23.0",
-    "solid-js": "^1.9.20"
+    "solid-js": "^2.0.4"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
