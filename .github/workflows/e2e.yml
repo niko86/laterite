@@ -41,7 +41,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: 22
           cache: npm
@@ -63,7 +63,7 @@ jobs:
       # (no token set there).
       - name: Upload web coverage to Codecov
         if: github.repository == 'niko86/laterite'
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: web/coverage/lcov.info
           flags: web
@@ -159,7 +159,7 @@ jobs:
         # the tier-1 feature list is written down, and spelling those flags out
         # here would be the second copy. (`npm run` needs node, not node_modules,
         # so this doesn't pull `npm ci` forward.)
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: 22
           cache: npm
